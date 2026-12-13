@@ -1,0 +1,8 @@
+allowBuilds:
+  esbuild: true
+  sharp: true
+  workerd: true
+  pixi.js: false
+  skills: false
+patchedDependencies:
+  '@capgo/capacitor-bluetooth-low-energy@8.2.0': patches/@capgo__capacitor-bluetooth-low-energy@8.2.0.patch

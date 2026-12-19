@@ -38,9 +38,9 @@ What "AI-native" means here, concretely:
   self-documents). Mutation via `sporefall.verb(...)` stays `?debug`-gated. An
   agent driving Chrome needs no hub for this — see `docs/ai-inspection.md`.
 - **Inspect & mutate at runtime.** Under `?debug`, the webview dials out to a
-  WebSocket hub (`tools/debug-hub`); a CLI (`tools/debug-cli`) and an MCP server
-  (`tools/mcp-debug`, Streamable HTTP) expose verbs — entities/get/set/spawn/kill/
-  teleport/state/events, plus world dump/load and tick-step. Implementation and
+  WebSocket hub (`tools/debug-hub`); an MCP server (`tools/mcp-debug`, Streamable
+  HTTP) exposes verbs — entities/get/set/spawn/kill/teleport/state/events, plus
+  world dump/load and tick-step. Implementation and
   verbs: `src/debug/`. Attach procedure: the **`.claude/skills/ecs-debug` skill**
   and `docs/` (a real JS debugger can attach to a headless run via `node --inspect`).
 - **Communicate back to the player.** Drawing/labelling on screen and tap-to-inspect
@@ -178,7 +178,7 @@ screenshot.
 | `src/ui/` | HUD, screens/overlays, menus (DOM) |
 | `src/input/` | Keyboard, touch/twin-stick, gamepad co-op, scripted (`?script=`) input |
 | `src/debug/` | Live debug channel, verbs, record/replay |
-| `tools/` | `debug-hub` (WS), `debug-cli`, `mcp-debug` (MCP) |
+| `tools/` | `debug-hub` (WS), `mcp-debug` (MCP) |
 | `e2e/` | Playwright + ffmpeg deterministic video recorder + scenario assertions |
 | `scripts/test/` | Debug/exploratory harness scripts (not unit tests; no `test_` prefix) |
 

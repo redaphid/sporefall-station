@@ -96,8 +96,8 @@ bit-for-bit, which makes the world legible to an AI agent and to rigorous tests.
   turns those JSON snapshots into fixtures: load an exact state, tick the real
   systems, assert on the result. Replays are byte-identical.
 - **Live inspection & mutation.** Under `?debug`, the phone's webview dials out to a
-  WebSocket debug hub; a CLI (`tools/debug-cli`) and an MCP server
-  (`tools/mcp-debug`) expose verbs to read/get/set/spawn/kill/teleport entities,
+  WebSocket debug hub; an MCP server (`tools/mcp-debug`) exposes verbs to
+  read/get/set/spawn/kill/teleport entities,
   read events, dump/load a whole world, and step ticks — so Claude can reason about
   and alter runtime state. The `.claude/skills/ecs-debug` skill packages the attach
   procedure; see `CLAUDE.md`.

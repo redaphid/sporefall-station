@@ -145,8 +145,8 @@ node --inspect-brk --import tsx scripts/test/inspect-world.ts src/game/__fixture
 Then open `chrome://inspect` and click **inspect**. Execution pauses at the
 `debugger` line with `world` already loaded; set breakpoints in `src/game/**`
 (a system, the RNG, serialize) and resume — each `tickWorld` runs the whole sim
-step under the debugger. Capture a live world to a file first with
-`pnpm exec tsx tools/debug-cli/cli.ts dump > world.json`, then feed `world.json` in.
+step under the debugger. Capture a live world to a file first with the MCP
+`dump_world` tool, then feed `world.json` in.
 
 ## Verify
 

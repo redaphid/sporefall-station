@@ -58,7 +58,7 @@ same pattern) every beat you'd otherwise only narrate in the terminal.
   on screen at once (`src/ui/annotationLayout.ts` de-overlaps, but restraint is
   yours). The terminal journal stays the full record; the UI gets the pulse.
 
-CLI: `npx tsx tools/debug-cli/cli.ts annotate '[{"kind":"text","text":"...","ttlTick":<tick+N>}]'`
+MCP: call `annotate` with `[{"kind":"text","text":"...","ttlTick":<tick+N>}]`.
 Kinds: `text` (screen banner), `label` (`targetId`-anchored, follows sprite),
 `pin`/`arrow`/`circle` (world-anchored). See `gameplay-experiments` §3.
 
@@ -86,15 +86,17 @@ Ensure the hub is up (see `ecs-debug`: hub 7810, MCP 7811). The human's browser
 tab must be on `…/?debug` so it registers on the hub. Then find *their* game — the
 one that is **live and ticking**, not the headless harness:
 
-```sh
-npx tsx tools/debug-cli/cli.ts games
+Call the MCP `games` tool:
+
+```
 #   g1  g1  tick=-     live tick:n/a   ...   ← headless harness: IGNORE
 #   g2  g2  tick=1442  live ticking    ...   ← the human's browser game: TARGET
 ```
 
-Pick the ticking browser game and pin it as `TARGET` for every verb: `--game g2 <verb>`.
-On reconnect the id can change — re-run `games` and re-select the ticking, non-harness
-game rather than trusting a stale id. If nothing is ticking, wait and re-poll; say so.
+Pick the ticking browser game and route to it with `select_game` (server-wide, so
+it steers every MCP client on the hub). On reconnect the id can change — re-run
+`games` and re-select the ticking, non-harness game rather than trusting a stale
+id. If nothing is ticking, wait and re-poll; say so.
 
 ## 1b. Keep the served build current with `main` (every loop)
 
@@ -123,7 +125,7 @@ git -C <dev-server-worktree> merge --ff-only origin/main   # safe: refuses if no
 
 ## 2. The observation vocabulary — what to sample
 
-Each sample, read (all `--game $TARGET`):
+Each sample, read (all through the MCP, after `select_game`):
 
 - **`state`** — `tick, seed, floor, alarm, gameOver, mission{template,description,
   complete,exitUnlocked,targetEntityId}`, per-kind `counts`. This is your clock and

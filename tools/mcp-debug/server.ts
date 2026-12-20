@@ -15,13 +15,38 @@ import { connectDebugger, defaultHubUrl, type DebugClient } from '../debug-clien
 type Raw = (verb: string) => Promise<string>
 
 const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }] })
+
+/** Text for anything `run` catches. An Error keeps its message; a thrown string
+ * stays as-is; any other value is JSON-encoded so the message is never
+ * `[object Object]`. */
+const describe = (err: unknown): string => {
+  if (err instanceof Error) return err.message
+  if (typeof err === 'string') return err
+  try {
+    return JSON.stringify(err) ?? String(err)
+  } catch {
+    return String(err)
+  }
+}
+
+// A failed verb is an ERROR REPLY, not a thrown tool call: mark it `isError` so
+// a client that JSON.parses `content[0].text` gets a decode failure it can
+// branch on instead of a `SyntaxError` on the literal string `ERROR: …`.
 const run = async (fn: () => Promise<string>) => {
   try {
     return text(await fn())
   } catch (err) {
-    return text(`ERROR: ${err instanceof Error ? err.message : String(err)}`)
+    return { content: [{ type: 'text' as const, text: `ERROR: ${describe(err)}` }], isError: true }
   }
 }
+
+// Shared accuracy note for every mutating tool. Writes are deferred onto the sim
+// step (WRITE_VERBS in src/debug/verbs.ts) so they never tear a frame; on a live
+// game already ticking ~30/s the world advances under the caller and the edit
+// lands on the next tick. `step` is therefore only meaningful when the game is
+// paused or headless.
+const WRITE_NOTE =
+  " Note: writes are deferred onto the sim step (src/debug/verbs.ts WRITE_VERBS), so they race a live game's frame loop — on a live ~30 tps game the edit lands on the next tick, and `step` only means anything on a paused/headless game."
 const id = z.union([z.number(), z.string()])
 
 export function buildMcpServer(raw: Raw): McpServer {
@@ -30,8 +55,8 @@ export function buildMcpServer(raw: Raw): McpServer {
   // ---- game selection (multi-game hubs) ---------------------------------
   // A hub may host several games; these pick which one the other tools drive.
   // With exactly one live game, selection is unnecessary.
-  server.registerTool('games', { description: 'List games connected to the hub: id, name, live?, ticking? (frozen = backgrounded/orphaned), gameOver, last-seen.' }, () => run(() => raw('games')))
-  server.registerTool('select_game', { description: 'Route subsequent verbs to a specific game by id/name (sticky for this session). Use when the hub reports multiple games.', inputSchema: { game: z.string().describe('a game id (e.g. "g2") or name from `games`') } }, ({ game }) => run(() => raw(`use ${game}`)))
+  server.registerTool('games', { description: 'List games connected to the hub: id, name, live?, ticking?, tick, gameOver, last-seen. `ticking` is `null` when the game reports no tick (headless harness), `false` when a real-time game\'s reported tick stopped advancing (frozen/backgrounded), `true` when advancing. `live` does NOT imply ticking.' }, () => run(() => raw('games')))
+  server.registerTool('select_game', { description: 'Route subsequent verbs to a specific game by id/name. The selection lives on the single shared debugger bridge, so it is SERVER-WIDE: every client on the hub (this MCP, other agents, anything else) shares it — it is not per-client or per-session. Use when the hub reports multiple games.', inputSchema: { game: z.string().describe('a game id (e.g. "g2") or name from `games`') } }, ({ game }) => run(() => raw(`use ${game}`)))
 
   // ---- inspect ----------------------------------------------------------
   server.registerTool('list_entities', { description: 'Every ECS entity: id, kind, archetype, and verbatim component JSON (unknown/future components included).' }, () => run(() => raw('entities')))
@@ -44,12 +69,12 @@ export function buildMcpServer(raw: Raw): McpServer {
   // ---- mutate -----------------------------------------------------------
   server.registerTool(
     'set_entity',
-    { description: 'Deep-merge a JSON patch into an entity, coercing scalars to their existing types. e.g. patch {"health":{"hp":1}} to one-shot it.', inputSchema: { entity: id, patch: z.string().describe('a JSON object patch') } },
+    { description: 'Deep-merge a JSON patch into an entity, coercing scalars to their existing types. e.g. patch {"health":{"hp":1}} to one-shot it.' + WRITE_NOTE, inputSchema: { entity: id, patch: z.string().describe('a JSON object patch') } },
     ({ entity, patch }) => run(() => raw(`set ${entity} ${encodeArg(patch)}`)),
   )
   server.registerTool(
     'set_field',
-    { description: 'Set a single dotted field on an entity (sugar over set_entity). e.g. field "health.hp" value "1".', inputSchema: { entity: id, field: z.string(), value: z.union([z.number(), z.string(), z.boolean()]) } },
+    { description: 'Set a single dotted field on an entity (sugar over set_entity). e.g. field "health.hp" value "1".' + WRITE_NOTE, inputSchema: { entity: id, field: z.string(), value: z.union([z.number(), z.string(), z.boolean()]) } },
     ({ entity, field, value }) => {
       // Build a nested JSON object from the dotted path, then delegate to `set`.
       const patch = field.split('.').reduceRight<unknown>((acc, k) => ({ [k]: acc }), value)
@@ -58,18 +83,24 @@ export function buildMcpServer(raw: Raw): McpServer {
   )
   server.registerTool(
     'spawn',
-    { description: 'Spawn an entity: kind (npc/player/pickup/...) + archetype (npc archetype like "warden"/"mutant"; ignored for kind "player") at (x,y).', inputSchema: { kind: z.string(), archetype: z.string(), x: z.number(), y: z.number() } },
+    { description: 'Spawn an entity: kind (npc/player/pickup/...) + archetype (npc archetype like "warden"/"mutant"; ignored for kind "player") at (x,y).' + WRITE_NOTE, inputSchema: { kind: z.string(), archetype: z.string(), x: z.number(), y: z.number() } },
     ({ kind, archetype, x, y }) => run(() => raw(`spawn ${kind} ${archetype} ${x} ${y}`)),
   )
-  server.registerTool('kill', { description: 'Kill an entity (players are downed, not removed).', inputSchema: { entity: id } }, ({ entity }) => run(() => raw(`kill ${entity}`)))
+  server.registerTool('kill', { description: 'Kill an entity (players are downed, not removed).' + WRITE_NOTE, inputSchema: { entity: id } }, ({ entity }) => run(() => raw(`kill ${entity}`)))
   server.registerTool(
     'add_mod',
     {
       description:
-        "Stack a ROUNDS-style weapon MOD onto an entity's slotted gun (data/mods.ts): registry-checked + stack-capped. Composes at the single fire site via resolveWeapon — inspect the result with `inspect`. e.g. modId \"frost\" (freeze), \"bounce\" (ricochet), \"explosive\", \"lifesteal\", \"homing\", \"overload\" (+damage). Known ids: bounce, bulk, choke, detonator, explosive, frost, glassCannon, heavy, homing, incendiary, lifesteal, overload, pierce, rapid, shock, split, velocity.",
+        "Stack a ROUNDS-style weapon MOD onto an entity's slotted gun (data/mods.ts): registry-checked + stack-capped. Composes at the single fire site via resolveWeapon — inspect the result with `inspect`. e.g. modId \"frost\" (freeze), \"bounce\" (ricochet), \"explosive\", \"lifesteal\", \"homing\", \"overload\" (+damage). Known ids: bounce, bulk, choke, detonator, explosive, frost, glassCannon, heavy, homing, incendiary, lifesteal, overload, pierce, rapid, shock, split, velocity." + WRITE_NOTE,
       inputSchema: { entity: id, modId: z.string(), stacks: z.number().int().positive().optional() },
     },
     ({ entity, modId, stacks }) => run(() => raw(`addMod ${entity} ${modId}${stacks ? ` ${stacks}` : ''}`)),
+  )
+  server.registerTool('behaviors', { description: 'The pluggable AI-behavior registry (BEHAVIORS in src/game/systems/behaviors.ts): every brain id with what it does and the considerations it weighs. Pair with `set_behavior`.' }, () => run(() => raw('behaviors')))
+  server.registerTool(
+    'set_behavior',
+    { description: 'Swap (or bootstrap) an entity\'s AI brain at runtime. `behavior` is a registry id from `behaviors` (e.g. "patrol"); `params` is an optional JSON object string forwarded verbatim, e.g. {"waypoints":[{"x":10,"y":11}]}. Parsing and validation stay in the verb layer.' + WRITE_NOTE, inputSchema: { entity: id, behavior: z.string().describe('a behavior id from `behaviors`'), params: z.string().optional().describe('optional JSON object string, forwarded verbatim') } },
+    ({ entity, behavior, params }) => run(() => raw(`setBehavior ${entity} ${behavior}${params ? ` ${params}` : ''}`)),
   )
 
   // ---- communicate: draw on screen + read the player's selection -------------
@@ -77,14 +108,14 @@ export function buildMcpServer(raw: Raw): McpServer {
     'annotate',
     {
       description:
-        'Draw inert on-screen annotation(s) OVER the live scene (does not affect the sim). The recommended, engine-positioned form anchors to an entity: {"kind":"label","targetId":47,"text":"boss — hits hard"} — the overlay places the text over that entity\'s live sprite and follows it. Free-floating marks use a world point (or screen point for kind "text"): kinds are label/pin/arrow/circle/text; every kind also takes an optional "text" caption; optional "color" (CSS), "ttlTick" (absolute tick to expire), "radius" (circle), "x2"/"y2" (arrow tail). Pass one object or a JSON array of them.',
+        'Draw inert on-screen annotation(s) OVER the live scene (does not affect the sim). The recommended, engine-positioned form anchors to an entity: {"kind":"label","targetId":47,"text":"boss — hits hard"} — the overlay places the text over that entity\'s live sprite and follows it. Free-floating marks use a world point (or screen point for kind "text"): kinds are label/pin/arrow/circle/text; every kind also takes an optional "text" caption; optional "color" (CSS), "ttlTick", "radius" (circle), "x2"/"y2" (arrow tail). `ttlTick` is an ABSOLUTE tick, not relative — read the current tick from `game_state` and add your TTL, or a relative value lands in the past and the mark vanishes immediately. Prefer a `targetId`-anchored label over free-floating coords so it tracks the entity. Pass one object or a JSON array of them.' + WRITE_NOTE,
       inputSchema: { annotations: z.string().describe('a JSON Annotation object or an array of them') },
     },
     ({ annotations }) => run(() => raw(`annotate ${encodeArg(annotations)}`)),
   )
   server.registerTool(
     'clear_annotations',
-    { description: 'Remove all on-screen annotations, or just one by id.', inputSchema: { id: id.optional().describe('annotation id; omit to clear all') } },
+    { description: 'Remove all on-screen annotations, or just one by id.' + WRITE_NOTE, inputSchema: { id: id.optional().describe('annotation id; omit to clear all') } },
     ({ id: aid }) => run(() => raw(`clearAnnotations${aid === undefined ? '' : ` ${aid}`}`)),
   )
   server.registerTool(
@@ -92,15 +123,15 @@ export function buildMcpServer(raw: Raw): McpServer {
     { description: 'The entities the player has SELECTED (tapped to point out), with full component JSON. Selection is a normal per-entity flag, so this is just `entities` filtered to selected — use it to resolve "this one" from the player.' },
     () => run(() => raw('entities selected')),
   )
-  server.registerTool('teleport', { description: 'Teleport an entity to (x,y).', inputSchema: { entity: id, x: z.number(), y: z.number() } }, ({ entity, x, y }) => run(() => raw(`teleport ${entity} ${x} ${y}`)))
+  server.registerTool('teleport', { description: 'Teleport an entity to (x,y).' + WRITE_NOTE, inputSchema: { entity: id, x: z.number(), y: z.number() } }, ({ entity, x, y }) => run(() => raw(`teleport ${entity} ${x} ${y}`)))
   server.registerTool(
     'restore_world',
-    { description: 'Replace the live world EXACTLY from a WorldJson snapshot (from dump_world), in place. Prototype-pollution-guarded. Use this to set world state precisely before inspecting/stepping.', inputSchema: { world: z.string().describe('a WorldJson string from dump_world') } },
+    { description: 'Replace the live world EXACTLY from a WorldJson snapshot (from dump_world), in place. Prototype-pollution-guarded. Use this to set world state precisely before inspecting/stepping.' + WRITE_NOTE, inputSchema: { world: z.string().describe('a WorldJson string from dump_world') } },
     ({ world }) => run(() => raw(`load ${encodeArg(world)}`)),
   )
   server.registerTool(
     'step',
-    { description: 'Advance the LIVE world N deterministic ticks with neutral input (no player commands); 30 ticks = 1s. The RNG stream is the only entropy, so a stepped world stays reproducible. Default 1.', inputSchema: { ticks: z.number().int().nonnegative().optional() } },
+    { description: 'Advance the world N deterministic ticks with neutral input (no player commands); 30 ticks = 1s. The RNG stream is the only entropy, so a stepped world stays reproducible. Default 1. Only meaningful on a PAUSED or HEADLESS game: a live game is already ticking ~30/s, so stepping just adds to the running stream. Writes are deferred onto the sim step and race that loop.', inputSchema: { ticks: z.number().int().nonnegative().optional() } },
     ({ ticks }) => run(() => raw(`step ${ticks ?? 1}`)),
   )
 
@@ -124,7 +155,7 @@ export function buildMcpServer(raw: Raw): McpServer {
   server.registerTool('load_world', { description: 'Restore a world fixture in place.', inputSchema: { fixture: z.string().describe('a WorldFixture JSON string from save_world') } }, ({ fixture }) => run(() => raw(`load ${encodeArg(fixture)}`)))
 
   // ---- escape hatch -----------------------------------------------------
-  server.registerTool('command', { description: 'Send a raw verb line verbatim to the game (see docs/ecs-debug-harness.md for the verb surface).', inputSchema: { verb: z.string() } }, ({ verb }) => run(() => raw(verb)))
+  server.registerTool('command', { description: 'Escape hatch: send a raw verb line verbatim to the game. The verb surface is `runVerb` in src/debug/verbs.ts (entities/get/set/spawn/kill/teleport/state/events/dump/load/step/schema/annotate/clearAnnotations/addMod/ai/behaviors/setBehavior/modifier/theme) plus the session/record verbs. Prefer a typed tool when one exists; see docs/ecs-debug-harness.md for the full surface.' + WRITE_NOTE, inputSchema: { verb: z.string() } }, ({ verb }) => run(() => raw(verb)))
 
   return server
 }

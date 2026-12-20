@@ -1,4 +1,4 @@
-// Adversarial coverage for the self-healing MCP/CLI bridge (tools/debug-client).
+// Adversarial coverage for the self-healing MCP bridge (tools/debug-client).
 // Drives a REAL in-process hub on an ephemeral port (no phone/adb, no mocked
 // socket) and proves the three failure modes the resilience work targets:
 //   1. bridge starts while the hub is DOWN, then the hub comes UP → a verb

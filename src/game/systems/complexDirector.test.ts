@@ -10,6 +10,7 @@ import type { Building, Level } from '../levelgen/level'
 import { spawnPlayer } from '../player'
 import { populateWorld, spawnNpc } from '../populate'
 import { deserializeWorld, serializeWorld } from '../serialize'
+import { bodyFitsAt } from '../spawnPlacement'
 import { expectWorldEqual, runTicks } from '../testkit'
 import type { SimEvent } from '../types'
 import { createWorld, tickWorld, type World } from '../world'
@@ -209,6 +210,48 @@ describe('vent swarm', () => {
     expect(lone[0].target).toBe(far)
   })
 
+  /** The swarm that comes out of one grate, with nobody else about. */
+  const outOf = (seed: number, floor: number, vent: { x: number; y: number }): { w: World; swarm: Entity[] } => {
+    const { w } = bare(tileNearVent(createWorld(seed, floor).level, vent, VENT_MIN_DIST + 1, VENT_MAX_DIST - 1), seed, floor)
+    step(w)
+    w.level.complex = { ...w.level.complex!, vents: [vent] }
+    const before = w.entities.length
+    w.tick = VENT_FIRST_TICKS
+    step(w)
+    return { w, swarm: w.entities.slice(before) }
+  }
+
+  // Four grates in ten back onto a wall. What came out on that side was in the wall
+  // to the shoulder, and stayed there scratching until somebody put it out of its misery.
+  it('comes out whole from every grate, whatever wall it backs onto', () => {
+    let walled = 0
+    for (const [seed, floor] of [[SEED, 3], [5003, 4], [7, 9], [12, 14]]) {
+      for (const vent of createWorld(seed, floor).level.complex!.vents) {
+        const { w, swarm } = outOf(seed, floor, vent)
+        const say = `seed ${seed} floor ${floor} vent ${vent.x},${vent.y}`
+        expect(swarm, say).toHaveLength(swarmSize(floor))
+        for (const e of swarm) expect(bodyFitsAt(w.level, e.pos.x, e.pos.y, e.radius), say).toBe(true)
+        expect(new Set(swarm.map((e) => `${e.pos.x},${e.pos.y}`)).size, say).toBe(swarm.length)
+        if (![[1, 0], [-1, 0], [0, 1], [0, -1]].every(([x, y]) => !w.level.solid[(vent.y + y) * w.level.w + vent.x + x])) walled++
+      }
+    }
+    expect(walled).toBeGreaterThan(5)
+  })
+
+  it('and every one of them leaves it', () => {
+    const { w, swarm } = outOf(5003, 4, { x: 47, y: 31 }) // a wall to the east, two steps out
+    const from = swarm.map((e) => ({ ...e.pos }))
+    runTicks(w, new Map(), 240)
+    swarm.forEach((e, i) => expect(Math.hypot(e.pos.x - from[i].x, e.pos.y - from[i].y)).toBeGreaterThan(1))
+  })
+
+  it('a grate in the open fans out as it always did', () => {
+    const { level } = createWorld(SEED, FLOOR)
+    const open = level.complex!.vents.find((v) => [-1, 0, 1].every((y) => [-1, 0, 1].every((x) => !level.solid[(v.y + y) * level.w + v.x + x])))!
+    const { swarm } = outOf(SEED, FLOOR, open)
+    expect(swarm.map((e) => [e.pos.x - open.x - 0.5, e.pos.y - open.y - 0.5].map((n) => +n.toFixed(6)))).toEqual([[0.3, 0], [-0.3, 0]])
+  })
+
   it('respects the live-swarm cap, and reopens once the swarm dies', () => {
     const w0 = createWorld(SEED, FLOOR)
     const at = tileNearVent(w0.level, w0.level.complex!.vents[0], 9, 11)
@@ -401,7 +444,7 @@ describe('integration: the real tick pipeline', () => {
     const w = createWorld(SEED, 2)
     populateWorld(w)
     spawnPlayer(w, 0, w.level.spawn.x, w.level.spawn.y)
-    runTicks(w, new Map(), 60)
+    runTicks(w, new Map(), 240)
     expect('director' in serializeWorld(w)).toBe(false)
   })
 })

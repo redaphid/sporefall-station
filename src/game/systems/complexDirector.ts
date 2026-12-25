@@ -25,6 +25,7 @@ import { storeyOf } from '../stairs'
 import type { Level, Wing } from '../levelgen/level'
 import { spawnNpc } from '../populate'
 import { vlen } from '../simMath'
+import { bodyFitsAt } from '../spawnPlacement'
 import { SIM_RATE, type EntityId, type SimEvent } from '../types'
 import { emitNoise, type World } from '../world'
 
@@ -154,6 +155,10 @@ const SWARM_FAN: readonly [number, number][] = [
   [0, 0],
 ]
 
+/** How much of that fan-out is left on a side where a wall is in the way: enough to
+ * keep the whole body on the grate's own tile. */
+const SWARM_SQUEEZE = 0.4
+
 const ventSystem = (w: World, d: DirectorState, players: Entity[]): void => {
   if (w.tick < d.nextVentAt) return
   d.spawned = d.spawned.filter((id) => {
@@ -170,7 +175,9 @@ const ventSystem = (w: World, d: DirectorState, players: Entity[]): void => {
   for (let i = 0; i < n; i++) {
     // Fan the swarm out a little around the grate so bodies never stack.
     const [ox, oy] = SWARM_FAN[i % SWARM_FAN.length]
-    const e = spawnNpc(w, 'sporeling', vent.x + ox, vent.y + oy)
+    // Many grates back onto a wall, and a body that starts in one never leaves it.
+    const reach = bodyFitsAt(w.level, vent.x + ox, vent.y + oy) ? 1 : SWARM_SQUEEZE
+    const e = spawnNpc(w, 'sporeling', vent.x + ox * reach, vent.y + oy * reach)
     e.ai!.mode = 'aggro'
     e.ai!.targetId = vent.target.id
     e.ai!.lastKnownTargetPos = { x: vent.target.pos.x, y: vent.target.pos.y }

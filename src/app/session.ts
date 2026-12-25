@@ -39,6 +39,9 @@ export interface RenderView {
    * objective; `secondsLeft` once the post-objective seal is counting down.
    * Absent = no lockdown. */
   lockdown?: { secondsLeft?: number }
+  /** The station alarm, 0 to 3 (systems/alarm.ts). On a client it is whatever the
+   * host sent, so read it through `alarmLevel` (ui/alarmModel.ts). */
+  alarm?: number
   /** Difficulty rules in force (host truth; clients mirror it from the host). */
   mode?: RunMode
   /** Party-shared comebacks left this run (only meaningful in `normal`). */

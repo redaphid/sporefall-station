@@ -338,15 +338,17 @@ export class EntityViews {
     this.alert = on
   }
 
-  /** Every living body mid double take, with the top of its head as drawn. */
+  /** Every living body that has done a double take, and where its mark goes. */
   startled(): Startled[] {
     const out: Startled[] = []
     for (const [id, v] of this.views) {
-      if (!this.alert || v.anim.snap === undefined) continue
+      const { snap, seen } = v.anim
+      if (!this.alert || snap === undefined || seen === undefined) continue
       // The mark is pushed up by the stretch and does not duck with the crouch.
       const size = Math.max(ARCHETYPE_SCALE[v.archetype] ?? 1, v.sprite.scale.y)
-      const head = headHeight(this.art.artKind(v.archetype)) * CHAR_PX * size
-      out.push({ id, at: v.anim.snap.at, x: v.sprite.position.x / TILE_PX, y: (v.sprite.position.y - head) / TILE_PX })
+      const tall = headHeight(this.art.artKind(v.archetype)) * CHAR_PX * size
+      const head = { x: v.sprite.position.x / TILE_PX, y: (v.sprite.position.y - tall) / TILE_PX }
+      out.push({ id, at: snap.at, x: seen.x, y: seen.y, head })
     }
     return out
   }

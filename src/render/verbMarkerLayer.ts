@@ -1,7 +1,8 @@
 // Draws verbMarkers' output over each NPC's head: a shaking double "!" for
 // burning PANIC, a slashed eye for spore BLINDNESS, and one big "!" for a body
-// that just noticed you (alertSnap.ts). Shapes, not text, so they read with no colour vision and at any zoom. Mounted inside the y-sorted
-// effects container (like groupFx) so no sprite paints over them.
+// that just noticed you (alertSnap.ts). Shapes, not text, so they read with no
+// colour vision and at any zoom. Mounted inside the y-sorted effects container
+// (like groupFx) so no sprite paints over them.
 
 import { Container, Graphics } from 'pixi.js'
 import type { Entity } from '../game/entity'
@@ -57,7 +58,7 @@ export class VerbMarkerLayer {
     for (const s of this.shouts.update(startled, tick, players)) {
       if (count.has(s.id)) continue // already wearing a verb
       const { scale, alpha: fade } = shoutPop(s.at, tick + alpha)
-      this.bang(s.x * TILE_PX, (s.y - 0.12) * TILE_PX, 1.7 * scale, NOTICED, fade)
+      this.bang(s.head.x * TILE_PX, (s.head.y - 0.1) * TILE_PX, 1.6 * scale, NOTICED, fade)
     }
   }
 
@@ -65,10 +66,10 @@ export class VerbMarkerLayer {
   private bang(x: number, y: number, scale: number, color: number, alpha: number): void {
     if (scale <= 0) return
     const T = TILE_PX * scale
-    const w = T * 0.09
+    const w = T * 0.12
     this.g
-      .roundRect(x - w / 2, y - T * 0.5, w, T * 0.34, w / 2)
-      .circle(x, y - T * 0.05, w * 0.6)
+      .roundRect(x - w / 2, y - T * 0.54, w, T * 0.34, w / 2)
+      .circle(x, y - T * 0.075, w * 0.6)
       .fill({ color, alpha })
       .stroke({ color: INK.color, alpha: INK.alpha * alpha, width: 1.5 })
   }

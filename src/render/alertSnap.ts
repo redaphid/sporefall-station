@@ -178,12 +178,14 @@ const HEAD: ReadonlyMap<string, number> = new Map([
 ])
 export const headHeight = (kind: string | undefined): number => (kind === undefined ? undefined : HEAD.get(kind)) ?? 0.96
 
-/** A body mid-notice, and where the top of its head is drawn (tiles). */
+/** A body mid-notice: where it stands, and where the top of its head is drawn
+ * (tiles). */
 export interface Startled {
   id: EntityId
   at: number
   x: number
   y: number
+  head: { x: number; y: number }
 }
 
 export interface Shouts {

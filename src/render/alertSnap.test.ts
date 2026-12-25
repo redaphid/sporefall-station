@@ -26,6 +26,7 @@ import { fakeArt, KINDS, shown, tank, teleport, trace, type Frame, type Scene, t
 import { trackAnim, type AnimMemory } from './animTracker'
 import { TILE_PX } from './art'
 import { EntityViews } from './sprites'
+import { VerbMarkerLayer } from './verbMarkerLayer'
 
 const NOISE = 10
 /** The tick the sleepers notice: the shot rings on tick 11 and is heard on 12. */
@@ -365,7 +366,7 @@ describe('twice in a row', () => {
 
 describe('one yell per pack', () => {
   const you = [{ x: 0, y: 0 }]
-  const at = (id: number, x: number, y: number, t = 100): Startled => ({ id, at: t, x, y })
+  const at = (id: number, x: number, y: number, t = 100): Startled => ({ id, at: t, x, y, head: { x, y: y - 1.5 } })
   const ids = (s: readonly Startled[]): number[] => s.map((x) => x.id).sort((a, b) => a - b)
 
   it('ten in a huddle on one tick: the nearest to you speaks for all of them, start to finish', () => {
@@ -407,6 +408,26 @@ describe('one yell per pack', () => {
     const yells = createShouts().update(now, noticed + 2, [scene.w.entities.find((e) => e.playerCtl)!.pos])
     expect(yells.length).toBeGreaterThanOrEqual(1)
     expect(yells.length).toBeLessThanOrEqual(SHOUT.max)
+  })
+
+  it('the mark is drawn over the head, and a body already wearing a panic mark gets no second one', () => {
+    const { w, crew } = nightWatch()
+    const drawn = (startled: Startled[]): { x: number; y: number; width: number; height: number } => {
+      const layer = new VerbMarkerLayer()
+      layer.update(w.entities, 0, 20, startled)
+      return layer.root.getLocalBounds().rectangle
+    }
+    const [e] = crew
+    const s = at(e.id, e.pos.x, e.pos.y, 10)
+    expect(drawn([]).height).toBe(0)
+    const mark = drawn([s])
+    expect(mark.height).toBeGreaterThan(TILE_PX / 2)
+    expect(mark.y + mark.height).toBeLessThanOrEqual(s.head.y * TILE_PX)
+    expect(mark.x + mark.width / 2).toBeCloseTo(s.head.x * TILE_PX, 6)
+    applyStatus(w, e, 'burning', 60)
+    const panic = drawn([])
+    expect(panic.height).toBeGreaterThan(0)
+    expect(drawn([s])).toEqual(panic)
   })
 
   it('the mark pops past full size, settles, and is gone', () => {

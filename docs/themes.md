@@ -320,10 +320,9 @@ and **hold their last frame** until the window closes.
 
 **Cadence.** Each state has a default ticks-per-frame — `idle` 12, `walk` 6,
 `attack` 2, `hurt` 3, `roll` 3, `death` 5, `draw` 2, `fidget` 3, `alert` 2,
-`aim` = `idle`'s,
-`aimwalk` = `walk`'s — overridable per state via the
-manifest `anim` section (integers 1..30). Frame selection is a pure function
-of sim tick + entity id: deterministic on every device and replay.
+`aim` = `idle`'s, `aimwalk` = `walk`'s — overridable per state via the manifest
+`anim` section (integers 1..30). Frame selection is a pure function of sim tick +
+entity id: deterministic on every device and replay.
 
 **Backward compatibility (exact).** The legacy keys keep working unchanged:
 

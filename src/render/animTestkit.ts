@@ -141,7 +141,7 @@ export interface TraceOpts {
 /** Run the scene and record each focus entity's sprite on every rendered tick.
  * The event log is fed after every tick, the way main.ts feeds it. */
 export const trace = (scene: Scene, art: ArtRegistry, opts: TraceOpts = {}): Record<number, Frame[]> => {
-  const views = new EntityViews(art, { tumble: opts.tumble ?? false, ...(opts.skid === undefined ? {} : { skid: opts.skid }), ...(opts.alert === undefined ? {} : { alert: opts.alert }) })
+  const views = new EntityViews(art, { tumble: opts.tumble, skid: opts.skid, alert: opts.alert })
   views.setLevel(scene.w.level)
   const log = createEventLog()
   const stride = opts.stride ?? 1

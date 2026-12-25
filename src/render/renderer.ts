@@ -165,7 +165,12 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
   }
   const world = new Container()
   const tilemap = new TilemapView()
-  const entities = new EntityViews(art, { tumble: DEATH_TUMBLE, skid: flagOn(loadSettings().flags, 'skidStop'), alert: flagOn(loadSettings().flags, 'alertSnap') })
+  const { flags } = loadSettings()
+  const entities = new EntityViews(art, {
+    tumble: DEATH_TUMBLE,
+    skid: flagOn(flags, 'skidStop'),
+    alert: flagOn(flags, 'alertSnap'),
+  })
   const bullets = new BulletLayer(art)
   // Per-character status-effect shaders (lightning/fire/frost/poison/wet),
   // modulated by uniforms derived from the applying weapon + its mods. A batched

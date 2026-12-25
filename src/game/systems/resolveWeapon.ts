@@ -15,6 +15,7 @@
 import type { WeaponDef, StatusApply } from '../data/items'
 import { MODS, modMaxStacks, normalizeMods, type BulletBehavior, type ResolvedTrigger, type WeaponStats } from '../data/mods'
 import type { WeaponMod } from '../entity'
+import { powInt } from '../simMath'
 
 export interface ResolvedWeapon {
   base: WeaponDef
@@ -102,7 +103,7 @@ export const resolveWeapon = (base: WeaponDef, mods: readonly WeaponMod[] = []):
 
   for (const { def, stacks } of active) {
     if (def.add) for (const k of Object.keys(def.add) as (keyof WeaponStats)[]) add[k] += (def.add[k] ?? 0) * stacks
-    if (def.mul) for (const k of Object.keys(def.mul) as (keyof WeaponStats)[]) mul[k] *= Math.pow(def.mul[k] ?? 1, stacks)
+    if (def.mul) for (const k of Object.keys(def.mul) as (keyof WeaponStats)[]) mul[k] *= powInt(def.mul[k] ?? 1, stacks)
     if (def.behavior) {
       const b = def.behavior
       if (b.pierce) behavior.pierce += b.pierce * stacks

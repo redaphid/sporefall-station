@@ -42,3 +42,20 @@
  * turn a mechanical substitution into a silent behaviour change.
  */
 export const vlen = (x: number, y: number): number => Math.sqrt(x * x + y * y)
+
+/**
+ * `base` to the power `n`, by multiplying `n` times. `n` must be a whole number,
+ * 0 or more.
+ *
+ * `Math.pow` and `**` are implementation-defined like `Math.hypot`, and engines
+ * do disagree: 0.6 cubed is 0.21599999999999997 in V8 and 0.216 in
+ * JavaScriptCore. Each `*` is correctly rounded, so this one has a single answer.
+ * The trade is the same as `vlen`'s: over the mod table's factors and stacks the
+ * result moves from V8's `Math.pow` by at most 2 ULP.
+ */
+export const powInt = (base: number, n: number): number => {
+  if (!Number.isInteger(n) || n < 0) throw new RangeError(`powInt takes a whole exponent of 0 or more, not ${n}`)
+  let out = 1
+  for (let i = 0; i < n; i++) out *= base
+  return out
+}

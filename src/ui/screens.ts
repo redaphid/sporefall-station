@@ -2,6 +2,7 @@ import { createEventReader } from '../app/eventLog'
 import type { RenderView } from '../app/session'
 import { cameraRect, onViewerStorey } from '../game/stairs'
 import { MODS } from '../game/data/mods'
+import { routToast } from '../render/groupBeatsModel'
 import { themeDisplayName } from '../render/themeState'
 import { bossBar, bossRevealName, latchBossId, playerOutOfFight } from './bossModel'
 import { arrowAnchor, locatorMarkers, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
@@ -408,6 +409,8 @@ export const createScreens = (
           }
           const modToast = modifierToast(ev)
           if (modToast) showToast(modToast)
+          const raidToast = routToast(ev)
+          if (raidToast) showToast(raidToast, 2400)
         }
       }
       const worldToast = worldHint.update(view)

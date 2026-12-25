@@ -8,9 +8,10 @@
 import { weaponDrawn } from '../aiming'
 import { WEAPONS } from '../data/items'
 import { DRAW_REARM_TICKS, NPCS, type AttackPattern } from '../data/npcs'
-import type { Entity } from '../entity'
+import type { AiState, Entity } from '../entity'
 import { hasLineOfSight } from '../los'
 import { isSolidTile } from '../levelgen/level'
+import { circleFits } from './movement'
 import { findPath } from '../path'
 import { emitFear, isBlocked, type World } from '../world'
 import {
@@ -42,7 +43,7 @@ import { commitTicks, decide } from './behaviors'
 import { activitySystem, claimSeat, isActivityCode, releaseSeat, seatPoint, SEAT_ARRIVE, sitDown } from './activities'
 import { attackPattern, dropAttack, inLane, phaseAt, windupRange } from './attackPhases'
 import { fireWeapon, meleeTarget } from './combat'
-import { perceives, type Goal } from './goals'
+import { perceives, sightTo, type Goal } from './goals'
 import { MISDEED_HATE, addHate } from './relationships'
 import { isRolling } from './roll'
 import { isImmobilized, isPanicking } from './statusFx'
@@ -700,6 +701,73 @@ const openFleeDir = (w: World, ctx: DoorCtx, e: Entity, ax: number, ay: number):
   return best ?? { x: ax, y: ay }
 }
 
+/** How far ahead a gunner looks before it puts a foot down. */
+const FOOTING = 0.3
+/** Ticks a gunner holds a step it has chosen, and one that turns it round. A body
+ * that may think again every tick shakes. */
+const STEP_BEAT = 12
+const TURN_BEAT = 30
+/** How fast a gunner paces while it shoots, of its walking speed. */
+const PACE = 0.35
+
+type Step = NonNullable<AiState['step']>
+
+const sideOf = (e: Entity): number => e.ai!.step?.side ?? (e.id % 2 === 0 ? 1 : -1)
+
+/** Can this gunner step that way and still see its mark? One that steps out of its
+ * own sight only steps back in to look, thirty times a second. */
+const footing = (w: World, ctx: DoorCtx, e: Entity, mark: Entity, vx: number, vy: number): boolean => {
+  const lw = w.level.w
+  const shut = (tx: number, ty: number): boolean => ctx.closedDoors.has(ty * lw + tx) || ctx.lockedDoors.has(ty * lw + tx)
+  const len = vlen(vx, vy) || 1
+  const x = e.pos.x + (vx / len) * FOOTING
+  const y = e.pos.y + (vy / len) * FOOTING
+  return (
+    circleFits(x, y, e.radius, (tx, ty) => isSolidTile(w.level, tx, ty) || shut(tx, ty)) &&
+    vlen(mark.pos.x - x, mark.pos.y - y) <= sightTo(w, e, mark) &&
+    hasLineOfSight(w.level, x, y, mark.pos.x, mark.pos.y, shut)
+  )
+}
+
+/** The way across the line of fire, to one side of it or the other, or slantwise and
+ * a little nearer. (ax, ay) points away from the mark. */
+const across = (side: number, slant: boolean, ax: number, ay: number): { x: number; y: number } => {
+  const pace = slant ? PACE * Math.SQRT1_2 : PACE
+  const near = slant ? 1 : 0
+  return { x: (ay * side - ax * near) * pace, y: (-ax * side - ay * near) * pace }
+}
+
+/** A gunner's sidestep while it shoots, to the side its id gives it until something
+ * turns it round. At a wall it goes on along it on the slant while there is `room` to
+ * come nearer, then turns; with nowhere to go it stands. It keeps the side and not the
+ * line: a line held while the mark falls behind would walk it slowly out of range. */
+const paceStep = (w: World, ctx: DoorCtx, e: Entity, mark: Entity, ax: number, ay: number, room: boolean): Step => {
+  const side = sideOf(e)
+  for (const s of [side, -side])
+    for (const slant of room ? [false, true] : [false]) {
+      const way = across(s, slant, ax, ay)
+      if (!footing(w, ctx, e, mark, way.x, way.y)) continue
+      return { gait: slant ? 'slant' : 'pace', side: s, until: w.tick + (s === side ? STEP_BEAT : TURN_BEAT) }
+    }
+  return { gait: 'stand', side, until: w.tick + STEP_BEAT }
+}
+
+/** A gunner with somebody in its face backs straight off, or along the wall behind
+ * it if there is one. In a corner it stands and shoots: it never backs INTO you. */
+const backStep = (w: World, ctx: DoorCtx, e: Entity, mark: Entity, ax: number, ay: number): Step => {
+  const held = { gait: 'back', side: sideOf(e), until: w.tick + STEP_BEAT } as const
+  if (footing(w, ctx, e, mark, ax, ay)) return { ...held, x: ax, y: ay }
+  let best = { x: 0, y: 0 }
+  let bestDot = -0.1
+  for (const [x, y] of COMPASS) {
+    const dot = x * ax + y * ay
+    if (dot <= bestDot || !footing(w, ctx, e, mark, x, y)) continue
+    best = { x, y }
+    bestDot = dot
+  }
+  return { ...held, ...best }
+}
+
 const steer = (w: World, e: Entity, ctx: DoorCtx): void => {
   const ai = e.ai!
   e.intent.x = 0
@@ -740,15 +808,20 @@ const steer = (w: World, e: Entity, ctx: DoorCtx): void => {
           e.combat.cooldown += w.rng.int(0, 10) // stagger volleys so they don't fire in lockstep
         }
         // Keep spacing: back off if crowded to melee range, else strafe a little
-        // (perpendicular, side chosen by id) so a firing line doesn't clump.
-        if (dist < weapon.range * 0.4) {
-          const away = dist || 1 // on top of it there is no "away"; the crowd rule parts them
-          e.intent.x = -dx / away
-          e.intent.y = -dy / away
-        } else {
-          const side = e.id % 2 === 0 ? 1 : -1
-          e.intent.x = (-dy / dist) * side * 0.35
-          e.intent.y = (dx / dist) * side * 0.35
+        // so a firing line doesn't clump.
+        const crowded = dist < weapon.range * 0.4
+        const off = dist || 1 // on top of it there is no "away"; the crowd rule parts them
+        const [ax, ay] = [-dx / off, -dy / off]
+        let step = ai.step
+        if (!step || w.tick >= step.until || (crowded && step.gait !== 'back')) {
+          step = crowded ? backStep(w, ctx, e, target, ax, ay) : paceStep(w, ctx, e, target, ax, ay, dist > weapon.range * 0.4 + 1)
+          ai.step = step
+        }
+        const pacing = step.gait === 'pace' || step.gait === 'slant'
+        const way = pacing ? across(step.side, step.gait === 'slant', ax, ay) : { x: step.x ?? 0, y: step.y ?? 0 }
+        if (footing(w, ctx, e, target, way.x, way.y)) {
+          e.intent.x = way.x
+          e.intent.y = way.y
         }
         return
       }

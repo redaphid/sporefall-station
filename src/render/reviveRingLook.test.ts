@@ -49,9 +49,9 @@ describe('three rings, no colours', () => {
   })
 
   it('waking has no band at all: pips, and more of them lit as time goes', () => {
-    const lit = (amount?: number): number => ringMarks({ fate: 'waking', amount }, 0).filter((m) => m.kind === 'dot' && m.alpha === 1 && m.r > 3).length
+    const lit = (amount: number): number => ringMarks({ fate: 'waking', amount }, 0).filter((m) => m.kind === 'dot' && m.alpha === 1 && m.r > 3).length
     expect(band(ringMarks({ fate: 'waking', amount: 0.5 }, 0))).toEqual([])
-    expect([lit(undefined), lit(0), lit(0.5), lit(1)]).toEqual([0, 0, PIPS / 2, PIPS])
+    expect([lit(0), lit(0.5), lit(1)]).toEqual([0, PIPS / 2, PIPS])
   })
 
   it('no two of them share a silhouette, even when the phone does not know how long', () => {
@@ -61,12 +61,14 @@ describe('three rings, no colours', () => {
     }
   })
 
-  it('not knowing looks like not knowing: no band, no lit pip, but still a sign', () => {
+  it('not knowing looks like not knowing: a sign and no gauge, because an empty gauge says "no time left"', () => {
+    const groove = (fate: Fate, amount?: number) => ringMarks({ fate, amount }, 4).filter((m) => m.kind === 'arc' && m.width > 2)
     for (const fate of FATES) {
-      const marks = ringMarks({ fate }, 4)
-      expect(band(marks)).toEqual([])
-      expect(marks.some((m) => m.kind === 'line' && m.alpha > 0.5)).toBe(true)
+      expect(groove(fate, 0).length, fate).toBeGreaterThan(0)
+      expect(groove(fate), fate).toEqual([])
+      expect(ringMarks({ fate }, 4).some((m) => m.kind === 'line' && m.alpha > 0.5), fate).toBe(true)
     }
+    expect(ringMarks({ fate: 'waking' }, 4).filter((m) => m.kind === 'dot')).toEqual([])
   })
 
   it('the heart of the dying ring beats faster as it runs out', () => {

@@ -86,8 +86,9 @@ export const passBehind = (marks: readonly Mark[], bodies: readonly Body[]): Mar
 }
 
 const arc = (r: number, from: number, to: number, width: number, color: number, alpha: number): Mark => ({ kind: 'arc', r, from, to, width, color, alpha })
-/** The dark groove every ring runs in, so none depends on the floor behind it. */
-const track = (r = RING_R): Mark => arc(r, 0, 1, 9, INK, 0.5)
+/** The dark groove a gauge runs in, so it does not depend on the floor behind it.
+ * With no amount there is no groove either: an empty gauge would say "none left". */
+const track = (amount: number | undefined, r = RING_R): Mark[] => (amount === undefined ? [] : [arc(r, 0, 1, 9, INK, 0.5)])
 const easeOut = (u: number): number => 1 - (1 - u) * (1 - u)
 
 /** A dark twin under each mark that has no groove of its own. */
@@ -113,7 +114,7 @@ const helped = (amount: number | undefined, t: number, sign: SignAt): Mark[] => 
   const step = 8 * sign.scale
   const size = 6 * sign.scale
   return [
-    track(),
+    ...track(amount),
     ...(amount ? [arc(RING_R, 0, amount, 6, LIFE, 1)] : []),
     ...inked([
       arrow(sign.y + step / 2 - climb * step, size, 3 * sign.scale, LIFE, 1 - climb * 0.3),
@@ -131,7 +132,7 @@ const waking = (amount: number | undefined, t: number, sign: SignAt): Mark[] => 
     return { kind: 'dot', ...at, r: 2 + 2 * on, color: CALM, alpha: on > 0 ? 1 : 0.5 }
   })
   const bob = Math.sin((t / 60) * Math.PI * 2) * 1.5 * sign.scale
-  return [track(), ...pips, ...inked([arrow(sign.y + 2 + bob, 5 * sign.scale, 2.25 * sign.scale, CALM, 0.9)])]
+  return [...track(amount), ...(amount === undefined ? [] : pips), ...inked([arrow(sign.y + 2 + bob, 5 * sign.scale, 2.25 * sign.scale, CALM, 0.9)])]
 }
 
 /** Ticks between heartbeats: faster as the time goes. */
@@ -144,7 +145,7 @@ const dying = (left: number | undefined, t: number, sign: SignAt): Mark[] => {
   const r = RING_R + thump * 2.5
   const s = sign.scale * (1 + thump * 0.25)
   return [
-    track(r),
+    ...track(left, r),
     arc(RING_R + 14 * (1 - p), 0, 1, 2, ALARM, p * 0.8),
     ...(left ? [arc(r, 1 - left, 1, 6, thump > 0.5 ? HOT : ALARM, 1)] : []),
     ...inked([

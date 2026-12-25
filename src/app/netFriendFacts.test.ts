@@ -210,7 +210,7 @@ describe('what a friend`s phone says about the thing in front of them', () => {
     expect(card(small.id).rows).toEqual(his(small.id).rows)
     for (const m of [fresh, dry]) expect(card(m.id).rows).toEqual(his(m.id).rows)
     expect(card(dry.id).rows).toContainEqual({ label: 'State', value: 'Already used' })
-    expect(card(huge.id).rows, 'more than fits: say no number rather than a wrong one').toEqual([{ label: 'Item', value: 'Cash' }])
+    expect(card(huge.id).rows, 'more than fits: say no number rather than a wrong one').toEqual([{ label: 'Item', value: 'Scrip' }])
   })
 
   it('both phones count a creature`s hp out of the same number: 15% more for each floor down', () => {
@@ -220,7 +220,7 @@ describe('what a friend`s phone says about the thing in front of them', () => {
 
   it('a host on last week`s build says less, and never something false', () => {
     const heard = (archetype: string, flags = 0) => applyWireEntity(undefined, { id: 9, archetype, x: 5, y: 5, facing: 0, hpPct: 1, flags }, 3)
-    expect(buildInfoCard(heard('pickup.cash')).rows).toEqual([{ label: 'Item', value: 'Cash' }])
+    expect(buildInfoCard(heard('pickup.cash')).rows).toEqual([{ label: 'Item', value: 'Scrip' }])
     expect(buildInfoCard(heard('vending')).rows).not.toContainEqual({ label: 'State', value: 'Already used' })
     const door = heard('door', SnapFlags.DoorLocked).door!
     expect([door.sealKind, door.overgrown]).toEqual([undefined, undefined])

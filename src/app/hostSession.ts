@@ -122,6 +122,7 @@ export class HostSession implements Session {
       runEpoch: this.runEpoch,
       level: this.world.level,
       floor: this.world.floor,
+      hostile: this.world.hostile,
       missionText: this.world.mission.description,
       missionComplete: this.world.mission.complete,
       missionTargetId: this.world.mission.targetEntityId,

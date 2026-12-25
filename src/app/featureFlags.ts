@@ -88,6 +88,17 @@ export const FEATURE_FLAGS: readonly FeatureFlag[] = [
     defaultOn: true,
     since: 1177,
   },
+  {
+    key: 'alertSnap',
+    label: 'Double takes',
+    description:
+      'A creature that notices you stretches up with a "!" and drops into a crouch. One caught standing freezes for a beat first.',
+    // ON by default, on skidStop's terms: the off switch while he judges it by eye.
+    retire:
+      'Default ON from the start. Delete the flag (keep the double take) once the owner has judged it on a phone; delete both if he turns it off.',
+    defaultOn: true,
+    since: 1256,
+  },
 ]
 
 const BY_KEY: ReadonlyMap<string, FeatureFlag> = new Map(FEATURE_FLAGS.map((f) => [f.key, f]))

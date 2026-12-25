@@ -50,7 +50,8 @@ const fakeRenderer = { generateTexture: () => Texture.EMPTY } as unknown as Rend
 export const KINDS = ['player', 'mutant', 'drowner', 'gloamhound', 'lobber', 'hivespire', 'breacher', 'bellwether', 'mender', 'sporeling'] as const
 
 export const fakeArt = (
-  clips: Partial<Record<(typeof KINDS)[number], FakeClips>> = {},
+  /** By archetype. One that is not in KINDS joins the pack by being named. */
+  clips: Partial<Record<string, FakeClips>> = {},
   tpf: Partial<Record<AnimStateName, number>> = {},
   /** Art kind per set (ArtRegistry.artKind), e.g. `{ mutant: 'spore-drone' }`
    * to draw a kind with the hover locomotion. */
@@ -60,7 +61,7 @@ export const fakeArt = (
   px?: number,
 ): ArtRegistry => {
   const chars: Record<string, CharSet> = {}
-  for (const k of KINDS) chars[k] = fakeSet(k, clips[k], px)
+  for (const k of new Set([...KINDS, ...Object.keys(clips)])) chars[k] = fakeSet(k, clips[k], px)
   return createArt(fakeRenderer, { chars, charKinds: kinds, weapons }, {}, tpf, true)
 }
 
@@ -141,6 +142,8 @@ export interface TraceOpts {
   inspect?: (views: EntityViews, tick: number) => void
   /** The skid feature (EntityViews `skid`); omitted = the renderer's default. */
   skid?: boolean
+  /** The double take (EntityViews `alert`). Default off. */
+  alert?: boolean
   /** Render alphas, one frame each, per rendered tick (a display faster than
    * the sim draws one tick several times); the last is recorded. Default [0.5]. */
   alphas?: readonly number[]
@@ -162,6 +165,7 @@ export const trace = (scene: Scene, art: ArtRegistry, opts: TraceOpts = {}): Rec
     tumble: opts.tumble ?? false,
     slam: opts.slam ?? false,
     ...(opts.skid === undefined ? {} : { skid: opts.skid }),
+    alert: opts.alert ?? false,
   })
   views.setLevel(scene.w.level)
   const log = createEventLog()

@@ -5,6 +5,21 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
+    // #9: a value whose truthiness answers the wrong question (an always-truthy
+    // result object, a comparison that cannot fail). `warn` until the backlog is
+    // cleared, then `error`. Check each hit before deleting a guard: TypeScript
+    // cannot see a value change across a call or an `await`, or a browser that
+    // lacks an API, so some guards it calls unnecessary are needed.
+    files: ['src/**/*.ts'],
+    languageOptions: { parserOptions: { project: './tsconfig.lint.json', tsconfigRootDir: import.meta.dirname } },
+    rules: { '@typescript-eslint/no-unnecessary-condition': 'warn' },
+  },
+  {
+    // The Worker is a separate program (workerd types, no DOM).
+    files: ['src/worker/**/*.ts'],
+    languageOptions: { parserOptions: { project: './tsconfig.worker.lint.json' } },
+  },
+  {
     files: ['src/game/**/*.ts'],
     ignores: ['src/game/**/*.test.ts'],
     rules: {

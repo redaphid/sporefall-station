@@ -120,7 +120,6 @@ for (let i = 0; i < SCENE_S * 60; i++) {
   const at = String(film++).padStart(5, '0')
   await Promise.all([host.screenshot({ path: join(shots, `host-${at}.png`) }), guest.screenshot({ path: join(shots, `guest-${at}.png`) })])
 }
-console.log(lit, JSON.stringify(await host.evaluate(() => window.world.entities.filter((e) => e.ai && !e.dead).map((e) => [e.id, e.archetype, e.ai.goal, e.ai.healing, e.health.hp, e.pos.x.toFixed(1), e.pos.y.toFixed(1), Object.keys(e.fx ?? {}).join()]))))
 await browser.close()
 
 const mp4 = join(OUT, `${NAME}.mp4`)
@@ -130,5 +129,6 @@ execFileSync('ffmpeg', [
   '-filter_complex', '[0:v][1:v]hstack', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', mp4,
 ])
 console.log(`[marks] ${film} frames a side -> ${mp4}`)
+if (!lit) errors.push('nobody caught fire: no panic to look at')
 for (const e of errors) console.log(`  FAIL: ${e}`)
 if (errors.length) process.exit(1)

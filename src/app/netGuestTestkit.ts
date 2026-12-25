@@ -41,6 +41,8 @@ export const netGuest = async (input: InputSource = { sample: () => emptyInput()
   let floor = 1
   const g = {
     session,
+    /** One whole message, as the host's queue would frame it. */
+    deliver,
     /** The next snapshot. Bodies outside the guest's interest radius are absent. */
     snap: (...bodies: WireEntity[]) =>
       deliver(encodeSnapshot({ tick: (tick += 3), floor, alarm: 0, epoch, lastInputSeq: 0, entities: [wire(SELF, 'player'), ...bodies] })),

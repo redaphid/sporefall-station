@@ -10,14 +10,19 @@ import { describe, expect, it } from 'vitest'
 import { createEventLog, type TickEvents } from '../app/eventLog'
 import { NetClientSession } from '../app/netClient'
 import { NetHostSession } from '../app/netHost'
+import { NPCS } from '../game/data/npcs'
 import type { Entity } from '../game/entity'
+import { isSolidTile } from '../game/levelgen/level'
 import { assignPatrol, spawnNpc } from '../game/populate'
 import { spawnPlayer } from '../game/player'
 import { deserializeWorld, serializeWorld } from '../game/serialize'
+import { groupSpeedMult } from '../game/systems/groupFx'
 import { membersOf, spawnPack } from '../game/systems/groups'
+import { ENRAGE_SPEED_MULT } from '../game/systems/mireclaw'
+import { movementSystem } from '../game/systems/movement'
 import { applyStatus } from '../game/systems/statusFx'
 import { arm, expectWorldEqual, runTicks, walledRoom, worldFromRows } from '../game/testkit'
-import { emptyInput, type InputCmd, type SimEvent } from '../game/types'
+import { emptyInput, SIM_DT, type InputCmd, type SimEvent } from '../game/types'
 import type { World } from '../game/world'
 import type { Transport, TransportEvent } from '../net/types'
 import { createShouts, noticesIn, SHOUT, shoutPop, SNAP, snapHolds, snapLag, snapStretch, type Startled } from './alertSnap'
@@ -106,11 +111,10 @@ describe('the shape of it', () => {
     }
   })
 
-  it('ADVERSARIAL: before the notice, no notice at all, and a body teleported mid-freeze', () => {
+  it('ADVERSARIAL: before the notice, and no notice at all', () => {
     expect(snapStretch(s, -5)).toBe(0)
     expect(snapLag(undefined, 1, 1, 100)).toEqual({ x: 0, y: 0 })
     expect(snapHolds(undefined, 100)).toBe(false)
-    expect(snapLag({ at: 100, held: { x: 1, y: 1 } }, 9, 9, 101)).toEqual({ x: 0, y: 0 })
   })
 })
 
@@ -189,6 +193,208 @@ describe('caught standing: freeze, stretch, crouch, spring', () => {
     const clip = frames.filter((f) => f.tick >= at && f.tick < at + SNAP.ticks)
     expect(clip.map(shown)).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6].map((n) => `alert.${n}`))
     for (const f of clip) expect(f.sy).toBe(clip[0].sy)
+  })
+})
+
+describe('the spring out of the freeze', () => {
+  /** The tick the noise comes. */
+  const HEARD = 20
+  const everybody = fakeArt(Object.fromEntries(Object.keys(NPCS).map((k) => [k, {}])))
+
+  interface Dash {
+    w: World
+    m: Entity
+    /** Tiles it covers in one tick at a dead run. */
+    run: number
+  }
+  /** One creature standing by itself, who will bolt along `heading`. `wild`:
+   * rallied, raging and enraged all at once, which is faster than any of them
+   * ever goes. */
+  const standing = (kind: string, wild = false, rows = walledRoom(40, 20), x = 12.5, y = 10.5): Dash => {
+    const w = worldFromRows(rows, { seed: 7 })
+    const m = spawnNpc(w, kind, x, y)
+    if (wild) {
+      m.ai!.rallyUntil = m.ai!.rageUntil = Infinity
+      if (kind === 'boss') m.speed *= ENRAGE_SPEED_MULT
+    }
+    return { w, m, run: m.speed * groupSpeedMult(m, 0) * SIM_DT }
+  }
+
+  interface Shot {
+    /** View time: tick + alpha. */
+    t: number
+    x: number
+    y: number
+  }
+  interface Reel {
+    alert?: boolean
+    /** Ticks per frame, and which tick of the first frame the reel starts on. */
+    stride?: number
+    phase?: number
+    /** Frames per tick, when a tick has several. */
+    alphas?: readonly number[]
+    until?: number
+    /** The way it runs, from the tick it hears. */
+    heading?: (tick: number, m: Entity) => { x: number; y: number }
+    /** Done to it before the tick runs / after it has run. */
+    before?: (tick: number, m: Entity) => void
+    after?: (tick: number, m: Entity) => void
+  }
+  /** Runs the real movement system under the dash and films it. */
+  const film = ({ w, m }: Dash, r: Reel = {}): Shot[] => {
+    const { stride = 1, phase = 0, alphas = [0.5], until = HEARD + 24, heading = () => ({ x: 1, y: 0 }) } = r
+    const views = new EntityViews(everybody, { alert: r.alert ?? true })
+    const log: TickEvents[] = [{ tick: HEARD, events: [{ type: 'woke', entityId: m.id, by: 'noise' }] }]
+    const out: Shot[] = []
+    for (let t = 1; t <= until; t++) {
+      w.tick = t
+      m.prevPos = { ...m.pos }
+      m.intent = t < HEARD ? { x: 0, y: 0 } : heading(t, m)
+      r.before?.(t, m)
+      movementSystem(w, new Map())
+      r.after?.(t, m)
+      if ((t + phase) % stride !== 0) continue
+      for (const a of alphas) {
+        views.update(w.entities, a, t, 1, log.filter((l) => l.tick <= t))
+        const s = spriteOf(views, m.id)!
+        // A sprite stands half a tile below the point the sim moves.
+        out.push({ t: t + a, x: s.position.x / TILE_PX, y: s.position.y / TILE_PX - 0.5 })
+      }
+    }
+    return out
+  }
+
+  /** The longest and shortest step of the reel, in lengths of its own run. */
+  const strides = (shots: Shot[], run: number): { most: number; least: number } => {
+    const steps = shots.slice(1).map((s, i) => (s.x - shots[i].x) / ((s.t - shots[i].t) * (run || 1)))
+    return { most: Math.max(...steps), least: Math.min(...steps) }
+  }
+  const DISPLAYS: [string, Reel][] = [
+    ['60 fps', { alphas: [0, 0.5] }],
+    ...[2, 3, 7].flatMap((stride) =>
+      Array.from({ length: stride }, (_, phase): [string, Reel] => [`${stride} ticks a frame, from the ${phase + 1}.`, { stride, phase }]),
+    ),
+  ]
+
+  for (const [pace, wild] of [
+    ['at its own pace', false],
+    ['rallied, raging and enraged', true],
+  ] as const) {
+    it(`nobody in the bestiary jumps ahead or slips back, ${pace}, on any display`, () => {
+      for (const kind of Object.keys(NPCS)) {
+        for (const [display, reel] of DISPLAYS) {
+          const d = standing(kind, wild)
+          const { most, least } = strides(film(d, reel), d.run)
+          expect(most, `${kind}, ${display}`).toBeLessThan(1.6)
+          expect(least, `${kind}, ${display}`).toBeGreaterThan(-1e-6)
+        }
+      }
+    })
+  }
+
+  it('something better to do, on any tick of it, hurries it along without a jump', () => {
+    for (const kind of Object.keys(NPCS)) {
+      for (let cut = HEARD; cut < HEARD + SNAP.ticks; cut++) {
+        const before = (t: number, m: Entity): void => void (t === cut && (m.status!.hitFlashUntil = t + 3))
+        const reel = { alphas: [0, 0.5], before }
+        const d = standing(kind)
+        // A blow rocks the body as well. That is the flinch, there without us:
+        // take it off, and put the run back.
+        const flinch = film(standing(kind), { ...reel, alert: false })
+        const on = film(d, reel).map((s, i) => ({ ...s, x: s.x - flinch[i].x + Math.max(0, s.t - HEARD) * d.run }))
+        const { most, least } = strides(on, d.run)
+        // Two ticks to cover what a run has nine for.
+        expect(most, `${kind}, hurt ${cut - HEARD} ticks in`).toBeLessThan(3)
+        expect(least, `${kind}, hurt ${cut - HEARD} ticks in`).toBeGreaterThan(-1e-6)
+      }
+    }
+  })
+
+  /** Every frame from tick `from` on shows it exactly where the game without a
+   * double take does. */
+  const isWhereItIs = (dash: () => Dash, reel: Reel, from: number, why: string): void => {
+    const off = film(dash(), { ...reel, alert: false })
+    film(dash(), reel).forEach((s, i) => {
+      if (s.t < from) return
+      expect(Math.hypot(s.x - off[i].x, s.y - off[i].y), `${why}, seen at ${s.t}`).toBeLessThan(1e-6)
+    })
+  }
+
+  it('gone up the stairs: it is at the top on the very next frame, and stays there', () => {
+    // [ticks a frame, tiles]: the least hop told from a run at that frame rate,
+    // back or forth, and a whole storey's worth.
+    for (const [stride, least] of [
+      [1, 1],
+      [2, 1.5],
+      [3, 2],
+      [7, 3],
+    ]) {
+      for (const hop of [least, -least, 20]) {
+        for (let phase = 0; phase < stride; phase++) {
+          for (let when = HEARD - 1; when < HEARD + SNAP.ticks; when++) {
+            // Moved in a frame before the noise: it wakes at the top, and jumps there.
+            if (when < HEARD && (when + phase) % stride === 0) continue
+            const after = (t: number, m: Entity): void => void (t === when && teleport(m, m.pos.x + hop, m.pos.y))
+            isWhereItIs(() => standing('lurker'), { stride, phase, after }, when, `${stride} ticks a frame, ${hop} tiles, ${when - HEARD} ticks in`)
+          }
+        }
+      }
+    }
+  })
+
+  it('on the next floor, somebody else by the same number: not one frame of the last one', () => {
+    const d = standing('mutant')
+    const views = new EntityViews(everybody, { alert: true })
+    views.update(d.w.entities, 0.5, HEARD - 1, 1, [])
+    d.m.prevPos = { ...d.m.pos }
+    d.m.pos = { x: d.m.pos.x + 0.1, y: d.m.pos.y }
+    views.update(d.w.entities, 0.5, HEARD, 1, [{ tick: HEARD, events: [{ type: 'woke', entityId: d.m.id, by: 'noise' }] }])
+    teleport(d.m, 14.5, 9.5)
+    views.update(d.w.entities, 0.5, HEARD + 1, 2, [])
+    expect(spriteOf(views, d.m.id)!.position.x).toBeCloseTo(14.5 * TILE_PX, 6)
+  })
+
+  it('blown off its feet: it flies from where it was hit, not from where it woke', () => {
+    for (let when = HEARD + 1; when < HEARD + 9; when++) {
+      const blast = (t: number, m: Entity): void => {
+        if (t !== when) return
+        m.vel.x -= 16
+        m.status!.hitFlashUntil = t + 3
+      }
+      isWhereItIs(() => standing('mutant'), { alphas: [0, 0.5], before: blast }, when, `${when - HEARD} ticks in`)
+    }
+  })
+
+  // What is accepted: a body still catching up cuts the corner the sim went
+  // round, so its side may brush the wall. Its middle never does.
+  it('round a corner, stopped dead, or knocked any which way: its middle never enters a wall', () => {
+    const rows = walledRoom(24, 20).map((r, y) => (y >= 10 && y < 16 ? r.slice(0, 12) + '####' + r.slice(16) : r))
+    const NUDGES = [0, 4, 7, 16]
+    for (const wild of [false, true]) {
+      for (let back = 0; back <= 2; back += 0.4) {
+        for (const nudge of NUDGES) {
+          for (let when = HEARD + 1; when < HEARD + 9; when += nudge === 0 ? 100 : 1) {
+            for (let a = 0; a < (nudge === 0 ? 1 : 8); a++) {
+              // Along the top of the block, then down its far side.
+              const d = standing('lurker', wild, rows, 16.4 - back, 9.6)
+              const heading = (t: number, m: Entity): { x: number; y: number } => {
+                if (nudge === 0 && t > HEARD + 6) return { x: 0, y: 0 }
+                return m.pos.x < 16.36 ? { x: 1, y: 0 } : { x: 0, y: 1 }
+              }
+              const before = (t: number, m: Entity): void => {
+                if (t !== when) return
+                m.vel.x += nudge * Math.cos((a * Math.PI) / 4)
+                m.vel.y += nudge * Math.sin((a * Math.PI) / 4)
+              }
+              for (const s of film(d, { alphas: [0, 0.5], heading, before, until: HEARD + 12 })) {
+                const at = `${back.toFixed(1)} short of the corner, knocked ${nudge} on tick ${when}, seen at ${s.t} on ${s.x}, ${s.y}`
+                expect(isSolidTile(d.w.level, Math.floor(s.x), Math.floor(s.y)), at).toBe(false)
+              }
+            }
+          }
+        }
+      }
+    }
   })
 })
 
@@ -557,6 +763,7 @@ describe('on a guest phone', () => {
       const views = new EntityViews(fakeArt(), { alert: true })
       const log = createEventLog()
       const heights: number[] = []
+      const lags: number[] = []
       let startled = 0
       for (let i = 0; i < 90; i++) {
         shoot(i === 30)
@@ -568,7 +775,9 @@ describe('on a guest phone', () => {
           log.frame(v.tick, v.events)
           views.update(v.entities, alpha, v.tick, v.floor, log.entries)
           const sprite = spriteOf(views, id)
+          const e = v.entities.find((e) => e.id === id)
           if (sprite) heights.push(sprite.scale.y)
+          if (sprite && e) lags.push(sprite.position.x / TILE_PX - (e.prevPos.x + (e.pos.x - e.prevPos.x) * alpha))
           startled = Math.max(startled, views.startled().length)
           if (alpha < 0.5 && !stalled(i)) await deliver()
         }
@@ -577,6 +786,9 @@ describe('on a guest phone', () => {
       expect(Math.max(...heights)).toBeGreaterThan(1.08)
       expect(Math.min(...heights)).toBeLessThan(0.9)
       expect(heights[heights.length - 1]).toBeGreaterThan(0.95)
+      // The wire hands the guest a jerky run; the start must not add a jump to it.
+      const jumps = lags.slice(1).map((l, i) => Math.abs(l - lags[i]))
+      expect(Math.max(...jumps)).toBeLessThan(0.12)
     })
   }
 })

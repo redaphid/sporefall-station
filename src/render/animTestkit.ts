@@ -47,7 +47,8 @@ const fakeRenderer = { generateTexture: () => Texture.EMPTY } as unknown as Rend
 export const KINDS = ['player', 'mutant', 'drowner', 'gloamhound', 'lobber', 'hivespire', 'breacher', 'bellwether', 'mender', 'sporeling'] as const
 
 export const fakeArt = (
-  clips: Partial<Record<(typeof KINDS)[number], FakeClips>> = {},
+  /** By archetype. One that is not in KINDS joins the pack by being named. */
+  clips: Partial<Record<string, FakeClips>> = {},
   tpf: Partial<Record<AnimStateName, number>> = {},
   /** Art kind per set (ArtRegistry.artKind), e.g. `{ mutant: 'spore-drone' }`
    * to draw a kind with the hover locomotion. */
@@ -55,7 +56,7 @@ export const fakeArt = (
   weapons?: Record<string, HeldWeaponArt>,
 ): ArtRegistry => {
   const chars: Record<string, CharSet> = {}
-  for (const k of KINDS) chars[k] = fakeSet(k, clips[k])
+  for (const k of new Set([...KINDS, ...Object.keys(clips)])) chars[k] = fakeSet(k, clips[k])
   return createArt(fakeRenderer, { chars, charKinds: kinds, weapons }, {}, tpf, true)
 }
 

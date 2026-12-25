@@ -9,7 +9,8 @@
  * The sim gives a hunter no pause: it turns and runs on the tick it notices,
  * and four in five were already walking. So the body reads two ways:
  * - it was STANDING: the display holds it where it stood for a beat, then lets
- *   it catch up with the sim. That is the freeze, and the spring out of it.
+ *   it catch up with the sim at a steady pace. That is the freeze, and the
+ *   spring out of it.
  * - it was MOVING: its legs never stop. The stretch and crouch ride on the gait.
  * Whatever it does next (swings, is hit, rolls, freezes solid) cuts the snap.
  */
@@ -113,8 +114,14 @@ export const SNAP = {
    * sim over `release`. */
   hold: 3,
   release: 6,
-  /** Tiles the display may trail the sim; past this it was moved, not walking. */
-  maxLag: 0.9,
+  /** A body that covered more than `run` tiles a tick plus `shove` since it was
+   * last seen did not get there on its legs. `run` is a little past the fastest
+   * thing that has any (a lurker, rallied and raging: 0.21); `shove` allows for a
+   * crowd, and for a guest's copy easing back to where the host has it. */
+  run: 0.22,
+  shove: 0.3,
+  /** Tiles/s of knockback past which it is in the air. */
+  blast: 6,
   /** Ticks a cut snap takes to let go. */
   cutTicks: 2,
   /** Ticks before the same body can be surprised again. */
@@ -148,13 +155,22 @@ export const snapStretch = (s: Snap, t: number): number => {
 export const snapHolds = (s: Snap | undefined, tick: number): boolean =>
   s?.held !== undefined && s.cutAt === undefined && tick < s.at + SNAP.hold
 
-/** Tiles from where the sim has the body (x, y) back to where it is drawn. */
+/** Did the body get here from where it was `seen` some other way than on its
+ * legs: up the stairs, onto the next floor, off the end of a blast? */
+export const wasThrown = (seen: { tick: number; x: number; y: number }, e: Pick<Entity, 'pos' | 'vel'>, tick: number): boolean =>
+  Math.hypot(e.pos.x - seen.x, e.pos.y - seen.y) > SNAP.shove + SNAP.run * (tick - seen.tick) ||
+  Math.hypot(e.vel.x, e.vel.y) > SNAP.blast
+
+/** Tiles from where the sim has the body (x, y) back to where it is drawn. A body
+ * that ran straight on from the notice is drawn closing the gap at one pace,
+ * (hold + release) / release times its own, however fast that is. */
 export const snapLag = (s: Snap | undefined, x: number, y: number, t: number): { x: number; y: number } => {
   if (s?.held === undefined) return { x: 0, y: 0 }
-  const dx = s.held.x - x
-  const dy = s.held.y - y
-  const k = (1 - ease(clamp01((t - s.at - SNAP.hold) / SNAP.release))) * uncut(s, t)
-  return k > 0 && Math.hypot(dx, dy) <= SNAP.maxLag ? { x: dx * k, y: dy * k } : { x: 0, y: 0 }
+  const { hold, release } = SNAP
+  const e = t - s.at
+  const caughtUp = e <= hold ? 0 : clamp01(((hold + release) * (e - hold)) / (release * e))
+  const k = (1 - caughtUp) * uncut(s, t)
+  return k > 0 ? { x: (s.held.x - x) * k, y: (s.held.y - y) * k } : { x: 0, y: 0 }
 }
 
 // ---------------------------------------------------------------------------

@@ -43,7 +43,7 @@ import type { Entity } from '../game/entity'
 import { ROLL_TICKS } from '../game/systems/roll'
 import { SIM_DT, type EntityId, type SimEvent } from '../game/types'
 import { entityMoving } from './anim'
-import { snapHolds, SNAP, type Snap } from './alertSnap'
+import { snapHolds, SNAP, wasThrown, type Snap } from './alertSnap'
 import {
   ANIM_PRIORITY,
   ANIM_STATE_DEFS,
@@ -182,15 +182,17 @@ export const observeSkid = (mem: AnimMemory, e: Entity, tick: number, state: Ani
 
 /** Start a double take on a fresh notice, unless the body had one moments ago or
  * cannot react (stunned, asleep, frozen, downed), and cut one short if it stops
- * being able to. */
+ * being able to. A body thrown somewhere is drawn there, not where it froze. */
 export const observeSnap = (mem: AnimMemory, e: Entity, tick: number, noticedAt: number | undefined): void => {
   if (mem.snap !== undefined && tick < mem.snap.at) mem.snap = undefined // rewound
+  const thrown = mem.seen !== undefined && wasThrown(mem.seen, e, tick)
+  if (thrown) delete mem.snap?.held
   if (still(e)) {
     if (mem.snap !== undefined) mem.snap.cutAt ??= tick
     return
   }
   if (noticedAt === undefined || (mem.snap !== undefined && noticedAt - mem.snap.at < SNAP.rearm)) return
-  const stood = mem.seen !== undefined && !mem.seen.moving
+  const stood = mem.seen !== undefined && !mem.seen.moving && !thrown
   mem.snap = { at: noticedAt, ...(stood ? { held: { x: mem.seen!.x, y: mem.seen!.y } } : {}) }
 }
 

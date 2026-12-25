@@ -192,9 +192,9 @@ const spawnSplinter = (w: World, e: Entity, struck?: EntityId): void => {
  * provenance already shows the element: it is the one element mod the round
  * lands, and a base weapon's own element rides no child.
  *
- * `struck` is the body the parent burst on. A shard that hops looks too often to
- * leave that body unseen, and its i-frames would swallow the shard, so it starts
- * out having hit it. A shard slow enough for one step flies as it always has. */
+ * `struck` is the body the parent burst on. The shard is born inside it, and its
+ * i-frames would swallow the shard there and then, so it starts out having hit it
+ * and flies on to whoever stands beyond. */
 const shardOf = (
   child: Entity,
   ownerId: EntityId,
@@ -206,7 +206,7 @@ const shardOf = (
   const onHit = s.element ? MODS[s.element]?.onHit : undefined
   if (onHit) child.projectile.onHit = { ...onHit }
   if (parentMods) child.projectile.mods = parentMods.map((m) => ({ ...m }))
-  if (struck !== undefined && hopsFor(child) > 1) child.projectile.hitIds = [struck]
+  if (struck !== undefined) child.projectile.hitIds = [struck]
 }
 
 /** Fly `e` for `dt` seconds, then resolve whatever it is in. `spent` marks the

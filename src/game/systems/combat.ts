@@ -19,6 +19,7 @@ import { deathBlow, NO_BLOW, type BlowSource, type DeathBlow } from './deathBlow
 import { meleeDamage } from './modEffect'
 import { spawnSporeBurst } from './spore'
 import { vlen } from '../simMath'
+import { cos, sin } from '../simTrig'
 
 const IFRAME_TICKS = 5
 const FLASH_TICKS = 3
@@ -257,8 +258,8 @@ export const kill = (w: World, target: Entity, blow: DeathBlow = NO_BLOW): void 
 /** The body a swing would hit: the nearest live one inside range and a 90° arc
  * around facing. `lands` narrows who counts (a committed blow's lane). */
 export const meleeTarget = (w: World, attacker: Entity, range: number, lands?: (t: Entity) => boolean): Entity | null => {
-  const fx = Math.cos(attacker.facing)
-  const fy = Math.sin(attacker.facing)
+  const fx = cos(attacker.facing)
+  const fy = sin(attacker.facing)
   let best: Entity | null = null
   let bestDist = Infinity
   for (const e of w.entities) {
@@ -300,8 +301,8 @@ export const meleeAttack = (
   let finalDamage = damage
   // Cloaked backstab: attacker unseen and behind the target's facing → triple damage.
   if (attacker.status && attacker.status.cloakUntil > w.tick) {
-    const tx = Math.cos(best.facing)
-    const ty = Math.sin(best.facing)
+    const tx = cos(best.facing)
+    const ty = sin(best.facing)
     const adx = attacker.pos.x - best.pos.x
     const ady = attacker.pos.y - best.pos.y
     const alen = vlen(adx, ady) || 1
@@ -354,8 +355,8 @@ export const spawnProjectile = (
   const angle = owner.facing + angleOffset
   const e = makeEntity('projectile', 'projectile', owner.pos.x, owner.pos.y, 0.15)
   e.facing = angle
-  e.vel.x = Math.cos(angle) * speed
-  e.vel.y = Math.sin(angle) * speed
+  e.vel.x = cos(angle) * speed
+  e.vel.y = sin(angle) * speed
   const ttl = Math.ceil((rangeTiles / speed) * 30)
   e.projectile = { ownerId: owner.id, damage, ttl, onHit: spec?.onHit ?? onHit }
   // Build provenance for the renderer/wire: normalized, absent when vanilla.

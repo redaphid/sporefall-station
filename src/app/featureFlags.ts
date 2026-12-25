@@ -78,13 +78,13 @@ export const FEATURE_FLAGS: readonly FeatureFlag[] = [
   },
   {
     key: 'skidStop',
-    label: 'Skid to a stop',
+    label: 'Skid, turn and holster',
     description:
-      'A character that stops dead from a run leans back against it for a third of a second and kicks a puff of dust forward from its feet.',
+      'A character that stops dead from a run leans back and kicks up dust. With nothing hostile in view, a player puts the gun away and turns on the spot instead of flipping.',
     // ON by default: it is the animation track's feature, shipped for review on
     // its preview. The flag is the off switch while he judges it by eye.
     retire:
-      'Default ON from the start. Delete the flag (keep the skid) once the owner has judged it on a phone; delete the skid with it if he turns it off.',
+      'Default ON from the start. Delete the flag (keep the skid, turn and holster) once the owner has judged them on a phone; delete what he turns down with it.',
     defaultOn: true,
     since: 1177,
   },

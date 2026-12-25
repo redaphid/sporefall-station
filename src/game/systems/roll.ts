@@ -3,6 +3,7 @@ import type { InputCmd } from '../types'
 import type { World } from '../world'
 import { hasStatus, isImmobilized, removeStatus } from './statusFx'
 import { vlen } from '../simMath'
+import { cos, sin } from '../simTrig'
 
 // Dodge-roll tuning (Enter-the-Gungeon flavour). Ticks are absolute-tick windows,
 // so the whole mechanic is a pure function of world tick + input — no timers.
@@ -63,8 +64,8 @@ export const tryStartRoll = (w: World, e: Entity, dirX: number, dirY: number): b
     dx /= len
     dy /= len
   } else {
-    dx = Math.cos(e.facing)
-    dy = Math.sin(e.facing)
+    dx = cos(e.facing)
+    dy = sin(e.facing)
   }
   pc.roll = {
     untilTick: w.tick + ROLL_TICKS,

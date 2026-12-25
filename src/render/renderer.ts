@@ -23,6 +23,7 @@ import { GroupFxLayer } from './groupFx'
 import { ActivityFxLayer } from './activityFx'
 import { TellsLayer } from './tellsLayer'
 import { VerbMarkerLayer } from './verbMarkerLayer'
+import { createMinds } from './minds'
 import { createHaptics } from './haptics'
 import { nativeHapticDriver } from './hapticsDriver'
 import {
@@ -174,7 +175,7 @@ export const createRenderer = async (
   }
   const world = new Container()
   const tilemap = new TilemapView()
-  const entities = new EntityViews(art, { tumble: DEATH_TUMBLE, slam: WALL_SLAM, skid: flagOn(loadSettings().flags, 'skidStop') })
+  const entities = new EntityViews(art, { tumble: DEATH_TUMBLE, slam: WALL_SLAM, skid: flagOn(loadSettings().flags, 'skidStop'), roomClear: flagOn(loadSettings().flags, 'skidStop') })
   const bullets = new BulletLayer(art)
   // Per-character status-effect shaders (lightning/fire/frost/poison/wet),
   // modulated by uniforms derived from the applying weapon + its mods. A batched
@@ -185,6 +186,8 @@ export const createRenderer = async (
   // readable mid-fight and you can find YOURSELF instantly (playerMarkers.ts).
   const playerMarkers = new PlayerMarkerLayer()
   const effects = new EffectsLayer(art)
+  // Who is scared, blind, hurt or a healer, on a host and on a guest alike.
+  const minds = createMinds()
   // Raid tells (sapper charge + countdown, breach shockwave, medic heal beam,
   // retreat cross): drawn over the effects sprites, inside the same layer.
   const groupFx = new GroupFxLayer()
@@ -456,6 +459,7 @@ export const createRenderer = async (
       const prevArt = flagOn(settings.flags, 'newEnemyArt')
       settings = s
       entities.setSkid(flagOn(s.flags, 'skidStop'))
+      entities.setRoomClear(flagOn(s.flags, 'skidStop'))
       if (s.theme !== prevTheme) void setTheme(s.theme)
       // Creature-art switch: same full asset re-bake as a theme swap, because
       // which archetypes count as character sprites changes with it. Reuses
@@ -614,19 +618,21 @@ export const createRenderer = async (
       // Hitstop: hold the actors still for a few frames on a weighty impact for a
       // sense of weight; the shake keeps jittering (dt=0 freezes its decay).
       const frozen = hitstop > 0
+      minds.update(view) // before the freeze can skip a frame's events
       if (frozen) hitstop = tickHitstop(hitstop)
       camera.update(frozen ? 0 : dt)
       if (!frozen) {
+        entities.setSight({ view: viewRect, brownout: view.modifier?.kind === 'brownout' })
         entities.update(shown, alpha, view.tick, view.floor, view.eventLog ?? [{ tick: view.tick, events: view.events }])
         playerMarkers.update(shown, view.self?.id, alpha, view.tick)
-        verbMarkers.update(shown, alpha, view.tick)
+        verbMarkers.update(shown, alpha, view.tick, minds)
         statusFx.update(shown, alpha, view.tick)
         bullets.update(shown, alpha, view.tick)
         effects.update(view.tick, alpha)
         steam.update(view.eventLog ?? [{ tick: view.tick, events: view.events }], view.entities, view.tick, onStorey)
       }
       // Outside the hitstop freeze: the tracker must see every tick's events.
-      groupFx.update(view, elapsed)
+      groupFx.update(view, elapsed, minds)
       tells.update(view, alpha)
       activityFx.update(shown, view.tick)
       drawReticles()

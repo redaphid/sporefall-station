@@ -1,7 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { makeEntity, type Entity } from '../game/entity'
 import type { SimEvent } from '../game/types'
-import { BEAM_TICKS, BLAST_TICKS, blinkHalfPeriod, createGroupFxTracker } from './groupFxModel'
+import { BEAM_TICKS, BLAST_TICKS, blinkHalfPeriod, createGroupFxTracker as trackerOf } from './groupFxModel'
+import { createMinds } from './minds'
+
+/** A tracker that can read the raiders' minds, as the renderer's can. */
+const createGroupFxTracker = () => {
+  const fx = trackerOf()
+  const minds = createMinds()
+  return {
+    update: (view: Parameters<typeof fx.update>[0]) => {
+      minds.update({ floor: 1, ...view })
+      return fx.update(view, minds)
+    },
+  }
+}
 
 const body = (id: number, x: number, y: number, ai?: Entity['ai']): Entity => {
   const e = makeEntity('npc', 'drowner', x, y, 0.35)
@@ -91,5 +104,17 @@ describe('group fx: the medic', () => {
     grunt.dead = true
     const ui = fx.update(frame(1, [{ type: 'heal', entityId: 2, byId: 1, amount: 8 }], [raider(1, 5, 5, 'medic'), grunt]))
     expect(ui.beams).toHaveLength(0)
+  })
+})
+
+// A guest's raiders arrive with no `ai`: only their archetype and the news.
+describe('group fx on a guest', () => {
+  it('rings the medic and crosses the raider that fell back, until it returns to the fight', () => {
+    const fx = createGroupFxTracker()
+    const mender = Object.assign(body(3, 6, 6, undefined), { archetype: 'mender' })
+    const grunt = body(4, 8, 6, undefined)
+    const goal = (to: string, prev: string): SimEvent => ({ type: 'aiGoal', entityId: 4, goal: to, prev })
+    expect(fx.update(frame(100, [goal('fallback', 'battle')], [mender, grunt]))).toMatchObject({ medics: [{ x: 6, y: 6 }], retreaters: [{ x: 8, y: 6 }] })
+    expect(fx.update(frame(200, [goal('battle', 'fallback')], [mender, grunt]))).toMatchObject({ medics: [{ x: 6, y: 6 }], retreaters: [] })
   })
 })

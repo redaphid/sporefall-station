@@ -1,11 +1,16 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PeerId, TransportEvent } from '../types'
 import { FakeRtcNet } from './fakeRtc'
 import { MAX_DATAGRAM, RtcTransport, type RtcOptions } from './rtcTransport'
 import { Hub } from './testRelay'
 import { WsTransport } from './wsTransport'
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+// The radio room keeps its own clock. These waits are tight on purpose (a
+// handshake needs about 50 ms of the 60 it gets), so on the wall clock one 40 ms
+// hiccup of a busy machine was enough to miss the guest at the door.
+beforeEach(() => void vi.useFakeTimers())
+afterEach(() => void vi.useRealTimers())
+const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 
 const FAST: RtcOptions = { iceTimeoutMs: 60, silenceMs: 120, heartbeatMs: 20 }
 

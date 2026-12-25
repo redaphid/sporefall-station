@@ -1,1 +1,1 @@
-export default 'Hot Loads no longer shoot straight past people'
+export default 'Hot Loads now hit what they fly through'

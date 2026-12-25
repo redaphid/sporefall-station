@@ -63,7 +63,7 @@ describe('computeTouchLabels — USE verb selection', () => {
   it('picks the label of the NEAREST interactable among several', () => {
     const self = player()
     const far = door(false, false, 1.2) // "Open"
-    const near = door(true, false, 0.3) // "Close"
+    const near = door(true, false, 1) // "Close", and a step off: nobody shuts the door they stand in
     expect(computeTouchLabels(view(self, [far, near])).use).toBe('Close')
   })
 

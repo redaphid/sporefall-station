@@ -183,6 +183,7 @@ export const createRenderer = async (
     tumble: DEATH_TUMBLE,
     slam: WALL_SLAM,
     skid: flagOn(flags, 'skidStop'),
+    roomClear: flagOn(flags, 'skidStop'),
     alert: flagOn(flags, 'alertSnap'),
   })
   const bullets = new BulletLayer(art)
@@ -466,6 +467,7 @@ export const createRenderer = async (
       settings = s
       entities.setSkid(flagOn(s.flags, 'skidStop'))
       entities.setAlert(flagOn(s.flags, 'alertSnap'))
+      entities.setRoomClear(flagOn(s.flags, 'skidStop'))
       if (s.theme !== prevTheme) void setTheme(s.theme)
       // Creature-art switch: same full asset re-bake as a theme swap, because
       // which archetypes count as character sprites changes with it. Reuses
@@ -627,6 +629,7 @@ export const createRenderer = async (
       if (frozen) hitstop = tickHitstop(hitstop)
       camera.update(frozen ? 0 : dt)
       if (!frozen) {
+        entities.setSight({ view: viewRect, brownout: view.modifier?.kind === 'brownout' })
         entities.update(shown, alpha, view.tick, view.floor, view.eventLog ?? [{ tick: view.tick, events: view.events }])
         playerMarkers.update(shown, view.self?.id, alpha, view.tick)
         verbMarkers.update(shown, alpha, view.tick, entities.startled(), view.self?.pos)

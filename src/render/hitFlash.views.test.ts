@@ -20,6 +20,8 @@ import { SIM_DT } from '../game/types'
 import type { World } from '../game/world'
 import { applyWireEntity, toWireEntity } from '../net/protocol/messages'
 import { HURT_FLASH_TICKS, STATE_TICKS } from './animState'
+import { HOLSTER_TICKS } from './holster'
+import { CALM_TICKS } from './roomClear'
 import { fakeArt, fakeSet, tank, trace, type FakeClips, type Frame } from './animTestkit'
 import { ARCHETYPE_SCALE, createArt, type ArtRegistry, type FistBox, type HeldWeaponArt } from './art'
 import { EntityViews } from './sprites'
@@ -476,6 +478,49 @@ describe('what it carries flashes with it', () => {
     for (const x of spritesOf(s)) if (x.blendMode !== 'add') expect(label(x), 'every solid piece is white').toMatch(/^white:/)
     s.views.update([e], 0, 104)
     expect(spritesOf(s)).toHaveLength(all)
+  })
+})
+
+describe('caught with the gun at the hip', () => {
+  /** An hour into a quiet shift: gun away, nobody about. */
+  const offGuard = () => {
+    const s = stage()
+    const views = new EntityViews(s.art, { roomClear: true })
+    const at = { ...s, views }
+    const e = body('player', 0)
+    e.playerCtl = { playerId: 0, abilityCooldown: 0, cash: 0, misdeedUntilTick: 0 } as never
+    e.combat = { weapon: 'rivetDriver', cooldown: 0 }
+    let tick = 100
+    const go = (n = 1): void => {
+      while (n-- > 0) views.update([e], 0, ++tick)
+    }
+    go()
+    const armed = spritesOf(at).map(label)
+    go(CALM_TICKS + HOLSTER_TICKS + 5)
+    return { at, e, go, armed, tick: () => tick }
+  }
+
+  it('the gun is in the hand and both are white, on the tick of the hit', () => {
+    const { at, e, go, armed, tick } = offGuard()
+    expect(armed).toHaveLength(2)
+    expect(spritesOf(at).map(label)).toEqual(['player.e.idle'])
+    struck(e, tick())
+    go()
+    expect(spritesOf(at).map(label)).toEqual(armed.map((l) => `white:${l}`))
+    go(HURT_FLASH_TICKS + 2)
+    expect(spritesOf(at).map(label)).toEqual(armed)
+  })
+
+  it('half way through turning round, it flashes facing where it really faces', () => {
+    const { at, e, go, tick } = offGuard()
+    e.intent = { x: -1, y: 0 } // walking off, so this is no aim
+    e.facing = Math.PI
+    go(3)
+    expect(label(bodyOf(at))).not.toBe('player.e.idle') // passing the camera
+    struck(e, tick())
+    go()
+    expect(label(bodyOf(at))).toBe('white:player.e.idle')
+    expect(bodyOf(at).scale.x).toBeLessThan(0)
   })
 })
 

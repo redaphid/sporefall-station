@@ -144,6 +144,8 @@ export interface TraceOpts {
   skid?: boolean
   /** The double take (EntityViews `alert`). Default off. */
   alert?: boolean
+  /** Holster and turn once the room is clear (EntityViews `roomClear`). Default off. */
+  roomClear?: boolean
   /** Render alphas, one frame each, per rendered tick (a display faster than
    * the sim draws one tick several times); the last is recorded. Default [0.5]. */
   alphas?: readonly number[]
@@ -166,6 +168,7 @@ export const trace = (scene: Scene, art: ArtRegistry, opts: TraceOpts = {}): Rec
     slam: opts.slam ?? false,
     ...(opts.skid === undefined ? {} : { skid: opts.skid }),
     alert: opts.alert ?? false,
+    roomClear: opts.roomClear ?? false,
   })
   views.setLevel(scene.w.level)
   const log = createEventLog()

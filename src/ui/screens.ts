@@ -4,8 +4,9 @@ import { cameraRect, onViewerStorey } from '../game/stairs'
 import { MODS } from '../game/data/mods'
 import { themeDisplayName } from '../render/themeState'
 import { bossBar, bossRevealName, latchBossId, playerOutOfFight } from './bossModel'
-import { locatorMarkers, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
+import { arrowAnchor, locatorMarkers, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
 import { markUiChrome } from './chrome'
+import { hudBoxes, markHudBox, TOP_COLUMN_WIDTH } from './hudRoom'
 import { createLoadoutPanel, type WeaponThumb } from './loadoutPanel'
 import { buildLoadout, selfModVerdict } from './loadoutModel'
 import { installGamepadMenuNav } from './gamepadMenu'
@@ -181,11 +182,12 @@ export const createScreens = (
     bannerTimer = setTimeout(() => (banner.style.opacity = '0'), 2200)
   }
 
-  // Transient pickup toast (bottom-centre) — e.g. "❄️ Cryo Rounds!" when you grab
+  // Transient pickup toast (bottom-centre, below the player and above the touch
+  // hotbar on a phone) — e.g. "❄️ Cryo Rounds!" when you grab
   // a weapon-mod gem. Separate from the big centre banner so both can show at once.
   const toast = document.createElement('div')
   toast.style.cssText =
-    'position:absolute;bottom:150px;left:50%;transform:translateX(-50%);color:#ffe08a;font:800 18px system-ui;' +
+    'position:absolute;bottom:min(150px, calc(max(50% - 130px, 44px) + var(--sf-safe-bottom, 0px)));left:50%;transform:translateX(-50%);color:#ffe08a;font:800 18px system-ui;' +
     'text-shadow:0 2px 6px #000;pointer-events:none;opacity:0;transition:opacity .3s;text-align:center;white-space:nowrap'
   mount.appendChild(toast)
   let toastTimer: ReturnType<typeof setTimeout> | undefined
@@ -205,8 +207,10 @@ export const createScreens = (
   modStrip.dataset.role = 'floor-modifier'
   modStrip.style.cssText =
     'position:absolute;top:calc(var(--sf-safe-top, 0px) + var(--sf-boss-drop, 0px) + 62px);left:50%;transform:translateX(-50%);' +
-    'color:#bfe6d6;font:700 12px system-ui;letter-spacing:.04em;text-shadow:0 1px 3px #000;white-space:nowrap;' +
+    'color:#bfe6d6;font:700 12px system-ui;letter-spacing:.04em;text-shadow:0 1px 3px #000;text-align:center;' +
+    `width:max-content;max-width:${TOP_COLUMN_WIDTH};box-sizing:border-box;` +
     'background:rgba(12,14,22,.45);border-radius:999px;padding:2px 10px;pointer-events:none;z-index:70;display:none'
+  markHudBox(modStrip)
   mount.appendChild(modStrip)
   let modKey = ''
   let modAnnounceUntil = 0
@@ -270,6 +274,7 @@ export const createScreens = (
     </div>
     <div id="bossPhase" style="font:700 10px system-ui;letter-spacing:.1em;color:#d6b0ee;text-shadow:0 1px 3px #000"></div>
   `
+  markHudBox(bossHud)
   mount.appendChild(bossHud)
   const bossNameEl = bossHud.querySelector<HTMLElement>('#bossName')!
   const bossHpEl = bossHud.querySelector<HTMLElement>('#bossHp')!
@@ -341,12 +346,14 @@ export const createScreens = (
     }).filter((m) => !m.onScreen || m.dz !== 0) // off-storey: no feet ring to stand in for it
     
     // Cheap change-detection (like the HUD): skip DOM writes when nothing moved.
+    const boxes = markers.length ? hudBoxes(mount) : []
     const key = markers
       .map((m) => `${m.playerId}:${m.label}:${m.onScreen ? 'o' : 'e'}${Math.round(m.sx)},${Math.round(m.sy)}:${m.angle.toFixed(2)}:${m.dist}:${m.color}`)
+      .concat(boxes.map((b) => `${b.left},${b.top},${b.right},${b.bottom}`))
       .join('|')
     if (key === lastLocator) return
     lastLocator = key
-    positionMarkers(locator, locatorEls, markers)
+    positionMarkers(locator, locatorEls, markers, cam, boxes)
   }
 
   let shownReason: RestartReason | null = null
@@ -449,7 +456,13 @@ const makeLocatorEl = (): LocatorEl => {
  * live distance readout, edge-pinned by screens.ts's projection. Teammates you
  * can actually see wear a world-space ring at their feet instead.
  */
-const positionMarkers = (container: HTMLElement, pool: Map<number, LocatorEl>, markers: readonly LocatorMarker[]): void => {
+const positionMarkers = (
+  container: HTMLElement,
+  pool: Map<number, LocatorEl>,
+  markers: readonly LocatorMarker[],
+  screen: { screenW: number; screenH: number },
+  boxes: readonly Box[],
+): void => {
   const live = new Set<number>()
   for (const m of markers) {
     live.add(m.playerId)
@@ -461,12 +474,15 @@ const positionMarkers = (container: HTMLElement, pool: Map<number, LocatorEl>, m
     }
     el.root.style.color = m.color
     el.root.style.zIndex = m.downed ? '2' : '1'
-    // Centre the marker on its anchor point (translate off its own half-size).
-    el.root.style.transform = `translate(${m.sx}px, ${m.sy}px) translate(-50%, -50%)`
     // Rotate the ➤ toward them with a live world-distance readout.
     el.arrow.textContent = '➤'
     el.arrow.style.transform = `rotate(${m.angle}rad)`
     el.tag.textContent = `${m.label}${m.downed ? ' DOWN' : ''} · ${m.dist}m`
+    // Placed last: the tag sets the size, and the size decides where it fits.
+    const half = { w: el.root.offsetWidth / 2, h: el.root.offsetHeight / 2 }
+    const at = m.onScreen ? { x: m.sx, y: m.sy } : arrowAnchor(m.angle, screen.screenW, screen.screenH, half, boxes)
+    // Centre the marker on its anchor point (translate off its own half-size).
+    el.root.style.transform = `translate(${at.x}px, ${at.y}px) translate(-50%, -50%)`
   }
   for (const [id, el] of pool) {
     if (!live.has(id)) {

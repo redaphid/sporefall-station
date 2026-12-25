@@ -14,7 +14,7 @@ import { membersOf, spawnPack, spawnRaid } from '../game/systems/groups'
 import { runTicks, walledRoom, worldFromRows } from '../game/testkit'
 import type { SimEvent } from '../game/types'
 import type { World } from '../game/world'
-import { toWireEntity } from '../net/protocol/messages'
+import { toWireEntity, wireEvents } from '../net/protocol/messages'
 import { createGroupBeatsTracker } from './groupBeatsModel'
 import { createSnitchTracker } from './snitchModel'
 
@@ -57,7 +57,7 @@ const friendSees = async (w: World, blow: () => void, ticks: number, held: numbe
     w.entities = w.entities.filter((e) => !e.dead)
     queue.push(...w.events)
     if (i % held === 0 && queue.length > 0) {
-      g.events(...queue)
+      g.events(...wireEvents(queue))
       queue = []
     }
   }

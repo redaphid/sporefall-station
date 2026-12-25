@@ -7,7 +7,7 @@ import type { Entity } from '../game/entity'
 import type { InputCmd, SimEvent } from '../game/types'
 import { runTicks } from '../game/testkit'
 import type { World } from '../game/world'
-import { applyWireEntity, decodeSnapshot, encodeSnapshot, toWireEntity } from '../net/protocol/messages'
+import { applyWireEntity, decodeSnapshot, encodeSnapshot, toWireEntity, wireEvents } from '../net/protocol/messages'
 
 export type Seat = 'host' | 'guest'
 export const SEATS: readonly Seat[] = ['host', 'guest']
@@ -71,7 +71,7 @@ export const watch = (w: World, seat: Seat, runEpoch = 1): Screen => {
       for (let i = 1; i <= n; i++) {
         runTicks(w, inputs, 1)
         if (blows.length > 0) land()
-        log.afterTick(w.tick, seat === 'host' ? w.events : (JSON.parse(JSON.stringify(w.events)) as SimEvent[]))
+        log.afterTick(w.tick, seat === 'host' ? w.events : (JSON.parse(JSON.stringify(wireEvents(w.events))) as SimEvent[]))
         if (i % stride === 0) each?.(view())
       }
     },

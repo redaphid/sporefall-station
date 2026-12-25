@@ -74,7 +74,7 @@ const ok = await record({
   name: 'brute-windup',
   params: { mode: 'solo', e2e: '1', draft: 'off', seed: process.env.SEED ?? '7', scenario: 'arena-brute', zoom: '2' },
   beforeTicks: play,
-  stills: [{ tick: Number(process.env.STILL ?? 60), label: 'tell' }, { tick: Number(process.env.UNTIL ?? 560), label: 'end' }],
+  stills: [{ tick: Number(process.env.STILL ?? 42), label: 'tell' }, { tick: Number(process.env.UNTIL ?? 560), label: 'end' }],
   readState: () => window.__duel,
   expect: (s) =>
     [

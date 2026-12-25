@@ -82,8 +82,9 @@ export const LANE = {
   stripAlpha: 0.13,
   dimAlpha: 0.5,
   litAlpha: 0.9,
-  /** Where the first chevron's tip sits, the gap between tips, how thick each
-   * is along the lane and how far its arms trail its tip. */
+  /** Where the first chevron's tip sits, the gap between tips (about: the last
+   * one lands on the far end), how thick each is along the lane and how far its
+   * arms trail its tip. */
   first: 22,
   pitch: 15,
   thick: 3,
@@ -123,8 +124,9 @@ export const windupLane = (
   let clear = 0
   while (clear < reach && !blocked(Math.floor(blow.x + cos * clear), Math.floor(blow.y + sin * clear))) clear += 1 / 16
   const to = Math.min(clear, reach) * TILE_PX
-  const tips: number[] = []
-  for (let a: number = LANE.first; a <= to; a += LANE.pitch) tips.push(a)
+  // Spread so the last tip is the far end: feet that touch no mark are safe.
+  const gaps = Math.max(1, Math.round((to - LANE.first) / LANE.pitch))
+  const tips = to < LANE.first ? [] : Array.from({ length: gaps + 1 }, (_, i) => LANE.first + ((to - LANE.first) * i) / gaps)
   const u = Math.max(0, Math.min(1, (t - blow.since) / Math.max(1, blow.until - LANE.hotTicks - blow.since)))
   return {
     x: blow.x * TILE_PX,

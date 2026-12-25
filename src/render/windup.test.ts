@@ -261,6 +261,12 @@ describe('committed blow: the lane on the floor', () => {
     const wall = (tx: number): boolean => tx >= 14
     expect(windupLane(spot, 0, 3, P.lane, 110, wall).to).toBeLessThanOrEqual(2 * TILE_PX + 2)
     expect(windupLane(spot, 0, 3, P.lane, 110, open).to).toBe(3 * TILE_PX)
+    // The last mark is the far end, whatever the reach: nothing lands past it.
+    for (const reach of [0.8, 1.1, 1.9, 2.67, 3, 4.3]) {
+      const l = windupLane(spot, 0, reach, P.lane, 110, open)
+      expect(l.tips.at(-1), `reach ${reach}`).toBeCloseTo(l.to, 9)
+      expect(l.tips[0]).toBe(LANE.first)
+    }
     const boxed = windupLane(spot, 0, 3, P.lane, 110, () => true)
     expect([boxed.to, boxed.tips]).toEqual([0, []])
   })

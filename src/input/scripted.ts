@@ -441,6 +441,21 @@ export const SCRIPTS: Record<string, ScriptStep[]> = {
     { ticks: 26 }, // aftermath beat on the on-hit effect
   ],
 
+  // The lifesteal flash (e2e/feature-lifesteal-flash.mjs): four lanes, three tiles
+  // apart, one round down each. Turn east, fire once, watch the bar settle, walk
+  // down to the next. Each stop is shorter than the 75 still ticks that start
+  // regen, so every hp gained is stolen.
+  lifestealFlash: [
+    { ticks: 20 },
+    ...[0, 1, 2, 3].flatMap((lane) => [
+      { ticks: 2, x: 1 },
+      { ticks: 2, attack: true },
+      { ticks: 50 },
+      { ticks: lane < 3 ? 20 : 1, y: 1 },
+    ]),
+    { ticks: 20 },
+  ],
+
   // A full mission: grab the canister (objective complete), then reach the exit.
   mission: [
     { ticks: 40 },

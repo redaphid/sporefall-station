@@ -116,8 +116,8 @@ describe('what a friend`s phone says about the thing in front of them', () => {
           const h = real.get(e.id)
           if (!h || seen.has(e.id)) continue
           seen.add(e.id)
-          // One keycard to a floor, so the floor's keycard needs no wing on it.
-          const plain = h.pickup?.itemId.startsWith('keycard') ? { ...h, pickup: { itemId: 'keycard', qty: 1 } } : h
+          // One keycard to a floor, so a friend hears of it without its wing.
+          const plain = { ...h, ...(h.pickup?.itemId.startsWith('keycard') && { pickup: { itemId: 'keycard', qty: 1 } }), ...(h.door && { door: { ...h.door, keyId: undefined } }) }
           const [mine, his] = [e, plain].map((x) => buildInfoCard(x, { selfId: v.self!.id }))
           const say = `${seed}/${floor}: ${e.archetype}`
           expect(mine.title, say).toBe(his.title)

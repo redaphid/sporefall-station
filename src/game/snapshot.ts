@@ -3,7 +3,8 @@ import { isRolling } from './systems/roll'
 import type { SimEvent } from './types'
 import type { World } from './world'
 
-/** Entity state bits shipped to clients (and used by render). */
+/** Entity state bits shipped to clients (and used by render). The two Door bits
+ * mean something else on an NPC: net/protocol/messages.ts ATTACK_BITS. */
 export const SnapFlags = {
   Downed: 1 << 0,
   Sleeping: 1 << 1,

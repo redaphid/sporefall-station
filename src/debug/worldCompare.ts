@@ -7,11 +7,11 @@
 // moment the two worlds were computed on two different engines. `Math.sin`,
 // `Math.cos`, `Math.atan2` and `Math.hypot` are explicitly NOT required by
 // ECMAScript to be correctly rounded, so an Android webview and desktop V8 can
-// legitimately return neighbouring doubles for the same input. The sim calls
-// those functions on every AI tick. Result: a `?state=` link shared from a
-// phone to a laptop would refuse to show the world at all — over noise in the
-// last bit of a float. Refusing to show a bug is a worse failure than showing
-// it a hair off, so the replay path compares with tolerance instead.
+// legitimately return neighbouring doubles for the same input. The sim called
+// those functions on every AI tick until simMath.ts and simTrig.ts gave it its
+// own, and every `?state=` link captured before then carries that noise in the
+// last bit of its floats. Refusing to show a bug over it is a worse failure than
+// showing it a hair off, so the replay path compares with tolerance instead.
 //
 // WHAT IS DELIBERATELY *NOT* TOLERANT — read this before widening anything
 // A tolerance that swallows everything is worse than no check, because it still

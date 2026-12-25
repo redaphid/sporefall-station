@@ -7,7 +7,7 @@
 // and identity rules are additionally run at an ABSURD epsilon to prove no
 // tolerance can ever swallow them.
 
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { populateWorld, spawnNpc } from '../game/populate'
 import { spawnPlayer } from '../game/player'
 import { deserializeWorld, serializeWorld, type WorldJson } from '../game/serialize'
@@ -26,7 +26,18 @@ import { compareWorlds, WORLD_FLOAT_TOLERANCE } from './worldCompare'
 // IEEE-754, so they are left alone — they are identical everywhere.) Nudging
 // every such call by one ulp is a deliberately pessimistic model of an Android
 // webview: real engines differ on SOME inputs, this differs on all of them.
+//
+// The sim asks the engine for none of these any more (game/simTrig.ts, #193). A
+// link captured before that still carries one engine's answers, so "an old link"
+// is a sim whose own trig is nudged the same way.
 // ---------------------------------------------------------------------------
+
+const old = vi.hoisted(() => ({ nudge: undefined as ((x: number) => number) | undefined }))
+vi.mock('../game/simTrig', async (real) => {
+  const { sin, cos, atan2 } = await real<typeof import('../game/simTrig')>()
+  const off = (x: number): number => old.nudge?.(x) ?? x
+  return { sin: (x: number) => off(sin(x)), cos: (x: number) => off(cos(x)), atan2: (y: number, x: number) => off(atan2(y, x)) }
+})
 
 const bits = new ArrayBuffer(8)
 const asFloat = new Float64Array(bits)
@@ -65,8 +76,19 @@ const withForeignLibm = <T>(ulps: bigint, body: () => T): T => {
   }
 }
 
+/** Run the sim as a build from before simTrig.ts ran it, on that other device. */
+const asOldBuild = <T>(ulps: bigint, body: () => T): T => {
+  old.nudge = (x) => ulpOff(x, ulps)
+  try {
+    return withForeignLibm(ulps, body)
+  } finally {
+    old.nudge = undefined
+  }
+}
+
 afterEach(() => {
   Object.assign(Math, NATIVE) // belt and braces: never leak a patched Math
+  old.nudge = undefined
 })
 
 // ---- worlds ---------------------------------------------------------------
@@ -110,15 +132,15 @@ const capture = (build: (seed: number) => World, seed: number, window: number, t
   return JSON.parse(JSON.stringify({ captured: payload.world, rewind: payload.rewind })) as Capture
 }
 
-/** Replay a capture's run-up forward — optionally on a foreign libm. */
-const replay = (c: Capture, ulps?: bigint): WorldJson => {
-  const run = (): WorldJson => {
-    const w = deserializeWorld(c.rewind.world)
-    for (const f of c.rewind.frames) tickWorld(w, new Map(f.inputs.map(([s, cmd]) => [s, { ...cmd }])))
-    return serializeWorld(w)
-  }
-  return ulps === undefined ? run() : withForeignLibm(ulps, run)
+const runUp = (c: Capture): WorldJson => {
+  const w = deserializeWorld(c.rewind.world)
+  for (const f of c.rewind.frames) tickWorld(w, new Map(f.inputs.map(([s, cmd]) => [s, { ...cmd }])))
+  return serializeWorld(w)
 }
+
+/** Replay a capture's run-up forward — optionally with the noise between an old
+ * link and the device that opens it. */
+const replay = (c: Capture, ulps?: bigint): WorldJson => (ulps === undefined ? runUp(c) : asOldBuild(ulps, () => runUp(c)))
 
 /** Largest relative difference between any numeric pair in two snapshots. */
 const worstRelativeDrift = (a: unknown, b: unknown): number => {
@@ -143,7 +165,17 @@ const SEEDS = [0xdecaf, 0xb0b, 0xa11ce, 0xc0de, 42]
 // CRITERION 1 — the divergence he actually hit must now pass.
 // ===========================================================================
 
-describe('cross-device float noise loads instead of refusing', () => {
+describe('two devices on this build', () => {
+  it('play the same bytes, however far apart their libms are', () => {
+    for (const seed of SEEDS) {
+      const c = capture(buildPopulated, seed, 30, 70)
+      const here = JSON.stringify(runUp(c))
+      for (const ulps of [1n, 4n, 1n << 20n]) expect(JSON.stringify(withForeignLibm(ulps, () => runUp(c)))).toBe(here)
+    }
+  })
+})
+
+describe('the float noise of an old link loads instead of refusing', () => {
   it('a replay on a 1-ulp-different libm reconverges on a populated floor', () => {
     for (const seed of SEEDS) {
       const c = capture(buildPopulated, seed, 30, 70)

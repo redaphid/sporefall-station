@@ -384,6 +384,10 @@ export class NetHostSession implements Session {
     this.broadcastJson(MsgType.State, state)
   }
 
+  peekView(): RenderView {
+    return this.renderView()
+  }
+
   renderView(): RenderView {
     return {
       entities: this.world.entities,

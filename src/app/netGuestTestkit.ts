@@ -1,6 +1,7 @@
 // Test harness: a co-op guest's real session, driven by the bytes a host sends.
 
 import { emptyInput, type SimEvent } from '../game/types'
+import type { InputSource } from '../input/input'
 import { encodeJson } from '../net/framing/codec'
 import { frameMessage } from '../net/framing/chunkedStream'
 import { encodeSnapshot, type StateMsg, type WireEntity } from '../net/protocol/messages'
@@ -13,7 +14,7 @@ export const SELF = 7
 export const wire = (id: number, archetype: string, hpPct = 1): WireEntity => ({ id, archetype, x: 5, y: 5, facing: 0, hpPct, flags: 0 })
 
 /** A real NetClientSession, admitted to a run and fed framed host messages. */
-export const netGuest = async () => {
+export const netGuest = async (input: InputSource = { sample: () => emptyInput() }) => {
   let handler: ((e: TransportEvent) => void) | null = null
   const transport: Transport = {
     role: 'client',
@@ -29,7 +30,7 @@ export const netGuest = async () => {
     peers: () => ['host'],
     reconnect: async () => {},
   }
-  const session = new NetClientSession('Friend', { sample: () => emptyInput() }, transport)
+  const session = new NetClientSession('Friend', input, transport)
   const deliver = (msg: Uint8Array): void => {
     for (const bytes of frameMessage(msg, 180)) handler?.({ type: 'data', peer: 'host', bytes })
   }

@@ -67,7 +67,12 @@ export interface RenderView {
 export interface Session {
   /** Advance one fixed sim step. */
   tick(): void
+  /** The frame's view. On a client it TAKES the events queued for this frame, so
+   * only the frame loop may call it. Everyone else reads `peekView`. */
   renderView(): RenderView
+  /** The same view for anyone who is not the frame (aim, menus, inspection).
+   * Takes nothing; on a client its `events` are always empty. */
+  peekView(): RenderView
   /** Local co-op pause (host-only); other sessions leave it undefined. */
   isPaused?: boolean
   /**

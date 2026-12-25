@@ -143,7 +143,13 @@ describe('getting there', () => {
 
   it('in the air it passes in front of a north face, and comes clear as it lands', () => {
     const lie = placeLying(room, 3 * T, T + 8, BODY, T)
-    expect(holdClear(lie, 3 * T, T + 8 - 20, BODY, 1, 20).y).toBeCloseTo(T + BODY.u - 20, 6)
+    expect(holdClear(lie, 3 * T, T + 8 - 20, BODY, 1, 20).y).toBe(T + 8 - 20)
+    let last = -Infinity
+    for (let air = 20; air >= 0; air -= 0.5) {
+      const { y } = holdClear(lie, 3 * T, T + 8 - air, BODY, 1, air)
+      expect(y).toBeGreaterThan(last)
+      last = y
+    }
     expect(holdClear(lie, 3 * T, T + 8, BODY, 1, 0).y).toBeCloseTo(T + BODY.u, 6)
   })
 

@@ -116,6 +116,10 @@ const MOVES: readonly (readonly [number, number])[] = (() => {
   return out.sort((a, b) => a[0] ** 2 + a[1] ** 2 - b[0] ** 2 - b[1] ** 2 || a[1] - b[1] || a[0] - b[0])
 })()
 
+/** Height off the floor, px, at which a body in front of a north face starts to
+ * come clear of it. */
+const LAND = 16
+
 /** Slack against float noise at a face, px. */
 const EPS = 1e-6
 
@@ -171,7 +175,8 @@ export const placeLying = (solid: IsSolid, cx: number, cy: number, b: Extent, ti
 /** The body's centre this frame, held between the faces of its `lie`. `down`
  * is 0 standing to 1 lying: a standing body overlaps the wall behind it, as
  * everyone alive does, and comes clear as it tips. `air` is its height off the
- * floor in px: in the air it passes in front of a north wall's face. */
+ * floor in px: in the air it passes in front of a north wall's face, and a
+ * slam presses it there; it comes clear of that face over the last of the fall. */
 export const holdClear = (lie: Lie, x: number, y: number, b: Extent, down: number, air: number): { x: number; y: number } => {
   const k = down * down * (3 - 2 * down)
   if (!lie.fits) return { x: x + lie.dx * k, y: y + lie.dy * k }
@@ -180,8 +185,7 @@ export const holdClear = (lie: Lie, x: number, y: number, b: Extent, down: numbe
   // Both at once only while it rocks between two close walls: split it.
   if (x + b.r > lie.e) ox = ox > 0 ? (lie.w + lie.e + b.l - b.r) / 2 - x : lie.e - (x + b.r)
   let oy = 0
-  const top = lie.n - air
-  if (y - b.u < top) oy = top - (y - b.u)
-  if (y + b.d > lie.s) oy = oy > 0 ? (top + lie.s + b.u - b.d) / 2 - y : lie.s - (y + b.d)
+  if (y - b.u < lie.n) oy = (lie.n - (y - b.u)) * (1 - Math.min(1, air / LAND))
+  if (y + b.d > lie.s) oy = oy > 0 ? (lie.n + lie.s + b.u - b.d) / 2 - y : lie.s - (y + b.d)
   return { x: x + ox * k, y: y + oy * k }
 }

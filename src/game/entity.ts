@@ -163,6 +163,9 @@ export interface AiState {
    * the safety net under the router: if even a routed pursuit stalls (bodies
    * jamming a doorway), the trail is declared cold instead of grinding. */
   progress?: { x: number; y: number; tick: number }
+  /** Where an errand (a stroll, a post, a seat) last got anywhere, and how many
+   * steps it has taken since without leaving that spot. */
+  stuck?: { x: number; y: number; n: number }
   /** Scavenger: item ids collected so far — a legible loot trail. */
   stash?: string[]
   /** Cached tile route steering follows node-to-node (path.ts): tile-centre

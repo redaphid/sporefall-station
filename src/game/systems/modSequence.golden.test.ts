@@ -78,9 +78,12 @@ describe('sequenced casting: golden digests', () => {
   // Re-pinned when nobody started a floor inside furniture or a neighbour (was
   // 1d12c12d / c65ecfe4): the fire path is unchanged, a few of the crowd begin a
   // tile over. Taking clearFootings out of setupFloor reproduces both.
+  // Re-pinned when creatures stopped marching at walls (was 11ce24a0 / 3bc6fe99):
+  // the fire path is unchanged, the crowd strolls elsewhere. Putting ai.ts back
+  // reproduces both.
   const GOLDEN: Record<number, string> = {
-    7: '11ce24a0',
-    1234: '3bc6fe99',
+    7: '6e6833bc',
+    1234: 'a0d347f3',
   }
 
   for (const seed of [7, 1234]) {

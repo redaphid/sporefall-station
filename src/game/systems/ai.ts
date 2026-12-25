@@ -65,6 +65,11 @@ export const NOTABLE_GOALS = new Set([BATTLE, PURSUE, FLEE, ALERT, SEARCH, SCAVE
 const STALL_TICKS = 45
 /** Movement below this distance across STALL_TICKS counts as no progress. */
 const STALL_DIST = 0.5
+/** Steps without headway before an errand stops trusting the straight line and
+ * goes round by tile centres: a body a hair off true snags on a door frame. */
+const SNAG_STEPS = 20
+/** Steps without headway before an errand is dropped and thought about again. */
+const GIVE_UP_STEPS = 60
 /** Group-layer placement goals (systems/groups.ts): tactical moves, not strolls.
  * They walk at full pace and skip the arrive-and-look-around beat, exactly as
  * squad formation already did — a raider taking its muster slot, a hound its
@@ -383,8 +388,15 @@ const applyGoal = (w: World, e: Entity, goal: Goal): void => {
   if (!ai.guard && !ai.waypoint && w.rng.chance(0.3)) {
     const tx = ai.home.x + w.rng.int(-WANDER_RADIUS, WANDER_RADIUS)
     const ty = ai.home.y + w.rng.int(-WANDER_RADIUS, WANDER_RADIUS)
-    ai.waypoint = { x: tx, y: ty }
-    ai.mode = 'wander'
+    // Nobody strolls into a wall: a spot inside one is let go with a look around,
+    // and another is thought of later.
+    if (isSolidTile(w.level, Math.floor(tx), Math.floor(ty))) {
+      ai.mode = 'idle'
+      ai.scanUntil = w.tick + SCAN_TICKS
+    } else {
+      ai.waypoint = { x: tx, y: ty }
+      ai.mode = 'wander'
+    }
   } else if (!ai.waypoint) {
     ai.mode = 'idle'
   }
@@ -484,7 +496,14 @@ const moveToward = (
   // tile centres instead, which carries the body cleanly through the middle.
   const px = (-dy / dist) * e.radius
   const py = (dx / dist) * e.radius
+  // A sight line ends AT its goal without judging the tile it ends on, so a goal
+  // under a shut door or inside a wall always looks like a clear walk. It is not
+  // one: the route opens the door, or finds the nearest place to stand.
+  const gtx = Math.floor(gx)
+  const gty = Math.floor(gy)
   if (
+    !isSolidTile(w.level, gtx, gty) &&
+    !doorBlocked(gtx, gty) &&
     hasLineOfSight(w.level, e.pos.x, e.pos.y, gx, gy, doorBlocked) &&
     hasLineOfSight(w.level, e.pos.x + px, e.pos.y + py, gx, gy, doorBlocked) &&
     hasLineOfSight(w.level, e.pos.x - px, e.pos.y - py, gx, gy, doorBlocked) &&
@@ -556,13 +575,26 @@ const moveToward = (
   return 'moving'
 }
 
+/** `moveToward` for errands (strolls, posts, seats, things to fetch): the same
+ * walk, by somebody who notices they are getting nowhere. Steps are counted, not
+ * time, so a body held still by a blow or a gas cloud loses none of its patience. */
+const walkTo: typeof moveToward = (w, e, ctx, gx, gy, pace, bestEffort, strictLine) => {
+  const ai = e.ai!
+  const s = ai.stuck
+  const n = s && vlen(e.pos.x - s.x, e.pos.y - s.y) <= STALL_DIST ? s.n + 1 : 0
+  ai.stuck = n > 0 ? { ...s!, n } : { x: e.pos.x, y: e.pos.y, n }
+  const res = n > GIVE_UP_STEPS ? 'blocked' : moveToward(w, e, ctx, gx, gy, pace, bestEffort, strictLine || n > SNAG_STEPS)
+  if (res !== 'moving') ai.stuck = undefined
+  return res
+}
+
 /** Does a body of radius `r` sweep from (x0,y0) to (x1,y1) without its circle
  * touching a blocked tile? Samples the path every quarter tile and tests the
  * circle's eight rim points. The three-line check above threads a doorway the
  * body then clips on its frame corner (a sapper was measured wedged on one for
  * the whole clip: centre line through the open door tile, rim over the jamb).
- * Used only for the group layer's tactical moves (`strictLine`), so every
- * pre-existing walker keeps its exact steering. */
+ * Used for the group layer's tactical moves, and by any errand that has stopped
+ * getting anywhere (`strictLine`); every other walker keeps its exact steering. */
 const RIM: readonly (readonly [number, number])[] = [
   [1, 0],
   [-1, 0],
@@ -830,7 +862,7 @@ const steer = (w: World, e: Entity, ctx: DoorCtx): void => {
     if (ai.goal === SCAVENGE && dist <= SCAVENGE_REACH) return collectPickup(w, e, target)
     if (dist > 0.2) {
       const pace = ai.goal === ALERT ? 1 : 0.8 // panicked sprint vs a busy trot
-      const res = moveToward(w, e, ctx, target.pos.x, target.pos.y, pace)
+      const res = walkTo(w, e, ctx, target.pos.x, target.pos.y, pace)
       if (res === 'blocked') {
         // The errand's subject is unroutable (sealed off). An alerter writes
         // the report off as delivered (so it stops re-choosing this guard) and
@@ -861,9 +893,10 @@ const steer = (w: World, e: Entity, ctx: DoorCtx): void => {
       return
     }
     if (vlen(at.x - e.pos.x, at.y - e.pos.y) > SEAT_ARRIVE) {
-      if (moveToward(w, e, ctx, at.x, at.y, 0.6, true) === 'blocked') releaseSeat(w, e)
+      if (walkTo(w, e, ctx, at.x, at.y, 0.6, true) === 'blocked') releaseSeat(w, e)
       return
     }
+    ai.stuck = undefined
     sitDown(w, e)
     return
   }
@@ -877,6 +910,7 @@ const steer = (w: World, e: Entity, ctx: DoorCtx): void => {
       ai.mode = 'idle'
       ai.commit = undefined
       ai.path = undefined
+      ai.stuck = undefined
       // Arrived on purpose → pause and look around before the next errand.
       // Squad positioning (formation slots, flank runs) skips the beat: those
       // arrivals are tactical placement, and a fidgeting stack reads wrong.
@@ -888,7 +922,7 @@ const steer = (w: World, e: Entity, ctx: DoorCtx): void => {
     const pace = ai.mode === 'patrol' ? 0.85 : isGroupMove(ai.goal) ? 1 : 0.6
     // Waypoint errands run BEST-EFFORT: a garrison whose core is sealed masses
     // on its locked door (the nearest reachable approach) instead of shrugging.
-    const res = moveToward(w, e, ctx, ai.waypoint.x, ai.waypoint.y, pace, true, isGroupMove(ai.goal))
+    const res = walkTo(w, e, ctx, ai.waypoint.x, ai.waypoint.y, pace, true, isGroupMove(ai.goal))
     if (res === 'blocked') {
       // As close as the map allows (or nowhere to go at all): settle here and
       // re-decide instead of wall-grinding or oscillating.

@@ -65,7 +65,7 @@ export interface InfoCardCtx {
 }
 
 /** The type line under the title, for the kinds whose sim name is engine talk. */
-export const KIND_LABEL: Record<string, string> = { npc: 'NPC', interactable: 'Object' }
+export const KIND_LABEL: Record<string, string> = { npc: 'NPC', interactable: 'Object', fire: 'Hazard' }
 
 /** What the frame knows that a card needs. */
 export const cardCtx = (view: Pick<RenderView, 'self' | 'missionTargetId' | 'hostile' | 'sealKeys'>): InfoCardCtx => ({
@@ -375,10 +375,10 @@ export const buildInfoCard = (e: Entity, ctx: InfoCardCtx = {}, nameFor: (archet
     card.tagline ??= propPhrase(obj, e.used === true)
   }
 
-  if (e.fire) {
-    rows.push({ label: 'Fuel', value: String(e.fire.fuel) })
-    card.tagline = 'Burning — stay clear'
-  }
+  // Told by kind and name, not by `e.fire`: a guest is sent the flames and never
+  // how long they have left. A cloud of spores is the same kind of thing.
+  if (e.kind === 'fire') card.tagline = e.archetype === 'spore' ? 'Choking spores — stay clear' : 'Burning — stay clear'
+  if (e.fire) rows.push({ label: 'Fuel', value: String(e.fire.fuel) })
 
   if (e.projectile) {
     rows.push({ label: 'Damage', value: String(e.projectile.damage) })

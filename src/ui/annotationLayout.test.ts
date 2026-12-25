@@ -166,6 +166,46 @@ describe('cardAnchor — inspect card beside its entity, always fully on-screen'
     }
   })
 
+  // The objective pill on a phone on its side, where it used to lie across the
+  // name of whatever stood near the top.
+  const PHONE = [740, 360] as const
+  const pill = { left: 200, top: 36, right: 540, bottom: 60 }
+  const clear = (a: { x: number; y: number }, w: number, h: number, box = pill): boolean =>
+    !overlaps({ ...a, w, h }, { x: box.left, y: box.top, w: box.right - box.left, h: box.bottom - box.top })
+
+  it('slides out from under the objective, and stays beside its sprite', () => {
+    for (let sy = -20; sy <= 380; sy += 7)
+      for (let sx = 0; sx <= 740; sx += 37) {
+        const [w, h] = [200, 130]
+        const free = cardAnchor(sx, sy, w, h, ...PHONE)
+        const a = cardAnchor(sx, sy, w, h, ...PHONE, [pill])
+        expect(clear(a, w, h), `${sx},${sy}`).toBe(true)
+        expect(a.x).toBe(free.x)
+        expect(rectInViewport({ ...a, w, h }, ...PHONE, 6)).toBe(true)
+        if (clear(free, w, h)) expect(a).toEqual(free)
+      }
+  })
+
+  it('takes the shorter way: over a box low down, under one high up', () => {
+    const low = { left: 200, top: 280, right: 540, bottom: 300 }
+    expect(cardAnchor(300, 270, 200, 60, ...PHONE, [low]).y).toBe(280 - 6 - 60)
+    expect(cardAnchor(300, 40, 200, 60, ...PHONE, [pill]).y).toBe(60 + 6)
+  })
+
+  it('does not dodge one box into another', () => {
+    const second = { left: 200, top: 70, right: 540, bottom: 110 }
+    expect(cardAnchor(300, 40, 200, 60, ...PHONE, [pill, second]).y).toBe(110 + 6)
+  })
+
+  it('ADVERSARIAL: a card too tall to clear everything clears what it can, and never leaves the screen', () => {
+    const tall = cardAnchor(300, 100, 200, 340, ...PHONE, [pill])
+    expect(rectInViewport({ ...tall, w: 200, h: 340 }, ...PHONE, 6)).toBe(true)
+    const sticks = { left: 200, top: 200, right: 540, bottom: 360 }
+    const wedged = cardAnchor(300, 60, 200, 200, ...PHONE, [pill, sticks])
+    expect(rectInViewport({ ...wedged, w: 200, h: 200 }, ...PHONE, 6)).toBe(true)
+    expect(cardAnchor(300, 100, 200, 130, ...PHONE, [])).toEqual(cardAnchor(300, 100, 200, 130, ...PHONE))
+  })
+
   it('stays on-screen across zoomed projections (anchor far off-screen)', () => {
     const a = cardAnchor(-500, 4000, 240, 160, VW, VH)
     expect(rectInViewport({ ...a, w: 240, h: 160 }, VW, VH)).toBe(true)

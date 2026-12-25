@@ -43,6 +43,7 @@ import {
   MIN_FONT_PX,
   type Rect,
 } from './annotationLayout'
+import { hudBoxes } from './hudRoom'
 import { projectToScreen, screenToWorld, type CameraState } from './locatorModel'
 import { buildInfoCard, cardCtx, KIND_LABEL, type InfoCard } from './inspectModel'
 import { createPressTracker, LONG_PRESS_MS } from './pressModel'
@@ -410,7 +411,7 @@ export const createOverlay = (mount: HTMLElement, cameraSource?: CameraSource, o
       inspect.sx = p.x
       inspect.sy = p.y
     }
-    const at = cardAnchor(inspect.sx, inspect.sy, card.offsetWidth, card.offsetHeight, vw, vh)
+    const at = cardAnchor(inspect.sx, inspect.sy, card.offsetWidth, card.offsetHeight, vw, vh, hudBoxes(opts.cardMount ?? mount))
     card.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)`
   }
 

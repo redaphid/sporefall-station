@@ -9,8 +9,10 @@ import type { Entity } from '../game/entity'
 import { spawnPlayer } from '../game/player'
 import { spawnNpc } from '../game/populate'
 import { applyDamage } from '../game/systems/combat'
+import { ALERT } from '../game/systems/goalCodes'
 import { membersOf, spawnPack, spawnRaid } from '../game/systems/groups'
 import { runTicks, walledRoom, worldFromRows } from '../game/testkit'
+import type { SimEvent } from '../game/types'
 import type { World } from '../game/world'
 import { toWireEntity } from '../net/protocol/messages'
 import { createGroupBeatsTracker } from './groupBeatsModel'
@@ -19,14 +21,18 @@ import { createSnitchTracker } from './snitchModel'
 /** Host ticks between two snapshots. */
 const SNAP_EVERY = 3
 
-/** Every id each tell was seen on, by the friend. */
-const friendSees = async (w: World, blow: () => void, ticks: number) => {
+/** Every id each tell was seen on, by the friend. Snapshots come on time; events
+ * wait on a busy link and arrive `held` ticks' worth joined in one message.
+ * `untrue` counts frames whose bubble the host's own settler does not bear out. */
+const friendSees = async (w: World, blow: () => void, ticks: number, held: number) => {
   expect(w.entities.every((e) => e.id < SELF)).toBe(true) // the friend's own body takes the next id
   const g = await netGuest()
   const log = createEventLog()
   const snitch = createSnitchTracker()
   const beats = createGroupBeatsTracker()
   const saw = { runs: new Set<number>(), tips: new Set<number>(), routs: new Set<string>(), flags: new Set<number>(), howls: new Set<number>(), glares: new Set<number>() }
+  let queue: SimEvent[] = []
+  let untrue = 0
   for (let i = 0; i < ticks; i++) {
     if (i % SNAP_EVERY === 0) g.snap(...w.entities.map((e) => toWireEntity(e, w.tick)))
     g.session.tick()
@@ -38,6 +44,7 @@ const friendSees = async (w: World, blow: () => void, ticks: number) => {
       const s = snitch.update(view)
       const b = beats.update(view)
       s.runs.forEach((r) => saw.runs.add(r.id))
+      if (s.runs.some((r) => w.byId.get(r.id)?.ai?.goal !== ALERT)) untrue++
       s.tips.forEach((t) => saw.tips.add(t.fromId))
       b.routs.forEach((r) => saw.routs.add(r.reason))
       b.flags.forEach((id) => saw.flags.add(id))
@@ -48,9 +55,13 @@ const friendSees = async (w: World, blow: () => void, ticks: number) => {
     if (i === 9) blow()
     for (const e of w.entities) if (e.dead) w.byId.delete(e.id)
     w.entities = w.entities.filter((e) => !e.dead)
-    if (w.events.length > 0) g.events(...w.events)
+    queue.push(...w.events)
+    if (i % held === 0 && queue.length > 0) {
+      g.events(...queue)
+      queue = []
+    }
   }
-  return saw
+  return { ...saw, untrue }
 }
 
 const deck = (): { w: World; host: Entity } => {
@@ -61,15 +72,17 @@ const deck = (): { w: World; host: Entity } => {
 }
 const ids = (list: readonly Entity[]): number[] => list.map((e) => e.id).sort()
 
-describe("on a friend's phone", () => {
+describe.each([1, 5])("on a friend's phone, events %i ticks to the message", (held) => {
   it('the settler that saw the host shoot runs, and tells', async () => {
     const { w, host } = deck()
     const victim = spawnNpc(w, 'civilian', 12.5, 15.5)
     const witness = spawnNpc(w, 'civilian', 15.5, 17.5)
     spawnNpc(w, 'warden', 25.5, 15.5).ai!.guard = true
-    const saw = await friendSees(w, () => applyDamage(w, victim, 999, host.pos.x, host.pos.y, 0, host.id), 300)
+    const saw = await friendSees(w, () => applyDamage(w, victim, 999, host.pos.x, host.pos.y, 0, host.id), 300, held)
     expect([...saw.runs]).toEqual([witness.id])
     expect([...saw.tips]).toEqual([witness.id])
+    // Two frames a tick: a late "it told" leaves the bubble up that long, no more.
+    expect(saw.untrue).toBeLessThanOrEqual(2 * held)
   })
 
   it('the raid breaks with its bell, and the runners carry flags', async () => {
@@ -77,7 +90,7 @@ describe("on a friend's phone", () => {
     const raid = spawnRaid(w, 'assault', { x: 24.5, y: 15.5 }, host, ['leader', 'grunt', 'grunt'])
     const leader = membersOf(w, raid.id).find((m) => m.archetype === 'bellwether')!
     const grunts = ids(membersOf(w, raid.id).filter((m) => m !== leader))
-    const saw = await friendSees(w, () => applyDamage(w, leader, 9999, host.pos.x, host.pos.y, 0, host.id), 40)
+    const saw = await friendSees(w, () => applyDamage(w, leader, 9999, host.pos.x, host.pos.y, 0, host.id), 40, held)
     expect([...saw.routs]).toEqual(['leader'])
     expect([...saw.flags].sort()).toEqual(grunts)
   })
@@ -85,7 +98,7 @@ describe("on a friend's phone", () => {
   it('the hurt hound howls and the pack turns', async () => {
     const { w, host } = deck()
     const hounds = membersOf(w, spawnPack(w, { x: 20.5, y: 15.5 }, 4)!.id)
-    const saw = await friendSees(w, () => applyDamage(w, hounds[0], 1, host.pos.x, host.pos.y, 0, host.id), 60)
+    const saw = await friendSees(w, () => applyDamage(w, hounds[0], 1, host.pos.x, host.pos.y, 0, host.id), 60, held)
     expect([...saw.howls]).toEqual([hounds[0].id])
     expect([...saw.glares].sort()).toEqual(ids(hounds))
   })

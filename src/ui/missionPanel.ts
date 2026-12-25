@@ -23,7 +23,7 @@ import { missionObjectives, missionChipText, resolveLink, type Objective, type O
 import { arrowAnchor, pointMarker, type CameraState } from './locatorModel'
 import { playerOutOfFight } from './bossModel'
 import { markUiChrome } from './chrome'
-import { hudBoxes, markHudBox, TOP_COLUMN_WIDTH } from './hudRoom'
+import { hudBoxes, markHudBox, markLooseBox, TOP_COLUMN_WIDTH } from './hudRoom'
 import type { CameraSource } from './screens'
 
 export interface MissionPanel {
@@ -115,6 +115,7 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
 
   const edge = document.createElement('div')
   edge.dataset.missionMarker = 'edge'
+  markLooseBox(edge)
   edge.style.cssText =
     `position:absolute;left:0;top:0;display:none;flex-direction:column;align-items:center;gap:1px;color:${GOLD};` +
     'font:800 12px system-ui;text-shadow:0 1px 3px #000;transform-origin:center'

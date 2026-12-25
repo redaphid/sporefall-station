@@ -7,7 +7,7 @@ import { themeDisplayName } from '../render/themeState'
 import { bossBar, bossRevealName, latchBossId, playerOutOfFight } from './bossModel'
 import { arrowAnchor, locatorMarkers, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
 import { markUiChrome } from './chrome'
-import { hudBoxes, markHudBox, TOP_COLUMN_WIDTH } from './hudRoom'
+import { hudBoxes, markHudBox, markLooseBox, TOP_COLUMN_WIDTH } from './hudRoom'
 import { createLoadoutPanel, type WeaponThumb } from './loadoutPanel'
 import { buildLoadout, selfModVerdict } from './loadoutModel'
 import { installGamepadMenuNav } from './gamepadMenu'
@@ -200,6 +200,7 @@ export const createScreens = (
   // Transient pickup toast (bottom-centre, see TOAST_BOTTOM) — e.g. "❄️ Cryo Rounds!" when you grab
   // a weapon-mod gem. Separate from the big centre banner so both can show at once.
   const toast = document.createElement('div')
+  markLooseBox(toast)
   toast.dataset.role = 'toast'
   toast.style.cssText =
     `position:absolute;--sf-toast-bottom:${TOAST_BOTTOM};bottom:var(--sf-toast-bottom);` +

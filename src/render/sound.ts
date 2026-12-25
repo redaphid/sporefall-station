@@ -77,6 +77,10 @@ export class Sound {
           // and clearly not a reward sound.
           this.klaxon()
           break
+        case 'windup':
+          // A snort and a scrape: the brute is about to charge, on screen or off.
+          this.noise('windup', 0.3, 0.6)
+          break
         case 'noise':
           this.blip('crack', 300, 150, 0.12, 'sawtooth', 0.4)
           break

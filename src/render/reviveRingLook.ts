@@ -28,6 +28,7 @@ const INK = 0x000000
 const LIFE = 0x6dff8a
 const CALM = 0xe8f4f8
 const ALARM = DOWNED_COLOR_INT
+const HOT = 0xffc2bd
 const WHITE = 0xffffff
 
 export const PIPS = 10
@@ -83,7 +84,7 @@ const waking = (amount: number | undefined, t: number, sign: SignAt): Mark[] => 
     const a = (i / PIPS) * Math.PI * 2
     const on = Math.min(1, Math.max(0, lit - i))
     const at = { x: Math.sin(a) * RING_R, y: -Math.cos(a) * RING_R }
-    return { kind: 'dot', ...at, r: 1.5 + 2.25 * on, color: CALM, alpha: on > 0 ? 1 : 0.5 }
+    return { kind: 'dot', ...at, r: 2 + 2 * on, color: CALM, alpha: on > 0 ? 1 : 0.5 }
   })
   const bob = Math.sin((t / 60) * Math.PI * 2) * 1.5 * sign.scale
   return [track(), ...pips, ...inked([arrow(sign.y + 2 + bob, 5 * sign.scale, 2.25 * sign.scale, CALM, 0.9)])]
@@ -101,7 +102,7 @@ const dying = (left: number | undefined, t: number, sign: SignAt): Mark[] => {
   return [
     track(r),
     arc(RING_R + 14 * (1 - p), 0, 1, 2, ALARM, p * 0.8),
-    ...(left ? [arc(r, 1 - left, 1, 6, thump > 0.5 ? WHITE : ALARM, 1)] : []),
+    ...(left ? [arc(r, 1 - left, 1, 6, thump > 0.5 ? HOT : ALARM, 1)] : []),
     ...inked([
       { kind: 'line', points: [[0, sign.y - 7 * s], [0, sign.y + 1.5 * s]], width: 4.5 * s, color: ALARM, alpha: 1 },
       { kind: 'dot', x: 0, y: sign.y + 6.5 * s, r: 2.4 * s, color: ALARM, alpha: 1 },
@@ -123,8 +124,7 @@ const up = (u: number): Mark[] => {
     return { kind: 'line', points: [[Math.sin(a) * near, -Math.cos(a) * near], [Math.sin(a) * far, -Math.cos(a) * far]], width: 3, color: WHITE, alpha: 1 - u }
   })
   return [
-    arc(RING_R + 20 * out, 0, 1, 1 + 7 * (1 - out), LIFE, 1 - u),
-    ...(u < 0.35 ? [arc(RING_R, 0, 1, 6, WHITE, 1 - u / 0.35)] : []),
+    arc(RING_R + 20 * out, 0, 1, 2 + 7 * (1 - out), u < 0.15 ? WHITE : LIFE, 1 - u),
     ...rays,
   ]
 }

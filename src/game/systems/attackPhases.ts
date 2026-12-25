@@ -19,6 +19,7 @@ import { NPCS, type AttackPattern } from '../data/npcs'
 import type { AttackPhase, AttackState, Entity } from '../entity'
 import { SIM_RATE } from '../types'
 import type { World } from '../world'
+import { cos, sin } from '../simTrig'
 
 /** Phases by wire code (index + 1; 0 = no attack). Append only, at most 3:
  * the snapshot carries it in two flag bits (net/protocol/messages.ts). */
@@ -54,8 +55,8 @@ export const blowReach = (e: Entity, p: AttackPattern): number =>
 /** Is `t` in the lane the blow travels? The lane runs from the attacker along
  * its locked facing and is `lane` wide either side, edge to edge with `t`. */
 export const inLane = (e: Entity, t: Entity, p: AttackPattern): boolean => {
-  const fx = Math.cos(e.facing)
-  const fy = Math.sin(e.facing)
+  const fx = cos(e.facing)
+  const fy = sin(e.facing)
   const dx = t.pos.x - e.pos.x
   const dy = t.pos.y - e.pos.y
   return dx * fx + dy * fy >= 0 && Math.abs(dx * fy - dy * fx) <= p.lane + t.radius

@@ -19,6 +19,7 @@ import { bodySpawnPoint } from '../spawnPlacement'
 import { hasStatus } from './statusFx'
 import { sporeAt } from './spore'
 import { vlen } from '../simMath'
+import { cos, sin } from '../simTrig'
 
 /** Tiles at which a live player's first unbroken sight of the Alpha counts as
  * the ENTRANCE — comfortably inside a room, so the reveal fires as the door
@@ -78,8 +79,8 @@ const summonBrood = (w: World, boss: Entity): void => {
     // identically, so the stream stays byte-for-byte the same.
     const ang = w.rng.next() * Math.PI * 2
     const r = 1.5 + w.rng.next() * 2
-    const x = boss.pos.x + Math.cos(ang) * r
-    const y = boss.pos.y + Math.sin(ang) * r
+    const x = boss.pos.x + cos(ang) * r
+    const y = boss.pos.y + sin(ang) * r
     // The drawn point is an INTENT, not a position: a polar offset around the
     // boss lands in whatever happens to be there, and 23.7% of the time that was
     // a solid tile — where `canStand` then refuses every step out, so the add was

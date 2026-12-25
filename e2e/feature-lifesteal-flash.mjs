@@ -108,7 +108,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         !(armour < plain && plain < swell && swell < crack) && `brightness out of order: ${[armour, plain, swell, crack]}`,
         gaps.some((g) => g < 15) && `two flashes started ${Math.min(...gaps)} ticks apart`,
         s.lastLight !== 0 && 'the bar never went dark again',
-        s.hp !== 80 && `expected 50 + 1 + 3 + 16 + 10 = 80 hp, got ${s.hp}`,
+        s.hp !== 80 && `expected 50 + 1 + 3 + 17 + 9 = 80 hp, got ${s.hp}`,
       ].filter(Boolean)
     },
   })

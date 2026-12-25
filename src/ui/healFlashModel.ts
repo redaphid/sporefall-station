@@ -10,9 +10,9 @@
 // to fall it may not climb again until MIN_FLASH_TICKS after its last climb
 // began. That caps it at two flashes a second whatever the gun does.
 
-import type { TickEvents } from '../app/eventLog'
+import { createEventReader } from '../app/eventLog'
 import type { RenderView } from '../app/session'
-import { SIM_RATE } from '../game/types'
+import { SIM_RATE, type SimEvent } from '../game/types'
 
 export interface HealFlashLook {
   /** Hp at the top of the bar to paint as just stolen; 0 = none. */
@@ -70,35 +70,24 @@ const step = (p: Pulse): void => {
   if (Math.abs(want - p.shown) < SNAP_HP) p.shown = want
 }
 
-/** The log entries not handed out before, each once. By identity, not tick: a
- * client drawing two frames on one tick can log an entry on the second, stamped
- * with a tick this reader has already been through. An entry the log has let go
- * of is older than any still in it. */
-const createFreshEntries = (): ((log: readonly TickEvents[]) => readonly TickEvents[]) => {
-  let last: TickEvents | undefined
-  return (log) => {
-    const fresh = last ? log.slice(log.lastIndexOf(last) + 1) : log.slice()
-    last = log.at(-1) ?? last
-    return fresh
-  }
-}
-
-const stolenBy = (id: number | undefined, entries: readonly TickEvents[]): number => {
+const stolenBy = (id: number | undefined, events: readonly SimEvent[]): number => {
   let hp = 0
-  for (const { events } of entries)
-    for (const ev of events) if (ev.type === 'lifesteal' && ev.entityId === id) hp += ev.amount
+  for (const ev of events) if (ev.type === 'lifesteal' && ev.entityId === id) hp += ev.amount
   return hp
 }
 
 export const createHealFlash = (): {
-  update(view: Pick<RenderView, 'self' | 'tick' | 'runEpoch' | 'eventLog'>): HealFlashLook
+  update(view: Pick<RenderView, 'self' | 'tick' | 'runEpoch' | 'events' | 'eventLog'>): HealFlashLook
 } => {
   let pulse: Pulse | undefined
-  const fresh = createFreshEntries()
+  const readEvents = createEventReader()
 
   return {
-    update({ self, tick, runEpoch, eventLog }) {
-      const stolen = stolenBy(self?.id, fresh(eventLog ?? []))
+    update(view) {
+      const { self, tick, runEpoch } = view
+      // With no log the reader repeats the newest tick every frame, which would
+      // count one heal many times over: better dark than a lie.
+      const stolen = view.eventLog ? stolenBy(self?.id, readEvents(view)) : 0
       if (!self?.health || self.dead || self.playerCtl?.downed) {
         pulse = undefined
         return DARK

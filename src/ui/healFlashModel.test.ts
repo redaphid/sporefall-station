@@ -5,7 +5,6 @@
 
 import { describe, expect, it } from 'vitest'
 import { createEventLog } from '../app/eventLog'
-import type { RenderView } from '../app/session'
 import { makeEntity, type Entity } from '../game/entity'
 import { arm, runTicks, walledRoom, worldFromRows } from '../game/testkit'
 import { spawnPlayer } from '../game/player'
@@ -33,13 +32,17 @@ const diver = (over: { hp?: number; downed?: boolean; dead?: boolean } = {}): En
 
 const drank = (amount: number, entityId = ODILE): SimEvent => ({ type: 'lifesteal', entityId, amount })
 
+/** What `view.events` says in every test that has a log. A bar that read it, and
+ * not the log, would drink all night. */
+const DECOY: readonly SimEvent[] = [drank(50)]
+
 /** The bar as main.ts drives it: ticks feed the log, frames read it. */
 const rig = (self = diver()) => {
   const log = createEventLog()
   const flash = createHealFlash()
   let tick = 0
   let runEpoch = 0
-  const look = (): HealFlashLook => flash.update({ self, tick, runEpoch, eventLog: log.entries } as unknown as RenderView)
+  const look = (): HealFlashLook => flash.update({ self, tick, runEpoch, events: DECOY, eventLog: log.entries })
   return {
     self,
     log,
@@ -239,9 +242,14 @@ describe('it tells the truth about whose blood, and when', () => {
     const bare = diver()
     bare.health = undefined
     const log = [{ tick: 1, events: [drank(9)] }]
-    expect(flash.update({ self: bare, tick: 1, runEpoch: 0, eventLog: log })).toEqual({ hp: 0, glow: 0 })
-    expect(flash.update({ self: undefined, tick: 2, runEpoch: 0, eventLog: log })).toEqual({ hp: 0, glow: 0 })
-    expect(flash.update({ self: diver(), tick: 3, runEpoch: 0 })).toEqual({ hp: 0, glow: 0 })
+    expect(flash.update({ self: bare, tick: 1, runEpoch: 0, events: DECOY, eventLog: log })).toEqual({ hp: 0, glow: 0 })
+    expect(flash.update({ self: undefined, tick: 2, runEpoch: 0, events: DECOY, eventLog: log })).toEqual({ hp: 0, glow: 0 })
+  })
+
+  it('with no log to read it stays dark, and does not count one heal every frame', () => {
+    const flash = createHealFlash()
+    for (let tick = 1; tick < 10; tick++)
+      expect(flash.update({ self: diver(), tick, runEpoch: 0, events: [drank(3)] })).toEqual({ hp: 0, glow: 0 })
   })
 })
 
@@ -271,7 +279,7 @@ describe('it reads every heal once, however frames fall', () => {
     const flash = createHealFlash()
     const frame = (tick: number, events: SimEvent[]): HealFlashLook => {
       log.frame(tick, events)
-      return flash.update({ self, tick, runEpoch: 0, eventLog: log.entries })
+      return flash.update({ self, tick, runEpoch: 0, events: DECOY, eventLog: log.entries })
     }
     frame(10, [])
     frame(10, [drank(2)])
@@ -307,7 +315,7 @@ describe('driven by the real sim', () => {
     for (let t = 0; t < 15; t++) {
       runTicks(w, FIRE, 1)
       log.afterTick(w.tick, w.events)
-      best = Math.max(best, flash.update({ self: p, tick: w.tick, runEpoch: 0, eventLog: log.entries }).glow)
+      best = Math.max(best, flash.update({ self: p, tick: w.tick, runEpoch: 0, events: DECOY, eventLog: log.entries }).glow)
     }
     return best
   }

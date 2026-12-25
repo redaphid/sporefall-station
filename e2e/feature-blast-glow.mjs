@@ -2,9 +2,10 @@
 //
 // Five creatures share one grenade, once on a pale floor and once on a dark one.
 // The clock is cranked by hand, one 60 Hz frame at a time, so every frame of the
-// blast is on file. A frame FAILS when solid white covers more than a body's
-// worth of the picture: the glow used to feed on its own echo and burn out to a
-// white ball, and nobody saw who had walked out of it until it had gone.
+// blast is on file. A frame FAILS when solid white covers more than a tenth of
+// the picture, which is about the size of the glow. A blast may have a white
+// heart; it may not be a white ball. The glow used to feed on its own echo, and
+// nobody saw who had walked out of it until it had gone.
 //
 // Env: BASE_URL (served dist), E2E_OUT, PW_CHROME (a browser already on the
 // box), BLAST_ONLY=pale|dark, BLAST_NO_FAIL=1 to
@@ -19,8 +20,8 @@ const FRAMES = 48
 /** The grenade lands on this tick. The glow's pattern is seeded by place and
  * tick, and one blast in three was always faint: this one was not. */
 const THROWN_AT = Number(process.env.BLAST_TICK ?? 403)
-/** Share of the picture that may be solid white: about one flashing body. */
-const WHITE_MAX = 0.03
+/** Share of the picture that may be solid white. The old ball: 0.15 to 0.21. */
+const WHITE_MAX = 0.1
 const CLIP = { x: 560, y: 100, width: 520, height: 520 }
 const SCENES = [
   { name: 'pale', world: 'card-night', at: [15.5, 15], you: [12.6, 15] },

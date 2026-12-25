@@ -3,7 +3,7 @@
 // encode/decode pair is a faithful round-trip.
 
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_HUB_PORT, decodeArg, encodeArg, fromB64, hubUrl, toB64 } from './protocol'
+import { DEFAULT_HUB_PORT, decodeArg, encodeArg, fromB64, hubUrl, parseDebugPort, toB64 } from './protocol'
 
 describe('toB64 / fromB64 round-trip', () => {
   const cases: Record<string, string> = {
@@ -63,5 +63,31 @@ describe('hubUrl', () => {
   })
   it('honours an explicit port', () => {
     expect(hubUrl('localhost', 9999)).toBe('ws://localhost:9999')
+  })
+})
+
+describe('parseDebugPort (#142)', () => {
+  const parse = (raw: string | null) => {
+    const warnings: string[] = []
+    return { port: parseDebugPort(raw, (m) => warnings.push(m)), warnings }
+  }
+
+  it('uses the default silently when the parameter is absent', () => {
+    expect(parse(null)).toEqual({ port: DEFAULT_HUB_PORT, warnings: [] })
+  })
+
+  it.each([['1', 1], ['7900', 7900], ['65535', 65535], ['07900', 7900]])('accepts %j', (raw, port) => {
+    expect(parse(raw)).toEqual({ port, warnings: [] })
+  })
+
+  it.each([
+    '0', '65536', '70000', '99999999999999999999', '-1', '-7810', '7810.5', '7810.0', '', ' ', ' 7900', '7900\n',
+    'abc', '7900x', '0x1f90', '1e3', '+7900', 'NaN', 'Infinity', '1,000', '\u0667\u0668\u0661\u0660',
+  ])('rejects %j with one warning naming the parameter and the value', (raw) => {
+    const { port, warnings } = parse(raw)
+    expect(port).toBe(DEFAULT_HUB_PORT)
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toContain('debugPort')
+    expect(warnings[0]).toContain(JSON.stringify(raw))
   })
 })

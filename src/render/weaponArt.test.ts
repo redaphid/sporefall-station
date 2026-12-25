@@ -1,65 +1,31 @@
 import { describe, expect, it } from 'vitest'
-import { hasHeldWeapon, isMeleeWeapon, WEAPON_ANCHOR, weaponShape } from './weaponArt'
-import { WEAPONS } from '../game/data/items'
-
-describe('weaponShape — each weapon maps to its intended silhouette', () => {
-  it('names the distinctive melee silhouettes', () => {
-    expect(weaponShape('sledgehammer')).toBe('hammer')
-    expect(weaponShape('wrench')).toBe('club')
-    expect(weaponShape('knife')).toBe('blade')
-  })
-
-  it('maps the pistol to the gun silhouette', () => {
-    expect(weaponShape('pistol')).toBe('gun')
-  })
-
-  it('draws every registered ranged weapon as a gun', () => {
-    for (const [id, def] of Object.entries(WEAPONS)) {
-      if (def.kind === 'ranged') expect(weaponShape(id)).toBe('gun')
-    }
-  })
-
-  it('falls back to a generic rod for an unknown id — NEVER invisible', () => {
-    expect(weaponShape('spork-of-doom')).toBe('rod')
-    expect(weaponShape('')).toBe('rod')
-  })
-
-  it('resolves a shape for every registered weapon (total, no gaps)', () => {
-    for (const id of Object.keys(WEAPONS)) {
-      expect(['hammer', 'club', 'blade', 'gun', 'rod']).toContain(weaponShape(id))
-    }
-  })
-})
+import { hasHeldWeapon, isMeleeWeapon } from './weaponArt'
 
 describe('hasHeldWeapon', () => {
   it('bare fists hold nothing', () => {
     expect(hasHeldWeapon('fists')).toBe(false)
   })
 
-  it('every real weapon — and even an unknown id — shows a held sprite', () => {
-    expect(hasHeldWeapon('sledgehammer')).toBe(true)
-    expect(hasHeldWeapon('pistol')).toBe(true)
+  it('no natural armament draws a held sprite — claws, fangs, mandibles, horns', () => {
+    for (const id of ['claws', 'fangs', 'mandibles', 'horns']) expect(hasHeldWeapon(id), id).toBe(false)
+  })
+
+  it('every carried weapon (and an unknown id) may hold art; the pack decides whether any is drawn', () => {
+    expect(hasHeldWeapon('cageRam')).toBe(true)
+    expect(hasHeldWeapon('rivetDriver')).toBe(true)
     expect(hasHeldWeapon('spork-of-doom')).toBe(true)
   })
 })
 
 describe('isMeleeWeapon', () => {
   it('classifies registered weapons by kind', () => {
-    expect(isMeleeWeapon('sledgehammer')).toBe(true)
-    expect(isMeleeWeapon('wrench')).toBe(true)
-    expect(isMeleeWeapon('pistol')).toBe(false)
-    expect(isMeleeWeapon('shotgun')).toBe(false)
+    expect(isMeleeWeapon('cageRam')).toBe(true)
+    expect(isMeleeWeapon('pressureLance')).toBe(true)
+    expect(isMeleeWeapon('rivetDriver')).toBe(false)
+    expect(isMeleeWeapon('scatterFunnel')).toBe(false)
   })
 
-  it('treats an unknown id as melee so the fallback rod swings', () => {
+  it('treats an unknown id as melee', () => {
     expect(isMeleeWeapon('spork-of-doom')).toBe(true)
-  })
-})
-
-describe('WEAPON_ANCHOR', () => {
-  it('anchors at the grip (left) vertically centred', () => {
-    expect(WEAPON_ANCHOR.x).toBeGreaterThan(0)
-    expect(WEAPON_ANCHOR.x).toBeLessThan(0.5)
-    expect(WEAPON_ANCHOR.y).toBe(0.5)
   })
 })

@@ -206,6 +206,12 @@ export interface AiState {
   activity?: ActivityClaim
   /** Earliest tick this NPC looks for another activity. Absent: any time. */
   leisureAt?: number
+  /** Engage wind-up (`NpcDef.drawTicks`, systems/ai.ts trackDraw). `readyAt`:
+   * the first tick this body may attack. `holsteredAt`: the tick it last left
+   * aggro, absent while engaged. Absent as a whole = holstered (never engaged),
+   * and only an archetype with a wind-up ever carries it, so every other
+   * snapshot is unchanged. */
+  draw?: { readyAt: number; holsteredAt?: number }
 }
 
 /** A member's job inside its group (systems/groups.ts). */
@@ -305,6 +311,11 @@ export interface Entity {
    * never sets it: there the truth is `ai.activity`, read through
    * activities.shownActivity. */
   activityShown?: { kind: ActivityKind; playing: boolean }
+
+  /** CLIENT render mirror of the host's `aiming.isAiming` verdict (net/protocol
+   * aim trailer), set on every entity a snapshot carries. The host never sets
+   * it: there the truth is the AI, weapon and status state the client lacks. */
+  aimShown?: boolean
 
   health?: {
     hp: number

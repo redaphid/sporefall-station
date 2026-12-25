@@ -70,8 +70,8 @@ export const localDraft = (
   return out
 }
 
-export const FLOOR_TITLE = 'FLOOR CLEARED — take one mod for your gun'
-export const OPENING_TITLE = 'LANDFALL — take one mod for your gun'
+export const FLOOR_TITLE = 'FLOOR CLEARED — take one mod for your weapon'
+export const OPENING_TITLE = 'LANDFALL — take one mod for your weapon'
 
 export type DraftLayout = 'full' | 'strip'
 

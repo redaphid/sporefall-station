@@ -40,6 +40,7 @@ import { PlayerMarkerLayer } from './playerMarkerLayer'
 import { createSettingsPanel } from './settingsPanel'
 import { Sound } from './sound'
 import { EntityViews } from './sprites'
+import { DEATH_TUMBLE } from './displayBody'
 import { StatusFxLayer } from './statusShaders'
 import { TilemapView } from './tilemap'
 
@@ -157,11 +158,13 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
     bulletGlow: () => inner.bulletGlow(),
     themedBullet: () => inner.themedBullet(),
     animTpf: (s) => inner.animTpf(s),
-    weaponTexture: (id) => inner.weaponTexture(id),
+    heldWeapon: (id) => inner.heldWeapon(id),
+    fistOf: (f) => inner.fistOf(f),
+    fistCap: (f, b) => inner.fistCap(f, b),
   }
   const world = new Container()
   const tilemap = new TilemapView()
-  const entities = new EntityViews(art)
+  const entities = new EntityViews(art, { tumble: DEATH_TUMBLE, skid: flagOn(loadSettings().flags, 'skidStop') })
   const bullets = new BulletLayer(art)
   // Per-character status-effect shaders (lightning/fire/frost/poison/wet),
   // modulated by uniforms derived from the applying weapon + its mods. A batched
@@ -389,14 +392,18 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
     thumbs.set(artKey, url)
     return url
   }
-  // Loadout-panel weapon pictures: weapon id → data URL, extracted from the live
-  // procedural weapon art (art.weaponTexture). Same cache discipline as thumbs.
+  // Loadout-panel weapon pictures: weapon id → data URL, extracted from the
+  // pack's held-weapon art (its profile idle frame). Same cache discipline as
+  // thumbs; a weapon no pack draws gets the panel's glyph.
   const weaponThumbs = new Map<string, string | undefined>()
   const weaponThumb = (weaponId: string): string | undefined => {
     if (weaponThumbs.has(weaponId)) return weaponThumbs.get(weaponId)
     let url: string | undefined
+    const art = inner.heldWeapon(weaponId)
+    const tex = (art?.e ?? art?.se ?? art?.s)?.idle[0]
     try {
-      const canvas = app.renderer.extract.canvas(inner.weaponTexture(weaponId)) as HTMLCanvasElement
+      if (!tex) throw new Error('no held art')
+      const canvas = app.renderer.extract.canvas(tex) as HTMLCanvasElement
       url = typeof canvas.toDataURL === 'function' ? canvas.toDataURL() : undefined
     } catch {
       url = undefined // headless/degraded contexts: the panel falls back to a glyph
@@ -432,6 +439,7 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
       const prevTheme = settings.theme
       const prevArt = flagOn(settings.flags, 'newEnemyArt')
       settings = s
+      entities.setSkid(flagOn(s.flags, 'skidStop'))
       if (s.theme !== prevTheme) void setTheme(s.theme)
       // Creature-art switch: same full asset re-bake as a theme swap, because
       // which archetypes count as character sprites changes with it. Reuses
@@ -480,6 +488,7 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
     },
     setLevel(level: Level): void {
       currentLevel = level
+      entities.setLevel(level)
       tilemap.build(level, art)
       tilemap.root.tint = floorTintFor(level, themeFloorTint)
       darkWing = null
@@ -586,7 +595,7 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
       if (frozen) hitstop = tickHitstop(hitstop)
       camera.update(frozen ? 0 : dt)
       if (!frozen) {
-        entities.update(shown, alpha, view.tick, view.floor)
+        entities.update(shown, alpha, view.tick, view.floor, view.eventLog ?? [{ tick: view.tick, events: view.events }])
         playerMarkers.update(shown, view.self?.id, alpha, view.tick)
         verbMarkers.update(shown, alpha, view.tick)
         statusFx.update(shown, alpha, view.tick)

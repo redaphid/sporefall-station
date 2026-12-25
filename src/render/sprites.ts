@@ -1,19 +1,27 @@
-import { Container, Sprite, type Texture } from 'pixi.js'
+import { Container, Graphics, Sprite, type Texture } from 'pixi.js'
 import type { Entity, Fx } from '../game/entity'
 import { ROLL_TICKS } from '../game/systems/roll'
 import { SIM_DT } from '../game/types'
-import { burnPulse, charFootPx, cycleFrame, depthKey, entityMoving, facingDir } from './anim'
+import { isSolidTile, type Level } from '../game/levelgen/level'
+import { isObject } from '../game/systems/objects'
+import { burnPulse, charFootPx, cycleFrame, depthKey, entityMoving, facingDir, type Dir } from './anim'
 import {
   animFrame,
   effectiveClips,
-  resolveAnimState,
+  MEASURED_STATES,
+  onceEnd,
   resolveClip,
   sceneContinuous,
+  stowsWeapon,
   STATE_TICKS,
   type AnimStateName,
   type ResolvedAnim,
 } from './animState'
+import { eventStarts, trackAnim, type AnimMemory } from './animTracker'
+import type { TickEvents } from '../app/eventLog'
 import { composeMotion, IDENTITY_POSE, locomotionFor, type MotionPose } from './motion'
+import { deriveThrow, poseAt, restLift, simulateBody, TUMBLE, type BodyTrack, type DeathFacts, type IsSolid } from './displayBody'
+import { drawSkidDust, skidDust } from './skidDust'
 import {
   ARCHETYPE_SCALE,
   CHAR_PX,
@@ -23,12 +31,70 @@ import {
   type ArtRegistry,
   type CharSet,
   type DirPose,
+  type FistBox,
+  type HeldWeaponArt,
+  type HeldWeaponView,
 } from './art'
-import { DIR_FALLBACK, type Dir5 } from './theme'
+import { DIR_FALLBACK, WEAPON_VIEW_FALLBACK, type Dir5, type WeaponView } from './theme'
 import { weaponStack } from '../game/systems/inventory'
-import { hasHeldWeapon, isMeleeWeapon, weaponShape, WEAPON_ANCHOR } from './weaponArt'
-import { recoilKick, weaponPose } from './weaponPose'
+import { hasHeldWeapon, isMeleeWeapon } from './weaponArt'
+import { HAND_RIG, heldPose, isAiming, recoilKick } from './weaponPose'
 import { composeWeaponSkin } from './weaponSkin'
+
+/** Held-weapon idle loop cadence (sim ticks per frame). */
+export const WEAPON_IDLE_TPF = 6
+
+/** Draw order of mod attachment layers, bottom to top: what hangs under the
+ * barrel first, what wraps it next, what sits on top, the muzzle piece last.
+ * A mod not listed draws after these, in id order. */
+export const MOD_LAYER_ORDER: readonly string[] = [
+  'explosive', 'detonator', 'bulk', 'rapid', 'heavy', 'frost', 'velocity', 'shock', 'homing', 'incendiary', 'choke',
+]
+
+/** The attachment layers a view draws for these mods, bottom to top. */
+export const modLayers = (layers: Readonly<Record<string, readonly unknown[]>> | undefined, mods: readonly { id: string; stacks: number }[] | undefined): string[] => {
+  if (!layers || !mods) return []
+  const rank = (id: string): number => {
+    const i = MOD_LAYER_ORDER.indexOf(id)
+    return i < 0 ? MOD_LAYER_ORDER.length : i
+  }
+  return [...new Set(mods.filter((m) => m.stacks > 0 && (layers[m.id]?.length ?? 0) > 0).map((m) => m.id))].sort(
+    (a, b) => rank(a) - rank(b) || a.localeCompare(b),
+  )
+}
+
+/** Z offsets around the body: the depth key is world y in TILES, so these must
+ * stay far below any gap between two bodies. */
+const Z_BEHIND = -0.001
+const Z_FRONT = 0.001
+const Z_CAP = 0.002
+
+/** The drawn view a weapon shows for a wanted view: the view itself, else the
+ * nearest one the pack draws (theme.WEAPON_VIEW_FALLBACK). */
+export const resolveWeaponView = (art: HeldWeaponArt, view: WeaponView): HeldWeaponView | undefined => {
+  for (const v of WEAPON_VIEW_FALLBACK[view]) {
+    const got = art[v]
+    if (got) return got
+  }
+  return undefined
+}
+
+/** Where the weapon hand is in a body frame, in logical units from the feet
+ * anchor (the top-left corner of the grip pixel), plus the frame's pixel size.
+ * A measured fist when the frame has one, else the per-facing rig. */
+export const handInFrame = (
+  fist: FistBox | undefined,
+  dir: Dir,
+  frame: { width: number; height: number; resolution: number },
+): { hx: number; hy: number; unit: number } => {
+  const unit = 1 / (frame.resolution || 1)
+  if (fist) return { hx: fist.gx - frame.width / 2, hy: fist.gy - frame.height, unit }
+  const rig = HAND_RIG[dir]
+  const hs = CHAR_PX / 48
+  // Snap the rig onto the frame's pixel grid.
+  const snap = (v: number): number => Math.round(v / unit) * unit
+  return { hx: snap(rig.hx * hs), hy: snap(rig.hy * hs), unit }
+}
 
 const elementTint = (fx: Fx | undefined): number => {
   if (!fx) return 0xffffff
@@ -46,11 +112,8 @@ interface View {
   flashing: boolean
   /** Key of the texture currently shown (state/dir/frame), to skip redundant writes. */
   texKey: string
-  /** combat.cooldown last frame — the sim only DECREMENTS it, so an increase
-   * means "an attack fired this tick" (the render-derived attack signal). */
-  prevCooldown?: number
-  /** Tick the last observed attack started (drives the attack state window). */
-  attackStart?: number
+  /** Render-derived one-shot starts (attack, draw, fidget …): animTracker.ts. */
+  anim: AnimMemory
   /** Last drawn facing/feet position — a death ghost freezes these. */
   facing: number
   flip: boolean
@@ -62,9 +125,35 @@ interface View {
   weapon?: Sprite
   /** Additive glow halo behind a MOD-lit weapon (absent when unmodded). */
   weaponGlow?: Sprite
-  /** Shape key of the weapon texture currently shown (skip redundant swaps). */
-  weaponShapeKey?: string
+  /** The wielder's own fist redrawn over the weapon's grip (art.fistCap). */
+  weaponCap?: Sprite
+  /** The pack's essence-accent layer, coloured by the weapon's mods. */
+  weaponAccent?: Sprite
+  /** Generated mod attachments over the weapon, in MOD_LAYER_ORDER. */
+  weaponMods?: Sprite[]
+  /** Last measured fist per drawn facing, held through a hit-flash frame (whose
+   * white silhouette carries no measurement). */
+  lastFist?: { dir: Dir; fist: FistBox }
+  /** What a death tumble needs from the last sighting (tumble on only). */
+  last?: { x: number; y: number; vx: number; vy: number; maxHp: number; tumbles: boolean }
+  /** The dust a skid kicked up, while it is in the air (skidDust.ts). */
+  dust?: Graphics
 }
+
+/** A projectile at its latest sighting, kept a while after it vanished: the
+ * round that killed a body is gone by the time the body is. */
+interface SeenRound {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  tick: number
+  ownerId: number
+  damage: number
+}
+
+/** Ticks a vanished round stays in memory. */
+const ROUND_MEMORY_TICKS = 30
 
 /** A character that just died: the entity is swept from the snapshot the same
  * tick, so the renderer keeps its last sprite as a short-lived ghost playing
@@ -77,7 +166,15 @@ interface Ghost {
   flip: boolean
   id: number
   texKey: string
+  /** The thrown body's track, when the kill tumbles it (displayBody.ts). */
+  body?: BodyTrack
+  /** Its blob on the floor while it flies (thrown bodies only). */
+  shadow?: Graphics
 }
+
+/** The thrown body's floor shadow: a dark blob that stays on the floor while
+ * the hop lifts the sprite, so a hop up or down the screen reads as a hop. */
+const SHADOW = { alpha: 0.35, rx: 7, ry: 3 } as const
 
 /** Ghost cap — a massacre never accumulates unbounded sprites (mobile-cheap). */
 const MAX_GHOSTS = 24
@@ -100,12 +197,30 @@ const poseFor = (set: CharSet, dir: Dir5): DirPose | undefined => {
   return undefined
 }
 
-/** Does the pack draw this state's loop itself for the facing's pose (2+
- * frames of `char.<name>.<dir>-<state>-<n>`)? Then the frames carry the cycle
- * and motion.ts adds none (MotionInput.drawnCycle). The legacy idle/step pair
- * is not a drawn loop: the procedural cycle exists for exactly that art. */
-const drawsCycle = (set: CharSet | undefined, dir: Dir5, state: AnimStateName): boolean =>
-  (set ? (poseFor(set, dir)?.clips?.[state]?.length ?? 0) : 0) > 1
+/** How many frames of its OWN the facing's pose has for a state
+ * (`char.<name>.<dir>-<state>-<n>`; borrowed stand-ins do not count). */
+const ownFrames = (set: CharSet | undefined, dir: Dir5, state: AnimStateName): number =>
+  set ? (poseFor(set, dir)?.clips?.[state]?.length ?? 0) : 0
+
+/** Does the pack draw this state itself (2+ frames)? Then the frames carry the
+ * motion and motion.ts drops its procedural twin (MotionInput.drawn). The
+ * legacy idle/step pair is not a drawn loop: the procedural cycle exists for
+ * exactly that art. */
+const drawsState = (set: CharSet | undefined, dir: Dir5, state: AnimStateName): boolean =>
+  ownFrames(set, dir, state) > 1
+
+/** Length in ticks (frames × tpf) of the facing's own clip for each measured
+ * state (animState.MEASURED_STATES); a state the pack does not draw is left
+ * out: a drawn-only state then never plays, and attack/hurt/death keep their
+ * fixed window. */
+const clipTicksFor = (art: ArtRegistry, set: CharSet | undefined, dir: Dir5): Partial<Record<AnimStateName, number>> => {
+  const out: Partial<Record<AnimStateName, number>> = {}
+  for (const s of MEASURED_STATES) {
+    const n = ownFrames(set, dir, s)
+    if (n > 0) out[s] = n * Math.max(1, Math.floor(art.animTpf(s)))
+  }
+  return out
+}
 
 /** Pick the texture a CHARACTER shows for a resolved animation state: state
  * clip (with per-state fallback chains) → legacy idle/step synthesis →
@@ -181,9 +296,35 @@ export class EntityViews {
   readonly root = new Container()
   private views = new Map<number, View>()
   private ghosts: Ghost[] = []
+  private readonly tumble: boolean
+  private solid: IsSolid = () => false
+  private rounds = new Map<number, SeenRound>()
 
-  constructor(private art: ArtRegistry) {
+  /** Skid to a stop (animTracker.observeSkid): the lean and the dust (the held
+   * weapon follows the body's transform, lean included). Off = the motion this
+   * renderer drew before skids existed, exactly (the action-anims golden trace
+   * pins it). */
+  private skid: boolean
+
+  /** `tumble`: a kill throws the body (displayBody.ts); off, the ghost
+   * topples where it stood, as it always did. */
+  constructor(
+    private art: ArtRegistry,
+    opts: { tumble?: boolean; skid?: boolean } = {},
+  ) {
     this.root.sortableChildren = true
+    this.tumble = opts.tumble ?? false
+    this.skid = opts.skid ?? true
+  }
+
+  /** Switch the skid on or off live (the `skidStop` feature flag). */
+  setSkid(on: boolean): void {
+    this.skid = on
+  }
+
+  /** The level a thrown body must stay out of the walls of. */
+  setLevel(level: Level): void {
+    this.solid = (tx, ty) => isSolidTile(level, tx, ty)
   }
 
   /** Drop every pooled sprite so the next update() rebuilds them against the
@@ -191,6 +332,7 @@ export class EntityViews {
   refresh(): void {
     for (const view of this.views.values()) {
       this.hideWeapon(view)
+      this.dropDust(view)
       this.root.removeChild(view.sprite)
       view.sprite.destroy()
     }
@@ -202,6 +344,7 @@ export class EntityViews {
     for (const g of this.ghosts) {
       this.root.removeChild(g.sprite)
       g.sprite.destroy()
+      g.shadow?.destroy()
     }
     this.ghosts.length = 0
   }
@@ -210,6 +353,7 @@ export class EntityViews {
     const g = this.ghosts[i]
     this.root.removeChild(g.sprite)
     g.sprite.destroy()
+    g.shadow?.destroy()
     this.ghosts.splice(i, 1)
   }
 
@@ -222,31 +366,97 @@ export class EntityViews {
    * advanced continuously, died. Floor changes / restarts (floor switch, tick
    * jump or regression) destroy views normally — no ghost burst on a new level.
    */
-  private toGhost(view: View, id: number, tick: number): void {
+  private toGhost(view: View, id: number, tick: number, entities: readonly Entity[], eventLog: readonly TickEvents[]): void {
     // Reset any mid-roll anchor/rotation so the fall pivots on the feet.
     view.sprite.anchor.set(0.5, 1)
     view.sprite.position.set(view.footX, view.footY)
     view.sprite.rotation = 0
     view.sprite.scale.set(view.flip ? -1 : 1, 1)
+    const thrown = this.tumble && view.last?.tumbles ? this.throwBody(view, id, tick, entities, eventLog) : undefined
+    let shadow: Graphics | undefined
+    if (thrown) {
+      shadow = new Graphics().ellipse(0, 0, SHADOW.rx, SHADOW.ry).fill({ color: 0x000000 })
+      this.root.addChild(shadow)
+    }
     this.ghosts.push({
       sprite: view.sprite,
       artKey: view.archetype,
-      start: tick,
+      start: thrown?.start ?? tick,
       facing: view.facing,
       flip: view.flip,
       id,
       texKey: view.texKey,
+      body: thrown?.body,
+      shadow,
     })
     if (this.ghosts.length > MAX_GHOSTS) this.expireGhost(0)
+  }
+
+  /** Throw a body that just died: read its death off the event log (the tick
+   * and place it died, the damage that tick, any blast) and the rest off what
+   * was on screen, and integrate the tumble once. */
+  private throwBody(
+    view: View,
+    id: number,
+    tick: number,
+    entities: readonly Entity[],
+    eventLog: readonly TickEvents[],
+  ): { start: number; body: BodyTrack } | undefined {
+    const last = view.last!
+    let death: { tick: number; x: number; y: number } | undefined
+    for (const { tick: t, events } of eventLog) {
+      if (t > tick) continue
+      for (const ev of events) if (ev.type === 'death' && ev.entityId === id) death = { tick: t, x: ev.x, y: ev.y }
+    }
+    // No death event (a client whose events lag its snapshots): the last
+    // sighting, now.
+    const at = death ?? { tick, x: last.x, y: last.y }
+    let killDamage = 0
+    const explosions: DeathFacts['explosions'][number][] = []
+    for (const { tick: t, events } of eventLog) {
+      if (t !== at.tick) continue
+      for (const ev of events) {
+        if (ev.type === 'hit' && ev.targetId === id) killDamage += ev.amount
+        if (ev.type === 'explosion') explosions.push(ev)
+      }
+    }
+    const projectiles: DeathFacts['projectiles'][number][] = []
+    for (const r of this.rounds.values()) {
+      if (r.tick <= at.tick) projectiles.push({ ...r, ticksBefore: at.tick - r.tick })
+    }
+    const hostiles = entities
+      .filter((e) => !e.dead && e.id !== id && (e.playerCtl !== undefined || e.ai?.targetId === id))
+      .map((e) => e.pos)
+    const th = deriveThrow({
+      id,
+      x: at.x,
+      y: at.y,
+      facing: view.facing,
+      vel: { x: last.vx, y: last.vy },
+      maxHp: last.maxHp,
+      killDamage,
+      explosions,
+      projectiles,
+      hostiles,
+    })
+    return th && { start: at.tick, body: simulateBody(th, this.solid) }
   }
 
   private prevTick = -1
   private prevFloor = -1
 
-  update(entities: readonly Entity[], alpha: number, tick: number, floor = 0): void {
+  /** `eventLog` is the RenderView's (app/eventLog.ts): the events of every
+   * tick since the last update start one-shots (animTracker.EVENT_STARTS),
+   * however many ticks this frame ran or a hitstop skipped. */
+  update(entities: readonly Entity[], alpha: number, tick: number, floor = 0, eventLog: readonly TickEvents[] = []): void {
     for (const view of this.views.values()) view.seen = false
     const t = tick + alpha // continuous view-time for smooth procedural juice
+    // Ticks not yet read: everything since the last update on this floor; on
+    // the first update, a floor change or a rewind, this tick's alone.
+    const since = this.prevFloor === floor && this.prevTick >= 0 && tick >= this.prevTick ? this.prevTick : tick - 1
+    const fromEvents = eventStarts(eventLog, since, tick)
 
+    if (this.tumble) this.seeRounds(entities, tick)
     for (const e of entities) {
       if (e.dead) continue
       // Bullets ('projectile' archetype) draw in the procedural BulletLayer,
@@ -260,6 +470,7 @@ export class EntityViews {
       if (!view || view.archetype !== artKey) {
         if (view) {
           this.hideWeapon(view)
+          this.dropDust(view)
           this.root.removeChild(view.sprite)
           view.sprite.destroy()
         }
@@ -276,6 +487,7 @@ export class EntityViews {
           seen: true,
           flashing: false,
           texKey: '',
+          anim: {},
           facing: e.facing,
           flip: false,
           footX: 0,
@@ -285,30 +497,19 @@ export class EntityViews {
       }
       view.seen = true
 
-      // --- Render-derived attack signal: the sim only ever decrements
-      // combat.cooldown (statusSystem), so an INCREASE between observed frames
-      // marks the tick an attack/throw fired. No sim change needed.
-      const cd = e.combat?.cooldown
-      if (cd !== undefined && view.prevCooldown !== undefined && cd > view.prevCooldown) view.attackStart = tick
-      view.prevCooldown = cd
-
       const character = this.art.isCharacterSprite(artKey)
       const moving = entityMoving(e, SIM_DT)
       const roll = e.playerCtl?.roll
       const rolling = roll !== undefined && tick < roll.untilTick
+      const charSet = character ? this.art.characterSet(artKey) : undefined
+      const facing = facingDir(e.facing).dir
 
-      // --- Layer 1: resolve the animation state (priority: death > roll >
-      // hurt > attack > walk > idle). Death never appears here — corpses are
-      // swept the same tick and continue as ghosts (noteEvents).
+      // --- Layer 1: resolve the animation state (animState.ANIM_PRIORITY)
+      // from the one-shot starts the tracker derives off observed change.
+      // Death never appears here — corpses are swept the same tick and
+      // continue as ghosts (toGhost).
       const anim: ResolvedAnim = character
-        ? resolveAnimState({
-            tick,
-            moving,
-            rollUntil: rolling ? roll.untilTick : undefined,
-            rollStart: rolling ? roll.untilTick - ROLL_TICKS : undefined,
-            hitFlashUntil: e.status?.hitFlashUntil,
-            attackStart: view.attackStart,
-          })
+        ? trackAnim(view.anim, e, tick, clipTicksFor(this.art, charSet, facing), fromEvents.get(e.id))
         : { state: moving ? 'walk' : 'idle', start: 0 }
 
       const flashing = e.status !== undefined && e.status.hitFlashUntil > tick
@@ -322,6 +523,8 @@ export class EntityViews {
       // --- Layer 2: procedural motion offsets (lean/bob/lunge/flinch/squash),
       // composed around the feet anchor. The roll tumble is whole-body and
       // keeps its dedicated branch below.
+      const style = locomotionFor(this.art.artKind(artKey))
+      const skid = this.skid && character ? view.anim.skid : undefined
       const motion: MotionPose =
         character && !rolling
           ? composeMotion({
@@ -334,8 +537,9 @@ export class EntityViews {
               vx: e.vel.x,
               moving,
               rollUntil: roll?.untilTick,
-              style: locomotionFor(this.art.artKind(artKey)),
-              drawnCycle: drawsCycle(this.art.characterSet(artKey), facingDir(e.facing).dir, anim.state),
+              style,
+              drawn: drawsState(charSet, facing, anim.state),
+              skid,
             })
           : IDENTITY_POSE
 
@@ -373,6 +577,17 @@ export class EntityViews {
       view.facing = e.facing
       view.footX = footX
       view.footY = footY
+      if (this.tumble) {
+        view.last = {
+          x: e.pos.x,
+          y: e.pos.y,
+          vx: e.vel.x,
+          vy: e.vel.y,
+          maxHp: e.health?.max ?? 0,
+          // Rooted spires and props do not fly; players go down, not flying.
+          tumbles: character && e.hive === undefined && !isObject(e) && e.playerCtl === undefined,
+        }
+      }
       // Per-archetype BULK multiplies the animation pulse: the Mireclaw Alpha
       // draws at 1.5x so it can never be mistaken for the mutant whose sprite it
       // still borrows (art.ARCHETYPE_SCALE).
@@ -417,10 +632,20 @@ export class EntityViews {
       // whatever they're consuming.
       view.sprite.zIndex = depthKey(e.kind, y)
 
+      // The skid's dust, kicked forward from where the feet stopped: in front of
+      // the body, or behind it when the run went up-screen (away from us).
+      const puffs = skid ? skidDust(skid, e.id, t, style) : []
+      if (puffs.length > 0 && skid) {
+        view.dust ??= this.root.addChild(new Graphics())
+        drawSkidDust(view.dust, puffs)
+        view.dust.zIndex = depthKey(e.kind, skid.y) + (skid.dirY < 0 ? -0.01 : 0.01)
+      } else this.dropDust(view)
+
       // --- Layer 3: the held weapon — a hand-anchored sprite that swings on
       // attack (melee) or recoils (ranged) and re-tints from its mods. Rolling
-      // is a whole-body tumble, so the weapon is stowed for its duration.
-      if (character && !rolling) this.updateWeapon(view, e, anim, t)
+      // is a whole-body tumble, so the weapon is stowed for its duration, and
+      // a state whose clip draws the weapon (draw, aim, aimwalk) stows it too.
+      if (character && !rolling && !stowsWeapon(anim.state)) this.updateWeapon(view, e, anim, t, tick)
       else this.hideWeapon(view)
     }
 
@@ -436,8 +661,9 @@ export class EntityViews {
       if (!view.seen) {
         this.views.delete(id)
         this.hideWeapon(view) // a corpse drops its weapon; the ghost is body-only
+        this.dropDust(view)
         if (continuous && this.art.isCharacterSprite(view.archetype)) {
-          this.toGhost(view, id, tick) // died this tick — the sprite lives on briefly
+          this.toGhost(view, id, tick, entities, eventLog) // died this tick — the sprite lives on briefly
         } else {
           this.root.removeChild(view.sprite)
           view.sprite.destroy()
@@ -448,62 +674,116 @@ export class EntityViews {
     this.updateGhosts(tick, t)
   }
 
-  /** Attach/update the wielder's held-weapon sprite. Position, rotation, tint
-   * and glow are all pure functions of sim-derived signals (facing, the attack
-   * window, the equipped weapon's mods), so the swing is deterministic and
-   * replay-stable — the renderer only draws what the sim already implies. */
-  private updateWeapon(view: View, e: Entity, anim: ResolvedAnim, t: number): void {
+  /** Attach/update the wielder's held weapon: pack art only, one drawing per
+   * view (weaponPose picks it from the facing, the aim state and the attack
+   * window), blitted UNSCALED with its grip pixel on the fist the body frame
+   * draws, and the body's own fist redrawn over the grip. Every input is a
+   * sim-derived signal, so the frame is deterministic and replay-stable. */
+  private updateWeapon(view: View, e: Entity, anim: ResolvedAnim, t: number, tick: number): void {
     const weaponId = e.combat?.weapon
-    if (weaponId === undefined || !hasHeldWeapon(weaponId)) {
+    const art = weaponId !== undefined && hasHeldWeapon(weaponId) ? this.art.heldWeapon(weaponId) : undefined
+    if (weaponId === undefined || !art) {
       this.hideWeapon(view)
       return
     }
+    const { dir, flip } = facingDir(e.facing)
+    const ranged = !isMeleeWeapon(weaponId)
+    const p = anim.state === 'attack' ? (t - anim.start) / STATE_TICKS.attack : undefined
+    const attacking = p !== undefined && p >= 0 && p < 1
+    const stepX = e.pos.x - e.prevPos.x
+    const stepY = e.pos.y - e.prevPos.y
+    const moving = Math.hypot(stepX, stepY) > 1e-4
+    const aiming = isAiming({
+      engaged: e.ai?.mode === 'aggro',
+      ticksSinceAttack: view.anim.attackStart === undefined ? undefined : tick - view.anim.attackStart,
+      // Twin-stick: walking one way while facing another (> 60° apart).
+      strafing: e.playerCtl !== undefined && moving && Math.cos(Math.atan2(stepY, stepX) - e.facing) < 0.5,
+    })
+    // A melee weapon whose pack draws the swing plays it in place; without
+    // drawn swing frames it steps through the per-sector drawings instead.
+    const rest = heldPose({ dir, flip, ranged, aiming })
+    const drawnSwing = (resolveWeaponView(art, rest.view)?.attack.length ?? 0) > 0
+    const pose = !ranged && attacking && !drawnSwing ? heldPose({ dir, flip, ranged, aiming, progress: p }) : rest
+    const clip = resolveWeaponView(art, pose.view)
+    if (!clip) {
+      this.hideWeapon(view)
+      return
+    }
+    const frame =
+      attacking && clip.attack.length > 0
+        ? clip.attack[Math.min(clip.attack.length - 1, Math.floor(p * clip.attack.length))]
+        : clip.idle[cycleFrame(tick, clip.idle.length, WEAPON_IDLE_TPF)]
 
     if (!view.weapon) {
-      const spr = new Sprite(this.art.weaponTexture(weaponId))
-      spr.anchor.set(WEAPON_ANCHOR.x, WEAPON_ANCHOR.y)
-      this.root.addChild(spr)
-      view.weapon = spr
-      view.weaponShapeKey = undefined
+      view.weapon = new Sprite(frame)
+      this.root.addChild(view.weapon)
     }
     const weapon = view.weapon
-    const shapeKey = weaponShape(weaponId)
-    if (view.weaponShapeKey !== shapeKey) {
-      weapon.texture = this.art.weaponTexture(weaponId)
-      view.weaponShapeKey = shapeKey
-    }
+    weapon.texture = frame
+    const res = frame.source.resolution || 1
+    weapon.anchor.set(clip.grip[0] / frame.source.pixelWidth, clip.grip[1] / frame.source.pixelHeight)
 
-    // Mods → skin (tint keyed off the pickup palette; NPCs carry no inventory so
-    // `weaponStack` is undefined → the untinted base look).
-    const skin = composeWeaponSkin(weaponStack(e)?.mods)
+    // The fist: measured on this body frame, else the last one measured for this
+    // facing (a hit-flash frame), else the per-facing rig.
+    const body = view.sprite
+    let fist = this.art.fistOf(body.texture)
+    if (fist) view.lastFist = { dir, fist }
+    else if (view.lastFist?.dir === dir && body.texture !== undefined) fist = view.lastFist.fist
+    const hand = handInFrame(fist, dir, {
+      width: body.texture.orig.width,
+      height: body.texture.orig.height,
+      resolution: body.texture.source.resolution,
+    })
+    // The grip pixel's corner, in the body's local (unmirrored) frame: the body
+    // mirror moves the hand pixel to [-hx-unit, -hx); a mirrored weapon's grip
+    // pixel spans [P-unit, P), so its anchor sits one pixel to the right.
+    const unit = hand.unit
+    const lx = (flip ? -hand.hx - unit : hand.hx) + (pose.mirror ? unit : 0)
+    const ly = hand.hy
+    // Recoil: a whole-pixel punch back along the facing.
+    const kick = ranged ? recoilKick(p) : 0
+    const snap = (v: number): number => Math.round(v / unit) * unit
+    const kx = snap(Math.cos(e.facing) * kick * (CHAR_PX / 48))
+    const ky = snap(Math.sin(e.facing) * kick * (CHAR_PX / 48))
+    // Follow the body's own transform (lean, squash) but keep the weapon on the
+    // body's pixel grid: the offset from the feet is snapped to whole pixels.
+    const sx = Math.abs(body.scale.x)
+    const sy = body.scale.y
+    const c = Math.cos(body.rotation)
+    const s = Math.sin(body.rotation)
+    const ox = snap(c * sx * lx - s * sy * ly) + kx
+    const oy = snap(s * sx * lx + c * sy * ly) + ky
+    weapon.position.set(body.position.x + ox, body.position.y + oy)
+    weapon.rotation = 0
+    weapon.scale.set(pose.mirror ? -1 : 1, 1)
+    const mods = weaponStack(e)?.mods
+    const skin = composeWeaponSkin(mods)
+    // A pack that draws the essence accent as its own layer gets that layer
+    // coloured instead of the whole sprite tinted (a tint muddies pixel art).
+    const accented = (clip.glow?.length ?? 0) > 0
+    weapon.tint = accented ? 0xffffff : skin.tint
+    weapon.alpha = body.alpha
+    weapon.zIndex = body.zIndex + (pose.behind ? Z_BEHIND : Z_FRONT)
 
-    // Pose: melee swings over the attack window; ranged holds and recoils.
-    // Hand PLACEMENT borrows the quantized 8-way facing; the weapon's ROTATION
-    // follows the continuous aim (e.facing) — the same signal bullets fire along.
-    const { dir, flip } = facingDir(e.facing)
-    const melee = isMeleeWeapon(weaponId)
-    const progress = anim.state === 'attack' ? (t - anim.start) / STATE_TICKS.attack : undefined
-    const pose = weaponPose(e.facing, dir, melee ? progress : undefined, flip)
-    const kick = melee ? 0 : recoilKick(progress)
+    // The hand closes over the grip: the body's own fist pixels, drawn again
+    // above the weapon with the body's exact transform.
+    if (pose.cap && fist) {
+      if (!view.weaponCap) {
+        view.weaponCap = new Sprite()
+        this.root.addChild(view.weaponCap)
+      }
+      const cap = view.weaponCap
+      cap.texture = this.art.fistCap(body.texture, fist)
+      cap.anchor.copyFrom(body.anchor)
+      cap.position.copyFrom(body.position)
+      cap.scale.copyFrom(body.scale)
+      cap.rotation = body.rotation
+      cap.tint = body.tint
+      cap.alpha = body.alpha
+      cap.zIndex = body.zIndex + Z_CAP
+    } else this.dropCap(view)
 
-    // The body sprite already sits at the interpolated feet point (with its
-    // lunge/flinch motion folded in); hang the hand off that, so the weapon
-    // tracks every body offset for free.
-    // Hand-rig offsets, recoil and the weapon canvas are authored in 48px-char
-    // pixels; scale them with the actual CHAR_PX so the held weapon stays pinned
-    // and proportional if the render-layer sprite size is bumped (hi-res proto).
-    const hs = CHAR_PX / 48
-    const baseX = view.sprite.position.x + Math.cos(e.facing) * kick * hs
-    const baseY = view.sprite.position.y + Math.sin(e.facing) * kick * hs
-    weapon.position.set(baseX + pose.hx * hs, baseY + pose.hy * hs)
-    weapon.rotation = pose.angle
-    // Mirror vertically for the west-half aim so the grip hangs down (never
-    // upside-down); the barrel still points along `angle` (y-flip keeps local +x).
-    weapon.scale.set(skin.scale * hs, (pose.flipY ? -skin.scale : skin.scale) * hs)
-    weapon.tint = skin.tint
-    weapon.alpha = view.sprite.alpha
-    // In front of the body normally; tucked behind for away-facing poses.
-    weapon.zIndex = view.sprite.zIndex + (pose.behind ? -0.5 : 0.5)
+    this.updateWeaponLayers(view, clip, weapon, mods, skin.power > 0 ? skin.glowColor : undefined, tick, attacking)
 
     if (skin.glow > 0) {
       if (!view.weaponGlow) {
@@ -514,13 +794,13 @@ export class EntityViews {
         view.weaponGlow = glow
       }
       const glow = view.weaponGlow
-      // Centre the halo on the weapon head (out along the blade from the grip).
-      const reach = 20 * skin.scale
-      glow.position.set(weapon.position.x + Math.cos(pose.angle) * reach, weapon.position.y + Math.sin(pose.angle) * reach)
+      const mx = (clip.muzzle[0] - clip.grip[0]) / res
+      const my = (clip.muzzle[1] - clip.grip[1]) / res
+      glow.position.set(weapon.position.x + (pose.mirror ? -mx : mx), weapon.position.y + my)
       glow.tint = skin.glowColor
-      glow.alpha = skin.glow * view.sprite.alpha
-      glow.scale.set(0.7 * skin.scale)
-      glow.zIndex = weapon.zIndex - 0.1
+      glow.alpha = skin.glow * body.alpha
+      glow.scale.set(0.5 * skin.scale)
+      glow.zIndex = weapon.zIndex - 0.0005
     } else if (view.weaponGlow) {
       this.root.removeChild(view.weaponGlow)
       view.weaponGlow.destroy()
@@ -528,33 +808,126 @@ export class EntityViews {
     }
   }
 
-  /** Drop a view's weapon/glow sprites (bare fists, non-characters, rolling, or
-   * on view teardown). Idempotent. */
+  /** The view's mod attachments, then its essence accent, over the weapon on
+   * the same grip anchor (every frame of a view shares one canvas). */
+  private updateWeaponLayers(
+    view: View,
+    clip: HeldWeaponView,
+    weapon: Sprite,
+    mods: readonly { id: string; stacks: number }[] | undefined,
+    accent: number | undefined,
+    tick: number,
+    attacking: boolean,
+  ): void {
+    const place = (sp: Sprite, tex: Texture, z: number): void => {
+      sp.texture = tex
+      sp.anchor.copyFrom(weapon.anchor)
+      sp.position.copyFrom(weapon.position)
+      sp.scale.copyFrom(weapon.scale)
+      sp.alpha = weapon.alpha
+      sp.zIndex = weapon.zIndex + z
+    }
+    const ids = modLayers(clip.mods, mods)
+    const pool = (view.weaponMods ??= [])
+    while (pool.length > ids.length) {
+      const sp = pool.pop()!
+      this.root.removeChild(sp)
+      sp.destroy()
+    }
+    ids.forEach((id, i) => {
+      if (!pool[i]) {
+        pool[i] = new Sprite()
+        this.root.addChild(pool[i])
+      }
+      const frames = clip.mods![id]
+      place(pool[i], frames[cycleFrame(tick, frames.length, WEAPON_IDLE_TPF)], 0.0001 * (i + 1))
+    })
+    if (accent !== undefined && clip.glow && clip.glow.length > 0) {
+      if (!view.weaponAccent) {
+        view.weaponAccent = new Sprite()
+        this.root.addChild(view.weaponAccent)
+      }
+      const sp = view.weaponAccent
+      place(sp, clip.glow[cycleFrame(tick, clip.glow.length, WEAPON_IDLE_TPF)], 0.0001 * (ids.length + 1))
+      sp.tint = accent
+      // Charged look: a slow breath at rest, full on the shot.
+      sp.alpha = weapon.alpha * (attacking ? 1 : 0.7 + 0.3 * Math.sin(tick * 0.2))
+    } else this.dropAccent(view)
+  }
+
+  private dropAccent(view: View): void {
+    if (view.weaponAccent) {
+      this.root.removeChild(view.weaponAccent)
+      view.weaponAccent.destroy()
+      view.weaponAccent = undefined
+    }
+  }
+
+  private dropCap(view: View): void {
+    if (view.weaponCap) {
+      this.root.removeChild(view.weaponCap)
+      view.weaponCap.destroy()
+      view.weaponCap = undefined
+    }
+  }
+
+  /** Remember every round on screen at its latest sighting; forget the ones
+   * gone a while. */
+  private seeRounds(entities: readonly Entity[], tick: number): void {
+    for (const e of entities) {
+      if (e.kind !== 'projectile' || e.dead || !e.projectile) continue
+      const p = e.projectile
+      this.rounds.set(e.id, { x: e.pos.x, y: e.pos.y, vx: e.vel.x, vy: e.vel.y, tick, ownerId: p.ownerId, damage: p.damage })
+    }
+    for (const [id, r] of this.rounds) if (tick - r.tick > ROUND_MEMORY_TICKS || r.tick > tick) this.rounds.delete(id)
+  }
+
+  /** Drop a view's skid dust. Idempotent. */
+  private dropDust(view: View): void {
+    if (!view.dust) return
+    this.root.removeChild(view.dust)
+    view.dust.destroy()
+    view.dust = undefined
+  }
+
+  /** Drop a view's weapon/cap/glow sprites (bare fists, non-characters, rolling,
+   * or on view teardown). Idempotent. */
   private hideWeapon(view: View): void {
     if (view.weapon) {
       this.root.removeChild(view.weapon)
       view.weapon.destroy()
       view.weapon = undefined
     }
+    this.dropCap(view)
+    this.dropAccent(view)
+    for (const sp of view.weaponMods ?? []) {
+      this.root.removeChild(sp)
+      sp.destroy()
+    }
+    view.weaponMods = undefined
     if (view.weaponGlow) {
       this.root.removeChild(view.weaponGlow)
       view.weaponGlow.destroy()
       view.weaponGlow = undefined
     }
-    view.weaponShapeKey = undefined
   }
 
   /** Advance death ghosts: play the death clip (theme frames or the held last
-   * pose) under the procedural topple/fade, then free the sprite. */
+   * pose) under the procedural topple/fade, then free the sprite. A ghost lasts
+   * the death window: its drawn clip, or STATE_TICKS.death without one. */
   private updateGhosts(tick: number, t: number): void {
     for (let i = this.ghosts.length - 1; i >= 0; i--) {
       const g = this.ghosts[i]
-      if (tick >= g.start + STATE_TICKS.death) {
+      const { dir } = facingDir(g.facing)
+      const set = this.art.characterSet(g.artKey)
+      const end = g.body
+        ? g.start + g.body.settle + TUMBLE.hold + STATE_TICKS.death
+        : onceEnd('death', g.start, { tick, moving: false, clipTicks: clipTicksFor(this.art, set, dir) })!
+      if (tick >= end) {
         this.expireGhost(i)
         continue
       }
-      const { dir } = facingDir(g.facing)
-      const set = this.art.characterSet(g.artKey)
+      const drawn = drawsState(set, dir, 'death')
       const pose = set ? poseFor(set, dir) : undefined
       if (pose) {
         const clips = effectiveClips<Texture>({ idle: pose.idle, step: pose.step }, pose.clips)
@@ -571,13 +944,40 @@ export class EntityViews {
       const motion = composeMotion({
         state: 'death',
         start: g.start,
+        end,
         tick,
         t,
         id: g.id,
         facing: g.facing,
         vx: 0,
         moving: false,
+        drawn,
       })
+      if (g.body) {
+        // Thrown: spin about the body's middle, which sits half the body's
+        // height (standing) to half its thickness (lying) above the floor
+        // point, plus the hop. A drawn death clip carries its own fall, so it
+        // keeps the flight but not the spin.
+        const p = poseAt(g.body, t - g.start)
+        const rot = drawn ? 0 : p.rot
+        g.sprite.anchor.set(0.5, 0.5)
+        g.sprite.position.set(p.x * TILE_PX, charFootPx(p.y, TILE_PX) - restLift(rot, g.sprite.texture.height) - p.z * TILE_PX)
+        g.sprite.rotation = rot
+        g.sprite.alpha = motion.alpha
+        g.sprite.scale.set(g.flip ? -1 : 1, 1)
+        g.sprite.zIndex = depthKey('npc', p.y)
+        if (g.shadow) {
+          // On the floor under the body, fading out once it has landed.
+          const since = t - g.start - g.body.landed
+          const fade = since <= 0 ? 1 : Math.max(0, 1 - since / TUMBLE.rollTicks)
+          g.shadow.position.set(p.x * TILE_PX, charFootPx(p.y, TILE_PX) - SHADOW.ry)
+          g.shadow.scale.set(1 + 0.6 * Math.abs(Math.sin(rot)) - 0.25 * Math.min(1, p.z), 1)
+          g.shadow.alpha = SHADOW.alpha * fade * motion.alpha
+          g.shadow.visible = g.shadow.alpha > 0
+          g.shadow.zIndex = g.sprite.zIndex - 0.01
+        }
+        continue
+      }
       g.sprite.rotation = motion.rot
       g.sprite.alpha = motion.alpha
       g.sprite.scale.set((g.flip ? -1 : 1) * motion.sx, motion.sy)

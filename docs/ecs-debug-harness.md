@@ -1,14 +1,14 @@
 # ECS debug harness — how to run
 
 A live bridge into the running game's ECS world (issue #29). Connect over
-WebSocket from a CLI or an MCP server to inspect and mutate every entity while
+WebSocket from an MCP server to inspect and mutate every entity while
 the game plays — on a phone, in a tab, under Vite live-reload.
 
 The phone's webview can't *listen* for connections but can dial **out**, so
 everyone meets at a small relay ("the hub") you run on your laptop:
 
 ```
-  game (webview, ?debug)  ──►  hub (laptop :7810)  ◄──  debuggers (CLI / MCP)
+  game (webview, ?debug)  ──►  hub (laptop :7810)  ◄──  debuggers (MCP)
         outbound WS              relay + fan-out           outbound WS
 ```
 
@@ -23,7 +23,6 @@ everyone meets at a small relay ("the hub") you run on your laptop:
 |---|---|---|
 | Hub (relay) | `tools/debug-hub/hub.ts` | laptop |
 | In-app channel | `src/debug/channel.ts` (verbs: `src/debug/verbs.ts`) | phone/webview, behind `?debug` |
-| CLI | `tools/debug-cli/cli.ts` | laptop |
 | MCP server | `tools/mcp-debug/server.ts` | laptop |
 
 Everything runs via `pnpm exec tsx` (no build step). Ports: hub `7810`, MCP `7811`.
@@ -50,22 +49,7 @@ The channel is a **no-op without `?debug`** (dynamically imported only when the
 flag is set) and only attaches to sessions that own an authoritative world
 (solo / host). On connect it logs `[debug] connected to ws://…` to the console.
 
-## 3. Drive it from the CLI
-
-```sh
-pnpm exec tsx tools/debug-cli/cli.ts state
-pnpm exec tsx tools/debug-cli/cli.ts entities
-pnpm exec tsx tools/debug-cli/cli.ts get 5
-pnpm exec tsx tools/debug-cli/cli.ts spawn npc warden 20 20
-pnpm exec tsx tools/debug-cli/cli.ts set 5 '{"health":{"hp":1}}'
-pnpm exec tsx tools/debug-cli/cli.ts teleport 5 30 30
-pnpm exec tsx tools/debug-cli/cli.ts kill 5
-pnpm exec tsx tools/debug-cli/cli.ts --watch          # tail the live event stream
-```
-
-Target a non-default hub with `DEBUG_HUB_PORT=7900` or `DEBUG_HUB_URL=ws://host:port`.
-
-## 4. Register the MCP server
+## 3. Register the MCP server
 
 Start it (it opens its own debugger connection to the hub):
 
@@ -87,10 +71,14 @@ pnpm exec tsx tools/mcp-debug/server.ts               # http://localhost:7811/mc
 }
 ```
 
-Tools (each a one-liner onto the `raw(verb)` bridge): `list_entities`,
-`inspect`, `game_state`, `events`, `schema`, `dump_world`, `set_entity`,
-`set_field`, `spawn`, `kill`, `teleport`, `restore_world`, `step`, `command`.
-See `docs/ecs-debugging.md` for the `dump`/`load`/`step`/`schema` contract and
+Tools (each a one-liner onto the `raw(verb)` bridge): `games`, `select_game`,
+`list_entities`, `inspect`, `game_state`, `events`, `schema`, `dump_world`,
+`set_entity`, `set_field`, `spawn`, `kill`, `add_mod`, `behaviors`,
+`set_behavior`, `annotate`, `clear_annotations`, `list_selected`, `teleport`,
+`restore_world`, `step`, `command`, plus the session/record tools
+(`session_create` … `replay`, `save_world`, `load_world`). A failed verb comes
+back as `isError: true` with an `ERROR: …` text block. See
+`docs/ecs-debugging.md` for the `dump`/`load`/`step`/`schema` contract and
 `--inspect` attach.
 
 ## The verb surface
@@ -115,7 +103,7 @@ Every client speaks the same one-line verb grammar (`runVerb` in
 | `command <verb …>` | escape hatch: run a raw verb line verbatim |
 
 Payloads with spaces/newlines are wrapped `b64:<base64>` on the wire to keep the
-verb line safe (`encodeArg`/`decodeArg`); the CLI and WebSocket accept raw JSON
+verb line safe (`encodeArg`/`decodeArg`); the WebSocket accepts raw JSON
 too. Writes are **deferred onto the sim step** (drained between tick and render)
 so they never tear a frame; reads answer immediately.
 
@@ -143,18 +131,15 @@ verb grammar (unknown verbs fall through to the world surface above):
 | `save` / `load <fixture>` | dump / restore the full world (scenario fixtures) |
 
 Run a whole session headless via the same hub the phone uses — start the relay,
-attach the harness backend, then drive it from the CLI/MCP:
+attach the harness backend, then drive it from the MCP tools:
 
 ```sh
 pnpm exec tsx tools/debug-hub/hub.ts &            # the relay
 pnpm exec tsx tools/debug-harness/host.ts         # the headless "game" backend (a GameHarness)
-pnpm exec tsx tools/debug-cli/cli.ts create 42
-pnpm exec tsx tools/debug-cli/cli.ts join_bot Bravo
-pnpm exec tsx tools/debug-cli/cli.ts start_run
-pnpm exec tsx tools/debug-cli/cli.ts record_start
-pnpm exec tsx tools/debug-cli/cli.ts tick 300
-pnpm exec tsx tools/debug-cli/cli.ts record_stop > run.json
 ```
+
+Then, over MCP: `session_create` (e.g. seed 42), `session_join_bot`,
+`session_start`, `record_start`, `advance` (300 ticks), and `record_stop`.
 
 The MCP server re-exposes these as `session_create` / `session_join_bot` /
 `session_start` / `bot_input` / `advance` / `record_start` / `record_stop` /
@@ -184,7 +169,7 @@ tests).
 pnpm exec tsx scripts/test/debug-harness-smoke.ts     # hub + real World + real channel + debugger round-trip
 pnpm exec tsx scripts/test/mcp-debug-smoke.ts         # + MCP server & a real MCP client
 pnpm exec tsx scripts/test/harness-e2e.ts             # full co-op flow + record/replay determinism + loopback net joiners
-pnpm exec tsx scripts/test/harness-channel-smoke.ts   # CLI/MCP → hub → harness over a real WebSocket
+pnpm exec tsx scripts/test/harness-channel-smoke.ts   # MCP → hub → harness over a real WebSocket
 pnpm exec vitest run src/debug/                        # verb / harness / record / channel unit tests
 ```
 

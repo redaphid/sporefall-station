@@ -17,8 +17,9 @@
  * facing mirror's sign composes outside); `rot` adds to sprite rotation in
  * parent space (visually identical whether or not the sprite is mirrored);
  * `alpha` multiplies the sprite alpha. Only the deliberate hop components
- * (walk bob, waddle rise, attack lunge) ever move `dy` — every other state
- * keeps dy = 0 so the feet never leave the ground.
+ * (walk bob, waddle rise, attack lunge) and the skid's slide along the floor
+ * ever move `dy` — every other state keeps dy = 0 so the feet never leave the
+ * ground.
  *
  * That last sentence holds for `stride`, which is every character with legs and
  * the default for anything not listed in LOCOMOTION. It is deliberately NOT true
@@ -27,12 +28,14 @@
  * bodies that have feet, not as a global invariant of this module.
  *
  * The walk bob, idle breath, hover float and pulse are CYCLES, standing in for
- * frames the art does not have. When a pack draws a state's loop itself (an
- * 8-frame walk cycle, a drone's drawn hover), the frames carry that cycle and
- * the procedural one stays off (`drawnCycle`): two unsynchronised bobs beat
- * against each other. Lean and the one-shots (lunge, flinch, fall, landing
- * squash) respond to what the sim did, which no looping clip draws, so they
- * always apply.
+ * frames the art does not have. When a pack draws a state itself (an 8-frame
+ * walk cycle, a drone's drawn hover, a drawn death), the frames carry that
+ * motion and its procedural twin stays off (`drawn`): two unsynchronised bobs
+ * beat against each other, and two falls on one body read as a glitch. So a
+ * drawn loop drops its cycle, a drawn death keeps the fade but drops the
+ * topple, and a drawn attack keeps only a fraction of the lunge. Lean, the hurt
+ * flinch and the landing squash respond to what the sim did and always apply.
+ * The drawn-only one-shots (draw, fidget) exist only as frames and add nothing.
  */
 
 import type { AnimStateName } from './animState'
@@ -48,8 +51,9 @@ export const MOTION = {
   lean: { rad: 0.09, refSpeed: 3 },
   /** Idle breathing: sy pulses ±amp around 1, freq in rad/tick. */
   breathe: { amp: 0.012, freq: 0.16 },
-  /** Attack: brief forward lunge along facing, peak px at mid-window. */
-  attackLunge: { px: 3.5 },
+  /** Attack: brief forward lunge along facing, peak px at mid-window. A drawn
+   * attack clip carries its own strike, so only `drawnScale` of it remains. */
+  attackLunge: { px: 3.5, drawnScale: 0.3 },
   /** Hurt: decaying sideways shudder, freq in rad/tick. */
   hurtFlinch: { px: 2.5, freq: 2.4 },
   /** Post-roll landing squash: sy dips −amount, sx bulges +amount, then eases
@@ -68,6 +72,29 @@ export const MOTION = {
    * over each foot in turn (rot ±rad around the feet) and rising up to `rise` px
    * over the planted one. One rock left and right is two steps. */
   waddle: { rad: 0.13, freq: 0.4, rise: 1 },
+  /** SKID to a stop (the Flashback in-between): the sim halts dead, but the
+   * display body slides on `slide` px past the stop over `slideRise` ticks and
+   * eases back onto the sim position by `slideTicks`, while it leans back
+   * against the run (up `rise` ticks, held `hold`, settled by `ticks`) and
+   * braces. `rad` is the full lean of a profile stop (13.75°, scaled by the
+   * sideways part of the run); `squash` the brace of any stop, plus `braceNS`
+   * for the up/down-screen part, where a lean cannot show and the knee-bend is
+   * the read. A skid cut short (the body moves, swings or is hit) fades over
+   * `cutTicks` instead of snapping. `gain` scales the whole move per legged
+   * style: a mite's stubby legs skid smaller. */
+  skid: {
+    rad: 0.24,
+    squash: 0.05,
+    braceNS: 0.11,
+    slide: 2.5,
+    slideRise: 2.5,
+    slideTicks: 8,
+    rise: 2,
+    hold: 2,
+    ticks: 9,
+    cutTicks: 3,
+    gain: { stride: 1, waddle: 0.6 },
+  },
 } as const
 
 /** How a character's body carries itself. The 48px canvas is the reason this
@@ -101,6 +128,11 @@ export interface MotionInput {
   state: AnimStateName
   /** State start tick (one-shots; loops ignore it). */
   start: number
+  /** End tick (exclusive) of a one-shot's window, when the pack's drawn clip
+   * runs it past the fixed STATE_TICKS window. Only death reads it: the fade
+   * covers the window's last STATE_TICKS.death ticks, so a long drawn death
+   * stays visible while it plays. Omitted = start + the fixed window. */
+  end?: number
   /** Integer sim tick. */
   tick: number
   /** Continuous view-time (tick + render alpha) — smoothness only. */
@@ -119,9 +151,25 @@ export interface MotionInput {
   /** How this body carries itself. Omitted = `stride`, so every existing caller
    * keeps its current motion exactly. */
   style?: LocomotionStyle
-  /** The frames on screen are the pack's own loop for this state (2+ drawn
-   * frames), so walk/idle add no procedural cycle on top. */
-  drawnCycle?: boolean
+  /** The frames on screen are the pack's own clip for this state (2+ drawn
+   * frames), so its procedural twin stays off (see the module comment). */
+  drawn?: boolean
+  /** The skid this body is in, as observed by animTracker (AnimMemory.skid).
+   * Omitted = no skid term at all, so a caller with the feature off keeps its
+   * motion exactly. */
+  skid?: SkidMotion
+}
+
+/** What the motion layer needs of a skid: when the body stopped, which way it
+ * was running, and when (if) something cut the skid short. */
+export interface SkidMotion {
+  /** Tick the sim position stopped. */
+  at: number
+  /** Unit direction of the run, screen coords. */
+  dirX: number
+  dirY: number
+  /** Tick the body left idle mid-skid (moved, swung, flinched). */
+  cutAt?: number
 }
 
 /** Transform offsets to compose onto the sprite (identity = no motion). */
@@ -173,19 +221,22 @@ export const composeMotion = (m: MotionInput): MotionPose => {
   const legged = style === 'stride' || style === 'waddle'
 
   switch (m.state) {
+    // Aiming moves the body as walking and standing do: a drawn cycle drops the
+    // bob (the lean stays), and a 1-frame aim hold breathes.
+    case 'aimwalk':
     case 'walk': {
       if (legged) {
-        if (!m.drawnCycle && style === 'waddle') {
+        if (!m.drawn && style === 'waddle') {
           // Phase-shifted per entity so a swarm does not rock in unison.
           const rock = Math.sin(m.t * MOTION.waddle.freq + (m.id % 32))
           p.rot += rock * MOTION.waddle.rad
           p.dy -= Math.abs(rock) * MOTION.waddle.rise
-        } else if (!m.drawnCycle) {
+        } else if (!m.drawn) {
           p.dy += walkBob(m.t)
         }
         const lean = Math.max(-1, Math.min(1, m.vx / MOTION.lean.refSpeed))
         p.rot += lean * MOTION.lean.rad
-      } else if (!m.drawnCycle) {
+      } else if (!m.drawn) {
         // A hoverer/pulser in motion does MORE of what it already does; it does
         // not acquire a gait. No lean either — leaning implies planted feet to
         // lean against.
@@ -193,8 +244,9 @@ export const composeMotion = (m: MotionInput): MotionPose => {
       }
       break
     }
+    case 'aim':
     case 'idle': {
-      if (m.drawnCycle) break
+      if (m.drawn) break
       if (legged) {
         // Slow breathe, phase-shifted per entity so crowds don't sync.
         p.sy += Math.sin(m.t * MOTION.breathe.freq + (m.id % 32)) * MOTION.breathe.amp
@@ -207,7 +259,8 @@ export const composeMotion = (m: MotionInput): MotionPose => {
       // Out-and-back lunge along facing: sin(π·progress) peaks mid-window and
       // returns exactly to 0 at the end.
       const prog = clamp01((m.t - m.start) / STATE_TICKS.attack)
-      const env = Math.sin(prog * Math.PI) * MOTION.attackLunge.px
+      const env =
+        Math.sin(prog * Math.PI) * MOTION.attackLunge.px * (m.drawn ? MOTION.attackLunge.drawnScale : 1)
       p.dx += Math.cos(m.facing) * env
       p.dy += Math.sin(m.facing) * env
       break
@@ -219,16 +272,21 @@ export const composeMotion = (m: MotionInput): MotionPose => {
       break
     }
     case 'death': {
-      // Topple around the feet (side chosen deterministically per entity) and
-      // fade out; alpha hits exactly 0 as the window closes.
+      // Topple around the feet (side chosen deterministically per entity) over
+      // the fixed window, and fade out over the window's last STATE_TICKS.death
+      // ticks; alpha hits exactly 0 as the window closes.
       const prog = clamp01((m.t - m.start) / STATE_TICKS.death)
+      const fadeFrom = (m.end ?? m.start + STATE_TICKS.death) - STATE_TICKS.death
       const side = m.id % 2 === 0 ? 1 : -1
-      p.rot += side * MOTION.deathFall.rot * Math.pow(prog, 0.7)
-      p.alpha *= 1 - prog
+      if (!m.drawn) p.rot += side * MOTION.deathFall.rot * Math.pow(prog, 0.7)
+      p.alpha *= 1 - clamp01((m.t - fadeFrom) / STATE_TICKS.death)
       break
     }
     case 'roll':
       break // tumble handled whole-body in sprites.ts
+    case 'draw':
+    case 'fidget':
+      break // drawn-only: the frames are the whole motion
   }
 
   // Post-roll landing squash: fires once the roll window has just closed,
@@ -242,5 +300,43 @@ export const composeMotion = (m: MotionInput): MotionPose => {
     }
   }
 
+  // Skid to a stop: lean back against the run around the planted feet, braced.
+  // Only bodies with legs skid (hover/pulse have nothing to skid on); a roll is
+  // a whole-body tumble and death its own topple.
+  if (m.skid !== undefined && legged && m.state !== 'roll' && m.state !== 'death') {
+    const { rad, squash, braceNS, slide } = MOTION.skid
+    const gain = MOTION.skid.gain[style === 'waddle' ? 'waddle' : 'stride']
+    const k = skidEnvelope(m.skid, m.t) * gain
+    if (k > 0) {
+      const brace = (squash + braceNS * Math.abs(m.skid.dirY)) * k
+      p.rot -= m.skid.dirX * rad * k
+      p.sy *= 1 - brace
+      p.sx *= 1 + brace * 0.5
+    }
+    const q = skidSlide(m.skid, m.t) * gain * slide
+    p.dx += m.skid.dirX * q
+    p.dy += m.skid.dirY * q
+  }
+
   return p
 }
+
+/** A quarter-sine up to 1 at `rise`, held to `rise + hold`, a quarter-cosine
+ * back to 0 at `end` (zero slope at the end, so it settles without a pop),
+ * times a linear fade from the skid's `cutAt`. */
+const skidShape = (s: SkidMotion, t: number, rise: number, hold: number, end: number): number => {
+  const e = t - s.at
+  if (e <= 0 || e >= end) return 0
+  const shape =
+    e < rise ? Math.sin((Math.PI / 2) * (e / rise)) : e < rise + hold ? 1 : Math.cos((Math.PI / 2) * ((e - rise - hold) / (end - rise - hold)))
+  const cut = s.cutAt === undefined ? 1 : 1 - clamp01((t - s.cutAt) / MOTION.skid.cutTicks)
+  return shape * cut
+}
+
+/** 0..1 strength of a skid's lean and brace at view-time t. */
+export const skidEnvelope = (s: SkidMotion, t: number): number =>
+  skidShape(s, t, MOTION.skid.rise, MOTION.skid.hold, MOTION.skid.ticks)
+
+/** 0..1 of the skid's slide past the stop at view-time t (× MOTION.skid.slide px). */
+export const skidSlide = (s: SkidMotion, t: number): number =>
+  skidShape(s, t, MOTION.skid.slideRise, 0, MOTION.skid.slideTicks)

@@ -1,7 +1,7 @@
-// Proves the CLI/MCP → hub → harness path over a REAL WebSocket: start the hub,
+// Proves the MCP → hub → harness path over a REAL WebSocket: start the hub,
 // attach a GameHarness backend via startHarnessChannel (registers as `game`),
 // then drive a whole session as a `debugger` client — create, join bots, start,
-// tick, record, replay — exactly what `tools/debug-cli/cli.ts` sends.
+// tick, record, replay — exactly what the MCP session tools send.
 //
 //   npx tsx scripts/test/harness-channel-smoke.ts
 

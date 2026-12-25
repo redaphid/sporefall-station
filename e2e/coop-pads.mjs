@@ -2,7 +2,8 @@
  * A shared game, played from the couch: two phones over the dev tabs transport,
  * a controller paired to each, and nobody's thumbs on the glass.
  *
- * Each pad in turn joins, walks its own player east, fires, takes out a grenade,
+ * Each pad in turn joins, takes the second card of its player's opening hand,
+ * walks that player east, fires, takes out a grenade,
  * opens the menu with Start and shuts it again. The run fails if a pad moves
  * nobody, moves somebody else, or drives its player while the menu is up. Then
  * the friend's second pad gets a go: there is one player on a phone in a shared
@@ -71,7 +72,7 @@ const open = async (who, query) => {
   await page.goto(`${BASE}/?transport=tabs&room=pads-${process.pid}&${query}`, { waitUntil: 'load' })
   return page
 }
-const host = await open('host', 'mode=host&draft=off&debug&zoom=1.25&seed=424242&name=Host')
+const host = await open('host', 'mode=host&debug&zoom=1.25&seed=424242&name=Host')
 const friend = await open('friend', 'mode=join&zoom=1.25&name=Friend')
 await until(host, 'the friend in the lobby', () => document.querySelectorAll('#players > div').length >= 2)
 await host.getByRole('button', { name: 'Start game' }).click()
@@ -94,18 +95,6 @@ const roll = async (s) => {
   }
 }
 
-// Two lanes in the quiet tank room, everyone else gone home. The grenade
-// is in a different pocket on each player, so a pad must know whose it is.
-await host.evaluate(() => {
-  const { world: w, sporefall } = window
-  for (const e of w.entities) if (e.ai) sporefall.verb(`kill ${e.id}`)
-  for (const p of w.entities.filter((e) => e.playerCtl)) {
-    const spare = p.playerCtl.playerId === 1 ? [{ itemId: 'coilRepeater', qty: 9 }] : []
-    p.loadout.inventory = [{ itemId: 'rivetDriver', qty: 1 }, ...spare, { itemId: 'grenade', qty: 2 }]
-    p.loadout.activeSlot = 0
-    sporefall.verb(`teleport ${p.id} 9 ${54 + 2 * p.playerCtl.playerId}`)
-  }
-})
 /** Host's truth about both players: [host, friend]. */
 const truth = () =>
   host.evaluate(() =>
@@ -123,9 +112,38 @@ const hold = async (page, b, s, i = 0) => {
 }
 
 await roll(0.5)
+// The opening hand. A push on the pad has to show on the card within a blink,
+// on the friend's phone too, though it is the host's sim that moves it.
+const hand = (page, id) => page.evaluate((n) => window.world.entities.find((e) => e.playerCtl?.playerId === n)?.playerCtl.draft, id)
+const mods = (id) => host.evaluate((n) => window.world.entities.find((e) => e.playerCtl?.playerId === n).loadout.inventory.flatMap((s) => (s.mods ?? []).map((m) => m.id)), id)
+for (const [who, page, me] of [['the host', host, 0], ['the friend', friend, 1]]) {
+  await hold(page, A, 0.2)
+  const { offer, cursor } = (await hand(page, me)) ?? {}
+  check(offer?.length > 1 && cursor === 0, `${who} is dealt a hand (${offer}), and joining takes no card`)
+  await page.evaluate((b) => window.__pads.hold(0, b), RIGHT)
+  await roll(0.2)
+  check((await hand(page, me))?.cursor === 1, `${who}'s pad lights the second card in a fifth of a second`)
+  await page.evaluate((b) => window.__pads.drop(0, b), RIGHT)
+  await roll(0.2)
+  await hold(page, A, 0.15)
+  check((await mods(me)).join() === offer?.[1] && !(await hand(page, me)), `${who}'s pad takes it (${await mods(me)})`)
+}
+
+// Two lanes in the quiet tank room, everyone else gone home. The grenade
+// is in a different pocket on each player, so a pad must know whose it is.
+await host.evaluate(() => {
+  const { world: w, sporefall } = window
+  for (const e of w.entities) if (e.ai) sporefall.verb(`kill ${e.id}`)
+  for (const p of w.entities.filter((e) => e.playerCtl)) {
+    const spare = p.playerCtl.playerId === 1 ? [{ itemId: 'coilRepeater', qty: 9 }] : []
+    p.loadout.inventory = [{ itemId: 'rivetDriver', qty: 1 }, ...spare, { itemId: 'grenade', qty: 2 }]
+    p.loadout.activeSlot = 0
+    sporefall.verb(`teleport ${p.id} 9 ${54 + 2 * p.playerCtl.playerId}`)
+  }
+})
+await roll(0.5)
 for (const [who, page, me] of [['the host', host, 0], ['the friend', friend, 1]]) {
   const other = 1 - me
-  await hold(page, A, 0.2) // any button joins; this one does nothing else
   const from = await truth()
   await hold(page, RIGHT, 0.8)
   const walked = await truth()

@@ -298,7 +298,7 @@ const boot = async (): Promise<void> => {
   })
   const readPointerAim = (): Aim | null => {
     if (!pointerScreen) return null
-    const self = session?.renderView().self
+    const self = session?.peekView().self
     if (!self) return null
     const ps = renderer.worldToScreen(self.pos.x, self.pos.y)
     return pointerAim(ps.x, ps.y, pointerScreen.x, pointerScreen.y)
@@ -462,7 +462,7 @@ const boot = async (): Promise<void> => {
   }
   const inspect = createInspect({
     getWorld: () => ('world' in session ? (session as HostSession).world : undefined),
-    getView: () => session.renderView(),
+    getView: () => session.peekView(),
     sessionInfo: () => ({
       mode,
       paused: session.isPaused ?? false,
@@ -1090,7 +1090,7 @@ const runLoop = (
   // after a tap the local seat is hidden until then (createAnsweredHand).
   const answered = createAnsweredHand()
   const draftScreen = createDraftScreen(uiMount, (index) => {
-    const view = session.renderView()
+    const view = session.peekView()
     const hand = view.self?.playerCtl?.draft
     if (!hand || !draftPicks) return
     answered.mark(hand.until, view.runEpoch, view.tick)
@@ -1188,7 +1188,7 @@ const runLoop = (
   // back. Nothing here writes sim state; determinism is untouched.
   let focus: FocusState | undefined
   const beginFocus = (link: { targetId?: number; x?: number; y?: number }): void => {
-    const self = session.renderView().self
+    const self = session.peekView().self
     if (self) focus = startFocus(link, self.pos)
   }
   const missionPanel = createMissionPanel(uiMount, {
@@ -1274,7 +1274,7 @@ const runLoop = (
   })
   window.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape') return
-    const view = session.renderView()
+    const view = session.peekView()
     if (view.gameOver || view.self?.dead) return // death screen owns the moment
     setPaused(!menuOpen())
   })
@@ -1306,7 +1306,7 @@ const runLoop = (
   pauseBtn.addEventListener('click', () => setPaused(true))
   uiMount.appendChild(pauseBtn)
   const showPadHint = createPadHint(uiMount)
-  let currentLevel = session.renderView().level
+  let currentLevel = session.peekView().level
 
   // Touch-controls visibility (stickVisibility.ts): last actor wins, pad wins
   // ties. The touch signal is a PASSIVE capture listener — it never claims,

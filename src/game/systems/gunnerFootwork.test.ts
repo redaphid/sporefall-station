@@ -9,7 +9,7 @@ import { makeEntity, type Entity } from '../entity'
 import { spawnPlayer } from '../player'
 import { populateWorld, spawnNpc } from '../populate'
 import { deserializeWorld, serializeWorld } from '../serialize'
-import { arm, expectWorldEqual, runTicks, worldFromScene } from '../testkit'
+import { arm, expectWorldEqual, runTicks, walledRoom, worldFromScene } from '../testkit'
 import { addEntity, createWorld, type World } from '../world'
 import { perceives } from './goals'
 import { setupFloor } from './missions'
@@ -124,6 +124,21 @@ describe('pacing', () => {
       expect(o.shots).toBeGreaterThan(5)
     })
   }
+})
+
+describe('keeping its distance', () => {
+  // Half a minute round somebody who does not move: every step that swings wide
+  // of the circle adds up, and a gunner that drifts far enough is out of the fight.
+  for (const [start, side] of [[4.5, 'even'], [4.5, 'odd'], [6, 'even'], [6, 'odd'], [5, 'even'], [5, 'odd']] as const)
+    it(`circles you ${start} tiles off and is still ${start} tiles off half a minute later (${side} id)`, () => {
+      const { w, g, p } = duel(walledRoom(40, 40).map((r, y) => (y === 20 ? r.slice(0, 20) + 'Y' + r.slice(21) : y === 21 ? r.slice(0, 20) + 'G' + r.slice(21) : r)), side)
+      g.pos = { x: p.pos.x + start, y: p.pos.y }
+      g.prevPos = { ...g.pos }
+      const gap = (): number => Math.hypot(p.pos.x - g.pos.x, p.pos.y - g.pos.y)
+      const o = watch(w, g, p, TEN_SECONDS * 3, () => expect(Math.abs(gap() - start)).toBeLessThan(0.35))
+      expect(o.walked).toBeGreaterThan(20)
+      expect(o.stood).toBe(0)
+    })
 })
 
 describe('giving ground', () => {

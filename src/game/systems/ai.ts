@@ -712,6 +712,8 @@ const PACE = 0.35
 
 type Step = NonNullable<AiState['step']>
 
+const sideOf = (e: Entity): number => e.ai!.step?.side ?? (e.id % 2 === 0 ? 1 : -1)
+
 /** Can this gunner step that way and still see its mark? One that steps out of its
  * own sight only steps back in to look, thirty times a second. */
 const footing = (w: World, ctx: DoorCtx, e: Entity, mark: Entity, vx: number, vy: number): boolean => {
@@ -727,23 +729,27 @@ const footing = (w: World, ctx: DoorCtx, e: Entity, mark: Entity, vx: number, vy
   )
 }
 
-/** A gunner's sidestep while it shoots: slowly across the line of fire, to the side
- * its id gives it until something turns it round. With no room either way it stands. */
+/** The way across the line of fire, to one side of it or the other. (ax, ay) points
+ * away from the mark. */
+const across = (side: number, ax: number, ay: number): { x: number; y: number } => ({ x: ay * side * PACE, y: -ax * side * PACE })
+
+/** A gunner's sidestep while it shoots, to the side its id gives it until something
+ * turns it round. With no room either way it stands. It keeps the side and not the
+ * line: a line held while the mark falls behind would walk it slowly out of range. */
 const paceStep = (w: World, ctx: DoorCtx, e: Entity, mark: Entity, ax: number, ay: number): Step => {
-  const side = e.ai!.step?.side ?? (e.id % 2 === 0 ? 1 : -1)
+  const side = sideOf(e)
   for (const s of [side, -side]) {
-    const [x, y] = [ay * s * PACE, -ax * s * PACE]
-    if (footing(w, ctx, e, mark, x, y)) return { x, y, side: s, until: w.tick + (s === side ? STEP_BEAT : TURN_BEAT) }
+    const way = across(s, ax, ay)
+    if (footing(w, ctx, e, mark, way.x, way.y)) return { gait: 'pace', side: s, until: w.tick + (s === side ? STEP_BEAT : TURN_BEAT) }
   }
-  return { x: 0, y: 0, side, until: w.tick + STEP_BEAT }
+  return { gait: 'stand', side, until: w.tick + STEP_BEAT }
 }
 
 /** A gunner with somebody in its face backs straight off, or along the wall behind
  * it if there is one. In a corner it stands and shoots: it never backs INTO you. */
 const backStep = (w: World, ctx: DoorCtx, e: Entity, mark: Entity, ax: number, ay: number): Step => {
-  const side = e.ai!.step?.side ?? (e.id % 2 === 0 ? 1 : -1)
-  const until = w.tick + STEP_BEAT
-  if (footing(w, ctx, e, mark, ax, ay)) return { x: ax, y: ay, side, until }
+  const held = { gait: 'back', side: sideOf(e), until: w.tick + STEP_BEAT } as const
+  if (footing(w, ctx, e, mark, ax, ay)) return { ...held, x: ax, y: ay }
   let best = { x: 0, y: 0 }
   let bestDot = -0.1
   for (const [x, y] of COMPASS) {
@@ -752,7 +758,7 @@ const backStep = (w: World, ctx: DoorCtx, e: Entity, mark: Entity, ax: number, a
     best = { x, y }
     bestDot = dot
   }
-  return { ...best, side, until }
+  return { ...held, ...best }
 }
 
 const steer = (w: World, e: Entity, ctx: DoorCtx): void => {
@@ -797,15 +803,17 @@ const steer = (w: World, e: Entity, ctx: DoorCtx): void => {
         // Keep spacing: back off if crowded to melee range, else strafe a little
         // so a firing line doesn't clump.
         const crowded = dist < weapon.range * 0.4
+        const off = dist || 1 // on top of it there is no "away"; the crowd rule parts them
+        const [ax, ay] = [-dx / off, -dy / off]
         let step = ai.step
-        if (!step || w.tick >= step.until || (crowded && vlen(step.x, step.y) < 0.5)) {
-          const away = dist || 1 // on top of it there is no "away"; the crowd rule parts them
-          step = (crowded ? backStep : paceStep)(w, ctx, e, target, -dx / away, -dy / away)
+        if (!step || w.tick >= step.until || (crowded && step.gait !== 'back')) {
+          step = (crowded ? backStep : paceStep)(w, ctx, e, target, ax, ay)
           ai.step = step
         }
-        if (footing(w, ctx, e, target, step.x, step.y)) {
-          e.intent.x = step.x
-          e.intent.y = step.y
+        const way = step.gait === 'pace' ? across(step.side, ax, ay) : { x: step.x ?? 0, y: step.y ?? 0 }
+        if (footing(w, ctx, e, target, way.x, way.y)) {
+          e.intent.x = way.x
+          e.intent.y = way.y
         }
         return
       }

@@ -166,9 +166,10 @@ export interface AiState {
   /** Where the body was held up (a wall, a door frame, somebody in the way), and
    * how many steps its errand has taken since without leaving that spot. */
   stuck?: { x: number; y: number; n: number }
-  /** The step a gunner has committed to while it shoots, held until that tick, and
-   * the side (1 or -1) it is pacing toward. */
-  step?: { x: number; y: number; side: number; until: number }
+  /** The step a gunner has committed to while it shoots, held until that tick:
+   * pacing across the line of fire to one side (1 or -1), backing off along (x, y),
+   * or standing its ground. */
+  step?: { gait: 'pace' | 'back' | 'stand'; side: number; until: number; x?: number; y?: number }
   /** Scavenger: item ids collected so far — a legible loot trail. */
   stash?: string[]
   /** Cached tile route steering follows node-to-node (path.ts): tile-centre

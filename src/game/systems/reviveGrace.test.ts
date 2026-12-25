@@ -14,6 +14,8 @@ import { spawnNpc } from '../populate'
 import { Tile } from '../levelgen/level'
 import { createWorld, tickWorld, type RunMode, type World } from '../world'
 import { emptyInput, type InputCmd } from '../types'
+import { WEAPONS } from '../data/items'
+import { perceives } from './goals'
 
 const MELEE_REACH = 2
 /** A human's beat to notice they are back up after ~30 s on the bleed screen. */
@@ -34,6 +36,12 @@ const step = (w: World, cmds: Record<number, Partial<InputCmd>>): void => {
 
 const dist = (a: Entity, b: Entity): number => Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y)
 
+/** Still over the body: beside it, or for a gunner anywhere it can see it and hit it. */
+const overTheBody = (w: World, npc: Entity, p: Entity): boolean => {
+  const weapon = WEAPONS[npc.combat!.weapon]
+  return dist(p, npc) < (weapon.kind === 'ranged' ? weapon.range : 5) && perceives(w, npc, p)
+}
+
 /** Let `npc` down a passive solo player, then bleed out to the self-revive with
  * the NPC still over the body. Returns at the tick the player stands back up. */
 const downedThenSelfRevived = (mode: RunMode, archetype: string): { w: World; p: Entity; npc: Entity } => {
@@ -47,7 +55,7 @@ const downedThenSelfRevived = (mode: RunMode, archetype: string): { w: World; p:
   for (let t = 0; t < BLEED_CAP && p.playerCtl!.downed; t++) step(w, { 0: {} })
   expect(p.playerCtl!.downed, 'self-revived after the bleed-out').toBeUndefined()
   expect(p.dead).toBeFalsy()
-  expect(dist(p, npc), 'the attacker is still standing over the body').toBeLessThan(5)
+  expect(overTheBody(w, npc, p), 'the attacker is still over the body').toBe(true)
   return { w, p, npc }
 }
 

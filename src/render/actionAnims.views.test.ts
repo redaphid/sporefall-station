@@ -35,6 +35,10 @@
 // hurt on those ticks; where it is, how it leans and how big it is stay pinned.
 // The digests of windows with a hit in them were regenerated from the renderer
 // at dfdcfcf9 over this test kit; the others did not move.
+//
+// Gunners pacing instead of shaking (fix/gunners-keep-moving-1225) is a sim
+// change: where a gunner stands moved, how it is drawn did not. The digests were
+// regenerated from the renderer at e050df32 over that branch's src/game.
 
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'

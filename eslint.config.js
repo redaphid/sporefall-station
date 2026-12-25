@@ -1,6 +1,10 @@
 import js from '@eslint/js'
 import tseslint from 'typescript-eslint'
 
+// #190: each engine rounds a power its own way, so two phones could resolve one
+// gun to two answers.
+const NO_POW = 'Engines disagree on the last digits of Math.pow and **. Use powInt() from src/game/simMath.ts.'
+
 export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
@@ -35,6 +39,7 @@ export default tseslint.config(
       'no-restricted-properties': ['error',
         { object: 'Math', property: 'random', message: 'Use the seeded Rng from rng.ts.' },
         { object: 'Date', property: 'now', message: 'No wall-clock in the sim. Ticks only.' },
+        { object: 'Math', property: 'pow', message: NO_POW },
       ],
       // Regen and dormancy read `health.lastHurtTick`. A site that takes hp by
       // hand skips it, as the damage-over-time tick did (#130). Each selector
@@ -46,7 +51,11 @@ export default tseslint.config(
         "AssignmentExpression[operator='=']:matches([left.property.name='hp'], [left.property.value='hp']) > CallExpression.right BinaryExpression[operator='-']",
         "UpdateExpression[operator='--'] > MemberExpression.argument:matches([property.name='hp'], [property.value='hp'])",
         "CallExpression[callee.object.name='Object'][callee.property.name='assign'] Property:matches([key.name='hp'], [key.value='hp']) > BinaryExpression.value[operator='-']",
-      ].map((selector) => ({ selector, message: 'Take hp with combat.hurt(), which records the hurt.' }))],
+      ].map((selector) => ({ selector, message: 'Take hp with combat.hurt(), which records the hurt.' })),
+        { selector: "BinaryExpression[operator='**']", message: NO_POW },
+        { selector: "AssignmentExpression[operator='**=']", message: NO_POW },
+        { selector: "MemberExpression[property.name='localeCompare']", message: "localeCompare sorts by the phone's language. Use compareIds() from src/game/simMath.ts." },
+      ],
     },
   },
   {

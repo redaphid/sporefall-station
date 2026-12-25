@@ -61,6 +61,13 @@ const raid = (w: World, player: Entity, roster: Parameters<typeof spawnRaid>[4],
     left--
   }
 }
+/** A tide of four that has lost some already: one more and its nerve goes. */
+const wornTide = (w: World, player: Entity, lost: number): void => {
+  raid(w, player, ['grunt', 'grunt', 'grunt', 'grunt'], 'drowner', 1)
+  const gone = w.entities.filter((e) => e.archetype === 'drowner').slice(-lost)
+  w.entities = w.entities.filter((e) => !gone.includes(e))
+  for (const e of gone) w.byId.delete(e.id)
+}
 const packs = (w: World, player: Entity): void => {
   const near = spawnPack(w, { x: player.pos.x + 7, y: 15.5 }, 4)
   spawnPack(w, { x: player.pos.x + 9, y: 11.5 }, 3)
@@ -86,10 +93,7 @@ const STAGES: Record<string, () => World> = {
   },
   worn: () => {
     const { w, player } = stage(26.5)
-    raid(w, player, ['grunt', 'grunt', 'grunt', 'grunt'], 'drowner', 1)
-    const lost = w.entities.findLast((e) => e.archetype === 'drowner')!
-    w.entities = w.entities.filter((e) => e !== lost)
-    w.byId.delete(lost.id)
+    wornTide(w, player, 1)
     return w
   },
   howl: () => {
@@ -102,9 +106,11 @@ const STAGES: Record<string, () => World> = {
     snitches(w, 18.5)
     for (const [x, y] of [[24.5, 11.5], [25.5, 13.5], [22.5, 19.5]]) put(w, 'civilian', x, y).ai!.guard = true
     packs(w, player)
-    raid(w, player, ['leader', 'grunt', 'grunt', 'grunt'], 'bellwether', 1)
-    // First in the line of fire, so all three beats go up together.
-    move(w.entities.find((e) => e.archetype === 'bellwether')!, 20.3, 15.5)
+    wornTide(w, player, 2) // breaks on the first tick, so its beat is up with the rest
+    for (const [i, e] of w.entities.filter((e) => e.archetype === 'drowner').entries()) {
+      move(e, 23.5 + i * 2, 16.5 + i * 2)
+      e.health!.hp = e.health!.max
+    }
     return w
   },
 }

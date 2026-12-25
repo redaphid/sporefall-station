@@ -4,7 +4,7 @@
 // howl that lights a hound pack's eyes. World-space marks inside the effects container,
 // like verbMarkerLayer, whose "!!" shape is left alone here.
 //
-// Each sign has its own silhouette (bubble, bell, heads, flag, eyes), since
+// Each sign has its own silhouette (bubble, bell, crossed figures, flag, eyes), since
 // several can be up at once and colour alone does not tell them apart. All are
 // opaque with an ink rim, and leave by shrinking, so a crowd of them never
 // blends into mud on pale plate or black bog.
@@ -29,6 +29,9 @@ const HOWL = 0xffb347
 const BUBBLE_RISE = 42
 /** Ticks the bubble takes to pass from the settler to the warden. */
 const TIP_HOP = 9
+/** Tiles. Further off is another storey, laid out beside this one in world space
+ * (STOREY_STRIDE), and an arrow to it would point at a wall. */
+const CHEVRON_REACH = 40
 /** Ticks a sign takes to shrink away. */
 const LEAVE = 6
 
@@ -70,6 +73,8 @@ const BELL_RIGHT = [...CRACK, 5, -24, 8, -21, 9, -16, 9.5, -10, 11, -6, 16, -3, 
 const BELL_SHINE = [-6, -20, -4.5, -20, -5, -9, -7, -7]
 const BELL_SHADE = [5, -22, 8, -20, 8.5, -10, 10, -5.5, 14, -2.5, 6, -2.5, 5.5, -10]
 const BELL_LIP = [-12, -4.5, -1, -4.5, -2, -2.5, -15, -2.5]
+/** A figure's shoulders; its head is a circle on top. */
+const BUST = [-7.5, 0, -6.5, -5, -3.5, -7, 3.5, -7, 6.5, -5, 7.5, 0]
 /** One glaring eye, the left; the right is its mirror. */
 const EYE = [-10, -5, -2, 0, -2.5, 4, -8, 2]
 const EYE_CORE = [-8, -2.5, -3.5, 0.5, -7, 0.5]
@@ -159,7 +164,7 @@ export class TellsLayer {
         this.bell({ x, y: y - 10 - drop }, s, split)
       } else {
         // The ranks, knocked down one by one, and the one left standing.
-        for (const i of [0, 1, 2]) this.helmet({ x: x + (i - 1) * 23, y: y - 20 }, sizeAt(age - i * 5, ROUT_TICKS - i * 5), i < 2)
+        for (const i of [0, 1, 2]) this.raider({ x: x + (i - 1) * 25, y: y - 12 }, sizeAt(age - i * 5, ROUT_TICKS - i * 5), i < 2)
       }
     }
   }
@@ -195,7 +200,8 @@ export class TellsLayer {
   private chevrons(from: Px, to: Px, color: number, now: number, s = 1): void {
     const dx = to.x - from.x
     const dy = to.y - from.y
-    if (Math.hypot(dx, dy) < TILE_PX * 1.5) return
+    const tiles = Math.hypot(dx, dy) / TILE_PX
+    if (tiles < 1.5 || tiles > CHEVRON_REACH) return
     const dir = Math.atan2(dy, dx)
     for (let i = 0; i < 3; i++) {
       const k = (i + ((now / 12) % 1)) / 3
@@ -221,7 +227,7 @@ export class TellsLayer {
     g.poly(tail).stroke({ color: INK, width: 4, join: 'round' })
     g.roundRect(x - 14 * s, y - 28 * s, 28 * s, 21 * s, 6 * s).fill(paper)
     g.poly(tail).fill(paper)
-    g.poly(place([-7.5, -9, -6.5, -14, -3.5, -16, 3.5, -16, 6.5, -14, 7.5, -9], at, s)).fill(figure)
+    g.poly(place(BUST, { x, y: y - 9 * s }, s)).fill(figure)
     g.circle(x, y - 20.5 * s, 4.2 * s).fill(figure).stroke({ color: paper, width: 1.2 * s })
   }
 
@@ -257,18 +263,16 @@ export class TellsLayer {
     this.g.circle(at.x, at.y, r).fill(color)
   }
 
-  /** A drowned diver's helmet; `lost` ones are crossed out. */
-  private helmet(at: Px, s: number, lost: boolean): void {
+  /** One of the ranks, feet at `at`; the `lost` are crossed out. */
+  private raider(at: Px, s: number, lost: boolean): void {
     if (s <= 0) return
-    this.dot(at, 9 * s, lost ? 0x7f8d84 : TEAL)
-    this.g.circle(at.x, at.y, 5.5 * s).fill(INK)
-    if (lost) {
-      for (const [color, width] of [[INK, 5], [EMBER, 2.5]] as const)
-        for (const turn of [Math.PI / 4, -Math.PI / 4]) this.g.poly(place([-9, 0, 9, 0], at, s, turn), false).stroke({ color, width: width * s, cap: 'round' })
-      return
-    }
-    // Wide eyes at the porthole, looking for the way out.
-    for (const side of [-1, 1]) this.g.circle(at.x + side * 2.4 * s, at.y, 1.5 * s).fill(PAPER)
+    const cloth = lost ? 0x9a9f8d : TEAL
+    this.solid(place(BUST, at, 1.4 * s), cloth)
+    this.dot({ x: at.x, y: at.y - 16.5 * s }, 5.5 * s, cloth)
+    if (!lost) return
+    for (const [color, width] of [[INK, 5.5], [EMBER, 3]] as const)
+      for (const turn of [Math.PI / 4, -Math.PI / 4])
+        this.g.poly(place([-11, 0, 11, 0], { x: at.x, y: at.y - 10 * s }, s, turn), false).stroke({ color, width: width * s, cap: 'round' })
   }
 
   private glare(at: Px, s: number): void {

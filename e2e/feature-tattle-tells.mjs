@@ -25,7 +25,7 @@ const STAGES = {
   bell: { ticks: 130, stills: [34, 38, 44, 52, 60, 80], sim: 'raidRouted', toast: 'Their bell is down. The raid runs!' },
   worn: { ticks: 130, stills: [40, 46, 54, 62, 80], sim: 'raidRouted', toast: 'Too few left. The raid runs!' },
   howl: { ticks: 120, stills: [34, 38, 44, 50, 58, 70], sim: 'packRage' },
-  crowd: { ticks: 170, stills: [36, 42, 50, 60, 80, 110], sim: 'raidRouted' },
+  crowd: { ticks: 170, stills: [36, 42, 50, 60, 80, 110], sim: 'packRage' },
 }
 
 /** Take over the page's clock; `__film(n)` then draws n frames of 1/60 s. */

@@ -112,15 +112,15 @@ const buildThemedCity = (
   const bunkerChance = Math.min(0.5, theme.bunkerChance + 0.03 * (floor - 1))
   // Causeway variety: boulevards / standard causeways / alleys, per gap.
   // Five lots behind wide boulevards can all come out too narrow to build on;
-  // the theme's fewest lots never do, so such a street is cut again.
-  const street = (name: string, total: number): Seg[] => {
+  // the theme's fewest lots never do, so such an axis is cut again.
+  const cutAxis = (name: string, total: number): Seg[] => {
     const segs = cutLotsVaried(rng.fork(name), total, theme.minLots, theme.maxLots)
     return segs.some((s) => s.size - 2 >= MIN_FOOTPRINT)
       ? segs
       : cutLotsVaried(rng.fork(`${name}:wider`), total, theme.minLots, theme.minLots)
   }
-  const colSegs = street('cols', w)
-  const rowSegs = street('rows', h)
+  const colSegs = cutAxis('cols', w)
+  const rowSegs = cutAxis('rows', h)
   const lots: Rect[] = []
   for (const rs of rowSegs) {
     for (const cs of colSegs) {

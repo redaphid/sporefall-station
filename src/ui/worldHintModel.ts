@@ -48,12 +48,16 @@ const hintText = (ev: SimEvent, view: HintView, self: Entity, nameOf: (archetype
       return door && blockedText(door, find(ev.byId), self, nameOf)
     }
     case 'powerCut':
-      // The whole party pays for this one, so the whole party is told.
-      return 'Power cut. Hatch unlocked, sleepers awake'
+      // The whole party pays for this one, so the whole party is told. The wing's
+      // hatch answers a tick later, unless a blast has already opened it.
+      return 'Power cut, alarm up'
+    case 'bloom':
+      return `The ${nameOf('sporeNode')} bloomed. Spores all around it`
     case 'sealOpen': {
       // The hatch is usually rooms away from the node that fed it.
       if (ev.via === 'node') return 'The growth died. Its hatch is open'
-      if (ev.via !== 'fire') return undefined // keycard and breach open in the player's face; `powerCut` covers power
+      if (ev.via === 'power') return 'Power cut, alarm up. Hatch unlocked'
+      if (ev.via !== 'fire') return undefined // keycard and breach open in the player's face
       const door = find(ev.entityId)
       return door && within(door, self, NEARBY) ? 'Fire ate the growth. The hatch is open' : undefined
     }

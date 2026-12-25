@@ -87,6 +87,13 @@ describe('the line under the heading', () => {
 })
 
 describe('the run-over screen keeps out of the HUD above and the toast below', () => {
+  // e2e/coop-doors.mjs measures it on a real page.
+  it('a toast too long for the phone folds in two instead of running off both sides', () => {
+    createScreens(mount)
+    expect(toast().style.whiteSpace).not.toBe('nowrap')
+    expect(toast().style.maxWidth).toBe('calc(100% - 24px)')
+  })
+
   it.each(DOWN)('%s: a toast drops to the bottom edge, below the buttons, and goes back when play resumes', (state) => {
     const screens = createScreens(mount)
     screens.update(view('up'))

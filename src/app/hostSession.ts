@@ -1,5 +1,6 @@
 import type { Entity } from '../game/entity'
 import { modifierView } from '../game/floorModifiers'
+import { sealKeys } from '../game/sealKeys'
 import { spawnPlayer } from '../game/player'
 import { dealOpeningDraft, dealOpeningHand } from '../game/systems/draft'
 import { playerSpawnPoint } from '../game/spawnPlacement'
@@ -11,6 +12,7 @@ import type { InputCmd } from '../game/types'
 import type { InputSource } from '../input/input'
 import type { CoopSample } from '../input/gamepadCoop'
 import { mergeCmd } from '../input/mergeCmd'
+import { missionText } from './missionText'
 import type { RenderView, Session } from './session'
 
 /** Local co-op provider: one sample() of every joined pad's player input. */
@@ -123,7 +125,8 @@ export class HostSession implements Session {
       level: this.world.level,
       floor: this.world.floor,
       hostile: this.world.hostile,
-      missionText: this.world.mission.description,
+      missionText: missionText(this.world.mission),
+      sealKeys: sealKeys(this.world.entities),
       missionComplete: this.world.mission.complete,
       missionTargetId: this.world.mission.targetEntityId,
       gameOver: this.world.gameOver,

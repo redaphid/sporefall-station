@@ -5,11 +5,13 @@
 //
 // The press reaches every peer as a `sealDenied` event. The walk-in is read off
 // the door entity. The wire sends a door's seal kind but not which key it wants,
-// so a joiner is told "the keycard" without its wing.
+// so a joiner is told "the keycard" without its wing. Where the key went is the
+// host's to say (game/sealKeys.ts).
 
 import type { RenderView } from '../app/session'
 import { itemName } from '../game/data/items'
 import type { Entity } from '../game/entity'
+import type { KeyFate } from '../game/sealKeys'
 import { SPECIAL_NAME } from '../game/player'
 import { hasKeycard } from '../game/systems/interaction'
 import type { SimEvent } from '../game/types'
@@ -25,14 +27,19 @@ const lowerFirst = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1)
  * way the hotbar will once it is picked up. */
 const KEY_STEP: Record<SealKind, (nameOf: (archetype: string) => string, keyId?: string) => string> = {
   keycard: (_nameOf, keyId) => `Sealed. Find the ${keyId ? lowerFirst(itemName(keyId)) : 'keycard'}`,
-  power: (nameOf) => `Sealed. Hack the ${nameOf('generator')}`,
+  power: (nameOf) => `Sealed. Hack or shoot the ${nameOf('generator')}`,
   overgrown: (nameOf) => `Overgrown. Kill its ${nameOf('sporeNode')}`,
 }
 
 /** Names the special, not "a grenade": only the special's blast breaches a
  * door (combat.detonate); a thrown Grenade item's blast does not. */
-export const sealHintText = (kind: SealKind, nameOf: (archetype: string) => string, keyId?: string): string =>
-  `${KEY_STEP[kind](nameOf, keyId)}, or blast it with your ${SPECIAL_NAME} special`
+export const sealHintText = (kind: SealKind, nameOf: (archetype: string) => string, keyId?: string, key?: KeyFate): string => {
+  const card = keyId ? lowerFirst(itemName(keyId)) : 'keycard'
+  if (key === 'gone') return `Sealed, and its ${card} is gone. Blast it with your ${SPECIAL_NAME} special`
+  const step = key === 'held' ? `Sealed. A teammate has the ${card}` : KEY_STEP[kind](nameOf, keyId)
+  // After "shoot the Generator", "it" would be the Generator.
+  return `${step}, or blast ${kind === 'power' ? 'the hatch' : 'it'} with your ${SPECIAL_NAME} special`
+}
 
 /** The seal on a shut door, if it has one. A plain lock is not a seal. */
 export const sealOf = (d: Entity): SealKind | undefined => {
@@ -59,7 +66,7 @@ const sealedDoorTouched = (entities: readonly Entity[], self: Entity): Entity | 
 
 export interface SealHint {
   /** The toast to show this frame, or undefined. */
-  update(view: Pick<RenderView, 'tick' | 'events' | 'self' | 'entities'>): string | undefined
+  update(view: Pick<RenderView, 'tick' | 'events' | 'self' | 'entities' | 'sealKeys'>): string | undefined
 }
 
 export const createSealHint = (nameOf: (archetype: string) => string): SealHint => {
@@ -91,7 +98,7 @@ export const createSealHint = (nameOf: (archetype: string) => string): SealHint 
       const since = view.tick - shownAt
       if (!kind || (since >= 0 && since < SEAL_HINT_COOLDOWN_TICKS)) return undefined
       shownAt = view.tick
-      return sealHintText(kind, nameOf, sealedDoor?.door?.keyId)
+      return sealHintText(kind, nameOf, sealedDoor?.door?.keyId, sealedDoor && view.sealKeys?.[sealedDoor.id])
     },
   }
 }

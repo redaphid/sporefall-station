@@ -96,6 +96,19 @@ const circleFits = (
   return true
 }
 
+/** Of a step an NPC meant to take, the part it must get for the step to count. */
+const HEADWAY = 0.2
+
+/** Did this NPC, on an errand, put a foot forward this tick and end up where it
+ * was? (A chase or a fight keeps its own patience, and leans on people.) */
+const heldUp = (w: World, e: Entity): boolean => {
+  const mode = e.ai?.mode
+  if (mode !== 'wander' && mode !== 'patrol' && mode !== 'seek' && mode !== 'perform') return false
+  if (e.dead || isMovementLocked(e)) return false
+  const meant = vlen(e.intent.x, e.intent.y) * e.speed * groupSpeedMult(e, w.tick) * wadeMult(w, e) * SIM_DT
+  return vlen(e.pos.x - e.prevPos.x, e.pos.y - e.prevPos.y) < meant * HEADWAY
+}
+
 export const movementSystem = (w: World, inputs: Map<number, InputCmd>): void => {
   // Collision is the sim's hottest inner loop: every moving entity probes several
   // tiles per axis sub-step, every tick. Consulting `isBlocked` there once meant a
@@ -182,6 +195,7 @@ export const movementSystem = (w: World, inputs: Map<number, InputCmd>): void =>
   }
 
   pushApart(w, blocked)
+  for (const e of w.entities) if (heldUp(w, e)) e.ai!.stuck ??= { x: e.pos.x, y: e.pos.y, n: 0 }
 }
 
 /** Soft mutual separation between two live bodies — each yields a quarter of the

@@ -7,6 +7,7 @@ import { groupSpeedMult } from './groupFx'
 import { isRolling, ROLL_SPEED } from './roll'
 import { isMovementLocked } from './statusFx'
 import { vlen } from '../simMath'
+import { atan2 } from '../simTrig'
 
 const FRICTION = 12 // knockback velocity decay per second
 
@@ -144,7 +145,7 @@ export const movementSystem = (w: World, inputs: Map<number, InputCmd>): void =>
       // Facing follows the aim vector (aim stick, or aim-where-you-move; see
       // selectAim). A centred aim leaves facing untouched so you keep pointing
       // where you last aimed instead of snapping to a default direction.
-      if (cmd && vlen(cmd.aimX, cmd.aimY) > 0.01) e.facing = Math.atan2(cmd.aimY, cmd.aimX)
+      if (cmd && vlen(cmd.aimX, cmd.aimY) > 0.01) e.facing = atan2(cmd.aimY, cmd.aimX)
     } else if (e.playerCtl?.downed) {
       // A downed body has no self-driven movement. Intent is only rewritten for
       // upright players (the branch above), so without this a player downed

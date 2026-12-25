@@ -5,6 +5,11 @@ import tseslint from 'typescript-eslint'
 // gun to two answers.
 const NO_POW = 'Engines disagree on the last digits of Math.pow and **. Use powInt() from src/game/simMath.ts.'
 
+// #193: the same for these. The first three have a twin that gives one answer; the
+// rest have no caller in the sim, and would need one first.
+const ONE_ANSWER = ['sin', 'cos', 'atan2']
+const NO_ANSWER = ['tan', 'asin', 'acos', 'atan', 'sinh', 'cosh', 'tanh', 'asinh', 'acosh', 'atanh', 'exp', 'expm1', 'log', 'log1p', 'log2', 'log10', 'cbrt', 'hypot']
+
 export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
@@ -40,6 +45,8 @@ export default tseslint.config(
         { object: 'Math', property: 'random', message: 'Use the seeded Rng from rng.ts.' },
         { object: 'Date', property: 'now', message: 'No wall-clock in the sim. Ticks only.' },
         { object: 'Math', property: 'pow', message: NO_POW },
+        ...ONE_ANSWER.map((property) => ({ object: 'Math', property, message: `Engines disagree on the last digit of Math.${property}. Use ${property}() from src/game/simTrig.ts.` })),
+        ...NO_ANSWER.map((property) => ({ object: 'Math', property, message: `Engines may disagree on the last digits of Math.${property}. Write it from + - * / and Math.sqrt, beside src/game/simTrig.ts or simMath.ts.` })),
       ],
       // Regen and dormancy read `health.lastHurtTick`. A site that takes hp by
       // hand skips it, as the damage-over-time tick did (#130). Each selector

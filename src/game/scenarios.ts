@@ -14,6 +14,7 @@ import { igniteCell } from './systems/fire'
 import { nextFloor, setupFloor } from './systems/missions'
 import { findPath } from './path'
 import { vlen } from './simMath'
+import { atan2, cos, sin } from './simTrig'
 import {
   findArrival,
   groupRng,
@@ -562,8 +563,8 @@ const setupNpcCombat = (w: World): void => {
   for (let i = 0; i < ring.length; i++) {
     const [arch, weapon] = ring[i]
     const a = (i / ring.length) * Math.PI * 2
-    const nx = cx + 0.5 + Math.cos(a) * radius
-    const ny = cy + 0.5 + Math.sin(a) * radius
+    const nx = cx + 0.5 + cos(a) * radius
+    const ny = cy + 0.5 + sin(a) * radius
     const npc = spawnNpc(w, arch, nx, ny)
     npc.combat!.weapon = weapon
     npc.ai!.sightRange = 14 // see across the clearing so they all commit at once
@@ -1000,7 +1001,7 @@ const setupStairsDemo = (w: World, floor = ARMED_DEFAULT_FLOOR): void => {
   const stand = !isSolidTile(w.level, lx + d[0], ly + d[1]) ? { x: lx + d[0], y: ly + d[1] } : { x: lx, y: ly }
   player.pos = { x: stand.x + 0.5, y: stand.y + 0.5 }
   player.prevPos = { x: player.pos.x, y: player.pos.y }
-  player.facing = Math.atan2(-d[1], -d[0]) // looking at the stair
+  player.facing = atan2(-d[1], -d[0]) // looking at the stair
 }
 
 export interface ScenarioOpts {

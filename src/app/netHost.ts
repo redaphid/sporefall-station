@@ -9,12 +9,13 @@ import type { Entity } from '../game/entity'
 import { modifierView } from '../game/floorModifiers'
 import type { InputCmd } from '../game/types'
 import type { InputSource } from '../input/input'
-import { SendQueue } from '../net/channel/sendQueue'
+import { SendQueue, type Join } from '../net/channel/sendQueue'
 import { decodeJson, encodeJson } from '../net/framing/codec'
 import { StreamReader } from '../net/framing/chunkedStream'
 import {
   encodeSnapshot,
   decodeInputBundle,
+  joinEvents,
   toWireEntity,
   wireEvents,
   type GameStartMsg,
@@ -259,7 +260,7 @@ export class NetHostSession implements Session {
     this.expireGhosts()
 
     if (this.world.events.length > 0) {
-      this.broadcastJson(MsgType.Events, { tick: this.world.tick, events: wireEvents(this.world.events) })
+      this.broadcastJson(MsgType.Events, { tick: this.world.tick, events: wireEvents(this.world.events) }, joinEvents)
     }
     if (this.world.tick % SNAPSHOT_INTERVAL_TICKS === 0) this.sendSnapshots()
     if (this.world.tick % STATE_INTERVAL_TICKS === 0) this.sendState()
@@ -638,10 +639,10 @@ export class NetHostSession implements Session {
     }
   }
 
-  private broadcastJson(type: number, payload: unknown): void {
+  private broadcastJson(type: number, payload: unknown, join?: Join): void {
     const bytes = encodeJson(type, payload)
     for (const p of this.peers.values()) {
-      if (p.slot >= 0) p.queue.queueReliable(bytes)
+      if (p.slot >= 0) p.queue.queueReliable(bytes, join)
     }
   }
 

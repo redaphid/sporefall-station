@@ -189,10 +189,12 @@ export const startStateReplay = (
         payload.meta.build && payload.meta.build !== APP_VERSION
           ? `\ncaptured on build ${payload.meta.build}, you are on ${APP_VERSION} — likely the cause`
           : ''
+      // It stays, so it is thin enough to see a player through it: he stands behind
+      // it in the south-west corner of a map.
       show(
         el,
         `⚠ REPLAY DIVERGED — this link does not reproduce the sender's state`,
-        'rgba(160,30,30,.95)',
+        'rgba(160,30,30,.72)',
         '#fff',
         `${divergedAtTick !== undefined ? `first drifted at tick ${divergedAtTick}\n` : ''}` +
           `first difference: ${difference!.path}\n` +

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { SimEvent } from '../game/types'
 import {
   addHitstop,
+  burst,
   ALERT_WASH_MAX,
   alertWash,
   decayShake,
@@ -71,6 +72,31 @@ describe('hitstop', () => {
     expect(f).toBe(0)
     expect(tickHitstop(0)).toBe(0)
     expect(tickHitstop(-2)).toBe(0)
+  })
+})
+
+describe('burst: a slow frame weighs what one of its ticks would', () => {
+  it('leaves a single tick alone: its hits add up', () => {
+    expect(burst([0.05, 0.05, 0.28], 1)).toBeCloseTo(0.38)
+    expect(burst([], 1)).toBe(0)
+  })
+
+  it('eight blasts over eight ticks weigh one blast', () => {
+    expect(burst(Array<number>(8).fill(0.28), 8)).toBeCloseTo(0.28)
+  })
+
+  it('two blasts on every tick still weigh two', () => {
+    expect(burst(Array<number>(8).fill(5), 4)).toBeCloseTo(10)
+  })
+
+  it('never waters down the one blast in a quiet stall', () => {
+    expect(burst([0, 0.28, 0], 8)).toBeCloseTo(0.28)
+  })
+
+  it('a restart steps the tick back, and a first frame leaps it forward: neither divides by it', () => {
+    expect(burst([1, 2], -4000)).toBe(3)
+    expect(burst([1, 2], 0)).toBe(3)
+    expect(burst([1, 2], 5000)).toBe(2)
   })
 })
 

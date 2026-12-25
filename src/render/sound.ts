@@ -87,6 +87,11 @@ export class Sound {
           // A short falling hiss — steam off a smothered burn.
           this.noise('douse', 0.12, 0.35)
           break
+        case 'steam':
+          // A longer, brighter hiss: a whole soaking boiling off at once. Quiet on
+          // purpose, since a high-passed burst carries far more than a low one.
+          this.noise('steam', 0.4, 0.1, 'highpass', 2500)
+          break
       }
     }
   }
@@ -118,7 +123,7 @@ export class Sound {
     this.blip(key, from, to, dur, 'sawtooth', 0.5)
   }
 
-  private noise(key: string, dur: number, vol: number): void {
+  private noise(key: string, dur: number, vol: number, cut: BiquadFilterType = 'lowpass', freq = 400): void {
     const ctx = this.ensure()
     if (!ctx || !this.gate(key, 150)) return
     const buffer = ctx.createBuffer(1, ctx.sampleRate * dur, ctx.sampleRate)
@@ -130,8 +135,8 @@ export class Sound {
     gain.gain.setValueAtTime(vol, ctx.currentTime)
     gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur)
     const filter = ctx.createBiquadFilter()
-    filter.type = 'lowpass'
-    filter.frequency.value = 400
+    filter.type = cut
+    filter.frequency.value = freq
     src.connect(filter).connect(gain).connect(this.master!)
     src.start()
   }

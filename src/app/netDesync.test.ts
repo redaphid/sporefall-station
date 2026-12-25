@@ -467,9 +467,9 @@ describe('divergence hunt — floor changes', () => {
     // The floorChange event is RELIABLE and broadcast in the same host tick that
     // descends, so the map realigns immediately — before any snapshot.
     expect(wrongMapTicks).toBe(0)
-    // The floor NUMBER rides the 2 Hz StateMsg, so the HUD lags the map it draws.
-    expect(staleFloorTicks).toBeGreaterThan(0)
-    expect(staleFloorTicks).toBeLessThanOrEqual(15)
+    // The floor NUMBER rides the StateMsg, which is 2 Hz, but the stairs deal a
+    // hand of cards and a new hand sends one at once: the HUD keeps up too.
+    expect(staleFloorTicks).toBe(0)
   })
 
   it('follows a floor change that lands while the client is mid-prediction', async () => {

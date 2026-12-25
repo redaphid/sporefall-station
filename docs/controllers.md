@@ -21,6 +21,10 @@ multiple local players on one shared screen.
   first pad shares player 0 so the camera target stays under the primary human.
 - **Extra pads** press-to-join as players 1, 2, 3 (fresh ECS entities spawned at
   the level spawn point).
+- **In a shared game** (each on their own phone, hosting or joined) a phone plays
+  one player: every pad there drives that player, on top of its keyboard and
+  touch, and none adds a seat (`src/input/sharedPads.ts`). Start opens that
+  phone's menu, since it cannot pause a sim other phones share.
 - Each pad's `InputCmd` is keyed by player id and consumed by the existing
   movement / combat / interaction systems — no system changes needed.
 

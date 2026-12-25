@@ -200,17 +200,28 @@ const sitsAt = (m: Entity, p: Entity): boolean => {
   return claim !== undefined && (claim.seat === p.id || claim.site === p.id)
 }
 
+/** Still as the floor was laid out: furniture, or a creature nothing has roused. */
+const atEase = (e: Entity): boolean => e.kind === 'interactable' || e.ai?.mode === 'idle' || e.ai?.mode === 'wander'
+
 const resolvePair = (a: Entity, b: Entity, blocked: (tx: number, ty: number) => boolean): void => {
   if (sitsAt(a, b) || sitsAt(b, a)) return
   const dx = b.pos.x - a.pos.x
   const dy = b.pos.y - a.pos.y
   const rr = a.radius + b.radius
   const d2 = dx * dx + dy * dy
-  if (d2 >= rr * rr || d2 === 0) return
+  if (d2 >= rr * rr) return
+  // A pair can be laid out on one spot: two sleepers, or one on a crate. While
+  // both are at ease they stay so, and recordings of them stay true; a crate is
+  // never slid out from under anyone.
+  if (d2 === 0 && ((atEase(a) && atEase(b)) || a.kind === 'interactable' || b.kind === 'interactable')) return
   const d = Math.sqrt(d2)
   const push = ((rr - d) / 2) * 0.5 // soft: resolve half the overlap per tick
-  const nx = dx / d
-  const ny = dy / d
+  // On the very same spot there is no line to part along, so their ids give one.
+  // It slants, so any corner leaves one of them somewhere to go, and a corridor
+  // leaves them its length whichever way it runs.
+  const side = a.id < b.id ? 1 : -1
+  const nx = d === 0 ? 0.8 * side : dx / d
+  const ny = d === 0 ? 0.6 * side : dy / d
   // Against a rooted body the mover takes the WHOLE separation (both halves).
   const ra = isRooted(a)
   const rb = isRooted(b)

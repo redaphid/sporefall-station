@@ -2,14 +2,14 @@
 // learns it from the host's state message, taps a card, and the pick travels as
 // an input. The client never touches its own loadout.
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { emptyInput, type InputCmd } from '../game/types'
 import { weaponStack } from '../game/systems/inventory'
 import { DRAFT_TICKS, floorDraftOffer, OPENING_DRAFT_STREAM } from '../game/systems/draft'
 import type { InputSource } from '../input/input'
 import { withDraftPicks } from '../input/draftPick'
 import { decodeInput, encodeInput } from '../net/protocol/messages'
-import type { PeerId, Transport, TransportEvent } from '../net/types'
+import { MsgType, type PeerId, type Transport, type TransportEvent } from '../net/types'
 import { NetClientSession } from './netClient'
 import { NetHostSession } from './netHost'
 
@@ -146,6 +146,68 @@ describe('floor draft over co-op', () => {
     const self = bob.session.renderView().self!
     expect(avatar.pos).toEqual(hostAt)
     expect(Math.hypot(self.pos.x - hostAt.x, self.pos.y - hostAt.y)).toBeLessThan(0.05)
+  })
+})
+
+describe('choosing a card by stick, over the link', () => {
+  const shownTo = (bob: { session: NetClientSession }): number | undefined => bob.session.renderView().self?.playerCtl?.draft?.cursor
+
+  it('the highlight moves at once, wherever in the half-second the push lands', async () => {
+    for (let phase = 0; phase < 15; phase++) {
+      const input = makeInput()
+      const { host, bob, avatar } = await startPair(input.source)
+      await step(host, bob, 3)
+      descend(host)
+      await step(host, bob, 16 + phase)
+      expect(shownTo(bob), `phase ${phase}`).toBe(0)
+      input.set({ moveX: 1 })
+      await step(host, bob, 4)
+      expect(avatar.playerCtl!.draft!.cursor, `phase ${phase}`).toBe(1)
+      expect(shownTo(bob), `phase ${phase}`).toBe(1)
+    }
+  })
+
+  it('the hand opens and closes at once too', async () => {
+    const input = makeInput()
+    const { host, bob } = await startPair(input.source)
+    await step(host, bob, 3)
+    descend(host)
+    await step(host, bob, 4) // the stairs, and a snapshot to have a body again
+    expect(shownTo(bob)).toBe(0)
+    input.set({ attack: true })
+    await step(host, bob, 4)
+    expect(shownTo(bob)).toBeUndefined()
+  })
+
+  it('ADVERSARIAL: a second set of stairs, the first hand still open, shows the new hand', async () => {
+    for (let phase = 0; phase < 15; phase++) {
+      const { host, bob, avatar } = await startPair(makeInput().source)
+      await step(host, bob, 3)
+      descend(host)
+      await step(host, bob, 4 + phase)
+      const first = avatar.playerCtl!.draft!
+      descend(host)
+      await step(host, bob, 4)
+      const second = avatar.playerCtl!.draft!
+      expect([second.cursor, second.until > first.until]).toEqual([0, true])
+      expect(bob.session.renderView().self!.playerCtl!.draft, `phase ${phase}`).toMatchObject({ until: second.until, offer: second.offer })
+    }
+  })
+
+  it('ADVERSARIAL: a stick held over, or a hand left alone, says nothing extra', async () => {
+    const input = makeInput()
+    const { host, bob } = await startPair(input.source)
+    await step(host, bob, 3)
+    descend(host)
+    await step(host, bob, 4)
+    const { queue } = host.peersBySlot.get(1)!
+    const say = vi.spyOn(queue, 'queueReliable')
+    const states = (): number => say.mock.calls.filter(([m]) => m[0] === MsgType.State).length
+    await step(host, bob, 60)
+    expect(states()).toBe(4)
+    input.set({ moveX: 1 })
+    await step(host, bob, 60)
+    expect(states()).toBe(4 + 4 + 1)
   })
 })
 

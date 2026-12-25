@@ -51,8 +51,10 @@ const ring = (kinds, radius) =>
     return { kind, a, x: YOU.x + Math.cos(a) * radius, y: YOU.y + Math.sin(a) * radius * 0.8 }
   })
 const asleep = (kinds) => ring(kinds, 4.5).map((c) => ({ ...c, patch: { facing: c.a, ai: { dormant: true, wakeOn: ['noise'] } } }))
+/** These lie in wait, and have no rounds to walk. */
+const AMBUSHERS = ['lurker', 'pod']
 const beat = (kinds) =>
-  ring(kinds, 9).map((c) => ({
+  ring(kinds.filter((k) => !AMBUSHERS.includes(k)), 9).map((c) => ({
     ...c,
     patch: { ai: { behavior: 'patrol', sightRange: 6, params: { waypoints: [{ x: YOU.x, y: YOU.y }, { x: c.x, y: c.y }] } } },
   }))

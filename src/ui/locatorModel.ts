@@ -168,8 +168,9 @@ const HUD_GAP = 6
  * Where an off-screen arrow of half-size `half` sits: at the screen edge like
  * {@link pointMarker}'s anchor, but pulled in along its own bearing until it
  * touches none of `boxes` (the HUD, as drawn this frame). Staying on the bearing
- * keeps the arrow pointing the right way. A box over the screen centre cannot be
- * dodged that way and is ignored, as are empty or non-finite ones.
+ * keeps the arrow pointing the right way. A box over the screen centre (the
+ * run-over screen) leaves nothing to back into, so there the arrow takes the
+ * nearest clear spot along the edge, if any. Empty and non-finite boxes are ignored.
  */
 export const arrowAnchor = (
   angle: number,
@@ -183,10 +184,13 @@ export const arrowAnchor = (
   const cx = screenW / 2
   const cy = screenH / 2
   // A label wider than the usual inset gets a wider one, so it stays whole.
-  const edge = edgePoint(angle, screenW, screenH, Math.max(EDGE_MARGIN, hw + 1), Math.max(EDGE_MARGIN, hh + 1))
+  const edgeAt = (a: number): { x: number; y: number } =>
+    edgePoint(a, screenW, screenH, Math.max(EDGE_MARGIN, hw + 1), Math.max(EDGE_MARGIN, hh + 1))
+  const edge = edgeAt(angle)
   const dx = edge.x - cx
   const dy = edge.y - cy
-  const grown = boxes
+  const inside = (b: Box, x: number, y: number): boolean => x > b.left && x < b.right && y > b.top && y < b.bottom
+  const all = boxes
     .filter((b) => [b.left, b.top, b.right, b.bottom].every(Number.isFinite) && b.right > b.left && b.bottom > b.top)
     .map((b) => ({
       left: b.left - hw - HUD_GAP,
@@ -194,7 +198,7 @@ export const arrowAnchor = (
       top: b.top - hh - HUD_GAP,
       bottom: b.bottom + hh + HUD_GAP,
     }))
-    .filter((b) => !(cx > b.left && cx < b.right && cy > b.top && cy < b.bottom))
+  const grown = all.filter((b) => !inside(b, cx, cy))
   // `s` runs from the screen centre (0) to the edge (1). Backing out of one box
   // can land in another, so repeat; every step moves inward, so each box acts once.
   let s = 1
@@ -203,14 +207,22 @@ export const arrowAnchor = (
     for (const b of grown) {
       const x = cx + dx * s
       const y = cy + dy * s
-      if (!(x > b.left && x < b.right && y > b.top && y < b.bottom)) continue
+      if (!inside(b, x, y)) continue
       const enterX = dx === 0 ? 0 : ((dx > 0 ? b.left : b.right) - cx) / dx
       const enterY = dy === 0 ? 0 : ((dy > 0 ? b.top : b.bottom) - cy) / dy
       s = Math.min(s, Math.max(enterX, enterY, 0))
     }
     if (s === before) break
   }
-  return { x: cx + dx * s, y: cy + dy * s }
+  const at = { x: cx + dx * s, y: cy + dy * s }
+  const blocked = (p: { x: number; y: number }): boolean => all.some((b) => inside(b, p.x, p.y))
+  if (grown.length === all.length || !blocked(at)) return at
+  for (let deg = 1; deg <= 180; deg++)
+    for (const turn of [deg, -deg]) {
+      const p = edgeAt(angle + (turn * Math.PI) / 180)
+      if (!blocked(p)) return p
+    }
+  return at
 }
 
 /** Where a ray from screen-centre at `angle` meets the inset screen rect. */

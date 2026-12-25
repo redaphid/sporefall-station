@@ -953,11 +953,11 @@ export const createArt = (
     side === 'n' ? overlayStrip('ws-n', 'n', 11, 0.34) : side === 's' ? overlayStrip('ws-s', 's', 5, 0.14) : overlayStrip(`ws-${side}`, side, 7, 0.2)
   const groundSeam = (side: OverlaySide): Texture => overlayStrip(`gs-${side}`, side, 4, 0.24)
 
-  const drawEntity = (archetype: string, colorOverride?: number): Texture => {
+  const drawEntity = (archetype: string): Texture => {
     if (archetype === 'door') {
       const g = new Graphics()
         .rect(0, 0, TILE_PX, TILE_PX)
-        .fill(colorOverride ?? 0x8a6a3f)
+        .fill(0x8a6a3f)
         .rect(2, 2, TILE_PX - 4, TILE_PX - 4)
         .stroke({ width: 2, color: 0x000000, alpha: 0.45 })
         .circle(TILE_PX * 0.78, TILE_PX * 0.5, 2)
@@ -971,7 +971,7 @@ export const createArt = (
       // "this one won't just open" must read at a glance from across a room.
       const g = new Graphics()
         .rect(0, 0, TILE_PX, TILE_PX)
-        .fill(colorOverride ?? 0x6f5636)
+        .fill(0x6f5636)
         .rect(2, 2, TILE_PX - 4, TILE_PX - 4)
         .stroke({ width: 2, color: 0x000000, alpha: 0.45 })
         // padlock body + shackle, centred
@@ -987,7 +987,7 @@ export const createArt = (
     }
     if (archetype === 'door.open') {
       // Open door: slim panel against the jamb
-      const g = new Graphics().rect(0, 0, 6, TILE_PX).fill(colorOverride ?? 0x8a6a3f)
+      const g = new Graphics().rect(0, 0, 6, TILE_PX).fill(0x8a6a3f)
       const tex = renderer.generateTexture(g)
       g.destroy()
       return tex
@@ -997,11 +997,11 @@ export const createArt = (
       const c = TILE_PX / 2
       const g = new Graphics()
         .circle(c, c + 3, TILE_PX * 0.44)
-        .fill(colorOverride ?? 0xff4a12)
+        .fill(0xff4a12)
         .circle(c, c + 4, TILE_PX * 0.3)
-        .fill(colorOverride ?? 0xff9a1e)
+        .fill(0xff9a1e)
         .circle(c, c + 5, TILE_PX * 0.16)
-        .fill(colorOverride ?? 0xffe45a)
+        .fill(0xffe45a)
       const tex = renderer.generateTexture(g)
       g.destroy()
       return tex
@@ -1009,7 +1009,7 @@ export const createArt = (
     if (archetype === 'projectile' || archetype === 'grenade') {
       const color = archetype === 'grenade' ? 0x3a4a3a : 0xffe066
       const size = archetype === 'grenade' ? 6 : 4
-      const g = new Graphics().circle(size, size, size).fill(colorOverride ?? color)
+      const g = new Graphics().circle(size, size, size).fill(color)
       const tex = renderer.generateTexture(g)
       g.destroy()
       return tex
@@ -1018,7 +1018,7 @@ export const createArt = (
       const s = TILE_PX * 0.45
       const g = new Graphics()
         .roundRect(0, 0, s, s, 3)
-        .fill(colorOverride ?? 0xd4af37)
+        .fill(0xd4af37)
         .roundRect(0, 0, s, s, 3)
         .stroke({ width: 2, color: 0x000000, alpha: 0.4 })
       const tex = renderer.generateTexture(g)
@@ -1033,7 +1033,7 @@ export const createArt = (
       const r = TILE_PX * 0.28
       const g = new Graphics()
         .poly([r, 0, r * 2, r, r, r * 2, 0, r])
-        .fill(colorOverride ?? gem)
+        .fill(gem)
         .poly([r, 0, r * 2, r, r, r * 2, 0, r])
         .stroke({ width: 2, color: 0x101018, alpha: 0.6 })
         .poly([r, r * 0.35, r * 1.55, r, r, r * 1.65, r * 0.45, r])
@@ -1051,12 +1051,12 @@ export const createArt = (
     // footprint as the real prop sprites (loaded at TILE_PX).
     const shape = FURNITURE_SHAPE[archetype]
     if (shape !== undefined) {
-      const base = colorOverride ?? entityColors[archetype] ?? FURNITURE_COLORS[archetype] ?? entityColors.default
-      const dk = colorOverride ?? shade(base, 0.6)
-      const lt = colorOverride ?? shade(base, 1.3)
-      const line = colorOverride ?? 0x101018
-      const sAlpha = colorOverride ? 1 : 0.45
-      const seamA = colorOverride ? 1 : 0.3
+      const base = entityColors[archetype] ?? FURNITURE_COLORS[archetype] ?? entityColors.default
+      const dk = shade(base, 0.6)
+      const lt = shade(base, 1.3)
+      const line = 0x101018
+      const sAlpha = 0.45
+      const seamA = 0.3
       const T = TILE_PX
       const g = new Graphics().rect(0, 0, T, T).fill({ color: 0, alpha: 0 })
       switch (shape) {
@@ -1101,7 +1101,7 @@ export const createArt = (
           for (let i = 1; i <= 2; i++) {
             const y = pad + (s * i) / 3
             g.rect(pad, y - 1, s, 2).fill(dk)
-            g.rect(pad, y - 1, s, 1).fill({ color: lt, alpha: colorOverride ? 1 : 0.5 })
+            g.rect(pad, y - 1, s, 1).fill({ color: lt, alpha: 0.5 })
           }
           break
         }
@@ -1122,7 +1122,7 @@ export const createArt = (
           g.roundRect(sx - backW - T * 0.06, sy - 1, backW, seatH + 2, 2).stroke({ width: 1.5, color: line, alpha: sAlpha })
           g.roundRect(sx, sy, seatW, seatH, 3).fill(base)
           g.roundRect(sx, sy, seatW, seatH, 3).stroke({ width: 2, color: line, alpha: sAlpha })
-          g.rect(sx, sy, seatW, 2).fill({ color: lt, alpha: colorOverride ? 1 : 0.7 })
+          g.rect(sx, sy, seatW, 2).fill({ color: lt, alpha: 0.7 })
           break
         }
         case 'plant': {
@@ -1132,11 +1132,11 @@ export const createArt = (
           const potBot = T * 0.86
           const potW = T * 0.34
           const pot = [cx - potW / 2, potTop, cx + potW / 2, potTop, cx + potW * 0.36, potBot, cx - potW * 0.36, potBot]
-          g.poly(pot).fill(colorOverride ?? 0x6b4a2c)
+          g.poly(pot).fill(0x6b4a2c)
           g.poly(pot).stroke({ width: 2, color: line, alpha: sAlpha })
-          const leaf = colorOverride ?? FURNITURE_COLORS.plant
-          const leafDk = colorOverride ?? shade(FURNITURE_COLORS.plant, 0.7)
-          const leafLt = colorOverride ?? shade(FURNITURE_COLORS.plant, 1.25)
+          const leaf = FURNITURE_COLORS.plant
+          const leafDk = shade(FURNITURE_COLORS.plant, 0.7)
+          const leafLt = shade(FURNITURE_COLORS.plant, 1.25)
           g.circle(cx - 6, T * 0.5, 5).fill(leafDk)
           g.circle(cx + 6, T * 0.5, 5).fill(leafDk)
           g.circle(cx, T * 0.4, 7).fill(leaf)
@@ -1150,8 +1150,8 @@ export const createArt = (
           const s = T - pad * 2
           g.rect(pad, pad, s, s).fill(base)
           g.rect(pad, pad, s, s).stroke({ width: 2, color: line, alpha: sAlpha })
-          g.moveTo(pad, pad).lineTo(pad + s, pad + s).stroke({ width: 2.5, color: dk, alpha: colorOverride ? 1 : 0.6 })
-          g.moveTo(pad + s, pad).lineTo(pad, pad + s).stroke({ width: 2.5, color: dk, alpha: colorOverride ? 1 : 0.6 })
+          g.moveTo(pad, pad).lineTo(pad + s, pad + s).stroke({ width: 2.5, color: dk, alpha: 0.6 })
+          g.moveTo(pad + s, pad).lineTo(pad, pad + s).stroke({ width: 2.5, color: dk, alpha: 0.6 })
           g.rect(pad, pad, s, 3).fill(lt)
           break
         }
@@ -1162,7 +1162,7 @@ export const createArt = (
           g.ellipse(cx, cy, T * 0.3, T * 0.4).fill(base)
           g.ellipse(cx, cy, T * 0.3, T * 0.4).stroke({ width: 2, color: line, alpha: sAlpha })
           g.ellipse(cx, cy - T * 0.06, T * 0.18, T * 0.22).fill(lt) // top sheen
-          g.rect(cx - 0.75, cy - T * 0.34, 1.5, T * 0.66).fill({ color: dk, alpha: colorOverride ? 1 : 0.5 }) // seam
+          g.rect(cx - 0.75, cy - T * 0.34, 1.5, T * 0.66).fill({ color: dk, alpha: 0.5 }) // seam
           break
         }
         default: {
@@ -1171,7 +1171,7 @@ export const createArt = (
           const s = T - pad * 2
           g.roundRect(pad, pad, s, s, 3).fill(base)
           g.roundRect(pad, pad, s, s, 3).stroke({ width: 2, color: line, alpha: sAlpha })
-          g.rect(pad, pad, s, 3).fill({ color: lt, alpha: colorOverride ? 1 : 0.6 })
+          g.rect(pad, pad, s, 3).fill({ color: lt, alpha: 0.6 })
           break
         }
       }
@@ -1179,7 +1179,7 @@ export const createArt = (
       g.destroy()
       return tex
     }
-    const color = colorOverride ?? entityColors[archetype] ?? entityColors.default
+    const color = entityColors[archetype] ?? entityColors.default
     const r = TILE_PX * 0.35
     const g = new Graphics()
       // body with a darker rim
@@ -1192,12 +1192,12 @@ export const createArt = (
       .stroke({ width: 1.5, color: 0xffffff, alpha: 0.12 })
       // eyes looking +x; sprite rotation orients them
       .circle(r * 1.45, r * 0.72, r * 0.14)
-      .fill(colorOverride ?? 0x101018)
+      .fill(0x101018)
       .circle(r * 1.45, r * 1.28, r * 0.14)
-      .fill(colorOverride ?? 0x101018)
+      .fill(0x101018)
       // held-item nub at the hand
       .circle(r * 1.55, r * 1.5, r * 0.18)
-      .fill(colorOverride ?? 0x3a3a44)
+      .fill(0x3a3a44)
     const tex = renderer.generateTexture(g)
     g.destroy()
     return tex
@@ -1231,13 +1231,12 @@ export const createArt = (
     archetype: string,
     dir: Dir5,
     frame: 'idle' | 'step',
-    colorOverride?: number,
   ): Texture => {
     const color =
-      colorOverride ?? entityColors[archetype] ?? entityColors[CHARSET_ALIAS[archetype]] ?? entityColors.default
-    const dark = colorOverride ?? shade(color, 0.55)
-    const light = colorOverride ?? shade(color, 1.25)
-    const outline = colorOverride ?? 0x101018
+      entityColors[archetype] ?? entityColors[CHARSET_ALIAS[archetype]] ?? entityColors.default
+    const dark = shade(color, 0.55)
+    const light = shade(color, 1.25)
+    const outline = 0x101018
     const cx = CHAR_PX / 2
     const lift = frame === 'step' ? 1 : 0 // step pose bobs the body, feet stay planted
     // Per-direction lean: diagonals shift head/torso toward the heading so
@@ -1270,7 +1269,7 @@ export const createArt = (
       .stroke({ width: 2, color: outline, alpha: 0.5 })
 
     // Arms: both visible facing camera-ish; one leading arm in profile.
-    const arm = colorOverride ?? shade(color, 0.8)
+    const arm = shade(color, 0.8)
     if (dir === 's' || dir === 'se') {
       g.rect(cx - torsoW / 2 - 3 + bodyDx, 22 - lift, 3, 10).fill(arm)
       g.rect(cx + torsoW / 2 + bodyDx, 22 - lift, 3, 10).fill(arm)
@@ -1285,11 +1284,11 @@ export const createArt = (
       .stroke({ width: 2, color: outline, alpha: 0.5 })
     // Back-of-head cap for away-facing poses (n/ne) — no face visible.
     if (dir === 'n' || dir === 'ne') {
-      g.circle(cx + headDx, 11.5 - lift, 6.8).fill(colorOverride ?? shade(color, 0.7))
+      g.circle(cx + headDx, 11.5 - lift, 6.8).fill(shade(color, 0.7))
     }
 
     // Eyes: two facing camera, two shifted on the se diagonal, one in profile.
-    const eye = colorOverride ?? 0x101018
+    const eye = 0x101018
     if (dir === 's') {
       g.circle(cx - 3.5, 12 - lift, 1.7).fill(eye)
       g.circle(cx + 3.5, 12 - lift, 1.7).fill(eye)
@@ -1302,7 +1301,7 @@ export const createArt = (
 
     // Held-item nub at the leading hand (hidden when facing away).
     if (dir === 's' || dir === 'se' || profile) {
-      g.circle(cx + torsoW / 2 + bodyDx + 2, 30 - lift, 2.5).fill(colorOverride ?? 0x3a3a44)
+      g.circle(cx + torsoW / 2 + bodyDx + 2, 30 - lift, 2.5).fill(0x3a3a44)
     }
 
     const tex = renderer.generateTexture(g)

@@ -13,7 +13,7 @@ import { BulletLayer } from './bullets'
 import { blastTint } from './bulletVisuals'
 import { DistortionPool, packPrims, specsForEvents, sustainedSpecs, type UvProjector } from './distortion'
 import { resolveAnimTpfs, resolvePalette, resolveThemeId, type ThemeChain } from './theme'
-import { loadSpriteTextures, loadThemeChain, listThemes } from './themeLoader'
+import { loadSpriteTextures, loadThemeChain, listThemes, type ArtProgress } from './themeLoader'
 import { setActiveThemeChain } from './themeState'
 import { Camera } from './camera'
 import { DARK_ALPHA, floorTintFor, updateDarkWing, type DarkWing } from './complexLook'
@@ -103,8 +103,14 @@ const DEFAULT_BACKGROUND = 0x0b0b12
  *   #ui in the browser's hit test, so chrome mounted on #app is unreachable by
  *   touch on phones — the touch layer's full-screen stick zones (also on #ui)
  *   swallow every tap first. Defaults to `mount` for canvas-only harnesses.
+ * @param onArtProgress Files loaded of the total, for the boot line. Only the
+ *   first load reports: a theme change keeps the old art up until it is ready.
  */
-export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElement = mount): Promise<GameRenderer> => {
+export const createRenderer = async (
+  mount: HTMLElement,
+  chromeMount: HTMLElement = mount,
+  onArtProgress?: ArtProgress,
+): Promise<GameRenderer> => {
   const app = new Application()
   await app.init({
     resizeTo: mount,
@@ -127,11 +133,11 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
   const themeParam = new URLSearchParams(location.search).get('theme')
   let chain: ThemeChain = await loadThemeChain(resolveThemeId(themeParam, loadSettings().theme))
   setActiveThemeChain(chain)
-  const buildArt = async (c: ThemeChain): Promise<ArtRegistry> => {
+  const buildArt = async (c: ThemeChain, onProgress?: ArtProgress): Promise<ArtRegistry> => {
     const p = resolvePalette(c)
     return createArt(
       app.renderer,
-      await loadSpriteTextures(app.renderer, c),
+      await loadSpriteTextures(app.renderer, c, onProgress),
       { tiles: p.tiles, entities: p.entities },
       resolveAnimTpfs(c),
       flagOn(loadSettings().flags, 'newEnemyArt'),
@@ -139,7 +145,7 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
   }
   // Facade over the swappable registry so the tilemap/entity/effect layers keep
   // a stable reference across runtime theme changes.
-  let inner: ArtRegistry = await buildArt(chain)
+  let inner: ArtRegistry = await buildArt(chain, onArtProgress)
   const art: ArtRegistry = {
     tile: (id, v, tx, ty, skin) => inner.tile(id, v, tx, ty, skin),
     tileOverlayPool: (id, skin) => inner.tileOverlayPool(id, skin),
@@ -167,7 +173,7 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
   }
   const world = new Container()
   const tilemap = new TilemapView()
-  const entities = new EntityViews(art, { tumble: DEATH_TUMBLE, slam: WALL_SLAM, skid: flagOn(loadSettings().flags, 'skidStop') })
+  const entities = new EntityViews(art, { tumble: DEATH_TUMBLE, slam: WALL_SLAM, skid: flagOn(loadSettings().flags, 'skidStop'), roomClear: flagOn(loadSettings().flags, 'skidStop') })
   const bullets = new BulletLayer(art)
   // Per-character status-effect shaders (lightning/fire/frost/poison/wet),
   // modulated by uniforms derived from the applying weapon + its mods. A batched
@@ -446,6 +452,7 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
       const prevArt = flagOn(settings.flags, 'newEnemyArt')
       settings = s
       entities.setSkid(flagOn(s.flags, 'skidStop'))
+      entities.setRoomClear(flagOn(s.flags, 'skidStop'))
       if (s.theme !== prevTheme) void setTheme(s.theme)
       // Creature-art switch: same full asset re-bake as a theme swap, because
       // which archetypes count as character sprites changes with it. Reuses
@@ -607,6 +614,7 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
       if (frozen) hitstop = tickHitstop(hitstop)
       camera.update(frozen ? 0 : dt)
       if (!frozen) {
+        entities.setSight({ view: viewRect, brownout: view.modifier?.kind === 'brownout' })
         entities.update(shown, alpha, view.tick, view.floor, view.eventLog ?? [{ tick: view.tick, events: view.events }])
         playerMarkers.update(shown, view.self?.id, alpha, view.tick)
         verbMarkers.update(shown, alpha, view.tick)

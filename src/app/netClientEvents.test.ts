@@ -5,7 +5,12 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { emptyInput, type InputCmd, type SimEvent } from '../game/types'
+import { decodeJson, encodeJson } from '../net/framing/codec'
+import { joinEvents, type EventsMsg } from '../net/protocol/messages'
+import { MsgType } from '../net/types'
+import { createEventLog, createEventReader } from './eventLog'
 import { HostSession } from './hostSession'
+import { createInspect } from './inspect'
 import type { NetClientSession } from './netClient'
 import { netGuest, SELF, wire, type NetGuest } from './netGuestTestkit'
 
@@ -54,6 +59,56 @@ describe("a net client's events in renderView", () => {
     g.events(cut('b'))
     g.session.tick()
     expect(g.session.renderView().events).toEqual([cut('a'), cut('b')])
+  })
+})
+
+describe('ticks that waited together on a slow link', () => {
+  const envelope = (tick: number, ...events: SimEvent[]): Uint8Array => encodeJson(MsgType.Events, { tick, events })
+  const ticks: [number, SimEvent[]][] = [
+    [40, [cut('a'), cut('b')]],
+    [41, [cut('c')]],
+    [55, [cut('d')]],
+  ]
+  /** Everything on the guest that keeps or shows an event, after `messages`. */
+  const kept = async (messages: Uint8Array[]) => {
+    const g = await netGuest()
+    const log = createEventLog()
+    const read = createEventReader()
+    const heard: SimEvent[] = []
+    const inspect = createInspect({
+      getWorld: () => undefined,
+      getView: () => g.session.peekView(),
+      sessionInfo: () => ({}),
+      devWrites: true,
+      version: '1',
+    })
+    const frame = (): void => {
+      g.session.tick()
+      const view = g.session.renderView()
+      log.frame(view.tick, view.events)
+      heard.push(...read({ ...view, eventLog: log.entries }))
+      inspect.frame(view)
+    }
+    frame()
+    for (const m of messages) g.deliver(m)
+    frame()
+    frame()
+    return { heard, log: [...log.entries], console: inspect.ns.events(), debug: inspect.ns.verb('events') }
+  }
+  const apart = ticks.map(([tick, events]) => envelope(tick, ...events))
+
+  it('are kept and shown exactly as if each had come alone', async () => {
+    const joined = apart.reduce((a, b) => joinEvents(a, b)!)
+    expect(decodeJson<EventsMsg>(joined).tick).toBe(40)
+    const alone = await kept(apart)
+    expect(alone.heard).toEqual(ticks.flatMap(([, events]) => events))
+    expect(await kept([joined])).toEqual(alone)
+  })
+
+  it('and the tick on the envelope dates none of them', async () => {
+    const alone = await kept(apart)
+    const events = ticks.flatMap(([, evs]) => evs)
+    for (const tick of [0, 55, -7, 1e12, null as unknown as number]) expect(await kept([envelope(tick, ...events)])).toEqual(alone)
   })
 })
 

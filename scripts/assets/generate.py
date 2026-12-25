@@ -84,7 +84,7 @@ def resolve_raw(name, pick):
 
 
 def persist_raw(name, srcfile, seed=None, index=0, batch=None, note=None,
-                size=None, ckpt=None):
+                size=None, ckpt=None, mirror=False):
     """Copy a chosen sweep candidate into the durable RAWS dir and record the
     pick in curation.json with a RELATIVE raw path. This is the one true way to
     approve a pick so it reproduces forever — never point curation.json at a
@@ -106,6 +106,10 @@ def persist_raw(name, srcfile, seed=None, index=0, batch=None, note=None,
         e["ckpt"] = ckpt
     if note is not None:
         e["note"] = note
+    # True of this raw, not of the job: a new pick starts unmirrored.
+    e.pop("mirror", None)
+    if mirror:
+        e["mirror"] = True
     cur[name] = e
     json.dump(cur, open(CURATION, "w"), indent=1)
     print(f"curated {name} -> {os.path.relpath(dst, REPO)}")
@@ -1091,7 +1095,7 @@ def final(names, allow_regen=False):
         elif spec.get("luma"):
             out = P.luma_sprite(im, spec["px"])
         elif spec["cat"] == "char":
-            out = P.sprite(im, spec["px"], content=spec["px"] - 2, anchor="bottom")
+            out = P.face_right(P.sprite(im, spec["px"], content=spec["px"] - 2, anchor="bottom"), pick)
         else:
             out = P.sprite(im, spec["px"], content=spec["px"] - 2, anchor="center")
         out.save(dest)
@@ -1130,7 +1134,8 @@ if __name__ == "__main__":
         return default if v is True else v
 
     if cmd == "curate":
-        # curate <job> <file> [--seed N --index I --batch B --size N --ckpt X --note "..."]
+        # curate <job> <file> [--seed N --index I --batch B --size N --ckpt X --note "..." --mirror]
+        # --mirror: the pick faces left; final posts it flipped
         if len(names) < 2 or names[0] not in J:
             print(__doc__)
             print("usage: generate.py curate <job> <picked-file> [--seed N ...]")
@@ -1146,7 +1151,7 @@ if __name__ == "__main__":
                     index=int(flagval("--index", "0")),
                     batch=int(batch) if batch else None,
                     size=int(flagval("--size")) if flagval("--size") else None,
-                    ckpt=flagval("--ckpt"), note=flagval("--note"))
+                    ckpt=flagval("--ckpt"), note=flagval("--note"), mirror="--mirror" in flags)
         sys.exit(0)
 
     if "--all" in flags:

@@ -185,8 +185,11 @@ The LOST list is the exact re-curation backlog: each entry needs a fresh
   models happily ignore "facing right" in the prompt, so NEVER trust the
   prompt alone — gate facing with `consistency.py --check` (accent-pixel
   heuristic, §5b) and `verify.py` before curating, and if a good candidate
-  faces left, mirror the RAW (record it in `curation.json`) so
-  `generate.py final` stays reproducible. Manifest keys
+  faces left, curate it with `--mirror` (`"mirror": true` in `curation.json`):
+  `final` and `hires_chars.py` then flip the finished sprite, pixel for pixel.
+  The accent heuristic cannot see a creature with ONE picture for all
+  directions: `src/render/charFacing.test.ts` wants a person to look at it and
+  mark what goes first. Manifest keys
   `char.<archetype>.<dir>-<frame>` (archetypes: `player warden mutant civilian
   scientist acolyte robot`); file naming here is `chars/<kind>-<dir>-<frame>.png`
   with thematic kind names — the manifest maps keys to files.

@@ -539,6 +539,47 @@ describe('the committed blow: everyone else, and odd rows', () => {
     }
   }
 
+  /** Run one scene with the brute's pattern and without it, and return the first
+   * sim tick after which the two worlds differ (undefined = never in `n`). */
+  const firstDivergence = (n: number, hostile: boolean, at: { x: number; y: number }): { tick?: number; committed?: number; moved: number } => {
+    const build = (): World => {
+      const w = worldFromRows(walledRoom(40, 40), { seed: 77, hostile })
+      spawnPlayer(w, 0, at.x, at.y).health!.iframes = 0
+      for (const [x, y] of [[8, 8], [30, 9], [20, 30]]) spawnNpc(w, 'brute', x, y)
+      spawnNpc(w, 'civilian', 12, 20)
+      return w
+    }
+    const now = build()
+    const old = build()
+    const home = now.entities.filter((e) => e.archetype === 'brute').map((e) => ({ e, x: e.pos.x, y: e.pos.y }))
+    const input = (t: number): Map<number, Partial<InputCmd>> => new Map([[0, { moveX: Math.sign((t % 50) - 25), aimX: 1 }]])
+    let committed: number | undefined
+    let moved = 0
+    for (let i = 0; i < n; i++) {
+      const t = now.tick
+      runTicks(now, input(t), 1)
+      withPattern('brute', undefined, () => runTicks(old, input(t), 1))
+      if (now.entities.some((e) => e.ai?.attack)) committed ??= t
+      for (const h of home) moved = Math.max(moved, Math.hypot(h.e.pos.x - h.x, h.e.pos.y - h.y))
+      if (JSON.stringify(serializeWorld(now)) !== JSON.stringify(serializeWorld(old))) return { tick: t, committed, moved }
+    }
+    return { committed, moved }
+  }
+
+  it('replays: brutes that only wander are byte-identical to the old ones, tick for tick, for 30 s', () => {
+    const { tick, committed, moved } = firstDivergence(900, false, { x: 20, y: 20 })
+    expect(moved, 'they really were on the move').toBeGreaterThan(1)
+    expect(committed).toBeUndefined()
+    expect(tick).toBeUndefined()
+  })
+
+  it('replays: a hunting one is identical too, through the whole chase, until the tick it commits', () => {
+    const { tick, committed, moved } = firstDivergence(900, true, { x: 20, y: 20 })
+    expect(moved, 'it closed on her').toBeGreaterThan(3)
+    expect(committed).toBeGreaterThan(30)
+    expect(tick).toBe(committed)
+  })
+
   it('no other archetype ever carries the record, in a brawl of all of them', () => {
     const w = worldFromRows(walledRoom(30, 30), { seed: 5 })
     const quill = spawnPlayer(w, 0, 15.5, 15.5)

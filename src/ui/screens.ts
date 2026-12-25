@@ -7,7 +7,6 @@ import { bossBar, bossRevealName, latchBossId, playerOutOfFight } from './bossMo
 import { arrowAnchor, locatorMarkers, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
 import { markUiChrome } from './chrome'
 import { hudBoxes, markHudBox, TOP_COLUMN_WIDTH } from './hudRoom'
-import { unsealedText } from './missionModel'
 import { createLoadoutPanel, type WeaponThumb } from './loadoutPanel'
 import { buildLoadout, selfModVerdict } from './loadoutModel'
 import { installGamepadMenuNav } from './gamepadMenu'
@@ -15,6 +14,7 @@ import { createTwoPressGroup, MAIN_MENU_ARMED_LABEL, MAIN_MENU_LABEL } from './t
 import { ANNOUNCE_MS, modifierKey, modifierStripText, modifierToast } from './modifierModel'
 import { createSealHint } from './sealHintModel'
 import { createWorldHint } from './worldHintModel'
+import { unsealedText } from './missionModel'
 
 export interface Screens {
   update(view: RenderView): void

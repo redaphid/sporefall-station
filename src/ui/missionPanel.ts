@@ -21,6 +21,7 @@ import type { RenderView } from '../app/session'
 import { cameraRect, onViewerStorey, storeyBadge } from '../game/stairs'
 import { missionObjectives, missionChipText, resolveLink, type Objective, type ObjectiveLink } from './missionModel'
 import { arrowAnchor, pointMarker, type CameraState } from './locatorModel'
+import { playerOutOfFight } from './bossModel'
 import { markUiChrome } from './chrome'
 import { hudBoxes, markHudBox, markLooseBox, TOP_COLUMN_WIDTH } from './hudRoom'
 import type { CameraSource } from './screens'
@@ -194,7 +195,8 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
     const on = raw && self ? onViewerStorey(view.level, self.pos.x, raw) : undefined
     const target = on ? { x: on.x, y: on.y } : raw
     const badge = on ? storeyBadge(on.dz) : ''
-    const m = target && self && cam ? pointMarker(self.pos, target, cam) : undefined
+    // A player who is down goes nowhere, and the run-over screen has the middle.
+    const m = target && self && cam && !playerOutOfFight(view) ? pointMarker(self.pos, target, cam) : undefined
     if (m && m.onScreen) {
       caret.textContent = `${badge}${isExit ? '🏁' : '🎯'}`
       caret.style.display = 'block'

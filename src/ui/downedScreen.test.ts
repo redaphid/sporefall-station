@@ -1,0 +1,106 @@
+// @vitest-environment happy-dom
+//
+// The run-over screen (down, dead, game over) shares the glass with the mission
+// chip, the floor-modifier strip, toasts and the arrows. happy-dom lays nothing
+// out, so this pins the rules; e2e/hud-room.mjs measures them in a real browser.
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { RenderView } from '../app/session'
+import { makeEntity, type Entity } from '../game/entity'
+import type { SimEvent } from '../game/types'
+import { createMissionPanel } from './missionPanel'
+import { createScreens } from './screens'
+
+type State = 'up' | 'downed' | 'revived' | 'dead' | 'gameOver'
+const player = (state: State): Entity => {
+  const e = makeEntity('player', 'player', 100, 100)
+  e.id = 1
+  e.health = { hp: 50, max: 100, iframes: 0 }
+  if (state === 'dead') e.dead = true
+  const downed = { bleedTicks: 900, reviveProgress: state === 'revived' ? 45 : 0 }
+  e.playerCtl = { playerId: 0, ...(state === 'downed' || state === 'revived' ? { downed } : {}) } as Entity['playerCtl']
+  return e
+}
+let tick = 0
+const view = (state: State, over: Partial<RenderView> = {}): RenderView => {
+  const self = player(state)
+  tick++
+  return {
+    entities: [self],
+    events: [] as SimEvent[],
+    tick,
+    runEpoch: 1,
+    level: { w: 200, h: 200, exit: { x: 20, y: 55 } },
+    floor: 1,
+    missionText: 'Extract the canister',
+    missionComplete: true,
+    gameOver: state === 'gameOver',
+    self,
+    ...over,
+  } as unknown as RenderView
+}
+const DOWN: State[] = ['downed', 'revived', 'dead', 'gameOver']
+const camera = () => ({ x: 100, y: 100, zoom: 1, screenW: 740, screenH: 360 })
+
+let mount: HTMLElement
+const overlay = (): HTMLElement => mount.querySelector<HTMLElement>('#headline')!.parentElement!
+const toast = (): HTMLElement => mount.querySelector<HTMLElement>('[data-role="toast"]')!
+beforeEach(() => {
+  document.body.innerHTML = ''
+  mount = document.createElement('div')
+  document.body.appendChild(mount)
+})
+
+describe('the run-over screen keeps out of the HUD above and the toast below', () => {
+  it.each(DOWN)('%s: a toast drops to the bottom edge, below the buttons, and goes back when play resumes', (state) => {
+    const screens = createScreens(mount)
+    screens.update(view('up'))
+    const inPlay = toast().style.getPropertyValue('--sf-toast-bottom')
+    expect(inPlay).toContain('150px')
+    screens.update(view(state, { events: [{ type: 'huntersArrive' } as unknown as SimEvent] }))
+    expect(toast().textContent).toContain('Hunters')
+    expect(toast().style.getPropertyValue('--sf-toast-bottom')).toBe('calc(var(--sf-safe-bottom, 0px) + 8px)')
+    screens.update(view('up'))
+    expect(toast().style.getPropertyValue('--sf-toast-bottom')).toBe(inPlay)
+  })
+
+  it.each(DOWN)('%s: the screen starts below the mission chip, and below the strip when there is one', (state) => {
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(62)
+    try {
+      const screens = createScreens(mount)
+      const strip = mount.querySelector<HTMLElement>('[data-role="floor-modifier"]')!
+      Object.defineProperty(strip, 'offsetHeight', { get: () => (strip.style.display === 'none' ? 0 : 35) })
+      screens.update(view(state))
+      expect(overlay().style.getPropertyValue('--sf-run-over-top')).toBe('calc(var(--sf-safe-top, 0px) + 62px)')
+      screens.update(view(state, { modifier: { kind: 'brownout' } as RenderView['modifier'] }))
+      expect(overlay().style.getPropertyValue('--sf-run-over-top')).toBe('103px')
+      screens.update(view(state))
+      expect(overlay().style.getPropertyValue('--sf-run-over-top')).toBe('calc(var(--sf-safe-top, 0px) + 62px)')
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('the title, the loadout and the buttons count as one box for the arrows', () => {
+    createScreens(mount)
+    const group = [...mount.querySelectorAll<HTMLElement>('[data-hud-box="run-over"]')]
+    expect(group.some((e) => e.id === 'headline')).toBe(true)
+    expect(group.some((e) => e.id === 'btnRow')).toBe(true)
+    expect(group.length).toBe(4)
+  })
+
+  it.each(['downed', 'revived', 'dead'] as const)('%s: no objective arrow or 🎯 over the screen, on or off screen; it returns after', (state) => {
+    const panel = createMissionPanel(mount, { cameraSource: camera })
+    const shown = (): string[] =>
+      [...mount.querySelectorAll<HTMLElement>('[data-mission-marker]')].filter((e) => e.style.display !== 'none').map((e) => e.dataset.missionMarker!)
+    panel.update(view('up'))
+    expect(shown()).toEqual(['edge'])
+    panel.update(view(state))
+    expect(shown()).toEqual([])
+    const near = { level: { w: 200, h: 200, exit: { x: 101, y: 100 } } as unknown as RenderView['level'] }
+    panel.update(view('up', near))
+    expect(shown()).toEqual(['target'])
+    panel.update(view(state, near))
+    expect(shown()).toEqual([])
+    expect(mount.querySelector('[data-mission-chip]')!.textContent).not.toBe('')
+  })
+})

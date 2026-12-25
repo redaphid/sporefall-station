@@ -67,17 +67,20 @@ export const SPORE_BLIND_RANGE = 1.5
 /** Choking on spore it isn't immune to. */
 export const sporeBlinded = (e: Entity): boolean => hasStatus(e, 'spore') && resistMult(e, 'spore') > 0
 
+/** How far off `a` could make `b` out just now: the dark, a cloak and spore in the
+ * eyes all shorten it. */
+export const sightTo = (w: World, a: Entity, b: Entity): number => {
+  const lit = (a.ai?.sightRange ?? 0) * sightMult(w)
+  const sight = sporeBlinded(a) ? Math.min(SPORE_BLIND_RANGE, lit) : lit
+  return b.status && b.status.cloakUntil > w.tick ? sight * 0.5 : sight
+}
+
 /** True when `a` actually PERCEIVES `b`: inside its (cloak-halved) sight range
  * AND with unbroken line of sight. The one definition of "can it see it" used by
  * scoring, memory updates, and steering — so an NPC can never track a live
  * position it has no way of knowing. */
-export const perceives = (w: World, a: Entity, b: Entity): boolean => {
-  const lit = (a.ai?.sightRange ?? 0) * sightMult(w)
-  const sight = sporeBlinded(a) ? Math.min(SPORE_BLIND_RANGE, lit) : lit
-  const range = b.status && b.status.cloakUntil > w.tick ? sight * 0.5 : sight
-  if (vlen(b.pos.x - a.pos.x, b.pos.y - a.pos.y) > range) return false
-  return canSeeEntity(w, a, b)
-}
+export const perceives = (w: World, a: Entity, b: Entity): boolean =>
+  vlen(b.pos.x - a.pos.x, b.pos.y - a.pos.y) <= sightTo(w, a, b) && canSeeEntity(w, a, b)
 
 export const hateToward = (w: World, e: Entity, targetId: EntityId): number => {
   const stored = e.ai?.rel?.[targetId]?.hate

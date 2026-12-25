@@ -77,7 +77,7 @@ export const circleOverlapsTile = (x: number, y: number, r: number, tx: number, 
   return ddx * ddx + ddy * ddy < r * r
 }
 
-const circleFits = (
+export const circleFits = (
   x: number,
   y: number,
   r: number,

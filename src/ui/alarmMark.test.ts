@@ -8,6 +8,7 @@ import { HostSession } from '../app/hostSession'
 import { netGuest } from '../app/netGuestTestkit'
 import type { RenderView } from '../app/session'
 import { defaultSettings, saveSettings } from '../app/settings'
+import { makeEntity } from '../game/entity'
 import { spawnPlayer } from '../game/player'
 import { spawnNpc } from '../game/populate'
 import { HEAT_PER_ALARM, LOCKDOWN_TICKS } from '../game/systems/alarm'
@@ -17,6 +18,7 @@ import type { World } from '../game/world'
 import { COST_TICKS } from './alarmMark'
 import { createHud, type Hud } from './hud'
 import { missionChipText } from './missionModel'
+import { createMissionPanel } from './missionPanel'
 
 let mount: HTMLElement
 let hud: Hud
@@ -340,4 +342,52 @@ describe('on a co-op guest', () => {
 
 it('sanity: one level is still a long burst, so the lamps cannot flicker up in play', () => {
   expect(HEAT_PER_ALARM / 30).toBeGreaterThanOrEqual(10)
+})
+
+// happy-dom lays nothing out, so the boxes here are the sizes a 740x360 phone draws
+// them at. e2e/hud-room.mjs sends the arrow round the same corner in a real browser.
+describe('the objective arrow and the lamps', () => {
+  const HALF = { w: 30, h: 21 }
+  const LAMPS = { left: 636, top: 50, right: 730, bottom: 79 }
+  const WITH_WORDS = { left: 603, top: 50, right: 730, bottom: 111 }
+  const asDrawn = (): typeof LAMPS =>
+    box().style.display === 'none' ? { left: 0, top: 0, right: 0, bottom: 0 } : cost() ? WITH_WORDS : LAMPS
+
+  /** Where the arrow sits for an exit at each bearing round the upper right. */
+  const sweep = (alarm: number, tick: number): { x: number; y: number }[] => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(2 * HALF.w)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(2 * HALF.h)
+    box().getBoundingClientRect = () => {
+      const r = asDrawn()
+      return { ...r, width: r.right - r.left, height: r.bottom - r.top } as DOMRect
+    }
+    const camera = () => ({ x: 100, y: 100, zoom: 1, screenW: 740, screenH: 360, levelW: 200, levelH: 200 })
+    const panel = createMissionPanel(mount, { cameraSource: camera })
+    const self = { ...makeEntity('player', 'player', 100, 100), id: 1 }
+    const edge = mount.querySelector<HTMLElement>('[data-mission-marker="edge"]')!
+    return Array.from({ length: 91 }, (_, deg) => {
+      const at = (-deg * Math.PI) / 180
+      const exit = { x: 100 + Math.cos(at) * 80, y: 100 + Math.sin(at) * 80 }
+      const view = { alarm, tick, entities: [self], events: [], self, floor: 1, missionText: 'Out', missionComplete: true, level: { w: 200, h: 200, exit } }
+      hud.update(view as unknown as RenderView)
+      panel.update(view as unknown as RenderView)
+      const [, x, y] = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(edge.style.transform)!
+      return { x: Number(x), y: Number(y) }
+    })
+  }
+  const touching = (at: { x: number; y: number }[], b: typeof LAMPS): number =>
+    at.filter((p) => p.x + HALF.w > b.left && p.x - HALF.w < b.right && p.y + HALF.h > b.top && p.y - HALF.h < b.bottom).length
+
+  afterEach(() => vi.restoreAllMocks())
+
+  it('never meet: not with the words up, not with the lamps alone', () => {
+    expect(touching(sweep(2, 0), WITH_WORDS)).toBe(0)
+    show(2, COST_TICKS)
+    expect(cost()).toBe('')
+    expect(touching(sweep(2, COST_TICKS), LAMPS)).toBe(0)
+  })
+
+  it('and a calm floor gives the corner back to the arrow', () => {
+    expect(touching(sweep(0, 0), LAMPS)).toBeGreaterThan(5)
+  })
 })

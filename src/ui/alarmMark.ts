@@ -6,6 +6,7 @@
 import type { RenderView } from '../app/session'
 import { ALARM_LAMPS, alarmLevel, alarmMark } from './alarmModel'
 import { wantsCalm } from './healFlash'
+import { markHudBox } from './hudRoom'
 
 /** How long a newly lit lamp stays bright: as long as the toast is up. */
 const NEW_MS = 2200
@@ -42,6 +43,7 @@ export const createAlarmMark = (mount: HTMLElement): { update(view: RenderView):
   const box = document.createElement('div')
   box.dataset.role = 'alarm'
   box.setAttribute('role', 'img')
+  markHudBox(box)
   // Clear of the touch buttons below and the mission chip to the left. No z-index,
   // like the hp bar: menus, cards and the run-over screen all belong on top.
   box.style.cssText =

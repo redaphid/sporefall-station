@@ -7,7 +7,8 @@
 //   • the weapon line, revive counter, mod strip and hotbar stay out of the
 //     mission chip, the floor-modifier strip and the boss bar
 //   • the objective arrow, sent all the way round the screen edge, touches none
-//     of them, nor the corner buttons, the touch buttons or the touch hotbar
+//     of them, nor the corner buttons, the alarm lamps, the touch buttons or the
+//     touch hotbar
 //   • a toast touches none of them, nor the player
 //
 // Run: ./e2e/run-hud-room.sh   (own port + own-server verification)
@@ -63,6 +64,7 @@ const PIECES = () => {
   put('top:boss bar', boss?.querySelector('#bossHp').parentElement.getBoundingClientRect())
   put('top:boss phase', textRect(boss?.querySelector('#bossPhase')))
   put('side:pause', document.querySelector('[data-role="pause-button"]')?.getBoundingClientRect())
+  put('side:alarm lamps', document.querySelector('[data-role="alarm"]')?.getBoundingClientRect())
   put('side:gear', document.querySelector('[aria-label="Settings"]')?.getBoundingClientRect())
   for (const b of document.querySelectorAll('#ui div'))
     if (b.childElementCount === 0 && b.style.borderRadius === '50%' && b.style.width === '52px') put(`side:${b.textContent}`, b.getBoundingClientRect())
@@ -158,6 +160,8 @@ for (const s of SCREENS) {
     p.playerCtl.abilityCooldown = 299
     world.revivesLeft = 0
     sporefall.verb('modifier hunted 0')
+    // The lamps' words leave six seconds after a change: keep them up.
+    setInterval(() => (world.alarm = world.alarm === 1 ? 2 : 1), 2000)
   })
   await check('loaded')
 

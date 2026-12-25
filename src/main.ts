@@ -565,8 +565,8 @@ const boot = async (): Promise<void> => {
   let debug: DebugLink | undefined
   if (params.has('debug') && 'world' in session) {
     const { startDebugLink } = await import('./debug/channel')
-    const { hubUrl, DEFAULT_HUB_PORT } = await import('./debug/protocol')
-    const port = Number(params.get('debugPort')) || DEFAULT_HUB_PORT
+    const { hubUrl, parseDebugPort } = await import('./debug/protocol')
+    const port = parseDebugPort(params.get('debugPort'))
     // `?debug=<name>` labels this game in the hub's registry so multiple games on
     // one hub stay distinguishable/selectable; bare `?debug` falls back to order.
     const name = params.get('debug') || undefined

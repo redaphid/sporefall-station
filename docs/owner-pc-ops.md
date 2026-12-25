@@ -52,8 +52,10 @@ Read before an unattended ComfyUI/Wan run. Art-run procedure lives in
 
 - ComfyUI `http://127.0.0.1:8188` (never 8189, another project's). Start:
   `cd /mnt/d/tools/comfy && powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'D:\tools\comfy\scripts\start.ps1' -Only default -Background`.
-- Private Ollama for the VLM gate on `127.0.0.1:18436` (model `qwen3-vl:8b-instruct`);
-  restart command in `docs/cast-walks/RUNBOOK.md` Environment.
+- Private Ollama for the VLM gate and local-LLM tooling on `127.0.0.1:18436` (allowed;
+  models in `D:\tmp\cast-walks\ollama-models`; start command in `docs/cast-walks/RUNBOOK.md`
+  Environment). **Forbidden: ComfyUI on port 8189** (another project's instance; Aaron,
+  2026-11-06: "Just not the 8189 comfyui"). Use ComfyUI on 8188 only.
 - `/usr/bin/node` is broken here: `export PATH=~/.local/node22/bin:$PATH`, then
   `corepack pnpm ...`.
 - Images for Aaron's phone: `~/.local/bin/2cb <files>` prints `https://2cb.pw/<code>`

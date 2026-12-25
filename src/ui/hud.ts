@@ -1,6 +1,7 @@
 import { SPECIAL_NAME } from '../game/player'
 import { CONSUMABLES, WEAPONS } from '../game/data/items'
 import type { RenderView } from '../app/session'
+import { createAlarmMark } from './alarmMark'
 import { hotbarSlots, modBadge } from './hotbarModel'
 import { reviveBadge, type ReviveBadge } from './reviveModel'
 import { buildSequence } from './sequenceModel'
@@ -42,6 +43,7 @@ export const createHud = (mount: HTMLElement, onModSwap?: (a: number, b: number)
   // click-through); it only appears while the weapon carries mods.
   const seq = createSequenceStrip(onModSwap ?? (() => {}), { compact: true })
   root.insertBefore(seq.el, hotbar)
+  const alarm = createAlarmMark(mount)
 
   let lastHp = -1
   let lastInfo = ''
@@ -49,6 +51,7 @@ export const createHud = (mount: HTMLElement, onModSwap?: (a: number, b: number)
   let lastHotbar = ''
   return {
     update(view: RenderView): void {
+      alarm.update(view)
       const self = view.self
       if (!self) return
       const hp = self.health ? Math.max(0, self.health.hp) / self.health.max : 0

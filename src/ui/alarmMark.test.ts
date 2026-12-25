@@ -1,0 +1,293 @@
+// @vitest-environment happy-dom
+//
+// The lamps on the glass: the real HUD, fed by a real session running the real
+// systems. alarmModel.test.ts pins the words; this pins what a player sees.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { HostSession } from '../app/hostSession'
+import { netGuest } from '../app/netGuestTestkit'
+import type { RenderView } from '../app/session'
+import { defaultSettings, saveSettings } from '../app/settings'
+import { spawnPlayer } from '../game/player'
+import { spawnNpc } from '../game/populate'
+import { HEAT_PER_ALARM, LOCKDOWN_TICKS } from '../game/systems/alarm'
+import { walledRoom, worldFromRows } from '../game/testkit'
+import { emptyInput, type InputCmd, type SimEvent } from '../game/types'
+import type { World } from '../game/world'
+import { createHud, type Hud } from './hud'
+import { missionChipText } from './missionModel'
+
+let mount: HTMLElement
+let hud: Hud
+beforeEach(() => {
+  vi.useFakeTimers()
+  localStorage.clear()
+  document.body.innerHTML = ''
+  mount = document.createElement('div')
+  document.body.appendChild(mount)
+  hud = createHud(mount)
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+const box = (): HTMLElement => mount.querySelector<HTMLElement>('[data-role="alarm"]')!
+const lamps = (): HTMLElement[] => [...box().querySelectorAll<HTMLElement>('[data-lamp]')]
+/** The lamps as a player reads them, or '' while the mark is hidden. */
+const lit = (): string =>
+  box().style.display === 'none' ? '' : lamps().map((l) => (l.dataset.lit === undefined ? 'o' : '#')).join('')
+const cost = (): string => {
+  const el = box().querySelector<HTMLElement>('[data-alarm-cost]')!
+  return el.style.display === 'none' ? '' : el.textContent!
+}
+/** Which lamps are calling for attention, and how. */
+const fresh = (): string[] => lamps().map((l) => l.dataset.new ?? '')
+const show = (alarm?: number): void => hud.update({ alarm, tick: 1, entities: [] } as unknown as RenderView)
+
+/** The pump room: Bram with a loud gun, Auntie Brine with good ears. */
+const pumpRoom = (over: { peaceful?: boolean } = {}) => {
+  let cmd: Partial<InputCmd> = {}
+  const host = new HostSession(1, { sample: () => ({ ...emptyInput(), ...cmd }) })
+  const w: World = worldFromRows(walledRoom(34, 9), { hostile: over.peaceful === false })
+  host.self = spawnPlayer(w, 0, 16.5, 3.5)
+  spawnNpc(w, 'civilian', 10.5, 6.5).speed = 0
+  w.mission = { template: 'steal', complete: false, exitUnlocked: false, description: 'Extract the canister' }
+  host.world = w
+  const heard: SimEvent[] = []
+  return {
+    host,
+    heard,
+    run: (n: number, c: Partial<InputCmd> = {}): void => {
+      cmd = c
+      for (let i = 0; i < n; i++) {
+        host.tick()
+        heard.push(...host.world.events)
+        hud.update(host.renderView())
+      }
+    },
+    grabCanister: () => host.self.loadout!.inventory.push({ itemId: 'canister', qty: 1 }),
+    missionLine: () => missionChipText(host.renderView()),
+  }
+}
+const FIRE = { attack: true, aimX: 1, aimY: 0 }
+
+describe('a loud shift, level by level', () => {
+  it('gunfire climbs calm, 1, 2, 3, and the lamps agree with the toast at every step', () => {
+    const p = pumpRoom()
+    p.run(5)
+    expect([lit(), cost()]).toEqual(['', ''])
+    const steps: string[] = []
+    for (let t = 0; t < 30 * 60 && p.host.world.alarm < 3; t++) {
+      p.run(1, FIRE)
+      const now = `${lit()} ${cost()}`
+      if (steps.at(-1) !== now) steps.push(now)
+    }
+    expect(steps).toEqual([
+      ' ',
+      '#oo noise to 3 seals the Launch Bay',
+      '##o more noise seals the Launch Bay',
+      '### ',
+    ])
+    expect(p.heard.flatMap((e) => (e.type === 'alarmRaised' ? [e.level] : []))).toEqual([1, 2, 3])
+  })
+
+  it('lockdown, before and after the prize: the mission line says why, the lamps only count', () => {
+    const p = pumpRoom()
+    p.host.world.alarm = 3
+    p.run(2)
+    expect(p.missionLine()).toContain('LOCKDOWN')
+    expect([lit(), cost()]).toEqual(['###', ''])
+    p.grabCanister()
+    p.run(1)
+    expect(p.missionLine()).toContain('LAUNCH BAY SEALED')
+    expect([lit(), cost()]).toEqual(['###', ''])
+    p.run(LOCKDOWN_TICKS + 1)
+    expect(p.missionLine()).toContain('LAUNCH BAY is open')
+    expect([lit(), cost()], 'the seal lifts, the station stays awake').toEqual(['###', ''])
+  })
+
+  it('the finale fills the lamps on a quiet run and claims no lockdown', () => {
+    const p = pumpRoom()
+    p.run(3)
+    p.grabCanister()
+    p.run(2)
+    expect(p.host.world.mission.lockdownTick).toBeUndefined()
+    expect([lit(), cost()]).toEqual(['###', ''])
+    expect(box().textContent).not.toMatch(/lockdown|seal/i)
+  })
+
+  it('goes dark on the next floor', () => {
+    const p = pumpRoom()
+    p.host.world.alarm = 2
+    p.run(1)
+    expect(lit()).toBe('##o')
+    p.host.world.mission.exitUnlocked = true
+    const { exit } = p.host.world.level
+    for (const at of [p.host.self.pos, p.host.self.prevPos]) Object.assign(at, { x: exit.x + 0.5, y: exit.y + 0.5 })
+    p.run(1)
+    expect(p.host.world.floor).toBe(2)
+    expect([lit(), cost()]).toEqual(['', ''])
+  })
+
+  it('goes dark on a restart', () => {
+    const p = pumpRoom()
+    p.host.world.alarm = 3
+    p.run(1)
+    p.host.restart()
+    hud.update(p.host.renderView())
+    expect(lit()).toBe('')
+  })
+})
+
+describe('odd callers', () => {
+  it('stays dark until the host has said, and for a view from before this field', () => {
+    show(undefined)
+    expect(lit()).toBe('')
+  })
+
+  it.each([
+    [NaN, ''],
+    [-3, ''],
+    [Infinity, ''],
+    [1.7, '#oo'],
+    [99, '###'],
+  ])('a peer that sends %d lights "%s"', (alarm, lights) => {
+    show(alarm)
+    expect(lit()).toBe(lights)
+    expect(lamps()).toHaveLength(3)
+  })
+
+  it('counts for a player with no body yet', () => {
+    hud.update({ alarm: 2, tick: 1, entities: [], self: undefined } as unknown as RenderView)
+    expect(lit()).toBe('##o')
+  })
+
+  it('is one box that never takes a touch', () => {
+    show(2)
+    expect(mount.querySelectorAll('[data-role="alarm"]')).toHaveLength(1)
+    expect(box().parentElement).toBe(mount)
+    expect(box().style.pointerEvents).toBe('none')
+  })
+
+  it('names the level for a screen reader', () => {
+    show(2)
+    expect(box().getAttribute('aria-label')).toBe('Alarm 2 of 3')
+  })
+})
+
+/** The mark's own writes to the page over `frames` more frames at one level. */
+const writesOver = (frames: number, alarm: number): number => {
+  const seen = new MutationObserver(() => {})
+  seen.observe(box(), { subtree: true, attributes: true, childList: true, characterData: true })
+  for (let i = 0; i < frames; i++) show(alarm)
+  return seen.takeRecords().length
+}
+
+describe('a level going up is news once', () => {
+  it('the new lamp calls out, then settles, and never calls again at that level', () => {
+    show(0)
+    show(1)
+    expect(fresh()).toEqual(['pop', '', ''])
+    vi.advanceTimersByTime(10_000)
+    expect(fresh()).toEqual(['', '', ''])
+    for (let i = 0; i < 300; i++) show(1)
+    expect(fresh()).toEqual(['', '', ''])
+    expect(lit()).toBe('#oo')
+  })
+
+  it('a jump of two lights two lamps together, in one call', () => {
+    show(1)
+    vi.advanceTimersByTime(10_000)
+    show(3)
+    expect(fresh()).toEqual(['', 'pop', 'pop'])
+  })
+
+  it('a second level inside the first call adds its own lamp and restarts nothing', () => {
+    show(1)
+    const first = lamps()[0]
+    show(2)
+    expect(fresh()).toEqual(['pop', 'pop', ''])
+    expect(lamps()[0]).toBe(first)
+    vi.advanceTimersByTime(10_000)
+    expect(fresh()).toEqual(['', '', ''])
+  })
+
+  it('a level going down calls nobody', () => {
+    show(3)
+    vi.advanceTimersByTime(10_000)
+    show(1)
+    expect(fresh()).toEqual(['', '', ''])
+  })
+
+  it('a new floor takes the call down with the lamps', () => {
+    show(1)
+    show(0)
+    show(0)
+    expect(fresh()).toEqual(['', '', ''])
+  })
+
+  it('writes nothing to the page while the level holds', () => {
+    show(2)
+    vi.advanceTimersByTime(10_000)
+    expect(writesOver(120, 2)).toBe(0)
+  })
+})
+
+describe('a player who asked for calm gets the lamp and no movement', () => {
+  const calmly = (): void => {
+    show(1)
+    expect(lit()).toBe('#oo')
+    expect(fresh()).toEqual(['calm', '', ''])
+    vi.advanceTimersByTime(10_000)
+    expect(fresh()).toEqual(['', '', ''])
+  }
+
+  it('Effects: Off', () => {
+    saveSettings({ ...defaultSettings(), effectsQuality: 'off' })
+    calmly()
+  })
+
+  it('reduced motion in the OS', () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('prefers-reduced-motion: reduce') }))
+    calmly()
+  })
+
+  it('takes hold at the next level, with no reload', () => {
+    show(1)
+    vi.advanceTimersByTime(10_000)
+    saveSettings({ ...defaultSettings(), effectsQuality: 'off' })
+    show(2)
+    expect(fresh()).toEqual(['', 'calm', ''])
+  })
+})
+
+describe('on a co-op guest', () => {
+  it('follows the host, whatever the host sends', async () => {
+    vi.useRealTimers()
+    const g = await netGuest()
+    const read = (): string => {
+      g.session.tick()
+      hud.update(g.session.renderView())
+      return lit()
+    }
+    g.snap()
+    expect(read()).toBe('')
+    for (const [alarm, lights] of [
+      [1, '#oo'],
+      [2, '##o'],
+      [3, '###'],
+      [200, '###'],
+      [-1, ''],
+      ['3' as unknown as number, ''],
+      [null as unknown as number, ''],
+    ] as const) {
+      g.state({ alarm })
+      expect(read(), JSON.stringify(alarm)).toBe(lights)
+    }
+  })
+})
+
+it('sanity: one level is still a long burst, so the lamps cannot flicker up in play', () => {
+  expect(HEAT_PER_ALARM / 30).toBeGreaterThanOrEqual(10)
+})

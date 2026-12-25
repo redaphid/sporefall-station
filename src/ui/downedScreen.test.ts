@@ -50,6 +50,42 @@ beforeEach(() => {
   document.body.appendChild(mount)
 })
 
+describe('the line under the heading', () => {
+  const line = (): string => mount.querySelector('#stats')!.textContent!
+  const lying = (bleedTicks: number): RenderView => {
+    const v = view('downed')
+    v.self!.playerCtl!.downed!.bleedTicks = bleedTicks
+    return v
+  }
+
+  it('counts down while you lie there, on the phone that knows the clock', () => {
+    const screens = createScreens(mount, () => {})
+    screens.update(lying(900))
+    expect(line()).toBe("You'll get up on your own in 30s, minus guns and scrip")
+    screens.update(lying(301))
+    expect(line()).toContain('in 11s')
+    screens.update(lying(300))
+    expect(line()).toContain('in 10s')
+  })
+
+  it("a friend's phone gives no number", () => {
+    const screens = createScreens(mount)
+    screens.update(lying(900))
+    expect(line()).toBe("You'll get up on your own, minus guns and scrip")
+  })
+
+  it('turns to the bad news, and to the score when the run is over', () => {
+    const screens = createScreens(mount, () => {})
+    screens.update(lying(30))
+    screens.update(view('dead'))
+    expect(line()).toContain('Nobody can revive you now')
+    const over = view('dead', { gameOver: true, floor: 4 })
+    over.self!.playerCtl!.cash = 12
+    screens.update(over)
+    expect(line()).toBe('Made it to floor 4 · 12 scrip collected')
+  })
+})
+
 describe('the run-over screen keeps out of the HUD above and the toast below', () => {
   it.each(DOWN)('%s: a toast drops to the bottom edge, below the buttons, and goes back when play resumes', (state) => {
     const screens = createScreens(mount)

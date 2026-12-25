@@ -77,10 +77,10 @@ describe('computeTouchLabels — USE verb selection', () => {
     expect(computeTouchLabels(view(player(), [loot])).use).toBe('Grab')
   })
 
-  it('a usable OBJECT name wins over its door/verb fallback on the same entity', () => {
+  it('what a usable OBJECT gives wins over its door/verb fallback on the same entity', () => {
     const vending = makeEntity('interactable', 'vending', 0.5, 0)
     vending.interact = { verb: 'use', range: 1.3 }
-    expect(computeTouchLabels(view(player(), [vending])).use).toBe('Nutrient Dispenser')
+    expect(computeTouchLabels(view(player(), [vending])).use).toBe('Take 10 scrip')
   })
 
   it('an unrecognized interact verb falls back to the generic Use label (still enabled)', () => {

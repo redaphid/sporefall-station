@@ -4,9 +4,8 @@
 // the button doesn't spam.
 //
 // The press reaches every peer as a `sealDenied` event. The walk-in is read off
-// the door entity, which carries its seal only on the host: the wire sends a
-// door's open/locked bits, not its seal kind or key, so a joiner gets the press
-// hint and not the walk-in one, and is told "the keycard" without its wing.
+// the door entity. The wire sends a door's seal kind but not which key it wants,
+// so a joiner is told "the keycard" without its wing.
 
 import type { RenderView } from '../app/session'
 import { itemName } from '../game/data/items'

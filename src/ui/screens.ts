@@ -2,18 +2,22 @@ import { createEventReader } from '../app/eventLog'
 import type { RenderView } from '../app/session'
 import { cameraRect, onViewerStorey } from '../game/stairs'
 import { MODS } from '../game/data/mods'
+import { routToast } from '../render/groupBeatsModel'
 import { themeDisplayName } from '../render/themeState'
+import { downedText } from './downedModel'
 import { bossBar, bossRevealName, latchBossId, playerOutOfFight } from './bossModel'
 import { arrowAnchor, locatorMarkers, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
 import { markUiChrome } from './chrome'
-import { hudBoxes, markHudBox, TOP_COLUMN_WIDTH } from './hudRoom'
+import { hudBoxes, markHudBox, markLooseBox, TOP_COLUMN_WIDTH } from './hudRoom'
 import { createLoadoutPanel, type WeaponThumb } from './loadoutPanel'
 import { buildLoadout, selfModVerdict } from './loadoutModel'
 import { installGamepadMenuNav } from './gamepadMenu'
+import { createReviveDial } from './reviveDial'
 import { createTwoPressGroup, MAIN_MENU_ARMED_LABEL, MAIN_MENU_LABEL } from './twoPress'
 import { ANNOUNCE_MS, modifierKey, modifierStripText, modifierToast } from './modifierModel'
 import { createSealHint } from './sealHintModel'
 import { createWorldHint } from './worldHintModel'
+import { unsealedText } from './missionModel'
 
 export interface Screens {
   update(view: RenderView): void
@@ -79,9 +83,10 @@ export const createScreens = (
   onMainMenu?: () => void,
 ): Screens => {
   const banner = document.createElement('div')
+  banner.dataset.role = 'banner'
   banner.style.cssText =
-    'position:absolute;top:35%;left:50%;transform:translate(-50%,-50%);color:#ffd76a;font:800 28px system-ui;' +
-    'text-shadow:0 2px 6px #000;pointer-events:none;opacity:0;transition:opacity .4s;text-align:center'
+    'position:absolute;top:35%;left:50%;transform:translate(-50%,-50%);color:#ffd76a;font:800 min(28px,4.4vmax) system-ui;' +
+    'text-shadow:0 2px 6px #000;pointer-events:none;opacity:0;transition:opacity .4s;text-align:center;text-wrap:balance'
   mount.appendChild(banner)
 
   const overlay = document.createElement('div')
@@ -120,6 +125,9 @@ export const createScreens = (
   // The gun + mods readout, shared with the pause overlay's copy in main.ts.
   const loadout = createLoadoutPanel(weaponThumb)
   overlay.querySelector<HTMLElement>('#loadoutHost')!.appendChild(loadout.el)
+
+  const reviveDial = createReviveDial()
+  overlay.appendChild(reviveDial.el)
 
   const newseedBtn = overlay.querySelector<HTMLButtonElement>('#newseed')!
   if (onNewSeed) {
@@ -195,6 +203,7 @@ export const createScreens = (
   // Transient pickup toast (bottom-centre, see TOAST_BOTTOM) — e.g. "❄️ Cryo Rounds!" when you grab
   // a weapon-mod gem. Separate from the big centre banner so both can show at once.
   const toast = document.createElement('div')
+  markLooseBox(toast)
   toast.dataset.role = 'toast'
   toast.style.cssText =
     `position:absolute;--sf-toast-bottom:${TOAST_BOTTOM};bottom:var(--sf-toast-bottom);` +
@@ -390,6 +399,7 @@ export const createScreens = (
           else if (ev.type === 'floorChange') showBanner(`FLOOR ${ev.floor}`)
           else if (ev.type === 'alarmRaised')
             showBanner(`ALARM ${ev.level}/3 — ${ev.cause === 'gunfire' ? 'THE CREW HEARD GUNFIRE' : 'THE CREW SAW THE ATTACK'}`)
+          else if (ev.type === 'doorsReleased') showBanner(unsealedText(ev.count))
           else if (ev.type === 'lockdown') showBanner('LOCKDOWN — THE LAUNCH BAY IS SEALED')
           else if (ev.type === 'lockdownLifted') showBanner('LOCKDOWN LIFTED — LAUNCH BAY OPEN')
           else if (ev.type === 'modPickup' && ev.byId === view.self?.id) {
@@ -400,6 +410,8 @@ export const createScreens = (
           }
           const modToast = modifierToast(ev)
           if (modToast) showToast(modToast)
+          const raidToast = routToast(ev)
+          if (raidToast) showToast(raidToast, 2400)
         }
       }
       const worldToast = worldHint.update(view)
@@ -413,6 +425,7 @@ export const createScreens = (
       // Restart affordance: up at game-over AND the moment the local player is
       // downed/dead, so they can bail the level without waiting out the bleed-out.
       const affordance = restartAffordance(view)
+      reviveDial.update(view)
       if (affordance.reason !== shownReason) {
         shownReason = affordance.reason
         toast.style.setProperty('--sf-toast-bottom', affordance.reason ? TOAST_BOTTOM_RUN_OVER : TOAST_BOTTOM)
@@ -420,12 +433,6 @@ export const createScreens = (
         mount.style.setProperty('--sf-run-over', affordance.reason ? '1' : '0')
         if (affordance.reason) {
           headline.textContent = RESTART_HEADLINE[affordance.reason]
-          stats.textContent =
-            affordance.reason === 'gameOver'
-              ? `Made it to floor ${view.floor} · ${view.self?.playerCtl?.cash ?? 0} scrip collected`
-              : onRestart
-                ? 'Restart the run now, or wait for a revive.'
-                : 'Waiting on your team…'
           // Freeze the fallen player's gun + mods into the panel as it opens.
           loadout.update(buildLoadout(view.self))
           overlay.style.display = 'flex'
@@ -436,6 +443,11 @@ export const createScreens = (
         }
       }
       if (affordance.visible) {
+        // Every frame: the clock runs, and teammates come, go down and get up.
+        // Only a host or a solo player (who can restart) has the seconds.
+        const next = view.gameOver ? undefined : downedText(view, !!onRestart)
+        const line = next ?? `Made it to floor ${view.floor} · ${view.self?.playerCtl?.cash ?? 0} scrip collected`
+        if (stats.textContent !== line) stats.textContent = line
         // The strip may wrap, so it is measured.
         const strip = modStrip.offsetHeight
         const top = strip ? `${modStrip.offsetTop + strip + 6}px` : RUN_OVER_TOP

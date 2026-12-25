@@ -7,7 +7,7 @@
 // (full/reduced/off), the ping-pong retention, and the no-allocation reuse.
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Container, RenderTexture } from 'pixi.js'
+import { Container, RenderTexture, Shader } from 'pixi.js'
 import { BackbufferPipeline, mixRgb, paletteRamp, type PipelineRenderer } from './backbuffer'
 import { MAX_PRIMS } from './distortion'
 
@@ -94,6 +94,36 @@ describe('BackbufferPipeline — pass structure', () => {
     const a = pipe.primA
     pipe.render(1, 3)
     expect(pipe.primA).toBe(a) // packers write in place, forever
+  })
+})
+
+describe('a blast glows once a frame (#215)', () => {
+  /** The composite's fragment source, as pixi is handed it. */
+  const source = (): string => {
+    const from = vi.spyOn(Shader, 'from')
+    new BackbufferPipeline(fakeRenderer(), new Container(), { mode: 'full' })
+    const made = from.mock.calls.map(([o]) => (o as { gl?: { fragment?: string } }).gl?.fragment ?? '')
+    return made.find((f) => f.includes('uPrev'))!
+  }
+
+  it('the glow is in the picture before the echo of the last one is, and is added nowhere else', () => {
+    const src = source()
+    // After the echo, each frame's glow lands on top of the last one's.
+    const adds = [...src.matchAll(/col \+= [^;]*bloomW[^;]*;/g)]
+    expect(adds).toHaveLength(1)
+    expect(adds[0].index).toBeGreaterThan(src.indexOf('texture2D(uScene'))
+    expect(adds[0].index).toBeLessThan(src.indexOf('texture2D(uPrev'))
+  })
+
+  it('the echo can only ever hold a picture up, never add to it', () => {
+    const src = source()
+    const echo = src.slice(src.indexOf('texture2D(uPrev'))
+    const line = echo.slice(echo.indexOf('col ='), echo.indexOf(';', echo.indexOf('col =')))
+    expect(line).toMatch(/^col = max\(col, prev \* 0\.\d+/)
+  })
+
+  it('the strength reaches the shader as a number it can compile', () => {
+    expect(source()).toMatch(/bloomW \* \d+\.\d+;/)
   })
 })
 

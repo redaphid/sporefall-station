@@ -167,14 +167,17 @@ describe('what a friend`s phone says about the thing in front of them', () => {
   })
 
   it('a plain lock can be picked, and an open door is only a door', async () => {
-    const { world, friend, put } = await atTheSeal({ sealKind: 'pick' })
+    const { world, friend, avatar, play, put } = await atTheSeal({ sealKind: 'pick' })
     await put(7.65, 5.5)
     expect(createSealHint((a) => a).update(friend.peekView())).toBeUndefined()
     expect(createPickTracker().update(friend.peekView()).prompt).toBeDefined()
     expect(computeTouchLabels(friend.peekView()).use).toBe('Unlock')
     const { door } = world.entities.find((e) => e.door)!
     Object.assign(door!, { open: true, locked: false })
-    await put(7.65, 5.5)
+    // Two people on one spot shoulder each other into the doorway, so one waits here.
+    await put(3.5, 5.5)
+    Object.assign(avatar, { pos: { x: 7.65, y: 5.5 }, prevPos: { x: 7.65, y: 5.5 } })
+    await play(4)
     expect(createPickTracker().update(friend.peekView()).prompt).toBeUndefined()
     expect(computeTouchLabels(friend.peekView()).use).toBe('Close')
   })
@@ -210,7 +213,7 @@ describe('what a friend`s phone says about the thing in front of them', () => {
     expect(card(small.id).rows).toEqual(his(small.id).rows)
     for (const m of [fresh, dry]) expect(card(m.id).rows).toEqual(his(m.id).rows)
     expect(card(dry.id).rows).toContainEqual({ label: 'State', value: 'Already used' })
-    expect(card(huge.id).rows, 'more than fits: say no number rather than a wrong one').toEqual([{ label: 'Item', value: 'Cash' }])
+    expect(card(huge.id).rows, 'more than fits: say no number rather than a wrong one').toEqual([{ label: 'Item', value: 'Scrip' }])
   })
 
   it('both phones count a creature`s hp out of the same number: 15% more for each floor down', () => {
@@ -220,7 +223,7 @@ describe('what a friend`s phone says about the thing in front of them', () => {
 
   it('a host on last week`s build says less, and never something false', () => {
     const heard = (archetype: string, flags = 0) => applyWireEntity(undefined, { id: 9, archetype, x: 5, y: 5, facing: 0, hpPct: 1, flags }, 3)
-    expect(buildInfoCard(heard('pickup.cash')).rows).toEqual([{ label: 'Item', value: 'Cash' }])
+    expect(buildInfoCard(heard('pickup.cash')).rows).toEqual([{ label: 'Item', value: 'Scrip' }])
     expect(buildInfoCard(heard('vending')).rows).not.toContainEqual({ label: 'State', value: 'Already used' })
     const door = heard('door', SnapFlags.DoorLocked).door!
     expect([door.sealKind, door.overgrown]).toEqual([undefined, undefined])

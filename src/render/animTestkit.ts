@@ -15,7 +15,7 @@ import { spawnHive, spawnRaid, membersOf } from '../game/systems/groups'
 import { arm, runTicks, walledRoom, worldFromRows } from '../game/testkit'
 import type { InputCmd, SimEvent } from '../game/types'
 import type { World } from '../game/world'
-import type { AnimStateName } from './animState'
+import { hurtStart, STATE_TICKS, type AnimStateName } from './animState'
 import { WEAPONS } from '../game/data/items'
 import { createArt, type ArtRegistry, type CharSet, type DirPose, type HeldWeaponArt } from './art'
 import { EntityViews } from './sprites'
@@ -50,7 +50,8 @@ const fakeRenderer = { generateTexture: () => Texture.EMPTY } as unknown as Rend
 export const KINDS = ['player', 'mutant', 'drowner', 'gloamhound', 'lobber', 'hivespire', 'breacher', 'bellwether', 'mender', 'sporeling'] as const
 
 export const fakeArt = (
-  clips: Partial<Record<(typeof KINDS)[number], FakeClips>> = {},
+  /** By archetype. One that is not in KINDS joins the pack by being named. */
+  clips: Partial<Record<string, FakeClips>> = {},
   tpf: Partial<Record<AnimStateName, number>> = {},
   /** Art kind per set (ArtRegistry.artKind), e.g. `{ mutant: 'spore-drone' }`
    * to draw a kind with the hover locomotion. */
@@ -60,7 +61,7 @@ export const fakeArt = (
   px?: number,
 ): ArtRegistry => {
   const chars: Record<string, CharSet> = {}
-  for (const k of KINDS) chars[k] = fakeSet(k, clips[k], px)
+  for (const k of new Set([...KINDS, ...Object.keys(clips)])) chars[k] = fakeSet(k, clips[k], px)
   return createArt(fakeRenderer, { chars, charKinds: kinds, weapons }, {}, tpf, true)
 }
 
@@ -118,6 +119,8 @@ export interface Frame {
   ghost?: true
   /** The body aims (game/aiming.ts isAiming) on this tick. */
   aiming?: true
+  /** The body is in the fixed window after a hit (STATE_TICKS.hurt). */
+  hurt?: true
 }
 
 export interface TraceOpts {
@@ -139,6 +142,8 @@ export interface TraceOpts {
   inspect?: (views: EntityViews, tick: number) => void
   /** The skid feature (EntityViews `skid`); omitted = the renderer's default. */
   skid?: boolean
+  /** The double take (EntityViews `alert`). Default off. */
+  alert?: boolean
   /** Holster and turn once the room is clear (EntityViews `roomClear`). Default off. */
   roomClear?: boolean
   /** Render alphas, one frame each, per rendered tick (a display faster than
@@ -162,6 +167,7 @@ export const trace = (scene: Scene, art: ArtRegistry, opts: TraceOpts = {}): Rec
     tumble: opts.tumble ?? false,
     slam: opts.slam ?? false,
     ...(opts.skid === undefined ? {} : { skid: opts.skid }),
+    alert: opts.alert ?? false,
     roomClear: opts.roomClear ?? false,
   })
   views.setLevel(scene.w.level)
@@ -197,6 +203,7 @@ export const trace = (scene: Scene, art: ArtRegistry, opts: TraceOpts = {}): Rec
           : null,
         ...(g ? { ghost: true as const } : {}),
         ...(v && isAiming(e, scene.w.tick) ? { aiming: true as const } : {}),
+        ...(v && scene.w.tick - (hurtStart(e.status?.hitFlashUntil) ?? -Infinity) < STATE_TICKS.hurt ? { hurt: true as const } : {}),
       })
     }
   }

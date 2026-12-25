@@ -454,6 +454,20 @@ export const SCRIPTS: Record<string, ScriptStep[]> = {
     { ticks: 26 }, // aftermath beat on the on-hit effect
   ],
 
+  // A loud shift, start to finish (e2e/feature-alarm-lamps.mjs): gunfire beside a
+  // card table takes the alarm from calm to 3, the prize meets a sealed Launch Bay,
+  // and the next floor starts calm.
+  alarmLamps: [
+    { ticks: 60 }, // calm: no lamps
+    { ticks: 1130, attack: true }, // about 12 s of fire per level
+    { ticks: 60 }, // LOCKDOWN
+    { ticks: 28, y: 1 }, // take the canister, and three lamps with it
+    { ticks: 20, y: 1 },
+    { ticks: 100, x: 1 }, // along the hall to the bay
+    { ticks: 14, y: 1 }, // onto the sealed exit
+    { ticks: 590 }, // wait it out; the seal lifts, the floor drops, the lamps go dark
+  ],
+
   // The lifesteal flash (e2e/feature-lifesteal-flash.mjs): four lanes, three tiles
   // apart, one round down each. Turn east, fire once, watch the bar settle, walk
   // down to the next. Each stop is shorter than the 75 still ticks that start
@@ -467,6 +481,16 @@ export const SCRIPTS: Record<string, ScriptStep[]> = {
       { ticks: lane < 3 ? 20 : 1, y: 1 },
     ]),
     { ticks: 20 },
+  ],
+
+  // Tattle tells (the snitch, the rout, the rage): one short burst east from a
+  // standstill, then hands off and watch what it set in motion. Pairs with the
+  // stages of scripts/test/tattle-tells-world.mts.
+  tattle: [
+    { ticks: 30 }, // establish the cast
+    { ticks: 1, x: 1 }, // aim east
+    { ticks: 34, attack: true }, // the shots somebody saw
+    { ticks: 195 }, // the run, the report, the rout, the howl
   ],
 
   // A full mission: grab the canister (objective complete), then reach the exit.

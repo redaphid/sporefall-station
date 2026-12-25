@@ -20,6 +20,9 @@ export interface RenderView {
   tick: number
   level: Level
   floor: number
+  /** Is everyone here an enemy on sight (World.hostile)? Absent = yes: every
+   * floor the station builds is, and a client's floor is always one of those. */
+  hostile?: boolean
   missionText: string
   missionComplete: boolean
   /** The mission's target entity id (steal item / assassinate boss) so the UI
@@ -36,6 +39,9 @@ export interface RenderView {
    * objective; `secondsLeft` once the post-objective seal is counting down.
    * Absent = no lockdown. */
   lockdown?: { secondsLeft?: number }
+  /** The station alarm, 0 to 3 (systems/alarm.ts). On a client it is whatever the
+   * host sent, so read it through `alarmLevel` (ui/alarmModel.ts). */
+  alarm?: number
   /** Difficulty rules in force (host truth; clients mirror it from the host). */
   mode?: RunMode
   /** Party-shared comebacks left this run (only meaningful in `normal`). */
@@ -45,6 +51,11 @@ export interface RenderView {
    * frame counter). Compared against host-tick deadlines such as a weapon's
    * `rechargeUntil`. Optional: absent means `tick`. */
   simTick?: number
+  /** Guests only: the newest snapshot as the host sent it, before this device
+   * smooths and predicts over it. A model that has to estimate host state counts
+   * from its `tick` and measures from its positions (render/reviveRing.ts).
+   * `tick` is -1 until one lands. Absent on a host, whose view is the truth. */
+  snapshot?: { readonly tick: number; at(id: number): { x: number; y: number } | undefined }
   /** Which run this view belongs to. Changes each time the session starts a
    * fresh run (restart / New Seed on a host, a non-rejoin GameStart on a
    * client) and at no other time: not on a floor change, a rejoin, or a late

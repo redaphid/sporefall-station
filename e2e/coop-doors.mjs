@@ -12,7 +12,7 @@
  * playwright's own is not.
  */
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, rmSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { chromium } from 'playwright'
@@ -107,7 +107,9 @@ await gather('e.door && e.door.locked && !e.door.open && !e.door.sealKind && !e.
 await roll(2)
 agree('a locked door', await ask(() => window.useButton && `${window.useButton.textContent}${window.useButton.style.opacity === '0.4' ? ', greyed out' : ''}`))
 
-// 2. A mod on the floor, tapped from a little way off.
+// 2. A mod on the floor, tapped from a little way off. A mod's card is titled
+// with its own name; an older build says "Mod Frost".
+const MOD_TITLES = ['Mod ', ...[...readFileSync(new URL('../src/game/data/mods.ts', import.meta.url), 'utf8').matchAll(/ name: '([^']+)'/g)].map((m) => m[1])]
 const mod = await gather("e.archetype.startsWith('mod.')", 2)
 await roll(1)
 // The camera is on its own player, so the mod lies that way: feel along the line,
@@ -120,7 +122,7 @@ for (const [who, page] of both) {
     await context.clock.runFor(100)
     await sleep(60)
     const text = await page.evaluate(card)
-    found = !!text?.startsWith('Mod ')
+    found = MOD_TITLES.some((title) => text?.startsWith(title))
     if (!found) continue
     const chip = await page.locator('.inspect-card').boundingBox()
     await page.touchscreen.tap(chip.x + chip.width / 2, chip.y + chip.height / 2)

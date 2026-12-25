@@ -311,7 +311,9 @@ const digest = (fs: unknown[]): string[] => {
 describe('the slam, pinned', () => {
   it('slam off is the tumble as recorded before the slam (the death-tumble ON golden)', () => {
     const golden = JSON.parse(readFileSync(ON_GOLDEN, 'utf8')) as { brawl: string[][] }
-    expect(Object.values(trace(brawlScene(), plainArt, { tumble: true, slam: false, events: 'bare' })).map(digest)).toEqual(golden.brawl)
+    const frames = Object.values(trace(brawlScene(), plainArt, { tumble: true, slam: false, events: 'bare' }))
+    // The golden says only that a body is hurt, not which frame it shows.
+    expect(frames.map((fs) => digest(fs.map((f) => (f.hurt ? { ...f, tex: 'hurt' } : f))))).toEqual(golden.brawl)
   })
 
   it('the four wall kills with the slam on render exactly as recorded', () => {

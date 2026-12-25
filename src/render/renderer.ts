@@ -148,6 +148,9 @@ export const createRenderer = async (
   // Facade over the swappable registry so the tilemap/entity/effect layers keep
   // a stable reference across runtime theme changes.
   let inner: ArtRegistry = await buildArt(chain, onArtProgress)
+  // The first white copy is the slow one, while the driver readies its blend: spend
+  // that behind the loading screen and not on the first hit.
+  inner.whites.of(Texture.WHITE)
   const art: ArtRegistry = {
     tile: (id, v, tx, ty, skin) => inner.tile(id, v, tx, ty, skin),
     tileOverlayPool: (id, skin) => inner.tileOverlayPool(id, skin),
@@ -157,7 +160,9 @@ export const createRenderer = async (
     wallCap: (id, skin) => inner.wallCap(id, skin),
     groundSeam: (s) => inner.groundSeam(s),
     entity: (a) => inner.entity(a),
-    entityFlash: (a, d) => inner.entityFlash(a, d),
+    get whites() {
+      return inner.whites
+    },
     isCharacterSprite: (a) => inner.isCharacterSprite(a),
     characterSet: (a) => inner.characterSet(a),
     artKind: (a) => inner.artKind(a),
@@ -433,6 +438,7 @@ export const createRenderer = async (
   const setTheme = async (id: string): Promise<void> => {
     chain = await loadThemeChain(id)
     setActiveThemeChain(chain)
+    const { whites } = inner
     inner = await buildArt(chain)
     applyThemePalette(chain)
     thumbs.clear() // thumbnails must re-extract from the swapped registry
@@ -441,6 +447,7 @@ export const createRenderer = async (
     // layer re-pulls textures from the swapped registry on the next frame.
     if (currentLevel) tilemap.build(currentLevel, art)
     entities.refresh()
+    whites.clear()
     bullets.refresh()
     playerMarkers.refresh()
     verbMarkers.refresh()

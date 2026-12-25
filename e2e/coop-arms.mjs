@@ -79,9 +79,6 @@ await host.evaluate(() => {
     p.health.hp = p.health.max = 100_000
     verb(`teleport ${p.id} ${x + 1} ${y + 1 + 1.75 * i}`)
   })
-  players[0].loadout.inventory.push({ itemId: 'coilRepeater', qty: 600 })
-  players[0].loadout.activeSlot = players[0].loadout.inventory.length - 1
-  players[0].combat.weapon = 'coilRepeater'
   for (const [who, dx, dy, weapon] of [
     ['drowner', 6, 0],
     ['acolyte', 6, 3, 'scatterFunnel'],
@@ -108,12 +105,16 @@ const struck = new Set()
 let film = 0
 const total = (FIGHT_S + QUIET_S + WALK_S) * 60
 for (let i = 0; i < total; i++) {
-  // Both hold fire for a moment, then the host empties the repeater east and the friend joins in.
+  // Both hold fire for a moment, then the host opens fire east and the friend joins in.
   if (i === 45) await host.keyboard.down('Space')
   if (i === 90) await guest.keyboard.down('Space')
   if (i === 240) for (const p of [host, guest]) await p.keyboard.up('Space')
   if (i === FIGHT_S * 60) await host.evaluate(() => {
-    for (const e of window.world.entities) if (e.ai) window.sporefall.verb(`kill ${e.id}`)
+    // Whoever the brute shoved about is stood back up in the middle, to put the gun away in peace.
+    for (const e of window.world.entities) {
+      if (e.ai) window.sporefall.verb(`kill ${e.id}`)
+      if (e.playerCtl) window.sporefall.verb(`teleport ${e.id} 11 ${55.5 - 1.5 * e.playerCtl.playerId}`)
+    }
   })
   if (i === (FIGHT_S + QUIET_S) * 60) await host.evaluate(() => {
     window.sporefall.verb(`teleport ${window.world.entities.find((e) => e.playerCtl?.playerId === 0).id} 24 53`)

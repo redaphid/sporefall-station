@@ -39,6 +39,14 @@ export const restartAffordance = (view: RenderView): RestartAffordance => {
   return { visible: false, reason: null }
 }
 
+/** Where a toast sits: in play, below the player and above the touch hotbar on a
+ * phone; on the run-over screen, below its buttons. */
+const TOAST_BOTTOM = 'min(150px, calc(max(50% - 130px, 44px) + var(--sf-safe-bottom, 0px)))'
+const TOAST_BOTTOM_RUN_OVER = 'calc(var(--sf-safe-bottom, 0px) + 8px)'
+
+/** Where the run-over screen starts: just below the one-line mission chip. */
+const RUN_OVER_TOP = 'calc(var(--sf-safe-top, 0px) + 62px)'
+
 /** Overlay heading per reason: game-over is terminal ("YOU GOT ROLLED"); a downed/
  * dead player gets a lighter prompt that a restart is available right now. */
 const RESTART_HEADLINE: Record<RestartReason, string> = {
@@ -85,17 +93,21 @@ export const createScreens = (
   // card are gated off in code below (bossModel.playerOutOfFight), which is what
   // fixes the reported bug; the REST of that list is still unguarded, and the
   // next HUD element added will inherit the same fault by default.
+  // The mission chip, the modifier strip and toasts get their own room instead:
+  // the padding keeps this screen's content between them, and the loadout panel
+  // gives up height (it scrolls) where a phone has too little.
   // Raising this to ~80 is the general fix and is deliberately NOT done here:
   // it would also put the death screen above the PAUSE overlay (60), which is a
   // separate interaction to think through and test. Do it in its own change.
   overlay.style.cssText =
     'position:absolute;inset:0;background:#000a;display:none;flex-direction:column;align-items:center;' +
-    'justify-content:center;color:#eee;font:16px system-ui;pointer-events:auto;text-align:center;gap:12px'
+    'justify-content:center;color:#eee;font:16px system-ui;pointer-events:auto;text-align:center;gap:clamp(6px, 2%, 12px);' +
+    `--sf-run-over-top:${RUN_OVER_TOP};padding:var(--sf-run-over-top) 8px calc(var(--sf-safe-bottom, 0px) + 36px)`
   overlay.innerHTML = `
-    <div id="headline" style="font:800 34px system-ui;color:#e0483f">YOU GOT ROLLED</div>
-    <div id="stats"></div>
-    <div id="loadoutHost" style="display:flex;justify-content:center;width:100%"></div>
-    <div id="btnRow" style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
+    <div id="headline" style="flex:none;font:800 34px system-ui;color:#e0483f">YOU GOT ROLLED</div>
+    <div id="stats" style="flex:none"></div>
+    <div id="loadoutHost" style="display:flex;justify-content:center;width:100%;min-height:0"></div>
+    <div id="btnRow" style="flex:none;display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
       <button id="restart" style="font:600 16px system-ui;padding:10px 26px;border-radius:8px;border:0;
         background:#7fd17f;color:#0b0b12;cursor:pointer">Run it back</button>
       <button id="newseed" style="font:600 16px system-ui;padding:10px 26px;border-radius:8px;border:1px solid #ffd76a;
@@ -169,6 +181,8 @@ export const createScreens = (
   }
   installGamepadMenuNav(() => [restartBtn, newseedBtn, mainMenuBtn])
   const stats = overlay.querySelector<HTMLElement>('#stats')!
+  for (const el of [headline, stats, loadout.el, overlay.querySelector<HTMLElement>('#btnRow')!])
+    markHudBox(el, 'run-over')
 
   let bannerTimer: ReturnType<typeof setTimeout> | undefined
   const showBanner = (text: string): void => {
@@ -178,12 +192,13 @@ export const createScreens = (
     bannerTimer = setTimeout(() => (banner.style.opacity = '0'), 2200)
   }
 
-  // Transient pickup toast (bottom-centre, below the player and above the touch
-  // hotbar on a phone) — e.g. "❄️ Cryo Rounds!" when you grab
+  // Transient pickup toast (bottom-centre, see TOAST_BOTTOM) — e.g. "❄️ Cryo Rounds!" when you grab
   // a weapon-mod gem. Separate from the big centre banner so both can show at once.
   const toast = document.createElement('div')
+  toast.dataset.role = 'toast'
   toast.style.cssText =
-    'position:absolute;bottom:min(150px, calc(max(50% - 130px, 44px) + var(--sf-safe-bottom, 0px)));left:50%;transform:translateX(-50%);color:#ffe08a;font:800 18px system-ui;' +
+    `position:absolute;--sf-toast-bottom:${TOAST_BOTTOM};bottom:var(--sf-toast-bottom);` +
+    'left:50%;transform:translateX(-50%);color:#ffe08a;font:800 18px system-ui;' +
     'text-shadow:0 2px 6px #000;pointer-events:none;opacity:0;transition:opacity .3s;text-align:center;white-space:nowrap'
   mount.appendChild(toast)
   let toastTimer: ReturnType<typeof setTimeout> | undefined
@@ -400,6 +415,7 @@ export const createScreens = (
       const affordance = restartAffordance(view)
       if (affordance.reason !== shownReason) {
         shownReason = affordance.reason
+        toast.style.setProperty('--sf-toast-bottom', affordance.reason ? TOAST_BOTTOM_RUN_OVER : TOAST_BOTTOM)
         if (affordance.reason) {
           headline.textContent = RESTART_HEADLINE[affordance.reason]
           stats.textContent =
@@ -416,6 +432,12 @@ export const createScreens = (
           overlay.style.display = 'none'
           quitGroup.disarmAll()
         }
+      }
+      if (affordance.visible) {
+        // The strip may wrap, so it is measured.
+        const strip = modStrip.offsetHeight
+        const top = strip ? `${modStrip.offsetTop + strip + 6}px` : RUN_OVER_TOP
+        if (overlay.style.getPropertyValue('--sf-run-over-top') !== top) overlay.style.setProperty('--sf-run-over-top', top)
       }
     },
   }

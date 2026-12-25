@@ -359,6 +359,7 @@
   "seed": 414506,
   "index": 0,
   "raw": "raws/char.bog-mender.s-idle.png",
+  "mirror": true,
   "size": 768,
   "ckpt": "SDXL1.0\\juggernautXL_juggXIByRundiffusion.safetensors",
   "note": "r2 chunky-biped recipe; beaked plague-doctor medic with syringe - anything-xl drew anime girls 15/16"
@@ -391,6 +392,7 @@
   "seed": 414505,
   "index": 0,
   "raw": "raws/char.gloam-hound.s-idle.png",
+  "mirror": true,
   "size": 768,
   "ckpt": "SDXL1.0\\juggernautXL_juggXIByRundiffusion.safetensors",
   "note": "r2 checkpoint; mangy snarling quadruped, bony back spines - anything-xl drew the silhouette but grey"

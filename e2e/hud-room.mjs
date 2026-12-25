@@ -11,6 +11,9 @@
 //   • a toast touches none of them, nor the player
 //   • the banner of a `?state=` link, in every state it has, touches none of them,
 //     nor the player, and a tap goes through it
+//   • down, being revived, dead beside a living teammate, and game over: the
+//     title, the loadout, every button, the mission chip, the modifier strip, a
+//     toast, the revive dial and a teammate's arrow each keep to themselves
 //
 // Run: ./e2e/run-hud-room.sh   (own port + own-server verification)
 // Screenshots land in $E2E_OUT/hud-room/.
@@ -70,6 +73,18 @@ const PIECES = () => {
   put('side:gear', document.querySelector('[aria-label="Settings"]')?.getBoundingClientRect())
   for (const b of document.querySelectorAll('#ui div'))
     if (b.childElementCount === 0 && b.style.borderRadius === '50%' && b.style.width === '52px') put(`side:${b.textContent}`, b.getBoundingClientRect())
+  const over = document.querySelector('#headline').parentElement
+  if (over.style.display === 'flex') {
+    put('run:title', textRect(over.querySelector('#headline')))
+    put('run:stats', textRect(over.querySelector('#stats')))
+    put('run:loadout', over.querySelector('#loadoutHost').firstElementChild.getBoundingClientRect())
+    ;[...over.querySelectorAll('#btnRow button')].forEach((b) => put(`run:${b.textContent}`, b.getBoundingClientRect()))
+    put('run:dial', over.querySelector('[data-role="revive-dial"]')?.getBoundingClientRect())
+  }
+  for (const d of document.querySelectorAll('#ui div')) {
+    if (d.childElementCount === 0 && /tide is coming/.test(d.textContent) && +getComputedStyle(d).opacity > 0.5) put('toast', d.getBoundingClientRect())
+    if (d.childElementCount === 2 && /^P2.*m$/.test(d.lastElementChild.textContent)) put('mate', d.getBoundingClientRect())
+  }
   put('arrow', document.querySelector('[data-mission-marker="edge"]')?.getBoundingClientRect())
   put('banner', document.querySelector('[data-role="state-replay-banner"]')?.getBoundingClientRect())
   return out
@@ -96,6 +111,7 @@ const HELPERS = (insets) => {
   }
 }
 const SETTLE = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+const thin = (b) => Math.min(b.r - b.l, b.b - b.t)
 const cross = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b
 
 /** What the objective arrow touched while its target went once round the player. */
@@ -269,6 +285,73 @@ for (const s of SCREENS) {
   }
   report('a toast touches nothing', bad)
   await shot('toast')
+
+  // ---- the run-over screen. A second player makes "dead" and "being revived" real.
+  await page.evaluate(() => {
+    const p = window.me()
+    world.mission.description = 'Extract the specimen canister from the hatchery, then carry it past the crew to the Launch Bay'
+    const mate = structuredClone(p)
+    mate.id = Math.max(...world.entities.map((e) => e.id)) + 1000
+    mate.playerCtl.playerId = 1
+    world.entities.push(mate)
+    world.byId.set(mate.id, mate)
+    window.mate = mate
+    window.mateAt = (dx, dy) => {
+      const q = window.me().pos
+      Object.assign(mate.pos, { x: q.x + dx, y: q.y + dy })
+      Object.assign(mate.prevPos, mate.pos)
+    }
+    window.beMe = (over) => {
+      Object.assign(p, { dead: false }, over.dead ? { dead: true } : {})
+      p.playerCtl.downed = over.downed
+      world.gameOver = !!over.gameOver
+    }
+  })
+  const STATES = {
+    downed: { me: { downed: { bleedTicks: 1e6, reviveProgress: 0 } }, mate: [40, 0] },
+    'being revived': { me: { downed: { bleedTicks: 1e6, reviveProgress: -1e6 } }, mate: [1, 0] },
+    'dead, mate fights on': { me: { dead: true }, mate: [40, 0] },
+    'game over': { me: { dead: true, gameOver: true }, mate: [40, 0] },
+  }
+  for (const [state, how] of Object.entries(STATES)) {
+    await page.evaluate((h) => {
+      window.beMe({ ...h.me, gameOver: false })
+      window.mateAt(...h.mate)
+      // The tide turns in a few ticks: a strip and a real toast.
+      sporefall.verb('modifier bogTide 440')
+    }, how)
+    const up = () => [...document.querySelectorAll('#ui div')].some((d) => d.childElementCount === 0 && /tide is coming/.test(d.textContent) && +getComputedStyle(d).opacity > 0.9)
+    await page.waitForFunction(up, null, { timeout: 15000 }).catch(() => {})
+    await page.evaluate((h) => window.beMe(h), how.me)
+    await settle()
+    const now = await page.evaluate(PIECES)
+    await shot(`run-${state.replace(/\W+/g, '-')}`)
+    const { width: w, height: h } = ctxOpts.viewport
+    const hit = []
+    const names = Object.keys(now)
+    for (const a of names)
+      for (const b of names)
+        // Not the player HUD or the touch buttons: they are dimmed and dead under this screen.
+        if (a < b && ![a, b].some((n) => /^(hud:|side:(?!pause|gear))/.test(n)) && cross(now[a], now[b])) hit.push(`${a} over ${b}`)
+    for (const n of ['run:title', 'run:loadout', 'toast', 'top:strip', ...(state === 'game over' ? [] : ['top:chip'])]) if (!now[n]) hit.push(`no ${n}`)
+    for (const [n, b] of Object.entries(now)) if (/^(run:|toast)/.test(n) && (b.l < 0 || b.t < 0 || b.r > w || b.b > h)) hit.push(`${n} off the screen`)
+    if (now['run:loadout'] && thin(now['run:loadout']) < 60) hit.push('no room left for the loadout')
+    report(`run-over (${state}): everything keeps to itself`, hit)
+    if (state !== 'downed') continue
+    const far = []
+    let seen = 0
+    for (let i = 0; i < 16; i++) {
+      await page.evaluate((r) => window.mateAt(Math.cos(r) * 60, Math.sin(r) * 60), (i * Math.PI) / 8)
+      await settle()
+      const at = await page.evaluate(PIECES)
+      if (!at.mate) continue
+      seen++
+      for (const [n, b] of Object.entries(at)) if (n !== 'mate' && n !== 'toast' && cross(at.mate, b)) far.push(n)
+      if (i === 12) await shot('run-downed-mate-up')
+    }
+    if (seen < 12) far.push(`only ${seen}/16 arrows seen`)
+    report("run-over (downed): a teammate's arrow touches nothing, all the way round", far)
+  }
   report('no page errors', errs)
 
   // ── the banner of a ?state= link ──────────────────────────────────────────

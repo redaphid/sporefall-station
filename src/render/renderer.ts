@@ -37,6 +37,7 @@ import {
 } from './juice'
 import { createPickTracker } from './pickModel'
 import { PlayerMarkerLayer } from './playerMarkerLayer'
+import { ReviveRingLayer } from './reviveRingLayer'
 import { createSettingsPanel } from './settingsPanel'
 import { Sound } from './sound'
 import { EntityViews } from './sprites'
@@ -201,6 +202,8 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
   const pickToastText = new Text({ text: '', style: pickTextStyle(0xff8a7a) })
   pickToastText.anchor.set(0.5, 1)
   pickLayer.addChild(pickRingG, pickText, pickToastText)
+  const reviveRings = new ReviveRingLayer()
+  pickLayer.addChild(reviveRings.root)
   const pickTracker = createPickTracker()
   const drawPickUi = (view: RenderView): void => {
     const ui = pickTracker.update(view)
@@ -609,6 +612,7 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
       activityFx.update(shown, view.tick)
       drawReticles()
       drawPickUi(view)
+      if (reviveRings.update(view, alpha, onStorey)) sound.revived()
       if (bounds) camera.apply(world, app.screen.width, app.screen.height, bounds.w, bounds.h, bounds.x0, bounds.y0)
       else camera.apply(world, app.screen.width, app.screen.height, levelW, levelH)
       camera.viewRect(app.screen.width, app.screen.height, viewRect)

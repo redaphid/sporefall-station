@@ -308,6 +308,9 @@ describe('the same body at the same tick, whatever the frames do', () => {
 // ship/integrate-1106 regenerated it once for weapon v2 (the fake pack has no
 // weapon art, so no held weapon is drawn) and the aim trace field: with the
 // weapon and aiming fields dropped, every frame matches the tumble branch's.
+// fix/hit-flash-1225 regenerated the mutant's windows, from the renderer at
+// dfdcfcf9: which frame a hurt body shows is the flash's business
+// (hitFlash.views.test.ts), so the digest says only that it is hurt.
 const ON_GOLDEN = join(process.cwd(), 'src', 'render', '__fixtures__', 'death-tumble-on-trace.json')
 
 describe('the tumble, pinned', () => {
@@ -315,7 +318,7 @@ describe('the tumble, pinned', () => {
     const digest = (fs: Frame[]): string[] => {
       const out: string[] = []
       for (let i = 0; i < fs.length; i += 50) {
-        const w = fs.slice(i, i + 50)
+        const w = fs.slice(i, i + 50).map((f) => (f.hurt ? { ...f, tex: 'hurt' } : f))
         out.push(`${w[0].tick}:${createHash('sha256').update(JSON.stringify(w)).digest('hex').slice(0, 16)}`)
       }
       return out

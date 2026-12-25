@@ -41,7 +41,7 @@ import type { Entity } from '../game/entity'
 import { ROLL_TICKS } from '../game/systems/roll'
 import { SIM_DT, type EntityId, type SimEvent } from '../game/types'
 import { entityMoving } from './anim'
-import { fidgetStart, hurtStart, resolveAnimState, type AnimStateName, type ResolvedAnim } from './animState'
+import { fidgetStart, hurtStart, resolveAnimState, type AnimInputs, type AnimStateName, type ResolvedAnim } from './animState'
 import type { SkidMotion } from './motion'
 
 /** Ticks a body must spend NOT engaged before engaging again re-plays `draw`.
@@ -270,14 +270,17 @@ export const trackAnim = (
     const own = starts[s]
     if ((clipTicks[s] ?? 0) > 0 && at <= tick && (own === undefined || own > tick || own < at)) starts[s] = at
   }
-  const anim = resolveAnimState({
+  const inputs: AnimInputs = {
     tick,
     moving: entityMoving(e, SIM_DT),
     aiming: isAiming(e, tick),
     starts,
     simEnds: { roll: rolling ? roll.untilTick : undefined },
     clipTicks,
-  })
+  }
+  const anim = resolveAnimState(inputs)
+  if (anim.state === 'hurt' && !clipTicks.hurt)
+    anim.under = resolveAnimState({ ...inputs, starts: { ...starts, hurt: undefined, fidget: undefined } })
 
   const still = calm && (anim.state === 'idle' || anim.state === 'fidget')
   if (!still) mem.stillSince = undefined

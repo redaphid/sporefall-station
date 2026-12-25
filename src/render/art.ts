@@ -7,6 +7,7 @@ import { DIRS5, type Dir5, type TileName } from './theme'
 import { INDOOR_CAP_FAMILY, INDOOR_SKIN_FALLBACK, parseIndoorArtKey } from './indoorSkin'
 import { pickTileVariant } from './tileSelect'
 import { CAP_QUARTER_TURNS, cutCapSides } from './wallCaps'
+import { WhiteFrames } from './whiteFrames'
 
 // These are LOGICAL sizes. The default swampspace-hires pack reads crisp at
 // 32/48 because its manifest declares `artScale: 2` — themeLoader bakes its art
@@ -79,9 +80,8 @@ export interface ArtRegistry {
   /** `indoor:<key>` (indoorSkin.indoorArtKey) draws the theme's indoor prop
    * art, or `entity('<key>')` when the theme ships none. */
   entity(archetype: string): Texture
-  /** White silhouette of the entity texture, swapped in during hit flash. For
-   * a character pass its current drawn facing so the flash keeps the pose. */
-  entityFlash(archetype: string, dir?: Dir5): Texture
+  /** White copies of the frames on screen, for the hit flash. */
+  whites: WhiteFrames
   /** True when this archetype draws as a billboarded character sprite (which
    * should flip left/right, not rotate like the top-down procedural blobs). */
   isCharacterSprite(archetype: string): boolean
@@ -1424,23 +1424,6 @@ export const createArt = (
     return tex
   }
 
-  const flashCache = new Map<string, Texture>()
-  const entityFlash = (archetype: string, dir?: Dir5): Texture => {
-    // Flashes are procedural silhouettes of the plain key, themed art or not.
-    const indoor = parseIndoorArtKey(archetype)
-    if (indoor) return entityFlash(indoor.base, dir)
-    // Characters flash as a white silhouette of their current facing so the
-    // pose (and the 48px feet-anchored canvas) never jumps during the flash.
-    const character = archetype in CHARSET_ALIAS
-    const key = character ? `${archetype}|${dir ?? 's'}` : archetype
-    let tex = flashCache.get(key)
-    if (!tex) {
-      tex = character ? drawCharacter(archetype, dir ?? 's', 'idle', 0xffffff) : drawEntity(archetype, 0xffffff)
-      flashCache.set(key, tex)
-    }
-    return tex
-  }
-
   // The chevron decal on a stair's landing, pointing NORTH (at the stair);
   // the tilemap rotates it with the shaft. Themed pool when the pack ships
   // `tile.landing.overlay`, else a procedural pair of hazard chevrons.
@@ -1483,7 +1466,7 @@ export const createArt = (
     wallCap,
     groundSeam,
     entity,
-    entityFlash,
+    whites: new WhiteFrames(renderer),
     isCharacterSprite,
     characterSet,
     artKind,

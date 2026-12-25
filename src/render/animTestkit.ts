@@ -15,7 +15,7 @@ import { spawnHive, spawnRaid, membersOf } from '../game/systems/groups'
 import { arm, runTicks, walledRoom, worldFromRows } from '../game/testkit'
 import type { InputCmd } from '../game/types'
 import type { World } from '../game/world'
-import type { AnimStateName } from './animState'
+import { hurtStart, STATE_TICKS, type AnimStateName } from './animState'
 import { WEAPONS } from '../game/data/items'
 import { createArt, type ArtRegistry, type CharSet, type DirPose, type HeldWeaponArt } from './art'
 import { EntityViews } from './sprites'
@@ -113,6 +113,8 @@ export interface Frame {
   ghost?: true
   /** The body aims (game/aiming.ts isAiming) on this tick. */
   aiming?: true
+  /** The body is in the fixed window after a hit (STATE_TICKS.hurt). */
+  hurt?: true
 }
 
 export interface TraceOpts {
@@ -173,6 +175,7 @@ export const trace = (scene: Scene, art: ArtRegistry, opts: TraceOpts = {}): Rec
           : null,
         ...(g ? { ghost: true as const } : {}),
         ...(v && isAiming(e, scene.w.tick) ? { aiming: true as const } : {}),
+        ...(v && scene.w.tick - (hurtStart(e.status?.hitFlashUntil) ?? -Infinity) < STATE_TICKS.hurt ? { hurt: true as const } : {}),
       })
     }
   }

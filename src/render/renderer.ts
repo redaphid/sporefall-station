@@ -148,7 +148,9 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
     wallCap: (id, skin) => inner.wallCap(id, skin),
     groundSeam: (s) => inner.groundSeam(s),
     entity: (a) => inner.entity(a),
-    entityFlash: (a, d) => inner.entityFlash(a, d),
+    get whites() {
+      return inner.whites
+    },
     isCharacterSprite: (a) => inner.isCharacterSprite(a),
     characterSet: (a) => inner.characterSet(a),
     artKind: (a) => inner.artKind(a),
@@ -415,6 +417,7 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
   const setTheme = async (id: string): Promise<void> => {
     chain = await loadThemeChain(id)
     setActiveThemeChain(chain)
+    const { whites } = inner
     inner = await buildArt(chain)
     applyThemePalette(chain)
     thumbs.clear() // thumbnails must re-extract from the swapped registry
@@ -423,6 +426,7 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
     // layer re-pulls textures from the swapped registry on the next frame.
     if (currentLevel) tilemap.build(currentLevel, art)
     entities.refresh()
+    whites.clear()
     bullets.refresh()
     playerMarkers.refresh()
     verbMarkers.refresh()

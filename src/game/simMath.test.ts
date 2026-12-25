@@ -8,14 +8,15 @@
 // them. The last test stops the swap being quietly undone.
 
 import { readdirSync, readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { populateWorld } from './populate'
 import { spawnPlayer } from './player'
 import { playerSpawnPoint } from './spawnPlacement'
 import { setupFloor } from './systems/missions'
 import { emptyInput, LEVEL_H, LEVEL_W, type InputCmd } from './types'
 import { createWorld, tickWorld } from './world'
-import { vlen } from './simMath'
+import { MODS, modMaxStacks, normalizeMods } from './data/mods'
+import { compareIds, powInt, vlen } from './simMath'
 
 /** Distance between two finite positive doubles counted in representable steps
  * ("units in the last place"). 0 means bit-identical. */
@@ -62,6 +63,48 @@ describe('vlen vs Math.hypot', () => {
     const tiny = 1e-200
     expect(vlen(tiny, tiny)).toBe(0) // x * x flushes to 0 before the sqrt
     expect(Math.hypot(tiny, tiny)).toBeGreaterThan(0)
+  })
+})
+
+describe('powInt', () => {
+  // Bits, not neighbourhoods. Engines disagree on `Math.pow` for all of these:
+  // 0.6 cubed is 0.21599999999999997 in V8 and 0.216 in JavaScriptCore, and 1.08
+  // cubed moved between Node 22 and Node 24. These are the answers every phone
+  // must give, so this must pass on any engine that runs it.
+  it.each([
+    [0.6, 3, 0.216],
+    [0.6, 5, 0.07776],
+    [0.8, 5, 0.32768000000000014],
+    [0.85, 5, 0.4437053124999999],
+    [1.06, 3, 1.1910160000000003],
+    [1.08, 3, 1.2597120000000002],
+    [1.3, 5, 3.7129300000000014],
+  ])('%d to the power %d is exactly %d, whoever is asked', (base, n, bits) => {
+    expect(powInt(base, n)).toBe(bits)
+  })
+
+  it('an empty stack multiplies by 1, even for a factor of 0', () => {
+    for (const base of [0, 0.6, 1, 2, -3, Infinity]) expect(powInt(base, 0)).toBe(1)
+  })
+
+  it('agrees with Math.pow wherever the answer is a whole number', () => {
+    for (const base of [0, 1, 2, 3, 10, -2]) for (let n = 0; n <= 15; n++) expect(powInt(base, n)).toBe(Math.pow(base, n))
+  })
+
+  // The honest cost of the swap, as for vlen: the last digits of a modded gun move.
+  it('differs from Math.pow by at most 2 ULP for every factor and stack in the mod table', () => {
+    for (const def of Object.values(MODS)) {
+      for (const [stat, factor] of Object.entries(def.mul ?? {})) {
+        for (let n = 1; n <= modMaxStacks(def.id); n++) {
+          expect(ulpsApart(powInt(factor, n), Math.pow(factor, n)), `${def.id} ${stat} ${factor}^${n}`).toBeLessThanOrEqual(2)
+        }
+      }
+    }
+  })
+
+  // Counting multiplications cannot take a root, and counting to Infinity never ends.
+  it.each([-1, 0.5, 2.5, NaN, Infinity, -Infinity])('refuses the exponent %d rather than answer wrongly', (n) => {
+    expect(() => powInt(2, n)).toThrow(RangeError)
   })
 })
 
@@ -138,5 +181,31 @@ describe('the swap stays swapped', () => {
       if (text.includes('Math.hypot(')) offenders.push(path)
     }
     expect(offenders, 'use vlen() from src/game/simMath.ts instead').toEqual([])
+  })
+})
+
+describe('compareIds', () => {
+  const ids = Object.keys(MODS)
+
+  it('keeps the order an English phone already had, for every pair of mods', () => {
+    const english = new Intl.Collator('en').compare
+    for (const a of ids) for (const b of ids) expect(compareIds(a, b), `${a} vs ${b}`).toBe(Math.sign(english(a, b)))
+  })
+
+  it('files the same crate the same way in Prague as anywhere else', () => {
+    const crate = [
+      { id: 'heavy', stacks: 1 },
+      { id: 'choke', stacks: 2 },
+    ]
+    // The Czech alphabet has a letter "ch", and it comes after "h".
+    expect(crate.map((m) => m.id).sort(new Intl.Collator('cs').compare)).toEqual(['heavy', 'choke'])
+    const praha = vi.spyOn(String.prototype, 'localeCompare').mockImplementation(function (this: string, other: string) {
+      return new Intl.Collator('cs').compare(String(this), other)
+    })
+    try {
+      expect(normalizeMods(crate)?.map((m) => m.id)).toEqual(['choke', 'heavy'])
+    } finally {
+      praha.mockRestore()
+    }
   })
 })

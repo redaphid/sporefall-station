@@ -115,7 +115,7 @@ traces on all 8 seeds. In the wet pair, every build without `shock` has identica
 traces, and six of the seven builds with `shock` fight differently on 6 to 8 of
 the 8 seeds. The seventh, `hand fire-lead`, has identical traces on all 8. Its
 first cast is `pierce` plus `incendiary`. When burning lands on a wet body,
-`addStatus` (`statusFx.ts:94`) removes `wet` and does not light the body. Every
+`addStatus` (`statusFx.ts:112`) removes `wet` and does not light the body. Every
 later shock then hits a dry body, and `shock` skips its damage for a dry body
 (`interactions.ts:95`). On seed 5, fire-lead's first hit at tick 10 removes
 `wet` and takes the boss from 320 to 309 hp. Its shock lands at tick 38 on a dry
@@ -130,6 +130,9 @@ build that leads with fire throws away its later shocks. The arena wets its foes
 (`arenas.ts:134`), so one fire hit dries the boss for the rest of the fight. In a
 flooded level the tide wets bodies again, so the loss is probably smaller there.
 That is inferred, not measured.
+
+Players can see the dry-off since #147: the `steam` event draws a white puff off
+the body when fire boils its water away. The rule itself is unchanged.
 
 The code shows why lightning weakness needs water. A Tesla hit goes through
 `interactions.shock` (`statusFx.ts` routes `electrified` there). `shock` deals `ELEC_DAMAGE` scaled by

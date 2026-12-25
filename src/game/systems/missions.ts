@@ -7,6 +7,7 @@ import { populateWorld, spawnNpc } from '../populate'
 import type { Rng } from '../rng'
 import { applyFloorModifier } from './modifierSystem'
 import { spawnObject } from './objects'
+import { playerSpawnPoint } from '../spawnPlacement'
 import { spawnSporeBurst } from './spore'
 import { dealFloorDraft } from './draft'
 import { raiseFloorAggro } from './relationships'
@@ -672,8 +673,9 @@ export const nextFloor = (w: World): void => {
   w.byId.clear()
   w.rng = w.baseRng.fork(`sim:${w.floor}`)
   for (const p of players) {
-    p.pos.x = w.level.spawn.x
-    p.pos.y = w.level.spawn.y
+    const at = playerSpawnPoint(w.level, p.playerCtl!.playerId)
+    p.pos.x = at.x
+    p.pos.y = at.y
     p.prevPos.x = p.pos.x
     p.prevPos.y = p.pos.y
     p.vel.x = 0

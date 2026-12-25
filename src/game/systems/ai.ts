@@ -710,8 +710,9 @@ const steer = (w: World, e: Entity, ctx: DoorCtx): void => {
         // Keep spacing: back off if crowded to melee range, else strafe a little
         // (perpendicular, side chosen by id) so a firing line doesn't clump.
         if (dist < weapon.range * 0.4) {
-          e.intent.x = -dx / dist
-          e.intent.y = -dy / dist
+          const away = dist || 1 // on top of it there is no "away"; the crowd rule parts them
+          e.intent.x = -dx / away
+          e.intent.y = -dy / away
         } else {
           const side = e.id % 2 === 0 ? 1 : -1
           e.intent.x = (-dy / dist) * side * 0.35

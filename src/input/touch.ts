@@ -7,6 +7,7 @@ import type { InputSource } from './input'
 import { createPinchTracker } from './pinch'
 import { createPressTracker, LONG_PRESS_MS } from '../ui/pressModel'
 import { isUiChrome } from '../ui/chrome'
+import { markHudBox } from '../ui/hudRoom'
 import { toStage } from '../ui/orientation'
 import { computeTouchLabels } from './touchLabels'
 
@@ -280,6 +281,7 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
     const right = 20 + col * PITCH
     const bottom = 92 + row * PITCH
     const b = document.createElement('div')
+    markHudBox(b, 'touch-actions')
     b.textContent = label
     // Ghost buttons: visible enough to find with a thumb, dim enough that the
     // world stays the subject (they brighten on press for feedback).
@@ -315,6 +317,7 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
   hotbar.style.cssText =
     'position:absolute;left:50%;bottom:12px;transform:translateX(-50%);display:flex;gap:8px;' +
     'pointer-events:none;touch-action:none' // container passes taps through; slots opt back in
+  markHudBox(hotbar)
   safe.appendChild(hotbar)
 
   // Rewrite a label/dim only when it changes — same lastX guard the HUD uses.

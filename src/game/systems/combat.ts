@@ -15,6 +15,7 @@ import { destroyObject, isObject, resistsDamage } from './objects'
 import { resolveWeapon, type CarriedElements, type ResolvedWeapon } from './resolveWeapon'
 import { isRolling, tryStartRoll } from './roll'
 import { applyModSwap, pelletShares, planPull, recharging } from './modSequence'
+import { deathBlow, NO_BLOW, type BlowSource, type DeathBlow } from './deathBlow'
 import { meleeDamage } from './modEffect'
 import { spawnSporeBurst } from './spore'
 import { vlen } from '../simMath'
@@ -109,6 +110,7 @@ export const applyDamage = (
   fromY: number,
   knockback: number,
   attackerId: number,
+  source?: BlowSource,
 ): number | null => {
   if (!target.health || target.dead || target.health.iframes > 0) return null
   if (target.playerCtl?.downed) return null // downed players are out of the fight, not a piñata
@@ -211,13 +213,14 @@ export const applyDamage = (
       if (!isObject(target)) target.shattered = true
       w.events.push({ type: 'shatter', x: target.pos.x, y: target.pos.y, entityId: target.id })
     }
-    if (isObject(target)) destroyObject(w, target, attackerId)
-    else kill(w, target)
+    const blow = deathBlow(w, target, amount, fromX, fromY, attackerId, source)
+    if (isObject(target)) destroyObject(w, target, attackerId, blow)
+    else kill(w, target, blow)
   }
   return amount
 }
 
-export const kill = (w: World, target: Entity): void => {
+export const kill = (w: World, target: Entity, blow: DeathBlow = NO_BLOW): void => {
   // Already bleeding out? A second lethal blow (a DOT tick landing on the downed
   // body, a stray hit) must NOT re-arm the bleed timer or emit a fresh death —
   // that would reset the 30s clock every DOT interval and trap a downed solo
@@ -227,7 +230,7 @@ export const kill = (w: World, target: Entity): void => {
     target.health!.hp = 0
     return
   }
-  w.events.push({ type: 'death', x: target.pos.x, y: target.pos.y, entityId: target.id })
+  w.events.push({ type: 'death', x: target.pos.x, y: target.pos.y, entityId: target.id, ...blow })
   if (target.playerCtl) {
     target.health!.hp = 0
     target.vel.x = 0
@@ -401,7 +404,7 @@ export const detonate = (
     if (other.dead || !other.health) continue
     const dist = vlen(other.pos.x - x, other.pos.y - y)
     if (dist > radius + other.radius) continue
-    const landed = applyDamage(w, other, damage, x, y, 10, ownerId) !== null
+    const landed = applyDamage(w, other, damage, x, y, 10, ownerId, { blast: 1 - dist / radius }) !== null
     if (landed && onHit) applyStatus(w, other, onHit.status, onHit.ticks, ownerId)
   }
   // Breach: a blast centred close enough blows a door open, locked or not —

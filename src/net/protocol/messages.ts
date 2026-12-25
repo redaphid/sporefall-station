@@ -4,11 +4,13 @@ import { THROWABLES } from '../../game/data/items'
 import { OBJECTS } from '../../game/data/objects'
 import { SnapFlags } from '../../game/snapshot'
 import { isRolling, ROLL_TICKS } from '../../game/systems/roll'
+import { PLAYER_HP } from '../../game/player'
 import { shownActivity } from '../../game/systems/activities'
 import { ATTACK_PHASES, attackPattern, phaseAt } from '../../game/systems/attackPhases'
 import { isAiming } from '../../game/aiming'
 import type { FloorModifier } from '../../game/floorModifiers'
-import type { InputCmd } from '../../game/types'
+import { onDeathGrid } from '../../game/systems/deathBlow'
+import type { InputCmd, SimEvent } from '../../game/types'
 import { emptyInput } from '../../game/types'
 import { ByteReader, ByteWriter } from '../framing/codec'
 import { MsgType } from '../types'
@@ -643,7 +645,8 @@ export const applyWireEntity = (target: Entity | undefined, we: WireEntity, tick
     e.playerCtl.roll = (we.flags & SnapFlags.Rolling) !== 0
       ? { untilTick: tick + ROLL_TICKS, cooldownUntilTick: tick + ROLL_TICKS, dirX: Math.cos(e.facing), dirY: Math.sin(e.facing) }
       : undefined
-    e.health ??= { hp: 100, max: 100, iframes: 0 }
+    // The byte is a fraction; the max is not on the wire, so it must be the real one.
+    e.health ??= { hp: PLAYER_HP, max: PLAYER_HP, iframes: 0 }
     e.health.hp = Math.round(we.hpPct * e.health.max)
   }
   return e
@@ -703,6 +706,12 @@ export interface EventsMsg {
   tick: number
   events: unknown[]
 }
+
+/** One tick's events as the host sends them. JSON as they are, but a death's
+ * position is cut to the grid the display body falls on. */
+export const wireEvents = (events: readonly SimEvent[]): SimEvent[] =>
+  events.map((ev) => (ev.type === 'death' ? { ...ev, x: onDeathGrid(ev.x), y: onDeathGrid(ev.y) } : ev))
+
 export interface StateMsg {
   floor: number
   missionText: string

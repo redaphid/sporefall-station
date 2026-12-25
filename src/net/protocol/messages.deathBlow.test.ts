@@ -34,10 +34,20 @@ describe('the price of a death on the wire', () => {
     expect(extra({ ...fell, force: 0 })).toBe(-9)
   })
 
-  it('a body that fell on a round number has nothing to trade in: 21 at the very worst', () => {
+  const worstAt = (x: number, y: number): number => {
     let worst = 0
-    for (let dir = 0; dir < BLOW_DIRS; dir++) for (const force of [1, 40, 99, BLOW_FULL]) worst = Math.max(worst, extra({ ...fell, x: 9.5, y: 5.5, dir, force }))
-    expect(worst).toBe(21)
+    for (let dir = 0; dir < BLOW_DIRS; dir++) for (const force of [1, 40, 99, BLOW_FULL]) worst = Math.max(worst, extra({ ...fell, x, y, dir, force }))
+    return worst
+  }
+
+  it('a body that fell on a round number has nothing to trade in: 21', () => {
+    expect(worstAt(9.5, 5.5)).toBe(21)
+  })
+
+  it('one that fell on a short number off the grid pays to be rounded: 31, the very worst', () => {
+    expect(worstAt(0.2, 0.2)).toBe(31)
+    // Every two-decimal place in a tile, on both axes: none is dearer.
+    for (let i = 0; i < 100; i++) expect(extra({ ...fell, x: i / 100, y: i / 100, dir: BLOW_DIRS - 1, force: BLOW_FULL })).toBeLessThanOrEqual(31)
   })
 
   // One siege is a handful of deaths, and which bodies fall where decides the

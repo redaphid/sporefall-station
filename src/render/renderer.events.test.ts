@@ -25,12 +25,13 @@ import type { RenderView } from '../app/session'
 import { startStateReplay } from '../app/stateReplay'
 import { captureState, StateRing } from '../debug/stateLink'
 import { spawnPlayer } from '../game/player'
+import { makeEntity, type Entity } from '../game/entity'
 import { spawnNpc } from '../game/populate'
 import { deserializeWorld } from '../game/serialize'
 import { spawnRaid } from '../game/systems/groups'
 import { arm, walledRoom, worldFromRows } from '../game/testkit'
 import { emptyInput, type InputCmd, type SimEvent } from '../game/types'
-import { tickWorld, type World } from '../game/world'
+import { addEntity, tickWorld, type World } from '../game/world'
 import type { InputSource } from '../input/input'
 import { fakeArt, shown, type Frame as SpriteFrame } from './animTestkit'
 import { HITSTOP_MAX } from './juice'
@@ -379,5 +380,91 @@ describe('a slow frame is no heavier than the tick it stands for', () => {
     expect(one.jolt).toBeCloseTo(0.28)
     expect(eight.jolt).toBeCloseTo(one.jolt)
     expect(eight.still).toBeLessThan(HITSTOP_MAX)
+  })
+})
+
+describe('the freeze on a heavy hit holds the hit, not the moment before it', () => {
+  /** A room with one mutant in it, and `grenades` at its feet, each this many
+   * ticks from going off. Draws a frame every `rate` ticks (0.5 is 60 a second)
+   * and says whether the actors were drawn on it and the mutant stood lit. */
+  const blast = async (rate: number, grenades: readonly number[] = [4]) => {
+    const { rig } = await fight({ makeWorld: (seed) => worldFromRows(walledRoom(30, 20), { seed, hostile: false }), hostInput: undefined })
+    const w = rig.hostSession.world
+    rig.hostSession.self.pos = { x: 25.5, y: 15.5 }
+    const m = spawnNpc(w, 'mutant', 9.5, 9.5)
+    m.speed = 0
+    m.health!.hp = m.health!.max = 10_000
+    rig.host.frame(2 * FRAME)
+    for (const ttl of grenades) {
+      const g = addEntity(w, makeEntity('projectile', 'grenade', 9.5, 9.5, 0.15))
+      g.projectile = { ownerId: 0, damage: 0, ttl, arc: true, explode: { radius: 2, damage: 30 } } as NonNullable<Entity['projectile']>
+    }
+    const drew = vi.spyOn(EntityViews.prototype, 'update')
+    const frames: { tick: number; bang: boolean; drawn: boolean; lit: boolean }[] = []
+    let heard = w.tick
+    for (let f = 0; f < 60; f++) {
+      drew.mockClear()
+      rig.host.frame(2 * rate * FRAME)
+      const views = drew.mock.contexts.at(-1) as unknown as { views: Map<number, { flashing: boolean }> } | undefined
+      const last = frames.at(-1)
+      const bang = rig.host.log.entries.some((e) => e.tick > heard && e.events.some((ev) => ev.type === 'explosion'))
+      heard = w.tick
+      frames.push({ tick: w.tick, bang, drawn: !!views, lit: views ? !!views.views.get(m.id)?.flashing : !!last?.lit })
+    }
+    return frames
+  }
+
+  it('draws the frame the blast lands on, stands still for five, and moves on', async () => {
+    const frames = await blast(0.5)
+    const at = frames.findIndex((f) => f.bang)
+    expect(at).toBeGreaterThan(0)
+    expect(frames.slice(at - 1, at + 8).map((f) => (f.drawn ? 'drawn' : 'held'))).toEqual(['drawn', 'drawn', 'held', 'held', 'held', 'held', 'held', 'drawn', 'drawn'])
+    expect(frames.filter((f) => !f.drawn)).toHaveLength(5)
+  })
+
+  it.each([
+    [60, 0.5],
+    [30, 1],
+    [20, 1.5],
+  ])('at %i frames a second, whoever the blast caught is lit from the frame it lands', async (_fps, rate) => {
+    const frames = await blast(rate)
+    const at = frames.findIndex((f) => f.bang)
+    expect(frames[at - 1].lit).toBe(false)
+    expect(frames[at].lit).toBe(true)
+    expect(frames.at(-1)!.lit, 'and not for ever').toBe(false)
+  })
+
+  it('a second blast inside the freeze is shown too, and nobody stands still for longer than the limit', async () => {
+    const frames = await blast(0.5, [4, 5, 6])
+    const bangs = frames.filter((f) => f.bang)
+    expect(bangs).toHaveLength(3)
+    expect(bangs.every((f) => f.drawn)).toBe(true)
+    let run = 0
+    for (const f of frames) {
+      run = f.drawn ? 0 : run + 1
+      expect(run).toBeLessThanOrEqual(HITSTOP_MAX)
+    }
+  })
+
+  it('whoever takes a heavy blow sees it land on themselves, not three frames later', async () => {
+    const { rig } = await fight({ makeWorld: (seed) => worldFromRows(walledRoom(30, 20), { seed, hostile: false }), hostInput: undefined })
+    const { self, world: w } = rig.hostSession
+    self.health = { hp: 10_000, max: 10_000, iframes: 0 }
+    rig.host.frame(2 * FRAME)
+    const shell = addEntity(w, makeEntity('projectile', 'projectile', self.pos.x, self.pos.y, 0.15))
+    shell.projectile = { ownerId: 0, damage: 40, ttl: 30 }
+    const drew = vi.spyOn(EntityViews.prototype, 'update')
+    /** What the picture on screen says, held or drawn, from the blow on. */
+    const screen: string[] = []
+    let lit = false
+    for (let f = 0; f < 12; f++) {
+      drew.mockClear()
+      rig.host.frame(FRAME)
+      const views = drew.mock.contexts.at(-1) as unknown as { views: Map<number, { flashing: boolean }> } | undefined
+      if (views) lit = !!views.views.get(self.id)?.flashing
+      if (self.health.hp < 10_000) screen.push(`${views ? 'drawn' : 'held'}${lit ? ' lit' : ''}`)
+    }
+    expect(self.health.hp).toBe(9_960)
+    expect(screen.slice(0, 5)).toEqual(['drawn lit', 'held lit', 'held lit', 'held lit', 'drawn'])
   })
 })

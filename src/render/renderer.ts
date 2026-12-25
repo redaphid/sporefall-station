@@ -42,6 +42,7 @@ import { Sound } from './sound'
 import { EntityViews } from './sprites'
 import { DEATH_TUMBLE } from './displayBody'
 import { StatusFxLayer } from './statusShaders'
+import { SteamLayer } from './steamPuff'
 import { TilemapView } from './tilemap'
 
 /** World-space label style for the lockpick prompt/toast (small, outlined). */
@@ -55,8 +56,6 @@ const pickTextStyle = (fill: number): TextStyleOptions => ({
 
 /** Cold blue used to recolour frost (shatter/shock) sparks. */
 const FROST_TINT = 0x8fd0ff
-/** Pale steam-white for the stop-drop-and-roll burn-doused puff. */
-const STEAM_TINT = 0xe8f4f8
 
 export interface GameRenderer {
   app: Application
@@ -181,6 +180,9 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
   effects.root.addChild(groupFx.root)
   const activityFx = new ActivityFxLayer()
   effects.root.addChild(activityFx.root)
+  // Fire meeting water on a body: the puff that says the fire was spent (#147).
+  const steam = new SteamLayer()
+  effects.root.addChild(steam.root)
   // #87 element verbs with no body look of their own: panic "!!" and a slashed
   // eye for spore blindness, over the head, above every sprite.
   const verbMarkers = new VerbMarkerLayer()
@@ -545,10 +547,6 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
             effects.spawn('hit', ev.x, ev.y, view.tick, FROST_TINT)
           } else if (ev.type === 'shock') {
             effects.spawn('hit', ev.x, ev.y, view.tick, FROST_TINT)
-          } else if (ev.type === 'burnDoused') {
-            // Stop-drop-and-roll steam puff: a pale quench flash where the burn
-            // was smothered, so the shortened/killed burn reads as CAUSED by the roll.
-            effects.spawn('hit', ev.x, ev.y, view.tick, STEAM_TINT)
           } else if (ev.type === 'ventSwarm') {
             // The grate bursts: a spore-green spray where the swarm crawls out.
             effects.spawn('explosion', ev.x, ev.y, view.tick, 0x7fd65a)
@@ -601,6 +599,7 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
         statusFx.update(shown, alpha, view.tick)
         bullets.update(shown, alpha, view.tick)
         effects.update(view.tick, alpha)
+        steam.update(view.eventLog ?? [{ tick: view.tick, events: view.events }], view.entities, view.tick, onStorey)
       }
       // Outside the hitstop freeze: the tracker must see every tick's events.
       groupFx.update(view, elapsed)

@@ -98,6 +98,14 @@ const harness = (over: Partial<GameSettings> = {}): Harness => {
 
 const boom = (): SimEvent => ({ type: 'explosion', x: 0, y: 0, radius: 3 })
 
+describe('steam (#147)', () => {
+  it('taps lightly when the fire dried ME, and stays silent for anyone else', () => {
+    expect(hapticForEvent({ type: 'steam', x: 0, y: 0, entityId: SELF.id }, SELF)).toMatchObject({ key: 'steam', style: 'light' })
+    expect(hapticForEvent({ type: 'steam', x: 0, y: 0, entityId: SELF.id + 1 }, SELF)).toBeNull()
+    expect(hapticForEvent({ type: 'steam', x: 0, y: 0, entityId: SELF.id })).toBeNull()
+  })
+})
+
 describe('createHaptics runtime', () => {
   it('fires an impact for a mapped event on native', () => {
     const h = harness()

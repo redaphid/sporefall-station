@@ -130,7 +130,7 @@ export const MODS: Record<string, ModDef> = {
   incendiary: {
     id: 'incendiary', name: 'Incendiary', icon: '🔥', category: 'behavior', rarity: 'rare',
     maxStacks: 1,
-    blurb: 'Sets enemies on fire — they keep burning.',
+    blurb: 'Sets enemies on fire — a wet one steams dry first.',
     onHit: { status: 'burning', ticks: 240 },
   },
   shock: {

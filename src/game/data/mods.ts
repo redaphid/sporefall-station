@@ -96,12 +96,13 @@ export const MODS: Record<string, ModDef> = {
   },
   rapid: {
     id: 'rapid', name: 'Rapid Fire', icon: '⚡', category: 'stat', rarity: 'common',
-    blurb: 'Fires faster — but the recoil kick shrinks.',
+    // A bullet always shoves the same (projectiles.ts), so knockback is a swing's.
+    blurb: 'Fires faster — melee hits shove a little less.',
     mul: { cooldownTicks: 0.8, knockback: 0.85 },
   },
   heavy: {
     id: 'heavy', name: 'Heavy Rounds', icon: '🪨', category: 'stat', rarity: 'common',
-    blurb: 'Punchier, knock-em-back rounds — a bit slower to fire.',
+    blurb: 'Hits harder, a bit slower to fire — melee hits shove more.',
     add: { damage: 4, knockback: 3 }, mul: { cooldownTicks: 1.06 },
   },
   choke: {

@@ -1077,6 +1077,8 @@ export class NetClientSession implements Session {
       level: this.level ?? emptyLevel(),
       floor: this.state.floor,
       missionText,
+      // Ids are handed out again on the next floor, half a second before the news is.
+      sealKeys: this.state.floor === this.floor ? this.state.sealKeys : undefined,
       missionComplete: this.state.missionComplete,
       missionTargetId: this.state.missionTargetId,
       gameOver: this.state.gameOver,

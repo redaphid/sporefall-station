@@ -15,6 +15,8 @@ export interface BotPlan {
   spare?: readonly string[]
   /** Shoot only within this range, tiles. Default 12. */
   range?: number
+  /** Hold fire until something in sight is worth it, then shoot only those. */
+  only?: (e: Entity) => boolean
   /** Prefer these entity ids while they live and are seen. */
   focus?: readonly number[]
   /** Press use on any of these entities while within reach of it, and wait
@@ -30,12 +32,12 @@ const pickTarget = (w: World, me: Entity, plan: BotPlan): Entity | undefined => 
     !e.dead && e.kind === 'npc' && Math.hypot(e.pos.x - me.pos.x, e.pos.y - me.pos.y) <= range && canSeeEntity(w, me, e)
   for (const id of plan.focus ?? []) {
     const e = w.byId.get(id)
-    if (e && seen(e)) return e
+    if (e && seen(e) && (!plan.only || plan.only(e))) return e
   }
   let best: Entity | undefined
   let bestD = Infinity
   for (const e of w.entities) {
-    if (!seen(e) || plan.spare?.includes(e.archetype)) continue
+    if (!seen(e) || plan.spare?.includes(e.archetype) || (plan.only && !plan.only(e))) continue
     const d = Math.hypot(e.pos.x - me.pos.x, e.pos.y - me.pos.y)
     if (d < bestD) {
       best = e

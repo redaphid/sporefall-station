@@ -12,6 +12,7 @@ import { NPCS } from '../game/data/npcs'
 import { OBJECTS } from '../game/data/objects'
 import { CONSUMABLES, THROWABLES, WEAPONS, itemClass, itemName } from '../game/data/items'
 import { MODS } from '../game/data/mods'
+import type { SealKeys } from '../game/sealKeys'
 import { BEHAVIORS, DEFAULT_BEHAVIOR } from '../game/systems/behaviors'
 import { dispositionToward, initialPlayerHate, determineRel } from '../game/systems/relationships'
 import { weaponStack } from '../game/systems/inventory'
@@ -59,17 +60,20 @@ export interface InfoCardCtx {
   missionTargetId?: number
   /** Local player: a mod pickup says what it would do on THIS player's weapon. */
   self?: Entity
+  /** Where the cards to sealed hatches went (RenderView.sealKeys). */
+  sealKeys?: SealKeys
 }
 
 /** The type line under the title, for the kinds whose sim name is engine talk. */
 export const KIND_LABEL: Record<string, string> = { npc: 'NPC', interactable: 'Object' }
 
 /** What the frame knows that a card needs. */
-export const cardCtx = (view: Pick<RenderView, 'self' | 'missionTargetId' | 'hostile'>): InfoCardCtx => ({
+export const cardCtx = (view: Pick<RenderView, 'self' | 'missionTargetId' | 'hostile' | 'sealKeys'>): InfoCardCtx => ({
   selfId: view.self?.id,
   self: view.self,
   missionTargetId: view.missionTargetId,
   hostile: view.hostile,
+  sealKeys: view.sealKeys,
 })
 
 /** Title-case an archetype key like `door.wood` → `Door Wood`. */
@@ -224,8 +228,7 @@ const opensPhrase = (itemId: string): string => {
 
 /** What a furnishing is good for, or what it will do to you. */
 const propPhrase = (obj: (typeof OBJECTS)[string], used: boolean): string => {
-  const cutsPower = obj.hackable ? (used ? 'The power is already cut' : "Use cuts this wing's power") : undefined
-  if (cutsPower) return obj.explode ? `${cutsPower}. Explosive if broken` : cutsPower
+  if (obj.hackable) return `${used ? 'The power is already cut' : "Use it or shoot it to cut this wing's power"}${obj.explode ? '. Explosive' : ''}`
   if (obj.explode) return 'Explosive — keep your distance'
   if (obj.id === 'sporeNode') return 'Kill it to open any hatch it grew over'
   if (obj.loot) return `Smash it for ${obj.loot.map((id) => (id === 'cash' ? 'scrip' : `a ${itemName(id).toLowerCase()}`)).join(' or ')}`
@@ -313,7 +316,7 @@ export const buildInfoCard = (e: Entity, ctx: InfoCardCtx = {}, nameFor: (archet
     rows.push({ label: 'Door', value: e.door.open ? 'Open' : shut })
     if (seal) {
       const carded = seal === 'keycard' && ctx.self && hasKeycard(ctx.self, e.door.keyId)
-      card.tagline = carded ? 'Sealed. Your keycard opens it' : sealHintText(seal, nameFor, e.door.keyId)
+      card.tagline = carded ? 'Sealed. Your keycard opens it' : sealHintText(seal, nameFor, e.door.keyId, ctx.sealKeys?.[e.id])
     } else if (!e.door.open && e.door.locked)
       rows.push({ label: 'Pick time', value: `${(pickTicks(e.door.lockLevel) / SIM_RATE).toFixed(1)}s` })
     card.tagline ??= e.door.open ? 'Walk on through' : e.door.locked ? 'Locked — Use starts the pick (stand still), or blast it open' : 'Closed — opens on use'

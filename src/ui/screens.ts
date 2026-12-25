@@ -208,7 +208,9 @@ export const createScreens = (
   toast.style.cssText =
     `position:absolute;--sf-toast-bottom:${TOAST_BOTTOM};bottom:var(--sf-toast-bottom);` +
     'left:50%;transform:translateX(-50%);color:#ffe08a;font:800 18px system-ui;' +
-    'text-shadow:0 2px 6px #000;pointer-events:none;opacity:0;transition:opacity .3s;text-align:center;white-space:nowrap'
+    'text-shadow:0 2px 6px #000;pointer-events:none;opacity:0;transition:opacity .3s;text-align:center;' +
+    // A long line folds in two on a phone; nowrap ran it off both edges.
+    'width:max-content;max-width:calc(100% - 24px);text-wrap:balance'
   mount.appendChild(toast)
   let toastTimer: ReturnType<typeof setTimeout> | undefined
   const showToast = (text: string, ms = 1800): void => {

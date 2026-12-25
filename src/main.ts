@@ -83,6 +83,7 @@ import type { ZoomSink } from './render/zoomModel'
 import { loadZoom, persistZoomSink } from './render/zoomPersist'
 import { wireWheelZoom } from './input/wheelZoom'
 import { createPadZoom, type PadZoom } from './input/padZoom'
+import { bootProgress } from './ui/bootProgress'
 import { createHud } from './ui/hud'
 import { markHudBox } from './ui/hudRoom'
 import { createDebugLog } from './ui/debugLog'
@@ -119,6 +120,9 @@ interface StateSharing {
   share(note?: string): Promise<ShareResult>
 }
 
+/** The loading line from index.html, up until the menu, an error or the first frame. */
+const loading = bootProgress(document)
+
 const boot = async (): Promise<void> => {
   // Confirm this bundle booted so the native OTA layer keeps it (and applies any
   // newer bundle it fetched). Non-blocking; no-op on web / dev live-reload.
@@ -148,7 +152,7 @@ const boot = async (): Promise<void> => {
   // UI chrome (settings gear/panel) mounts on #ui: it must hit-test ABOVE the
   // touch layer's stick zones (also on #ui) — chrome on #app is unreachable by
   // touch (see src/ui/chrome.ts).
-  const renderer = await createRenderer(mount, uiMount)
+  const renderer = await createRenderer(mount, uiMount, loading.files)
   // A portrait↔landscape flip changes the stage box; pixi's own resize observer
   // would catch it a frame later, so nudge it in the same turn as the transform.
   stage.onChange = (): void => renderer.app.resize()
@@ -203,16 +207,18 @@ const boot = async (): Promise<void> => {
   // moment is still `modePicker` here (no run exists), so a staged update is
   // handed over as soon as it verifies and the page reloads with the same URL.
   if (wantsFreshBuild(link)) {
-    const note = showBootNote(uiMount, 'Loading the latest build…', 600)
+    loading.say('Loading the latest build…')
     const fresh = await updates.freshen(DEEP_LINK_FRESHEN_MS)
     if (fresh === 'staged') {
-      note.show('Updating to the latest build…')
+      loading.say('Updating to the latest build…')
       // The reload is on its way. If the swap never lands, carry on with this
       // build rather than hang: the checks below still refuse a bad link.
       await new Promise((resolve) => setTimeout(resolve, DEEP_LINK_RELOAD_GRACE_MS))
     }
-    note.remove()
   }
+  // The menu and the lobbies draw their own screens. Only a link straight into a
+  // run keeps the line up, until its first frame.
+  if (params.has('mode') ? params.get('mode') !== 'solo' : !params.has('state') && !params.has('world')) loading.done()
   if (link.scenario !== null && !isKnownScenario(link.scenario)) {
     // Never fall back to an ordinary run (or to the save): that is what made a
     // stale build look like "it just took me to my existing game".
@@ -997,39 +1003,10 @@ const createFrameErrorBanner = (mount: HTMLElement): ((text: string | null) => v
   }
 }
 
-/** A centred status line during boot ("Loading the latest build…"). Appears
- * only after `delayMs`, so the usual sub-second version check never flashes it. */
-const showBootNote = (
-  mount: HTMLElement,
-  text: string,
-  delayMs: number,
-): { show(text: string): void; remove(): void } => {
-  const el = document.createElement('div')
-  el.dataset.role = 'boot-note'
-  el.style.cssText =
-    'position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:60;' +
-    'font:600 15px system-ui;color:#fff;background:#000c;padding:10px 18px;border-radius:10px;' +
-    'pointer-events:none;white-space:nowrap'
-  const show = (t: string): void => {
-    el.textContent = t
-    if (!el.isConnected) mount.appendChild(el)
-  }
-  const timer = setTimeout(() => show(text), delayMs)
-  return {
-    show: (t) => {
-      clearTimeout(timer)
-      show(t)
-    },
-    remove: () => {
-      clearTimeout(timer)
-      el.remove()
-    },
-  }
-}
-
 /** A blocking, visible boot error (e.g. an unknown `?scenario=`). No run is
  * started behind it, so there is nothing to fall back to by accident. */
 const showBootError = (mount: HTMLElement, text: string): void => {
+  loading.done()
   const el = document.createElement('div')
   el.dataset.role = 'boot-error'
   el.setAttribute('role', 'alert')
@@ -1346,6 +1323,7 @@ const runLoop = (
   const showFrameError = createFrameErrorBanner(uiMount)
   let frameErrors = initialFrameErrors()
   const frame = (now: number): void => {
+    loading.done()
     // THE LOOP MUST NOT BE KILLABLE. This used to re-arm requestAnimationFrame as
     // its last statement with no try/catch, so a single throw anywhere below did
     // not drop a frame — it ended rendering for the whole session on that device,
@@ -1504,4 +1482,8 @@ const runLoop = (
   requestAnimationFrame(frame)
 }
 
-void boot()
+void boot().catch((err: unknown) => {
+  // A boot that dies under the loading line would leave it up for good.
+  if (loading.showing) showBootError(document.getElementById('ui')!, `The game could not start. ${frameErrorMessage(err)}`)
+  throw err
+})

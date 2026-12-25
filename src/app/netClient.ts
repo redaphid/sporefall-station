@@ -10,6 +10,7 @@ import { isMovementLocked } from '../game/systems/statusFx'
 import { SIM_DT, type InputCmd, type SimEvent } from '../game/types'
 import type { InputSource } from '../input/input'
 import { SendQueue } from '../net/channel/sendQueue'
+import { createRoster, type RosterMsg } from '../net/protocol/roster'
 import { decodeJson, encodeJson } from '../net/framing/codec'
 import { StreamReader } from '../net/framing/chunkedStream'
 import {
@@ -249,6 +250,8 @@ export class NetClientSession implements Session {
   private lastSnapTick = -1
   /** The host run epoch of our newest GameStart; snapshots must carry it. */
   private snapEpoch = -1
+  /** Who is which player, and what everyone else is holding. */
+  private readonly roster = createRoster()
   /** Snapshots in a row from a run other than ours. */
   private epochMisses = 0
   /** Snapshots that moved our predicted avatar by a visible amount: rubber-banding. */
@@ -631,6 +634,7 @@ export class NetClientSession implements Session {
         this.entities.clear()
         this.targets.clear()
         this.self = undefined
+        this.roster.clear()
         // ...AND the id we bind `self` by. This used to be the one thing GameStart
         // did NOT reset, and it was load-bearing: `Go` is a SEPARATE message, so a
         // snapshot of the NEW world that lands in between was matched against the
@@ -692,6 +696,10 @@ export class NetClientSession implements Session {
         if (inv.slot === this.slot) this.localInv = inv
         break
       }
+      case MsgType.Roster:
+        this.roster.hear(decodeJson<RosterMsg>(msg))
+        for (const e of this.entities.values()) this.dress(e)
+        break
     }
   }
 
@@ -729,6 +737,10 @@ export class NetClientSession implements Session {
     this.stairLock = false
     this.ackedLock = false
     this.onLevelChange?.(this.level)
+  }
+
+  private dress(e: Entity): void {
+    this.roster.dress(e, this.snapEpoch, this.floor, e.id === this.selfId)
   }
 
   private applySnapshot(snap: WireSnapshot): void {
@@ -771,6 +783,7 @@ export class NetClientSession implements Session {
       let e = this.entities.get(we.id)
       const isNew = !e
       e = applyWireEntity(e, we, this.tickCount)
+      this.dress(e)
       if (isNew) {
         e.pos.x = we.x
         e.pos.y = we.y

@@ -75,10 +75,13 @@ export const kickDust = (blow: Blow, id: number, t: number): Puff[] => {
 export const LANE = {
   dim: 0x8f3a1c,
   lit: 0xff8a3c,
-  hot: 0xffe0a0,
+  hot: 0xffecb8,
+  /** One px under every lit mark, so it reads on a tan deck as on dark water. */
+  shade: 0x2a0f08,
+  shadeAlpha: 0.6,
   stripAlpha: 0.13,
   dimAlpha: 0.5,
-  litAlpha: 0.8,
+  litAlpha: 0.9,
   /** Where the first chevron's tip sits, the gap between tips, how thick each
    * is along the lane and how far its arms trail its tip. */
   first: 22,
@@ -187,6 +190,8 @@ export const drawLane = (g: Graphics, l: Lane): void => {
   paint(laneRows(l, [[LANE.first / 2, -l.half], [l.to, -l.half], [l.to, l.half], [LANE.first / 2, l.half]]), LANE.dim, LANE.stripAlpha)
   l.tips.forEach((tip, i) => {
     const lit = i < l.lit
-    paint(chevron(l, tip), lit ? (l.hot ? LANE.hot : LANE.lit) : LANE.dim, lit ? LANE.litAlpha : LANE.dimAlpha)
+    const rows = chevron(l, tip)
+    if (lit) paint(rows.map((r) => ({ ...r, y: r.y + 1 })), LANE.shade, LANE.shadeAlpha)
+    paint(rows, lit ? (l.hot ? LANE.hot : LANE.lit) : LANE.dim, lit ? LANE.litAlpha : LANE.dimAlpha)
   })
 }

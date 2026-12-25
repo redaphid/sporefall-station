@@ -11,6 +11,7 @@ import { installGamepadMenuNav } from './gamepadMenu'
 import { createTwoPressGroup, MAIN_MENU_ARMED_LABEL, MAIN_MENU_LABEL } from './twoPress'
 import { ANNOUNCE_MS, modifierKey, modifierStripText, modifierToast } from './modifierModel'
 import { createSealHint } from './sealHintModel'
+import { createWorldHint } from './worldHintModel'
 
 export interface Screens {
   update(view: RenderView): void
@@ -190,6 +191,7 @@ export const createScreens = (
     toastTimer = setTimeout(() => (toast.style.opacity = '0'), ms)
   }
   const sealHint = createSealHint(themeDisplayName)
+  const worldHint = createWorldHint(themeDisplayName)
 
   // Floor modifier strip: a small line just under the mission chip. It reads out
   // the modifier in full when it takes hold, then shrinks to a live readout
@@ -372,6 +374,8 @@ export const createScreens = (
           if (modToast) showToast(modToast)
         }
       }
+      const worldToast = worldHint.update(view)
+      if (worldToast) showToast(worldToast, 3000)
       const sealToast = sealHint.update(view)
       if (sealToast) showToast(sealToast, 3000)
       updateBoss(view)

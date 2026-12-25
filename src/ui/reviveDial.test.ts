@@ -66,6 +66,11 @@ describe('the dial on the YOU ARE DOWN screen', () => {
     expect(dial().style.pointerEvents).toBe('none')
   })
 
+  it('asks the arrows that roam the screen edge to go round it', () => {
+    play().draw()
+    expect(dial().dataset.hudBox).toBe('')
+  })
+
   it('is gone once the run is: there is nothing left to wait for', () => {
     const p = play()
     p.fall()

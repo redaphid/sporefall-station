@@ -46,6 +46,7 @@ export const createReviveDial = (): ReviveDial => {
   const el = document.createElement('canvas')
   el.width = el.height = SIZE * SHARP
   el.dataset.role = 'revive-dial'
+  el.dataset.hudBox = '' // off-screen arrows keep clear of it (ui/hudRoom.ts)
   // Left of the loadout panel (340 px wide, centred), or as near as a phone allows.
   el.style.cssText = `position:absolute;left:max(8px, calc(50% - ${190 + SIZE}px));top:50%;transform:translateY(-50%);width:${SIZE}px;height:${SIZE}px;pointer-events:none;display:none`
   const c = el.getContext('2d')

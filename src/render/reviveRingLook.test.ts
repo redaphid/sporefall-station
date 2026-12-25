@@ -71,6 +71,15 @@ describe('three rings, no colours', () => {
     expect(ringMarks({ fate: 'waking' }, 4).filter((m) => m.kind === 'dot')).toEqual([])
   })
 
+  it('the dot of the "!" never touches the ring, even at the top of a heartbeat', () => {
+    for (const t of TICKS) {
+      const marks = ringMarks({ fate: 'dying', amount: 0.2 }, t)
+      const rim = Math.max(...marks.filter((m) => m.kind === 'arc' && m.width > 2).map((m) => span(m, 0, 0)[1]))
+      const dot = Math.min(...marks.filter((m) => m.kind === 'dot').map((m) => span(m, 0, 0)[0]))
+      expect(dot, `tick ${t}`).toBeGreaterThan(rim)
+    }
+  })
+
   it('the heart of the dying ring beats faster as it runs out', () => {
     const beats = (amount: number): number => {
       const r = TICKS.map((t) => (ringMarks({ fate: 'dying', amount }, t)[0] as { r: number }).r)

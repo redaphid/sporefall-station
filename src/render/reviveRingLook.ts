@@ -38,9 +38,9 @@ export interface SignAt {
   y: number
   scale: number
 }
-export const OVER_THE_HEAD: SignAt = { y: -RING_R - 13, scale: 1 }
+export const OVER_THE_HEAD: SignAt = { y: -RING_R - 20, scale: 1 }
 export const INSIDE: SignAt = { y: 0, scale: 1.7 }
-const UNDER_THE_FEET: SignAt = { y: RING_R + 13, scale: 1 }
+const UNDER_THE_FEET: SignAt = { y: RING_R + 20, scale: 1 }
 
 /** The part of the picture somebody else fills: their body and their marker. */
 export interface Body {

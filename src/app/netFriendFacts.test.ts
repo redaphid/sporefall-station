@@ -6,21 +6,24 @@
 // what the host's phone would have shown them there.
 
 import { describe, expect, it } from 'vitest'
-import { npcHp } from '../game/data/npcs'
-import { makeEntity, type Entity } from '../game/entity'
+import { npcHp, NPCS } from '../game/data/npcs'
+import { makeEntity, type Entity, type WeaponMod } from '../game/entity'
 import { spawnNpc } from '../game/populate'
 import { walledRoom, worldFromRows } from '../game/testkit'
 import { sealKeys } from '../game/sealKeys'
 import { SnapFlags } from '../game/snapshot'
+import { igniteCell } from '../game/systems/fire'
+import { weaponStack } from '../game/systems/inventory'
 import { nextFloor } from '../game/systems/missions'
 import { spawnObject } from '../game/systems/objects'
+import { seedSpore } from '../game/systems/spore'
 import { emptyInput } from '../game/types'
 import { addEntity, createWorld, type World } from '../game/world'
 import { computeTouchLabels } from '../input/touchLabels'
-import { applyWireEntity } from '../net/protocol/messages'
+import { applyWireEntity, ARCHETYPES } from '../net/protocol/messages'
 import type { Transport, TransportEvent } from '../net/types'
 import { createPickTracker } from '../render/pickModel'
-import { buildInfoCard, cardCtx } from '../ui/inspectModel'
+import { buildInfoCard, cardCtx, KIND_LABEL } from '../ui/inspectModel'
 import { createSealHint } from '../ui/sealHintModel'
 import { NetClientSession } from './netClient'
 import { NetHostSession } from './netHost'
@@ -282,6 +285,61 @@ describe('what a friend`s phone says about the thing in front of them', () => {
     for (const m of [fresh, dry]) expect(card(m.id).rows).toEqual(his(m.id).rows)
     expect(card(dry.id).rows).toContainEqual({ label: 'State', value: 'Already used' })
     expect(card(huge.id).rows, 'more than fits: say no number rather than a wrong one').toEqual([{ label: 'Item', value: 'Scrip' }])
+  })
+
+  it('a gun that has been to the gunsmith: raiders` and teammates`, down to the last stack', async () => {
+    const { world, friend, play, told } = await pair(() => worldFromRows(walledRoom(16, 10), { seed: 5 }))
+    const [host] = world.entities.filter((e) => e.playerCtl)
+    const raider = spawnNpc(world, 'drowner', 12.5, 3.5)
+    raider.ai!.dormant = true
+    const card = (view: RenderView, id: number) => buildInfoCard(view.entities.find((e) => e.id === id)!, cardCtx(view))
+    const fitted = async (e: Entity, ...mods: WeaponMod[]) => {
+      weaponStack(e)!.mods = mods
+      await play(4)
+      const [mine, his] = [friend.peekView(), told()].map((v) => card(v, e.id).rows.filter((r) => r.value.startsWith('×')))
+      expect(mine).toHaveLength(mods.length)
+      expect(mine).toEqual(his)
+    }
+    for (const e of [raider, host]) {
+      await fitted(e, { id: 'explosive', stacks: 1 })
+      await fitted(e, { id: 'explosive', stacks: 1 }, { id: 'frost', stacks: 2 })
+      await fitted(e)
+    }
+  })
+
+  it('what the host has in their pocket, before and after a good day', async () => {
+    const { world, friend, play } = await pair(() => worldFromRows(walledRoom(16, 10), { seed: 5 }))
+    const [host, me] = world.entities.filter((e) => e.playerCtl)
+    const scrip = () => friend.peekView().entities.filter((e) => e.playerCtl).map((e) => [e.id, e.playerCtl!.cash])
+    for (const [his, mine] of [[0, 0], [40, 7], [0, 7]]) {
+      host.playerCtl!.cash = his
+      me.playerCtl!.cash = mine
+      await play(20) // the message with the money goes twice a second
+      expect(scrip()).toEqual([[host.id, his], [me.id, mine]])
+    }
+  })
+
+  it('a fire, and a cloud of spores: what it is, and to keep out of it', async () => {
+    const { world, friend, play, told } = await pair(() => worldFromRows(walledRoom(16, 10), { seed: 5 }))
+    const [fire, cloud] = [igniteCell(world, 12, 3)!, seedSpore(world, 12, 7, 60)!]
+    await play(4)
+    for (const [e, said] of [[fire, /Burning/], [cloud, /spores/]] as const)
+      for (const view of [friend.peekView(), told()]) {
+        const card = buildInfoCard(view.entities.find((x) => x.id === e.id)!, cardCtx(view))
+        expect(card.tagline).toMatch(said)
+        expect(card.tagline).toMatch(/stay clear/)
+        // The host may say how much there is left to burn. Nobody recites the engine's notes.
+        expect(card.rows.filter((r) => r.label !== 'Fuel')).toEqual([])
+        expect(KIND_LABEL[card.kind]).toBe('Hazard')
+      }
+  })
+
+  it('there is no such thing as an "Unknown object": everything a tap can reach has something to say for itself', () => {
+    const heard = ARCHETYPES.map((archetype, i) => applyWireEntity(undefined, { id: i + 1, archetype, x: 5, y: 5, facing: 0, hpPct: 1, flags: 0 }, 3))
+    // Shots cannot be tapped, and the retired are only names on a list.
+    const reachable = heard.filter((e) => e.kind !== 'projectile' && !(e.kind === 'npc' && !NPCS[e.archetype]))
+    expect(reachable.length).toBeGreaterThan(80)
+    expect(reachable.filter((e) => buildInfoCard(e).tagline === 'Unknown object').map((e) => e.archetype)).toEqual([])
   })
 
   it('both phones count a creature`s hp out of the same number: 15% more for each floor down', () => {

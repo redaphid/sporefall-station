@@ -12,8 +12,14 @@ import { fireAt } from './fire'
 import { vlen } from '../simMath'
 
 export const INTERACT_RANGE = 1.3
-/** How far a channeling picker may drift from the door before the pick drops. */
-const PICK_BREAK_RANGE = 1.6
+/** How far over something jammed against a shut door you can lean to work it: with
+ * a bunk in between, standing at ease puts you 1.65 from the door. */
+const LEAN_RANGE = 1.7
+/** How far a channeling picker may drift from the door before the pick drops. Past
+ * LEAN_RANGE, so that nothing you can begin is out of reach before it is done. */
+const PICK_BREAK_RANGE = 1.75
+/** Two bodies this near to touching count as touching. */
+const LEAN_SLACK = 0.12
 /** Deliberate stick input past this magnitude cancels a pick channel. */
 const PICK_MOVE_DEADZONE = 0.25
 /** Per-tick displacement past this cancels a pick — real knockback/teleport,
@@ -324,6 +330,30 @@ const noUseTo = (e: Entity, p: Entity): boolean =>
   e.used === true ||
   (e.door?.open === true && circleOverlapsTile(p.pos.x, p.pos.y, p.radius, Math.floor(e.pos.x), Math.floor(e.pos.y)))
 
+/** Is something jammed between `p` and this shut door, close enough to lean over?
+ * It can go no further, and it holds `p` back a little past arm's length. */
+const jammedBefore = (entities: readonly Entity[], p: Entity, door: Entity): boolean => {
+  const dx = door.pos.x - p.pos.x
+  const dy = door.pos.y - p.pos.y
+  const dist = vlen(dx, dy)
+  return entities.some((e) => {
+    if (e.kind !== 'interactable' || e.dead) return false
+    const ex = e.pos.x - p.pos.x
+    const ey = e.pos.y - p.pos.y
+    const gap = vlen(ex, ey)
+    return (
+      gap <= p.radius + e.radius + LEAN_SLACK && // right up against you
+      ex * dx + ey * dy > 0.8 * gap * dist && // on the way to the door
+      vlen(e.pos.x - door.pos.x, e.pos.y - door.pos.y) <= door.radius + e.radius + LEAN_SLACK // and against it
+    )
+  })
+}
+
+/** Does a press by `p` carry as far as `e`? */
+const withinReach = (entities: readonly Entity[], p: Entity, e: Entity, dist: number): boolean =>
+  dist <= (e.interact!.range ?? INTERACT_RANGE) ||
+  (dist <= LEAN_RANGE && e.door?.open === false && jammedBefore(entities, p, e))
+
 /** What a press of Use reaches: the nearest thing in range. One that can't answer
  * comes last however near it stands: a spent generator must not speak for the hatch
  * it has just unlocked, nor a doorway for the generator beyond it. */
@@ -334,7 +364,7 @@ export const nearestInteractable = (entities: readonly Entity[], p: Entity): Ent
   for (const e of entities) {
     if (!e.interact || e.dead) continue
     const dist = vlen(e.pos.x - p.pos.x, e.pos.y - p.pos.y)
-    if (dist > (e.interact.range ?? INTERACT_RANGE)) continue
+    if (!withinReach(entities, p, e, dist)) continue
     const idle = noUseTo(e, p)
     if (idle === bestIdle ? dist < bestDist : bestIdle) {
       best = e

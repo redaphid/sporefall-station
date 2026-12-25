@@ -82,8 +82,8 @@ describe('sequenced casting: golden digests', () => {
   // the fire path is unchanged, the crowd strolls elsewhere. Putting ai.ts back
   // reproduces both.
   const GOLDEN: Record<number, string> = {
-    7: '6e6833bc',
-    1234: 'a0d347f3',
+    7: '578f3ba1',
+    1234: 'd45a0c26',
   }
 
   for (const seed of [7, 1234]) {

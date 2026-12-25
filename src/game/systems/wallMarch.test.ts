@@ -122,6 +122,16 @@ describe('an errand that is getting nowhere', () => {
     expect(e.ai!.waypoint).not.toEqual({ x: 25.5, y: 20.5 })
   })
 
+  /** Two rooms and the open door between them, at 20,20. */
+  const doorway = (): World => {
+    const w = cell(12, 6, 29, 28)
+    for (let x = 12; x <= 29; x++) if (x !== 20) set(w, x, 20, false)
+    const door = makeEntity('door', 'door', 20.5, 20.5, 0.5)
+    door.door = { open: true, locked: false, lockLevel: 0 }
+    addEntity(w, door)
+    return w
+  }
+
   it.each([
     ['a stalker leaving to the left', -0.15, 0.61, -3, -12],
     ['a mutant leaving to the right', 0.15, -0.61, 1, 3],
@@ -133,11 +143,7 @@ describe('an errand that is getting nowhere', () => {
     ['a civilian from seed 2, the same post', 0.16, -0.61, 1, 2],
     ['a brute from seed 4, coming the other way', 0.16, 0.61, 1.6, -4],
   ])('a doorway taken at a slant, %s: they come out the other side', (_name, dx, dy, tx, ty) => {
-    const w = cell(12, 6, 29, 28)
-    for (let x = 12; x <= 29; x++) if (x !== 20) set(w, x, 20, false)
-    const door = makeEntity('door', 'door', 20.5, 20.5, 0.5)
-    door.door = { open: true, locked: false, lockLevel: 0 }
-    addEntity(w, door)
+    const w = doorway()
     const e = spawnNpc(w, 'civilian', 20.5 + dx, 20.5 + dy)
     send(e, 20.5 + tx, 20.5 + ty)
     for (let t = 0; t < 600 && e.ai!.waypoint; t++) step(w)
@@ -209,14 +215,26 @@ describe('an errand that is getting nowhere', () => {
     expect(e.pos.x).toBeGreaterThan(27.9)
   })
 
+  it('nobody out for a clear walk carries the note, and a finished errand drops it', () => {
+    const w = cell(14, 14, 27, 27)
+    const e = spawnNpc(w, 'civilian', 16.5, 16.5)
+    send(e, 26.5, 22.5)
+    for (let t = 0; t < 400 && e.ai!.waypoint; t++) {
+      step(w)
+      expect(e.ai!.stuck).toBeUndefined()
+    }
+    send(e, 20.5, 30.5) // through the south wall
+    for (let t = 0; t < 400 && e.ai!.waypoint; t++) step(w)
+    expect(e.ai).toMatchObject({ mode: 'idle' })
+    expect(e.ai!.stuck).toBeUndefined()
+  })
+
   it('a save made mid-snag plays on exactly as the original does', () => {
-    const w = cell(20, 10, 20, 30)
-    const plug = spawnNpc(w, 'brute', 20.5, 16.5)
-    plug.speed = 0
-    const e = spawnNpc(w, 'civilian', 20.5, 18.5)
-    send(e, 20.5, 11.5)
-    for (let t = 0; t < 40; t++) step(w)
-    expect(e.ai!.stuck?.n, 'caught in the act').toBeGreaterThan(3)
+    const w = doorway()
+    const e = spawnNpc(w, 'civilian', 20.68, 19.82) // the seed 1 scientist's post
+    send(e, 21.5, 21.5)
+    for (let t = 0; t < 60 && !((e.ai!.stuck?.n ?? 0) > 5); t++) step(w)
+    expect(e.ai!.stuck?.n, 'caught in the act').toBe(6)
     const twin = deserializeWorld(JSON.parse(JSON.stringify(serializeWorld(w))))
     for (let t = 0; t < 200; t++) {
       step(w)

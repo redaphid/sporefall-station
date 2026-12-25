@@ -576,13 +576,13 @@ const moveToward = (
 }
 
 /** `moveToward` for errands (strolls, posts, seats, things to fetch): the same
- * walk, by somebody who notices they are getting nowhere. Steps are counted, not
- * time, so a body held still by a blow or a gas cloud loses none of its patience. */
+ * walk, by somebody who notices they are getting nowhere. The body says when it is
+ * held up (movement.ts); from then on steps are counted, not time, so one held
+ * still by a blow or a gas cloud loses none of its patience. */
 const walkTo: typeof moveToward = (w, e, ctx, gx, gy, pace, bestEffort, strictLine) => {
   const ai = e.ai!
-  const s = ai.stuck
-  const n = s && vlen(e.pos.x - s.x, e.pos.y - s.y) <= STALL_DIST ? s.n + 1 : 0
-  ai.stuck = n > 0 ? { ...s!, n } : { x: e.pos.x, y: e.pos.y, n }
+  if (ai.stuck && vlen(e.pos.x - ai.stuck.x, e.pos.y - ai.stuck.y) > STALL_DIST) ai.stuck = undefined
+  const n = ai.stuck ? ++ai.stuck.n : 0
   const res = n > GIVE_UP_STEPS ? 'blocked' : moveToward(w, e, ctx, gx, gy, pace, bestEffort, strictLine || n > SNAG_STEPS)
   if (res !== 'moving') ai.stuck = undefined
   return res

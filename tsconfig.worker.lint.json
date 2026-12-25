@@ -1,0 +1,5 @@
+{
+  // The Worker's half of tsconfig.lint.json: same reason, workerd types.
+  "extends": "./tsconfig.worker.json",
+  "compilerOptions": { "noUncheckedIndexedAccess": true }
+}

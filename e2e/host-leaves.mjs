@@ -34,7 +34,7 @@ const errors = { host: [], client: [] }
 host.on('pageerror', (e) => errors.host.push(String(e)))
 client.on('pageerror', (e) => errors.client.push(String(e)))
 
-await host.goto(`${BASE}/?mode=host&transport=tabs&room=${ROOM}&seed=424242&name=Host`)
+await host.goto(`${BASE}/?mode=host&draft=off&transport=tabs&room=${ROOM}&seed=424242&name=Host`)
 await client.goto(`${BASE}/?mode=join&transport=tabs&room=${ROOM}&name=Friend`)
 await until(host, 'the friend in the lobby', () => document.querySelectorAll('#players > div').length >= 2)
 await host.getByRole('button', { name: 'Start game' }).click()

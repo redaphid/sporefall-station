@@ -55,6 +55,11 @@ const main = async () => {
   await sleep(600)
   await screenshot(page, 'spawn')
 
+  // A run opens on a card pick and the player stands still until they choose.
+  await page.locator('.draft-card').first().click()
+  await page.waitForFunction(() => !window.__sporefall.renderView().self.playerCtl.draft, null, { timeout: 20000 })
+  log('opening card taken')
+
   const held = new Set()
   const setKeys = async (want) => {
     for (const k of held) {

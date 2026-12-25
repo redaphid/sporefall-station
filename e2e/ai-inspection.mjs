@@ -34,7 +34,7 @@ const boot = async (params) => {
 
 // ---- 1. production-like: reads everywhere, writes refused ----
 {
-  const { page, consoleLines, pageErrors } = await boot({ mode: 'solo', seed: 7 })
+  const { page, consoleLines, pageErrors } = await boot({ mode: 'solo', draft: 'off', seed: 7 })
 
   const s = await page.evaluate(() => {
     const b = window.sporefall
@@ -98,7 +98,7 @@ const boot = async (params) => {
 
 // ---- 2. ?debug: verbs live ----
 {
-  const { page, pageErrors } = await boot({ mode: 'solo', seed: 7, debug: '' })
+  const { page, pageErrors } = await boot({ mode: 'solo', draft: 'off', seed: 7, debug: '' })
   const s = await page.evaluate(() => {
     const b = window.sporefall
     const id = b.player().id
@@ -117,7 +117,7 @@ const boot = async (params) => {
 
 // ---- 3. ?e2e: legacy hooks are aliases of the canonical surface ----
 {
-  const { page, pageErrors } = await boot({ mode: 'solo', seed: 7, e2e: '' })
+  const { page, pageErrors } = await boot({ mode: 'solo', draft: 'off', seed: 7, e2e: '' })
   const s = await page.evaluate(() => {
     const state = JSON.parse(window.__verb('state'))
     return {

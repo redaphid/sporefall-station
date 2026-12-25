@@ -1,0 +1,7 @@
+{
+  // For ESLint's type-aware rules only; `pnpm run build` never reads it. An
+  // index into a Record or array counts as possibly missing here, so a guard
+  // such as `if (!MODS[id])` is not reported as unnecessary.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noUncheckedIndexedAccess": true }
+}

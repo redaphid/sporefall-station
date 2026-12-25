@@ -38,7 +38,7 @@ const check = (name, ok, detail = '') => {
   if (!ok) process.exitCode = 1
 }
 
-await page.goto(`${BASE}/?mode=solo&seed=7&e2e`, { waitUntil: 'networkidle' })
+await page.goto(`${BASE}/?mode=solo&draft=off&seed=7&e2e`, { waitUntil: 'networkidle' })
 await page.waitForFunction(() => window.__world?.tick > 5)
 
 const world = (expr) => page.evaluate(expr)

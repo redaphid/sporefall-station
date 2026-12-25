@@ -99,7 +99,7 @@ const main = async () => {
   const browser = await chromium.launch()
 
   // ── A. reachable from a phone, with NO ?debug anywhere ────────────────────
-  const a = await boot(browser, `mode=solo&seed=${SEED}&e2e=1`)
+  const a = await boot(browser, `mode=solo&draft=off&seed=${SEED}&e2e=1`)
   const { page } = a
 
   const zones = await page.evaluate(() => document.querySelectorAll('[data-stick-zone]').length)
@@ -201,7 +201,7 @@ const main = async () => {
   // giving that panel `flex-shrink:0` makes the check below go red on the link
   // field. The overlay does not scroll, so anything pushed past the edge is
   // simply GONE, and a link he cannot see or touch is no share button at all.
-  const e = await boot(browser, `mode=solo&seed=${SEED}&e2e=1`, { width: 780, height: 360 })
+  const e = await boot(browser, `mode=solo&draft=off&seed=${SEED}&e2e=1`, { width: 780, height: 360 })
   await playFor(e.page, 60)
   const ep = await pauseAt(e.page)
   await e.page.touchscreen.tap(20, 340) // warm the CDP touch path, off the play area
@@ -254,7 +254,7 @@ const main = async () => {
   // ── D. prove the check can fail ─────────────────────────────────────────
   // Same game, same button, upload pointed at a port with nothing on it. A
   // button that cannot go red is a button that cannot be trusted when green.
-  const d = await boot(browser, `mode=solo&seed=${SEED}&e2e=1&stateOrigin=http://127.0.0.1:9`)
+  const d = await boot(browser, `mode=solo&draft=off&seed=${SEED}&e2e=1&stateOrigin=http://127.0.0.1:9`)
   await playFor(d.page, 60)
   const dp = await pauseAt(d.page)
   await d.page.touchscreen.tap(450, 520)

@@ -6,7 +6,7 @@
 // Every frame of the fake pack is its own labelled texture, and a white copy is
 // labelled `white:<its frame>`, so a test can read who is flashing and in what
 // pose. That the copy's pixels really are white with the frame's own alpha is
-// measured in a browser (docs in the PR): there is no GPU here.
+// measured in a browser, on WebGL and on canvas: there is no GPU here.
 
 import { Sprite, Texture, TextureSource, type Renderer } from 'pixi.js'
 import { describe, expect, it } from 'vitest'
@@ -14,12 +14,13 @@ import { makeEntity, type Entity } from '../game/entity'
 import { NPCS } from '../game/data/npcs'
 import { spawnNpc } from '../game/populate'
 import { spawnPlayer } from '../game/player'
+import { spawnProjectile } from '../game/systems/combat'
 import { arm, runTicks, walledRoom, worldFromRows } from '../game/testkit'
 import { SIM_DT } from '../game/types'
 import type { World } from '../game/world'
 import { applyWireEntity, toWireEntity } from '../net/protocol/messages'
 import { HURT_FLASH_TICKS, STATE_TICKS } from './animState'
-import { fakeSet, type FakeClips } from './animTestkit'
+import { fakeArt, fakeSet, tank, trace, type FakeClips, type Frame } from './animTestkit'
 import { ARCHETYPE_SCALE, createArt, type ArtRegistry, type FistBox, type HeldWeaponArt } from './art'
 import { EntityViews } from './sprites'
 import { WhiteFrames } from './whiteFrames'
@@ -311,6 +312,58 @@ describe('the body dies, leaves or is replaced with the lights still on', () => 
       s.views.update([], 0, tick)
       expect(label(bodyOf(s)), `tick ${tick}`).not.toMatch(/^white:/)
     }
+  })
+
+  it('a drone finished off while it flashes is white as a drone, then spirals down in colour', () => {
+    // One rivet wounds it, the next lands `gap` ticks on. A real hit is stamped
+    // before the tick counts up, so its light is on screen for two ticks.
+    for (const gap of [1, 2, 3, 4]) {
+      const w = worldFromRows(walledRoom(24, 14), { seed: 5 })
+      const p = tank(w, 6.5, 7.5)
+      const d = spawnNpc(w, 'warden', 9.5, 7.5)
+      d.speed = 0
+      d.health = { hp: 20, max: 20, iframes: 0 }
+      const shootAt = (i: number): void => {
+        if (i !== 5 && i !== 5 + gap) return
+        d.health!.iframes = 0
+        spawnProjectile(w, p, 14, 14, 3)
+        Object.assign(w.entities.at(-1)!, { pos: { x: 9, y: 7.5 }, prevPos: { x: 8.6, y: 7.5 } })
+      }
+      const seen = trace({ w, focus: [d], before: shootAt, n: 60 }, fakeArt({}, {}, { warden: 'spore-drone' }), { tumble: true })[d.id]
+      const alive = seen.filter((f) => !f.ghost)
+      const falling = seen.filter((f) => f.ghost)
+      expect(alive.filter((f) => f.tex.startsWith('white:')).length, `gap ${gap}`).toBe(Math.min(gap, 2))
+      expect(new Set(seen.map((f) => plain(f.tex)))).toEqual(new Set([alive[0].tex]))
+      expect(falling.length).toBeGreaterThan(40)
+      expect(falling.some((f) => f.tex.startsWith('white:'))).toBe(false)
+      expect(falling[0].tick).toBe(alive.at(-1)!.tick + 1)
+      expect(Math.abs(falling[20].rot), 'it is spinning').toBeGreaterThan(0.5)
+    }
+  })
+
+  it.each([
+    ['east', 1, 0, 18.3, 5.5],
+    ['west', -1, 0, 1.7, 5.5],
+    ['north', 0, -1, 10.5, 1.6],
+    ['south', 0, 1, 10.5, 8.4],
+  ])('thrown into the %s wall mid-flash, it slams in its own colours, exactly like one that was not lit', (_, dx, dy, x, y) => {
+    const kill = (lit: boolean): Frame[] => {
+      const w = worldFromRows(walledRoom(20, 10), { seed: 5 })
+      const p = tank(w, x - 5 * dx, y - 5 * dy)
+      arm(p, 'rivetDriver')
+      const m = spawnNpc(w, 'mutant', x, y)
+      m.speed = 0
+      Object.assign(m.health!, { max: 24, hp: 14 })
+      const before = (): void => void (lit && struck(m, w.tick))
+      const inputs = new Map([[0, { attack: true, aimX: dx, aimY: dy }]])
+      return trace({ w, focus: [m], before, n: 140, inputs }, fakeArt({}, {}, {}, undefined, 48), { tumble: true, slam: true })[m.id]
+    }
+    const [lit, plainly] = [kill(true), kill(false)]
+    expect(lit.filter((f) => !f.ghost).every((f) => f.tex.startsWith('white:'))).toBe(true)
+    const fell = lit.filter((f) => f.ghost)
+    expect(fell.length).toBeGreaterThan(20)
+    expect(fell).toEqual(plainly.filter((f) => f.ghost))
+    expect(fell.some((f) => f.tex.startsWith('white:'))).toBe(false)
   })
 
   it('the next to wear a dead one’s id is not born white', () => {

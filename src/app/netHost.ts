@@ -65,6 +65,8 @@ interface PeerState extends InputState {
   lastInvSig: string
   /** The hand of cards this peer was last shown: which one, and the card lit. */
   lastHand: string
+  /** Bodies that struck or fired since the last snapshot to leave for this peer. */
+  strikers: Set<Entity>
   /** What this peer knows of who is who and who holds what. */
   roster: ReturnType<typeof createRosterDesk>
   entityId?: number
@@ -103,7 +105,7 @@ export class NetHostSession implements Session {
   /** Every body's `combat.cooldown` as of the last tick. By body, not by id:
    * ids are handed out again on the next floor. */
   private readonly cooldowns = new WeakMap<Entity, number>()
-  /** Bodies that struck or fired since the last snapshot went out. */
+  /** Bodies that struck or fired since the last snapshots were made. */
   private readonly strikers = new Set<Entity>()
   onLobbyChange?: (players: LobbyPlayer[]) => void
   /** Fires just before each tick with the slot → command map it will run,
@@ -366,6 +368,10 @@ export class NetHostSession implements Session {
       }
       const news = p.roster.news(this.runEpoch, this.world.floor, shown)
       if (news) p.queue.queueReliable(encodeJson(MsgType.Roster, news))
+      // A snapshot that never left takes its news with it, unless the one that
+      // replaces it says it again.
+      if (!p.queue.snapshotWaiting) p.strikers.clear()
+      for (const e of this.strikers) p.strikers.add(e)
       p.queue.queueSnapshot(
         encodeSnapshot({
           tick: this.world.tick,
@@ -373,7 +379,7 @@ export class NetHostSession implements Session {
           floor: this.world.floor,
           alarm: this.world.alarm,
           lastInputSeq: p.lastInputSeq,
-          entities: shown.map((e) => ({ ...toWireEntity(e, this.world.tick), ...(this.strikers.has(e) ? { struck: true as const } : {}) })),
+          entities: shown.map((e) => ({ ...toWireEntity(e, this.world.tick), ...(p.strikers.has(e) ? { struck: true as const } : {}) })),
         }),
       )
     }
@@ -462,6 +468,7 @@ export class NetHostSession implements Session {
       }),
       lastInvSig: '',
       lastHand: '',
+      strikers: new Set(),
       roster: createRosterDesk(),
       lastHeardAt: this.now(),
       rttMs: null,

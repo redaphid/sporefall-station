@@ -59,10 +59,10 @@ describe('computeTouchLabels', () => {
     expect(computeTouchLabels(view(player(), [door(false)])).useEnabled).toBe(true)
   })
 
-  it('USE names a usable object', () => {
+  it('USE says what a usable object gives', () => {
     const vending = makeEntity('interactable', 'vending', 0.5, 0)
     vending.interact = { verb: 'use', range: 1.3 }
-    expect(computeTouchLabels(view(player(), [vending])).use).toBe('Nutrient Dispenser')
+    expect(computeTouchLabels(view(player(), [vending])).use).toBe('Take 10 scrip')
   })
 
   it('ignores interactables out of range', () => {

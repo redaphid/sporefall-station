@@ -36,6 +36,9 @@ const blockedText = (door: Entity, blocker: Entity | undefined, self: Entity, na
   return `Door blocked. ${blocker.playerCtl ? 'A teammate' : nameOf(blocker.archetype)} is standing in it`
 }
 
+/** What a dispenser hands over, in words. */
+export const payoutText = (gives: string, amount?: number): string => (gives === 'cash' ? `${amount ?? 25} scrip` : itemName(gives))
+
 /** What one event says to this player, if anything. */
 const hintText = (ev: SimEvent, view: HintView, self: Entity, nameOf: (archetype: string) => string): string | undefined => {
   const find = (id: number): Entity | undefined => view.entities.find((e) => e.id === id)
@@ -59,8 +62,7 @@ const hintText = (ev: SimEvent, view: HintView, self: Entity, nameOf: (archetype
       const machine = find(ev.entityId)
       const gives = machine && OBJECTS[machine.archetype]?.use
       if (!gives) return undefined // a generator's use is its `powerCut`
-      const what = gives.gives === 'cash' ? `${gives.amount ?? 25} scrip` : itemName(gives.gives)
-      return `${nameOf(machine.archetype)}: +${what}. That was the last of it`
+      return `${nameOf(machine.archetype)}: +${payoutText(gives.gives, gives.amount)}. That was the last of it`
     }
     default:
       return undefined

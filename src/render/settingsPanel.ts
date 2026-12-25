@@ -32,6 +32,7 @@ import {
   type PadAction,
 } from '../input/remap'
 import { markUiChrome } from '../ui/chrome'
+import { markHudBox } from '../ui/hudRoom'
 import { enterFullscreen, exitFullscreen } from '../ui/fullscreenModel'
 import { installGamepadMenuNav, type GamepadMenuNavOptions, type MenuNavControl } from '../ui/gamepadMenu'
 
@@ -72,6 +73,7 @@ export const createSettingsPanel = (
   gear.textContent = '⚙'
   gear.setAttribute('aria-label', 'Settings')
   markUiChrome(gear)
+  markHudBox(gear, 'corner')
   gear.style.cssText =
     'position:absolute;right:10px;top:10px;z-index:74;width:34px;height:34px;border-radius:8px;' +
     'border:1px solid #0008;background:#222c;color:#eee;font-size:18px;cursor:pointer;pointer-events:auto;' +

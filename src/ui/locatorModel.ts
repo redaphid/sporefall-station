@@ -126,7 +126,7 @@ export const pointMarker = (
   const onScreen =
     p.x >= EDGE_MARGIN && p.x <= cam.screenW - EDGE_MARGIN && p.y >= EDGE_MARGIN && p.y <= cam.screenH - EDGE_MARGIN
   if (onScreen) return { onScreen: true, sx: p.x, sy: p.y, angle, dist }
-  const edge = edgePoint(angle, cam.screenW, cam.screenH)
+  const edge = edgePoint(angle, cam.screenW, cam.screenH, EDGE_MARGIN, EDGE_MARGIN)
   return { onScreen: false, sx: edge.x, sy: edge.y, angle, dist }
 }
 
@@ -153,12 +153,72 @@ export const locatorMarkers = (self: { x: number; y: number }, teammates: readon
   return markers
 }
 
-/** Where a ray from screen-centre at `angle` meets the inset screen rect. */
-const edgePoint = (angle: number, screenW: number, screenH: number): { x: number; y: number } => {
+/** A rectangle on the stage, in stage px. */
+export interface Box {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+/** Clear space kept between an arrow and the HUD element it stops at. */
+const HUD_GAP = 6
+
+/**
+ * Where an off-screen arrow of half-size `half` sits: at the screen edge like
+ * {@link pointMarker}'s anchor, but pulled in along its own bearing until it
+ * touches none of `boxes` (the HUD, as drawn this frame). Staying on the bearing
+ * keeps the arrow pointing the right way. A box over the screen centre cannot be
+ * dodged that way and is ignored, as are empty or non-finite ones.
+ */
+export const arrowAnchor = (
+  angle: number,
+  screenW: number,
+  screenH: number,
+  half: { w: number; h: number },
+  boxes: readonly Box[],
+): { x: number; y: number } => {
+  const hw = Number.isFinite(half.w) ? half.w : 0
+  const hh = Number.isFinite(half.h) ? half.h : 0
   const cx = screenW / 2
   const cy = screenH / 2
-  const halfW = Math.max(0, cx - EDGE_MARGIN)
-  const halfH = Math.max(0, cy - EDGE_MARGIN)
+  // A label wider than the usual inset gets a wider one, so it stays whole.
+  const edge = edgePoint(angle, screenW, screenH, Math.max(EDGE_MARGIN, hw + 1), Math.max(EDGE_MARGIN, hh + 1))
+  const dx = edge.x - cx
+  const dy = edge.y - cy
+  const grown = boxes
+    .filter((b) => [b.left, b.top, b.right, b.bottom].every(Number.isFinite) && b.right > b.left && b.bottom > b.top)
+    .map((b) => ({
+      left: b.left - hw - HUD_GAP,
+      right: b.right + hw + HUD_GAP,
+      top: b.top - hh - HUD_GAP,
+      bottom: b.bottom + hh + HUD_GAP,
+    }))
+    .filter((b) => !(cx > b.left && cx < b.right && cy > b.top && cy < b.bottom))
+  // `s` runs from the screen centre (0) to the edge (1). Backing out of one box
+  // can land in another, so repeat; every step moves inward, so each box acts once.
+  let s = 1
+  for (let pass = 0; pass <= grown.length; pass++) {
+    const before = s
+    for (const b of grown) {
+      const x = cx + dx * s
+      const y = cy + dy * s
+      if (!(x > b.left && x < b.right && y > b.top && y < b.bottom)) continue
+      const enterX = dx === 0 ? 0 : ((dx > 0 ? b.left : b.right) - cx) / dx
+      const enterY = dy === 0 ? 0 : ((dy > 0 ? b.top : b.bottom) - cy) / dy
+      s = Math.min(s, Math.max(enterX, enterY, 0))
+    }
+    if (s === before) break
+  }
+  return { x: cx + dx * s, y: cy + dy * s }
+}
+
+/** Where a ray from screen-centre at `angle` meets the inset screen rect. */
+const edgePoint = (angle: number, screenW: number, screenH: number, marginX: number, marginY: number): { x: number; y: number } => {
+  const cx = screenW / 2
+  const cy = screenH / 2
+  const halfW = Math.max(0, cx - marginX)
+  const halfH = Math.max(0, cy - marginY)
   const dx = Math.cos(angle)
   const dy = Math.sin(angle)
   const tx = dx !== 0 ? halfW / Math.abs(dx) : Infinity

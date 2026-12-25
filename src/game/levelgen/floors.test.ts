@@ -29,8 +29,10 @@ describe('the floor plan', () => {
     }
   })
 
-  it('over 200 seeds x floors 1-30 the generated level never builds the city at floor 3+, and always does at 1-2', () => {
-    for (let seed = 1; seed <= 200; seed++) {
+  // Four shifts of fifty seeds, each with the time limit to itself: 6,000 levels in
+  // one case ran past it whenever the machine was busy with other jobs.
+  it.each([1, 51, 101, 151])('over 50 seeds from %d x floors 1-30 the generated level never builds the city at floor 3+, and always does at 1-2', (first) => {
+    for (let seed = first; seed < first + 50; seed++) {
       for (let f = 1; f <= 30; f++) {
         const level = generateLevel(seed, f)
         const tag = `seed ${seed} floor ${f}: ${settingOf(level)}`

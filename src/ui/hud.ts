@@ -4,11 +4,15 @@ import type { RenderView } from '../app/session'
 import { createAlarmMark } from './alarmMark'
 import { createHealFlash } from './healFlash'
 import { hotbarSlots, modBadge } from './hotbarModel'
+import { markHudBox, TOP_COLUMN_WIDTH } from './hudRoom'
 import { reviveBadge, type ReviveBadge } from './reviveModel'
 import { buildSequence } from './sequenceModel'
 import { createSequenceStrip } from './sequenceStrip'
 
 const REVIVE_COLOR: Record<ReviveBadge['tone'], string> = { plenty: '#c9c9c9', low: '#ffd166', last: '#ff8a80' }
+
+// The weapon line breaks after a dot, never inside "0 scrip" or "Grenade ✓".
+const SEP = '\u00a0· '
 
 export interface Hud {
   update(view: RenderView): void
@@ -26,14 +30,18 @@ export const createHud = (mount: HTMLElement, onModSwap?: (a: number, b: number)
   // raw env(safe-area-inset-top) would dodge the wrong side of the screen).
   // env() needs viewport-fit=cover, set in index.html.
   root.style.cssText =
-    'position:absolute;left:calc(var(--sf-safe-left, 0px) + 12px);top:calc(var(--sf-safe-top, 0px) + 10px);color:#eee;font:14px system-ui;text-shadow:0 1px 2px #000;pointer-events:none;'
+    'position:absolute;left:calc(var(--sf-safe-left, 0px) + 12px);top:calc(var(--sf-safe-top, 0px) + 10px);color:#eee;font:14px system-ui;text-shadow:0 1px 2px #000;pointer-events:none;' +
+    // Wrap before the top-centre column (mission chip, boss bar) starts: on a
+    // phone the weapon line is long enough to run under it.
+    `max-width:max(96px, calc(50% - ${TOP_COLUMN_WIDTH} / 2 - var(--sf-safe-left, 0px) - 20px))`
+  markHudBox(root)
   root.innerHTML = `
     <div style="width:160px;height:14px;background:#3338;border:1px solid #000;border-radius:3px;overflow:hidden">
       <div id="hp" style="width:100%;height:100%;background:linear-gradient(#7fd17f,#4a9a4a);transition:width .15s"></div>
     </div>
     <div id="info" style="margin-top:4px;opacity:.9"></div>
     <div id="revives" data-role="revives" style="display:none;width:fit-content;margin-top:2px;font:700 12px system-ui"></div>
-    <div id="hotbar" style="display:flex;gap:4px;margin-top:6px"></div>
+    <div id="hotbar" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px"></div>
   `
   mount.appendChild(root)
   const hpBar = root.querySelector<HTMLElement>('#hp')!
@@ -74,9 +82,9 @@ export const createHud = (mount: HTMLElement, onModSwap?: (a: number, b: number)
       const cash = self.playerCtl?.cash ?? 0
       const bandages = self.loadout?.inventory.filter((s) => CONSUMABLES[s.itemId]).reduce((n, s) => n + s.qty, 0) ?? 0
       const cd = self.playerCtl?.abilityCooldown ?? 0
-      const ability = self.playerCtl ? ` · ${SPECIAL_NAME}${cd > 0 ? ` ${Math.ceil(cd / 30)}s` : ' ✓'}` : ''
-      const canister = self.loadout?.inventory.some((s) => s.itemId === 'canister') ? ' · 🧪' : ''
-      const text = `${weapon}${weaponMods ? ` ${weaponMods}` : ''} · ${cash} scrip${bandages > 0 ? ` · ${bandages}🩹` : ''}${ability}${canister}`
+      const ability = self.playerCtl ? `${SEP}${SPECIAL_NAME}${cd > 0 ? `\u00a0${Math.ceil(cd / 30)}s` : '\u00a0✓'}` : ''
+      const canister = self.loadout?.inventory.some((s) => s.itemId === 'canister') ? `${SEP}🧪` : ''
+      const text = `${weapon}${weaponMods ? ` ${weaponMods}` : ''}${SEP}${cash}\u00a0scrip${bandages > 0 ? `${SEP}${bandages}🩹` : ''}${ability}${canister}`
       if (text !== lastInfo) {
         lastInfo = text
         info.textContent = text

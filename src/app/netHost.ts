@@ -16,6 +16,7 @@ import {
   encodeSnapshot,
   decodeInputBundle,
   toWireEntity,
+  wireEvents,
   type GameStartMsg,
   type GoMsg,
   type HelloMsg,
@@ -258,7 +259,7 @@ export class NetHostSession implements Session {
     this.expireGhosts()
 
     if (this.world.events.length > 0) {
-      this.broadcastJson(MsgType.Events, { tick: this.world.tick, events: this.world.events })
+      this.broadcastJson(MsgType.Events, { tick: this.world.tick, events: wireEvents(this.world.events) })
     }
     if (this.world.tick % SNAPSHOT_INTERVAL_TICKS === 0) this.sendSnapshots()
     if (this.world.tick % STATE_INTERVAL_TICKS === 0) this.sendState()

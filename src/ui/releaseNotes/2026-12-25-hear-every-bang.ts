@@ -1,1 +1,1 @@
-export default 'Slow phone or guest: you hear every bang now'
+export default 'Friends and slow phones hear every bang now'

@@ -291,7 +291,7 @@ describe('lockpick channel — deterministic, lock-level timed', () => {
     expect(w.events).toContainEqual({ type: 'pickCancel', entityId: door.id, byId: p.id, reason: 'gone' })
   })
 
-  it('ADVERSARIAL: creeping out of reach (many sub-threshold nudges) still drops the pick at 1.6 tiles', () => {
+  it('ADVERSARIAL: creeping out of reach (many sub-threshold nudges) still drops the pick', () => {
     const p = spawnPlayer(w, 0, 20, 20)
     lockedDoor(w, 20.8, 20)
     settle(p)

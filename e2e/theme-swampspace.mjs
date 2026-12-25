@@ -41,7 +41,7 @@ const snap = async (page, label) => {
 
 // --- Path 1: URL param -------------------------------------------------------
 const p1 = await newPage()
-await p1.goto(`${BASE}/?mode=solo&e2e&seed=424242&zoom=2&theme=swampspace`, { waitUntil: 'networkidle' })
+await p1.goto(`${BASE}/?mode=solo&draft=off&e2e&seed=424242&zoom=2&theme=swampspace`, { waitUntil: 'networkidle' })
 await waitTicks(p1, 40)
 const spawnShot = await snap(p1, 'swampspace-spawn')
 
@@ -68,9 +68,9 @@ await p1.close()
 
 // --- Path 2: settings picker -------------------------------------------------
 const p2 = await newPage()
-await p2.goto(`${BASE}/?mode=solo&e2e&seed=424242&zoom=2`, { waitUntil: 'networkidle' })
+await p2.goto(`${BASE}/?mode=solo&draft=off&e2e&seed=424242&zoom=2`, { waitUntil: 'networkidle' })
 await p2.evaluate(() => localStorage.clear()) // no persisted theme — boot settlement next load
-await p2.goto(`${BASE}/?mode=solo&e2e&seed=424242&zoom=2`, { waitUntil: 'networkidle' })
+await p2.goto(`${BASE}/?mode=solo&draft=off&e2e&seed=424242&zoom=2`, { waitUntil: 'networkidle' })
 await waitTicks(p2, 30)
 const settlementShot = await snap(p2, 'settlement-before-picker')
 

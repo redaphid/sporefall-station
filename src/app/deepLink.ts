@@ -30,6 +30,8 @@ export interface DeepLink {
   readonly script: string | null
   /** The seed the run will use; `0` or non-numeric means "roll one". */
   readonly seed: number | null
+  /** `?draft=off`: skip the opening card pick. For harnesses that drive a plain run from tick 0. */
+  readonly noDraft: boolean
 }
 
 export const readDeepLink = (params: URLSearchParams): DeepLink => ({
@@ -38,6 +40,7 @@ export const readDeepLink = (params: URLSearchParams): DeepLink => ({
   world: params.get('world') || null,
   script: params.get('script') || null,
   seed: Number(params.get('seed')) || null,
+  noDraft: params.get('draft') === 'off',
 })
 
 /**
@@ -50,6 +53,10 @@ export const overridesSave = (link: DeepLink): boolean =>
   link.world !== null ||
   link.script !== null ||
   link.seed !== null
+
+/** A plain run, seeded or not, opens on a card pick. A link that names a world
+ * starts from the state it names. */
+export const opensOnDraft = (link: DeepLink): boolean => !link.noDraft && !overridesSave({ ...link, seed: null })
 
 /**
  * Is this a link someone was SENT — worth making sure the running build is the

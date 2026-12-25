@@ -28,7 +28,7 @@ page.on('console', (m) => {
     consoleErrors.push(m.text())
 })
 
-await page.goto(`${BASE}/?mode=solo&e2e&seed=424242&zoom=2`, { waitUntil: 'networkidle' })
+await page.goto(`${BASE}/?mode=solo&draft=off&e2e&seed=424242&zoom=2`, { waitUntil: 'networkidle' })
 const tick = () => page.evaluate(() => window.__world?.tick ?? 0)
 while ((await tick()) < 30) await page.waitForTimeout(40)
 

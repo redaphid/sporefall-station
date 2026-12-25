@@ -193,7 +193,7 @@ const main = async () => {
     }
 
     console.log('[offline] cold boot, all external network blocked')
-    await host.goto(`${BASE}/?mode=host&transport=tabs&room=camp&seed=424242&name=HostPhone`, { waitUntil: 'load' })
+    await host.goto(`${BASE}/?mode=host&draft=off&transport=tabs&room=camp&seed=424242&name=HostPhone`, { waitUntil: 'load' })
     const hostBooted = await until(host, () => !!document.querySelector('#players') || !!globalThis.world, 25000)
     check(hostBooted, 'host instance boots to the hosting lobby with no internet')
 

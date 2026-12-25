@@ -198,6 +198,12 @@ imported constants — is a **shared prerequisite for all five** and is PR #2.
 
 ### 3.3 ⚠️ There is no telegraph system, and this is already ticketed
 
+> **Update, 2026-12-25:** there is one now, piloted on the Carapace Brute:
+> `NpcDef.attack` (wind-up, live, recover) in `src/game/systems/attackPhases.ts`,
+> with its floor mark in `src/render/windupFx.ts`. It covers a melee lane. The
+> area attacks below still need a shape of their own. The rest of this section is
+> as written before it.
+
 Grep across `src/` for `telegraph|windup|castTime|chargeUp` finds nothing but an
 unrelated aim-reticle comment. Attacks are `combat.cooldown` and nothing else.
 **Open issue #1, "Enemy attacks need wind-up, telegraph and recovery"** (open

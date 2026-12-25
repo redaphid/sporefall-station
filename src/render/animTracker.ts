@@ -5,7 +5,8 @@
  * The sim knows nothing about animation, so a one-shot's start is DERIVED from
  * observed change between frames where the entity carries the signal:
  *
- * - attack: `combat.cooldown` rose (the sim only ever decrements it);
+ * - attack: `combat.cooldown` rose (the sim only ever decrements it), or, on a
+ *   guest, the host said so (Entity.struckShown);
  * - draw:   `ai.mode` became `'aggro'` (the body engaged a target), after at
  *           least DRAW_REARM_TICKS not engaged — a flicker does not re-draw;
  * - hurt:   `status.hitFlashUntil` (the sim stamps the hit tick + 3);
@@ -55,6 +56,8 @@ export { DRAW_REARM_TICKS }
 export interface AnimMemory {
   /** combat.cooldown at the last observation. */
   prevCooldown?: number
+  /** The last mirrored strike taken up (Entity.struckShown, a guest's only sign). */
+  prevStrike?: number
   /** Tick the last observed attack started. */
   attackStart?: number
   /** Was the body engaged at the last observation? Undefined until first seen:
@@ -273,11 +276,15 @@ export const eventStarts = (
 /** The engage signal: the AI is in its hostile mode (battle or pursue). */
 export const isEngaged = (e: Entity): boolean => e.ai?.mode === 'aggro'
 
+/** Is this creature's weapon up? A mirrored body holds no AI, so there it is the
+ * host's own verdict that it aims. (Not for `draw`: that verdict comes after it.) */
+export const isWeaponUp = (e: Entity): boolean => (e.ai ? isEngaged(e) : e.kind === 'npc' && e.aimShown === true)
+
 /** Calm enough to fidget: no fight, flight or errand on its mind, not dormant,
  * downed, stunned, asleep or frozen. A scratch mid-firefight reads as a bug. */
 export const isCalm = (e: Entity): boolean => {
   const mode = e.ai?.mode
-  if (mode === 'aggro' || mode === 'flee' || mode === 'seek') return false
+  if (mode === 'aggro' || mode === 'flee' || mode === 'seek' || isWeaponUp(e)) return false
   if (e.ai?.dormant === true || e.playerCtl?.downed !== undefined) return false
   if (e.status !== undefined && (e.status.stun > 0 || e.status.sleep > 0)) return false
   return e.fx?.frozen === undefined
@@ -305,6 +312,10 @@ export const trackAnim = (
   const cd = e.combat?.cooldown
   if (!blow && cd !== undefined && mem.prevCooldown !== undefined && cd > mem.prevCooldown) mem.attackStart = tick
   mem.prevCooldown = cd
+  if (e.struckShown !== mem.prevStrike) {
+    if (!blow && e.struckShown !== undefined) mem.attackStart = e.struckShown
+    mem.prevStrike = e.struckShown
+  }
 
   const engaged = isEngaged(e)
   if (mem.engaged === false && engaged) {

@@ -20,7 +20,7 @@ import {
   type AnimStateName,
   type ResolvedAnim,
 } from './animState'
-import { eventStarts, trackAnim, type AnimMemory } from './animTracker'
+import { eventStarts, isWeaponUp, trackAnim, type AnimMemory } from './animTracker'
 import type { TickEvents } from '../app/eventLog'
 import { composeMotion, IDENTITY_POSE, locomotionFor, MOTION, toppleSide, type MotionPose } from './motion'
 import {
@@ -827,7 +827,7 @@ export class EntityViews {
     const stepY = e.pos.y - e.prevPos.y
     const moving = Math.hypot(stepX, stepY) > 1e-4
     const aiming = isAiming({
-      engaged: e.ai?.mode === 'aggro',
+      engaged: isWeaponUp(e),
       ticksSinceAttack: view.anim.attackStart === undefined ? undefined : tick - view.anim.attackStart,
       // Twin-stick: walking one way while facing another (> 60° apart).
       strafing: e.playerCtl !== undefined && moving && Math.cos(Math.atan2(stepY, stepX) - e.facing) < 0.5,

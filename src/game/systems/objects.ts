@@ -48,13 +48,20 @@ const spawnPickup = (w: World, itemId: string, x: number, y: number, qty: number
 }
 
 /** Destroy an object: mark it dead FIRST (so its own blast can't re-hit it),
- * then spill loot, ignite, and blast per its data. The blast damages nearby
- * entities through applyDamage, so adjacent barrels chain-detonate. */
+ * then cut the power it fed, spill loot, ignite, and blast per its data. The
+ * blast damages nearby entities through applyDamage, so adjacent barrels
+ * chain-detonate. */
 export const destroyObject = (w: World, e: Entity, byId: number, blow: DeathBlow = NO_BLOW): void => {
   const def = OBJECTS[e.archetype]
   e.dead = true
   w.events.push({ type: 'death', x: e.pos.x, y: e.pos.y, entityId: e.id, ...blow })
   if (!def) return
+  // However a generator goes, its wing goes dark: a stray shot must not leave the
+  // hatch it fed shut for good.
+  if (def.hackable && e.wing !== undefined && !e.used) {
+    e.used = true
+    cutPower(w, e.wing, byId)
+  }
   if (def.loot) {
     const itemId = w.rng.pick(def.loot)
     spawnPickup(w, itemId, e.pos.x, e.pos.y, itemId === 'cash' ? w.rng.int(10, 40) : 1)

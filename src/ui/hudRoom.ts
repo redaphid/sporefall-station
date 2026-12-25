@@ -16,23 +16,40 @@ export const markHudBox = (el: HTMLElement, group = ''): void => {
   el.dataset.hudBox = group
 }
 
+/** Where `el` is, in stage px. Undefined when it is not laid out. */
+const stageBox = (el: HTMLElement): Box | undefined => {
+  const r = el.getBoundingClientRect()
+  if (!(r.width > 0 && r.height > 0)) return undefined
+  // Client rects come out turned with the stage (orientation.ts): map two
+  // opposite corners back and sort them.
+  const a = toStage(r.left, r.top)
+  const b = toStage(r.right, r.bottom)
+  return {
+    left: Math.min(a.x, b.x),
+    top: Math.min(a.y, b.y),
+    right: Math.max(a.x, b.x),
+    bottom: Math.max(a.y, b.y),
+  }
+}
+
+/** Print that comes and goes or roams (the toast, the off-screen arrows). The
+ * arrows take no notice of it; the Use tag keeps out from under it
+ * (render/useTagLayer.ts). */
+export const markLooseBox = (el: HTMLElement): void => {
+  el.dataset.hudLoose = ''
+}
+
+/** The loose print on screen right now, in stage px. */
+export const looseBoxes = (mount: HTMLElement): Box[] =>
+  [...mount.querySelectorAll<HTMLElement>('[data-hud-loose]')].flatMap((el) => (el.style.opacity === '0' ? [] : (stageBox(el) ?? [])))
+
 /** The marked elements on screen right now, in stage px. Hidden ones are left out. */
 export const hudBoxes = (mount: HTMLElement): Box[] => {
   const boxes: Box[] = []
   const groups = new Map<string, Box>()
   for (const el of mount.querySelectorAll<HTMLElement>('[data-hud-box]')) {
-    const r = el.getBoundingClientRect()
-    if (!(r.width > 0 && r.height > 0)) continue
-    // Client rects come out turned with the stage (orientation.ts): map two
-    // opposite corners back and sort them.
-    const a = toStage(r.left, r.top)
-    const b = toStage(r.right, r.bottom)
-    const box: Box = {
-      left: Math.min(a.x, b.x),
-      top: Math.min(a.y, b.y),
-      right: Math.max(a.x, b.x),
-      bottom: Math.max(a.y, b.y),
-    }
+    const box = stageBox(el)
+    if (!box) continue
     const group = el.dataset.hudBox
     const known = group ? groups.get(group) : undefined
     if (known) {

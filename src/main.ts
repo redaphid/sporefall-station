@@ -67,6 +67,7 @@ import { createControllersOverlay } from './input/controllersOverlay'
 import { createKeyboard } from './input/keyboard'
 import { createScriptedInput, scriptTicks, SCRIPTS } from './input/scripted'
 import { createTouch, mergeInputs, type TouchInput } from './input/touch'
+import { useKey } from './input/useKey'
 import type { InputSource } from './input/input'
 import { Capacitor } from '@capacitor/core'
 import { notifyOtaReady } from './app/ota'
@@ -86,6 +87,7 @@ import { wireWheelZoom } from './input/wheelZoom'
 import { createPadZoom, type PadZoom } from './input/padZoom'
 import { bootProgress } from './ui/bootProgress'
 import { createHud } from './ui/hud'
+import { createUseHint } from './ui/useHintModel'
 import { markHudBox } from './ui/hudRoom'
 import { createDebugLog } from './ui/debugLog'
 import {
@@ -1322,6 +1324,7 @@ const runLoop = (
   // are untouched; it only notes "a finger touched the screen" so hidden
   // controls can come back on a shared couch device.
   const caps = detectTouchCaps(navigator, (q) => window.matchMedia(q))
+  const useHint = createUseHint()
   let vis = initialVisibility()
   let touchSeen = false
   window.addEventListener(
@@ -1420,6 +1423,8 @@ const runLoop = (
         // centre-anchored). Before draw so this frame's camera already eases
         // toward the new target.
         padZoom?.update(dt)
+        const use = useHint.update(view, menuOpen() || renderer.settingsUi.isOpen())
+        renderer.setUseTag(use.tag, useKey(vis, caps, coop.debug(), view.self?.playerCtl?.playerId))
         renderer.draw(view, alpha, dt)
         hud.update(view)
         const pads = coop.debug()
@@ -1454,7 +1459,7 @@ const runLoop = (
         })
         touchSeen = false
         touch?.setVisible(sticksVisible(vis, caps))
-        touch?.update(view)
+        touch?.update(view, use.intent)
         coop.update(view) // cache inventory so the pad can resolve weapon-cycle presses
         screens.update(view)
         missionPanel.update(view)

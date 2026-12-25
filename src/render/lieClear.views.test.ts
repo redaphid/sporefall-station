@@ -12,6 +12,7 @@ import { arm, walledRoom, worldFromRows } from '../game/testkit'
 import { fakeArt, tank, trace, type Scene, type TraceOpts } from './animTestkit'
 import { CHAR_PX, TILE_PX, type ArtRegistry } from './art'
 import { poseAt, TUMBLE, type BodyTrack } from './displayBody'
+import { isCrash } from './droneCrash'
 import { hullOfPixels, type Hull } from './keepClear'
 import { decodePng } from './pngTestkit'
 import type { EntityViews } from './sprites'
@@ -29,8 +30,9 @@ const PACK = join(process.cwd(), 'public', 'themes', 'swampspace')
 const manifest = JSON.parse(readFileSync(join(PACK, 'manifest.json'), 'utf8')) as { sprites: Record<string, string> }
 const frames = new Map<string, ReturnType<typeof decodePng>>()
 /** The shipped 48 px frame behind a testkit texture ("lobber.e.walk.3"). */
-const pixelsOf = (t: Texture): ReturnType<typeof decodePng> => {
-  const [kind, dir, ...state] = t.label!.split('.')
+const pixelsOf = (t: Texture, as?: string): ReturnType<typeof decodePng> => {
+  const [named, dir, ...state] = t.label!.split('.')
+  const kind = as ?? named
   const key = `char.${kind}.${dir}-${state.join('-')}`
   const file = manifest.sprites[key] ?? manifest.sprites[`char.${kind}.${dir}-idle`]
   if (!frames.has(file)) frames.set(file, decodePng(readFileSync(join(PACK, file))))
@@ -45,9 +47,9 @@ const art: ArtRegistry = {
 }
 
 /** Deepest any opaque pixel's centre sits inside a solid tile, px. */
-const overWall = (g: GhostPeek, solid: (tx: number, ty: number) => boolean): number => {
+const overWall = (g: GhostPeek, solid: (tx: number, ty: number) => boolean, as?: string): number => {
   const s = g.sprite
-  const p = pixelsOf(s.texture)
+  const p = pixelsOf(s.texture, as)
   s.updateLocalTransform()
   const m = s.localTransform
   let deep = 0
@@ -151,6 +153,56 @@ describe('no opaque pixel of a lying body is over a wall', () => {
       },
     })
     expect(worst).toBeGreaterThan(5)
+  })
+})
+
+describe('a crashing drone', () => {
+  // The testkit's mutant wearing the shipped drone's pixels (the warden).
+  const DRONE = 'warden'
+  const droneArt: ArtRegistry = {
+    ...fakeArt({}, {}, { mutant: 'spore-drone' }, undefined, CHAR_PX),
+    bodyHull: (t): Hull | undefined => {
+      const p = pixelsOf(t, DRONE)
+      return hullOfPixels(p.rgba, p.width, p.height, p.width / CHAR_PX)
+    },
+  }
+
+  /** Every tick of its wreck: the worst overlap, how many, and its place. */
+  const wreck = (scene: Scene, noWalls = false): { worst: number; ticks: number; clipped: boolean } => {
+    const solid = (x: number, y: number): boolean => isSolidTile(scene.w.level, x, y)
+    const out = { worst: 0, ticks: 0, clipped: false }
+    trace({ ...scene, n: 130 }, droneArt, {
+      tumble: true,
+      slam: true,
+      inspect: (v, tick) => {
+        if (noWalls) (v as unknown as { solid: () => boolean }).solid = () => false
+        const g = ghostsOf(v).find((x) => x.id === scene.focus[0].id)
+        if (!g) return
+        expect(g.body && isCrash(g.body)).toBe(true)
+        if (!isCrash(g.body!) || tick + 0.5 - g.start < g.body.crash) return
+        out.ticks++
+        out.clipped ||= g.sprite.mask != null
+        out.worst = Math.max(out.worst, overWall(g, solid, DRONE))
+      },
+    })
+    return out
+  }
+
+  for (const wall of WALLS) {
+    it(`${wall}: from the moment it hits the floor, no opaque pixel of it is over the wall`, () => {
+      for (const off of [0.36, 0.7, 1.1, 1.8]) {
+        for (const max of [24, 200]) {
+          const seen = wreck(kill('mutant', wall, off, max))
+          expect(seen.ticks).toBeGreaterThan(80)
+          expect(seen.clipped).toBe(false)
+          expect(seen.worst, `${off} off, max ${max}`).toBeLessThan(CLEAR)
+        }
+      }
+    })
+  }
+
+  it('the measure can fail: with the walls hidden from the renderer it lies over one', () => {
+    expect(Math.max(...WALLS.map((w) => wreck(kill('mutant', w, 0.36, 24), true).worst))).toBeGreaterThan(3)
   })
 })
 

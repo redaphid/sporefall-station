@@ -25,7 +25,8 @@ export const applyAreaEffect = (w: World, x: number, y: number, effect: AreaEffe
     w.events.push({ type: 'explosion', x, y, radius: effect.radius })
     for (const e of w.entities) {
       if (e.dead || !e.health) continue
-      if (within(e.pos.x, e.pos.y, x, y, effect.radius + e.radius)) applyDamage(w, e, effect.damage, x, y, 10, ownerId)
+      const dist = vlen(e.pos.x - x, e.pos.y - y)
+      if (dist <= effect.radius + e.radius) applyDamage(w, e, effect.damage, x, y, 10, ownerId, { blast: 1 - dist / effect.radius })
     }
     return
   }

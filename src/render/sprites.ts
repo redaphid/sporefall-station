@@ -4,6 +4,7 @@ import { ROLL_TICKS } from '../game/systems/roll'
 import { SIM_DT } from '../game/types'
 import { isSolidTile, type Level } from '../game/levelgen/level'
 import { isObject } from '../game/systems/objects'
+import { NPCS } from '../game/data/npcs'
 import { burnPulse, charFootPx, cycleFrame, depthKey, entityMoving, facingDir, type Dir } from './anim'
 import {
   animFrame,
@@ -32,9 +33,13 @@ import {
   type BodyTrack,
   type DeathFacts,
   type IsSolid,
+  type Throw,
 } from './displayBody'
+import { tellsBlow, throwFromBlow, type DeathReport } from './blowThrow'
+import { crashEnd, crashFromBlow, crashInPlace, crumple, isCrash, simulateCrash, type CrashTrack } from './droneCrash'
+import { CrashView, wreckScale } from './droneCrashView'
 import { burstBlocks, dustBlocks, FAN, squashMatrix, type Block } from './slamFx'
-import { ellipseSupport, extentOf, holdClear, hullSupport, placeLying, type Lie, type Support } from './keepClear'
+import { ellipseSupport, extentOf, holdClear, hullSupport, placeLying, scaledSupport, type Lie, type Support } from './keepClear'
 import { drawSkidDust, skidDust } from './skidDust'
 import {
   ARCHETYPE_SCALE,
@@ -185,6 +190,8 @@ interface Ghost {
   body?: BodyTrack
   /** Its blob on the floor while it flies (thrown bodies only). */
   shadow?: Graphics
+  /** A hovering body's crash, in place of the shadow (droneCrash.ts). */
+  crash?: CrashView
   /** The slam's impact burst and dust puff (bodies that slammed only). */
   fx?: Graphics
   /** Where it stood when it died, world px (the feet). */
@@ -197,12 +204,15 @@ interface Ghost {
   floor?: Graphics
 }
 
+/** A `death` event and the tick it was logged on. */
+type LoggedDeath = DeathReport & { tick: number }
+
 /** The body's last logged death up to `tick`, if the log has one. */
-const deathOf = (eventLog: readonly TickEvents[], id: number, tick: number): { tick: number; x: number; y: number } | undefined => {
-  let death: { tick: number; x: number; y: number } | undefined
+const deathOf = (eventLog: readonly TickEvents[], id: number, tick: number): LoggedDeath | undefined => {
+  let death: LoggedDeath | undefined
   for (const { tick: t, events } of eventLog) {
     if (t > tick) continue
-    for (const ev of events) if (ev.type === 'death' && ev.entityId === id) death = { tick: t, x: ev.x, y: ev.y }
+    for (const ev of events) if (ev.type === 'death' && ev.entityId === id) death = { ...ev, tick: t }
   }
   return death
 }
@@ -399,6 +409,7 @@ export class EntityViews {
     g.sprite.mask = null
     g.sprite.destroy()
     g.shadow?.destroy()
+    g.crash?.destroy()
     g.fx?.destroy()
     g.floor?.destroy()
   }
@@ -430,8 +441,9 @@ export class EntityViews {
     const start = thrown
       ? Math.max(thrown.start, tick - thrown.body.settle)
       : Math.max(death?.tick ?? tick, tick - STATE_TICKS.death / 3)
+    const crash = thrown && isCrash(thrown.body) ? new CrashView(this.root, thrown.body) : undefined
     let shadow: Graphics | undefined
-    if (thrown) {
+    if (thrown && !crash) {
       shadow = new Graphics().ellipse(0, 0, SHADOW.rx, SHADOW.ry).fill({ color: 0x000000 })
       this.root.addChild(shadow)
     }
@@ -453,6 +465,7 @@ export class EntityViews {
       fx,
       footX: view.footX,
       footY: view.footY,
+      crash,
     })
     if (this.ghosts.length > MAX_GHOSTS) this.expireGhost(0)
   }
@@ -463,12 +476,19 @@ export class EntityViews {
   private throwBody(
     view: View,
     id: number,
-    death: { tick: number; x: number; y: number } | undefined,
+    death: LoggedDeath | undefined,
     tick: number,
     entities: readonly Entity[],
     eventLog: readonly TickEvents[],
   ): { start: number; body: BodyTrack } | undefined {
     const last = view.last!
+    const hovers = locomotionFor(this.art.artKind(view.archetype)) === 'hover'
+    const fly = (th: Throw): BodyTrack => simulateBody(th, this.solid, stopAtWall, { slam: this.slam })
+    if (death && tellsBlow(death)) {
+      if (hovers) return { start: death.tick, body: simulateCrash(crashFromBlow(id, death), this.solid) }
+      const told = throwFromBlow(id, death)
+      return told && { start: death.tick, body: fly(told) }
+    }
     // No death event (a client whose events lag its snapshots): the last
     // sighting, now.
     const at = death ?? { tick, x: last.x, y: last.y }
@@ -500,7 +520,8 @@ export class EntityViews {
       projectiles,
       hostiles,
     })
-    return th && { start: at.tick, body: simulateBody(th, this.solid, stopAtWall, { slam: this.slam }) }
+    if (hovers) return { start: at.tick, body: simulateCrash(th ?? crashInPlace(id, at.x, at.y), this.solid) }
+    return th && { start: at.tick, body: fly(th) }
   }
 
   private prevTick = -1
@@ -649,7 +670,8 @@ export class EntityViews {
           vy: e.vel.y,
           maxHp: e.health?.max ?? 0,
           // Rooted spires and props do not fly; players go down, not flying.
-          tumbles: character && e.hive === undefined && !isObject(e) && e.playerCtl === undefined,
+          // By kind: a client's entities carry no `hive`.
+          tumbles: character && NPCS[e.archetype]?.speed !== 0 && !isObject(e) && e.playerCtl === undefined,
         }
       }
       // Per-archetype BULK multiplies the animation pulse: the Mireclaw Alpha
@@ -1064,6 +1086,34 @@ export class EntityViews {
     return worse(other) + 1 < worse(lie) ? { ...other, fall: -1 } : { ...lie, fall: 1 }
   }
 
+  /** A drone's crash, brought clear of the walls as it comes down: the wreck
+   * lies on its head and buckled wide, further out than its track's footprint.
+   * Its smoke, sparks and litter move with it. Once down it stays clear, last
+   * bounce included. */
+  private crashGhost(g: Ghost, view: CrashView, c: CrashTrack, ticks: number, drawn: boolean, reach: Support): void {
+    if (drawn) {
+      view.draw(g.sprite, g.flip, false, ticks)
+      return
+    }
+    const buckled = (flat: number): Support => {
+      const { sx, sy } = wreckScale(flat)
+      return scaledSupport(reach, sx, sy)
+    }
+    if (!g.lie) {
+      const end = c.poses[c.poses.length - 1]
+      const flat = crumple(c, c.settle)
+      const y = charFootPx(end.y, TILE_PX) - restLift(end.rot, g.sprite.texture.height) * wreckScale(flat).sy
+      g.lie = { ...placeLying(this.solid, end.x * TILE_PX, y, extentOf(buckled(flat), end.rot, g.flip), TILE_PX), fall: 1 }
+    }
+    const lie = g.lie
+    const down = Math.min(1, Math.max(0, ticks / c.crash))
+    view.draw(g.sprite, g.flip, true, ticks, {
+      hold: (x, y, rot, air) => holdClear(lie, x, y, extentOf(buckled(crumple(c, ticks)), rot, g.flip), down, down === 1 ? 0 : air),
+      south: lie.s,
+    })
+    if (!lie.fits) this.clipToFloor(g, down === 1)
+  }
+
   /** Clip a body that fits nowhere (a one-tile doorway) to the floor around it
    * once it lies down: the jamb hides what would be drawn over it. */
   private clipToFloor(g: Ghost, on: boolean): void {
@@ -1093,7 +1143,7 @@ export class EntityViews {
       const { dir } = facingDir(g.facing)
       const set = this.art.characterSet(g.artKey)
       const end = g.body
-        ? g.start + g.body.settle + TUMBLE.hold + STATE_TICKS.death
+        ? g.start + (isCrash(g.body) ? crashEnd(g.body) : g.body.settle + TUMBLE.hold + STATE_TICKS.death)
         : onceEnd('death', g.start, { tick, moving: false, clipTicks: clipTicksFor(this.art, set, dir) })!
       if (tick >= end) {
         this.expireGhost(i)
@@ -1114,6 +1164,10 @@ export class EntityViews {
         }
       }
       const reach = this.reachOf(g.sprite.texture)
+      if (g.crash && g.body && isCrash(g.body)) {
+        this.crashGhost(g, g.crash, g.body, t - g.start, drawn, reach)
+        continue
+      }
       const motion = composeMotion({
         state: 'death',
         start: g.start,

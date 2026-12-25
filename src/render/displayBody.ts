@@ -7,13 +7,13 @@
  *
  * Two pure halves, no pixi:
  *
- * - `deriveThrow` reads which way and how hard from what the renderer already
- *   sees. The death and hit events carry the TARGET's position only, so the
- *   direction comes from, in order: an explosion that tick (away from its
- *   centre), a projectile the renderer saw heading at the body (its velocity),
- *   the nearest hostile (away from it), the body's last velocity, and last
- *   "backwards from where it faced". Force is the killing tick's damage over
- *   max hp.
+ * - The `death` event says which way and how hard the kill shoved the body
+ *   (blowThrow.ts). For an event from before it did, `deriveThrow` works both
+ *   out from what the renderer saw. The direction comes from, in order: an
+ *   explosion that tick (away from its centre), a projectile seen heading at the
+ *   body (its velocity), the nearest hostile (away from it), the body's last
+ *   velocity, and last "backwards from where it faced". Force is the killing
+ *   tick's damage over max hp.
  * - `simulateBody` integrates the throw once, at whole sim ticks, into a track;
  *   `poseAt` reads the track at tick + interpolation fraction. A phone that draws
  *   at 60 fps and one that drops to 8 ticks a frame read the same track at the
@@ -90,7 +90,7 @@ export interface Vec {
 /** A solid-tile test in whole tile coordinates (out of bounds is solid). */
 export type IsSolid = (tx: number, ty: number) => boolean
 
-export type ThrowSource = 'explosion' | 'projectile' | 'hostile' | 'velocity' | 'facing'
+export type ThrowSource = 'blow' | 'explosion' | 'projectile' | 'hostile' | 'velocity' | 'facing'
 
 export interface Throw {
   /** Death position, tiles. */
@@ -137,7 +137,7 @@ export interface DeathFacts {
 }
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v)
-const lerp = (a: number, b: number, t: number): number => a + (b - a) * t
+export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t
 
 /** 32-bit integer hash (murmur3 finaliser) of a few integers. */
 const hash = (...xs: number[]): number => {
@@ -155,7 +155,7 @@ const hash = (...xs: number[]): number => {
 export const bodySeed = (id: number, x: number, y: number): number => hash(id, Math.round(x * 64), Math.round(y * 64))
 
 /** A deterministic 0..1 from the seed and a salt. */
-const unit = (seed: number, salt: number): number => hash(seed, salt) / 0x100000000
+export const unit = (seed: number, salt: number): number => hash(seed, salt) / 0x100000000
 
 /** Snap a direction to the nearest sector; a zero vector stays undefined. */
 const snapDir = (x: number, y: number): Vec | undefined => {
@@ -183,7 +183,7 @@ const projectileLine = (p: DeathFacts['projectiles'][number], x: number, y: numb
 
 /** Force from the killing blow's share of max hp, or undefined below the
  * threshold (a plink: the old topple). */
-const forceOf = (blow: number, maxHp: number): number | undefined => {
+export const forceOf = (blow: number, maxHp: number): number | undefined => {
   const share = maxHp > 0 ? blow / maxHp : 0
   if (share < TUMBLE.threshold) return undefined
   return clamp01(0.25 + (0.75 * (share - TUMBLE.threshold)) / (1 - TUMBLE.threshold))
@@ -374,7 +374,7 @@ export const blocked = (solid: IsSolid, x: number, y: number, rx: number, ry: nu
 
 /** The largest footprint, up to TUMBLE.footprint, that is clear where the body
  * died (a body flush against a wall gets a narrower one). */
-const fitFootprint = (solid: IsSolid, x: number, y: number): { rx: number; ry: number } => {
+export const fitFootprint = (solid: IsSolid, x: number, y: number): { rx: number; ry: number } => {
   const shrink = (full: number, clear: (r: number) => boolean): number => {
     for (let r = full; r > 0; r -= 0.05) if (clear(r)) return r
     return 0

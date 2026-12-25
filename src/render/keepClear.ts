@@ -71,6 +71,17 @@ export const hullSupport =
     return best
   }
 
+/** The same body drawn `sx`, `sy` times its size along its own axes, before
+ * it is spun: a wreck buckled flat. */
+export const scaledSupport =
+  (s: Support, sx: number, sy: number): Support =>
+  (rot, flip, nx, ny) => {
+    const u = (nx * Math.cos(rot) + ny * Math.sin(rot)) * sx
+    const v = (-nx * Math.sin(rot) + ny * Math.cos(rot)) * sy
+    const len = Math.hypot(u, v)
+    return len === 0 ? 0 : len * s(0, flip, u / len, v / len)
+  }
+
 /** A frame nobody can measure (procedural art): slamFx's body ellipse. */
 export const ellipseSupport =
   (w: number, h: number): Support =>

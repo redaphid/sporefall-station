@@ -93,7 +93,9 @@ const drawnOf = (g: GhostPeek, tick: number): Drawn => {
   }
 }
 
-/** Trace with the tumble and the slam on; every ghost by id, and every drawn tick of the focus ghost. */
+/** Trace with the tumble and the slam on; every ghost by id, and every drawn
+ * tick of the focus ghost. The events are `bare` (no killing blow, as in
+ * deathTumble.views.test.ts) unless a test asks for the log. */
 const run = (
   scene: Scene,
   opts: TraceOpts = {},
@@ -107,6 +109,7 @@ const run = (
   const frames = trace(scene, art, {
     tumble: true,
     slam: true,
+    events: 'bare',
     ...opts,
     inspect: (v, tick) => {
       const g = ghostsOf(v).find((x) => x.id === id)
@@ -204,6 +207,15 @@ describe('a pistol kill throws a mutant into each wall', () => {
     expect(drawn.find((d) => d.tick === ghost!.start + 1)!.fx).not.toBe('-')
   })
 
+  for (const wall of ['E', 'W', 'N', 'S'] as const) {
+    it(`${wall}: a death that tells its blow slams just the same`, () => {
+      const { ghost } = run(slamScene(wall), { events: 'log' })
+      expect(ghost!.body!.throw.source).toBe('blow')
+      const { nx, ny } = ghost!.body!.slam!
+      expect([Math.sign(nx), Math.sign(ny)]).toEqual([0 - AIM[wall][0], 0 - AIM[wall][1]])
+    })
+  }
+
   it('a corner: shot into the south-east corner, two normals, one slam', () => {
     const world = worldFromRows(walledRoom(20, 10), { seed: 5 })
     const s = Math.SQRT1_2
@@ -237,7 +249,7 @@ describe('a pistol kill throws a mutant into each wall', () => {
       expect(on.ghost!.fx).toBeUndefined()
       touches++
       const id = Object.keys(on.frames)[0]
-      const off = trace(slamScene('E', gap, 34), art, { tumble: true })
+      const off = trace(slamScene('E', gap, 34), art, { tumble: true, events: 'bare' })
       expect(on.frames[Number(id)]).toEqual(off[Number(id)])
     }
     expect(touches).toBeGreaterThan(0)
@@ -299,7 +311,7 @@ const digest = (fs: unknown[]): string[] => {
 describe('the slam, pinned', () => {
   it('slam off is the tumble as recorded before the slam (the death-tumble ON golden)', () => {
     const golden = JSON.parse(readFileSync(ON_GOLDEN, 'utf8')) as { brawl: string[][] }
-    expect(Object.values(trace(brawlScene(), plainArt, { tumble: true, slam: false })).map(digest)).toEqual(golden.brawl)
+    expect(Object.values(trace(brawlScene(), plainArt, { tumble: true, slam: false, events: 'bare' })).map(digest)).toEqual(golden.brawl)
   })
 
   it('the four wall kills with the slam on render exactly as recorded', () => {

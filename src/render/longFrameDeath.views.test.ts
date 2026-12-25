@@ -14,6 +14,7 @@ import { fakeArt, tank } from './animTestkit'
 import { CHAR_PX } from './art'
 import { STATE_TICKS } from './animState'
 import type { BodyTrack } from './displayBody'
+import { isCrash } from './droneCrash'
 import { EntityViews } from './sprites'
 
 interface GhostPeek {
@@ -36,7 +37,7 @@ interface Run {
 }
 
 /** A mutant shot dead from 4 tiles off: `max` 24 is thrown, 200 topples. */
-const start = (max: number): Run => {
+const start = (max: number, look = art): Run => {
   const w = worldFromRows(walledRoom(24, 10), { seed: 5 })
   const p = tank(w, 6.5, 5.5)
   arm(p, 'rivetDriver')
@@ -44,7 +45,7 @@ const start = (max: number): Run => {
   m.speed = 0
   m.health!.max = max
   m.health!.hp = 1
-  const views = new EntityViews(art, { tumble: true, slam: true })
+  const views = new EntityViews(look, { tumble: true, slam: true })
   views.setLevel(w.level)
   const log = createEventLog()
   // Hold fire long enough to draw a frame 20 ticks before the kill.
@@ -71,9 +72,9 @@ const deathTick = (max: number): number => {
 }
 
 /** Drawn up to `before` ticks short of the death, then one frame of `gap`. */
-const longFrame = (max: number, gap: number, before: number): Run & { death: number } => {
+const longFrame = (max: number, gap: number, before: number, look = art): Run & { death: number } => {
   const death = deathTick(max)
-  const r = start(max)
+  const r = start(max, look)
   while (r.w.tick < death - before) {
     r.ticks(1)
     r.draw()
@@ -148,6 +149,52 @@ describe('a death inside a long frame', () => {
     expect(quiet).toBeGreaterThan(6)
     r.ticks(quiet)
     r.draw()
+    expect(ghostsOf(r.views)).toHaveLength(0)
+  })
+})
+
+describe('a shot drone and a long frame', () => {
+  const drones = fakeArt({ mutant: {} }, {}, { mutant: 'spore-drone' }, undefined, CHAR_PX)
+
+  for (const gap of [7, 12, 20, 40]) {
+    it(`${gap} ticks in one frame: shot inside it, it crashes where a smooth run shows it`, () => {
+      for (const before of [1, Math.min(gap, 20)]) {
+        const r = longFrame(24, gap, before, drones)
+        r.draw()
+        const [g] = ghostsOf(r.views)
+        expect(g.body && isCrash(g.body)).toBe(true)
+        const smooth = start(24, drones)
+        while (smooth.w.tick < r.w.tick) {
+          smooth.ticks(1)
+          smooth.draw()
+        }
+        // Past its landing a late ghost starts on the settled wreck.
+        if (r.w.tick - r.death <= g.body!.settle) expect(pose(g)).toBe(pose(ghostsOf(smooth.views)[0]))
+        else expect(g.start).toBe(r.w.tick - g.body!.settle)
+      }
+    })
+
+    it(`${gap} ticks in one frame: a wreck already on the floor is still there, on the same spot`, () => {
+      const r = longFrame(24, 1, 1, drones)
+      r.draw()
+      const [g] = ghostsOf(r.views)
+      while (r.w.tick < g.start + g.body!.settle + 2) {
+        r.ticks(1)
+        r.draw()
+      }
+      const at = pose(g)
+      r.ticks(gap)
+      r.draw()
+      expect(ghostsOf(r.views)).toEqual([g])
+      expect(pose(g)).toBe(at)
+    })
+  }
+
+  it('a floor change still sweeps the wreck away', () => {
+    const r = longFrame(24, 7, 3, drones)
+    r.draw()
+    expect(ghostsOf(r.views)).toHaveLength(1)
+    r.views.update([], 0.5, r.w.tick + 7, r.w.floor + 1, [])
     expect(ghostsOf(r.views)).toHaveLength(0)
   })
 })

@@ -9,6 +9,8 @@
 //   • the objective arrow, sent all the way round the screen edge, touches none
 //     of them, nor the corner buttons, the touch buttons or the touch hotbar
 //   • a toast touches none of them, nor the player
+//   • the banner of a `?state=` link, in every state it has, touches none of them,
+//     nor the player, and a tap goes through it
 //
 // Run: ./e2e/run-hud-room.sh   (own port + own-server verification)
 // Screenshots land in $E2E_OUT/hud-room/.
@@ -16,6 +18,7 @@
 import { chromium } from 'playwright'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { gunzipSync } from 'node:zlib'
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:4979'
 const OUT = join(process.env.E2E_OUT ?? 'e2e/output', 'hud-room')
@@ -24,6 +27,7 @@ mkdirSync(OUT, { recursive: true })
 const phone = { hasTouch: true, isMobile: true, deviceScaleFactor: 2 }
 const SCREENS = [
   { label: 'desktop-1280x720', viewport: { width: 1280, height: 720 } },
+  { label: 'phone-852x393', viewport: { width: 852, height: 393 }, ...phone },
   { label: 'phone-740x360', viewport: { width: 740, height: 360 }, ...phone },
   { label: 'phone-844x390-notch', viewport: { width: 844, height: 390 }, ...phone, safe: { left: 47, right: 47, bottom: 21 } },
   { label: 'phone-667x375', viewport: { width: 667, height: 375 }, ...phone },
@@ -67,9 +71,82 @@ const PIECES = () => {
   for (const b of document.querySelectorAll('#ui div'))
     if (b.childElementCount === 0 && b.style.borderRadius === '50%' && b.style.width === '52px') put(`side:${b.textContent}`, b.getBoundingClientRect())
   put('arrow', document.querySelector('[data-mission-marker="edge"]')?.getBoundingClientRect())
+  put('banner', document.querySelector('[data-role="state-replay-banner"]')?.getBoundingClientRect())
   return out
 }
+/** The player as the camera centres it, about 48 px tall, in client px (a portrait
+ * phone turns the stage: stage x runs down the page, stage y runs right to left). */
+const playerRect = ({ width: w, height: h }) =>
+  w < h
+    ? { l: w / 2 - 28, r: w / 2 + 44, t: h / 2 - 20, b: h / 2 + 20 }
+    : { l: w / 2 - 20, r: w / 2 + 20, t: h / 2 - 44, b: h / 2 + 28 }
+/** Runs in the page: a fake notch, the player, and a target to walk round it. */
+const HELPERS = (insets) => {
+  for (const [k, v] of Object.entries(insets ?? {})) document.getElementById('stage').style.setProperty(`--sf-safe-${k}`, `${v}px`)
+  window.me = () => world.entities.find((e) => e.playerCtl)
+  // The mission target circles the player from far away, one bearing per call.
+  window.pointAt = (rad) => {
+    const p = window.me().pos
+    const x = p.x + Math.cos(rad) * 128
+    const y = p.y + Math.sin(rad) * 128
+    // Once the mission is done the arrow points at the exit, with a wider label.
+    if (world.mission.complete) world.level.exit = { x, y }
+    const t = world.entities.find((e) => e.id === world.mission.targetEntityId)
+    if (t) Object.assign(t.pos, { x, y }), Object.assign(t.prevPos, { x, y })
+  }
+}
+const SETTLE = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
 const cross = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b
+
+/** What the objective arrow touched while its target went once round the player. */
+const arrowRound = async (page, { width, height }) => {
+  const hit = []
+  let seen = 0
+  for (let i = 0; i < 24; i++) {
+    await page.evaluate((r) => window.pointAt(r), -Math.PI + (i * Math.PI) / 12)
+    await page.evaluate(SETTLE)
+    const now = await page.evaluate(PIECES)
+    if (!now.arrow) continue
+    seen++
+    for (const [m, b] of Object.entries(now)) if (m !== 'arrow' && cross(now.arrow, b)) hit.push(m)
+    if (now.arrow.l < 0 || now.arrow.t < 0 || now.arrow.r > width || now.arrow.b > height) hit.push('the screen edge')
+  }
+  if (seen < 20) hit.push(`only ${seen}/24 arrows seen`)
+  return hit
+}
+
+const NOTE = 'soaked mutant: the first fire round only steams it dry, the next one lights it'
+
+/** One `?state=` link, opened in its own tab, with the Worker's answer played here.
+ * The page can be frozen mid-frame (`window.hold`), since a run-up lasts a second. */
+const openLink = async (ctx, payload, holdRunning) => {
+  const page = await ctx.newPage()
+  const errs = []
+  page.on('pageerror', (e) => errs.push(String(e)))
+  await page.route((u) => u.pathname.startsWith('/state/'), (r) => r.fulfill({ json: payload, headers: { 'access-control-allow-origin': '*' } }))
+  await page.addInitScript((holdRunning) => {
+    const raf = window.requestAnimationFrame.bind(window)
+    let held = []
+    const run = (f) => raf((t) => (window.hold ? held.push(f) : f(t)))
+    window.requestAnimationFrame = run
+    window.release = () => {
+      window.hold = false
+      held.splice(0).forEach(run)
+    }
+    // When the banner turned green, and when it left.
+    window.bannerAt = {}
+    const look = () => {
+      const el = document.querySelector('[data-role="state-replay-banner"]')
+      if (holdRunning && !window.hold && !window.wasHeld && /REPLAY\s+[1-9]/.test(el?.textContent ?? '')) window.hold = window.wasHeld = true
+      if (el?.textContent.includes('LIVE')) window.bannerAt.green ??= performance.now()
+      else if (!el && window.bannerAt.green) window.bannerAt.gone ??= performance.now()
+      setTimeout(look, 10)
+    }
+    look()
+  }, holdRunning)
+  await page.goto(`${BASE}/?state=x&debug`, { waitUntil: 'commit' })
+  return { page, errs }
+}
 
 // PW_CHROME: a browser other than the one this playwright version downloads.
 const browser = await chromium.launch({
@@ -86,23 +163,25 @@ for (const s of SCREENS) {
   page.on('pageerror', (e) => errs.push(String(e)))
   await page.goto(`${BASE}/?mode=solo&seed=7&draft=off&debug`, { waitUntil: 'commit' })
   await page.waitForFunction(() => window.world?.tick > 20 && document.querySelector('#hp'), null, { timeout: 120000 })
-  await page.evaluate((insets) => {
-    for (const [k, v] of Object.entries(insets ?? {})) document.getElementById('stage').style.setProperty(`--sf-safe-${k}`, `${v}px`)
-    window.me = () => world.entities.find((e) => e.playerCtl)
+  await page.evaluate(HELPERS, safe)
+  await page.evaluate(() => {
     for (const e of world.entities) if (e.ai) e.dead = true
     world.mode = 'normal'
-    // The mission target circles the player from far away, one bearing per call.
-    window.pointAt = (rad) => {
-      const p = window.me().pos
-      const x = p.x + Math.cos(rad) * 128
-      const y = p.y + Math.sin(rad) * 128
-      // Once the mission is done the arrow points at the exit, with a wider label.
-      if (world.mission.complete) world.level.exit = { x, y }
-      const t = world.entities.find((e) => e.id === world.mission.targetEntityId)
-      if (t) Object.assign(t.pos, { x, y }), Object.assign(t.prevPos, { x, y })
-    }
-  }, safe)
-  const settle = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  })
+  // What a share uploads, kept here instead of on the Worker. The run-up is the
+  // last second or two, so nothing may be set by hand for a while before it.
+  let uploaded
+  await page.route((u) => u.pathname === '/state', (r) => {
+    uploaded = JSON.parse(gunzipSync(r.request().postDataBuffer()))
+    return r.fulfill({ json: { id: 'x', url: 'x' }, headers: { 'access-control-allow-origin': '*' } })
+  })
+  const share = async () => {
+    const from = await page.evaluate(() => world.tick)
+    await page.waitForFunction((t) => world.tick > t + 150, from, { timeout: 60000 })
+    await page.evaluate(() => sporefallShare(''))
+    return uploaded
+  }
+  const settle = () => page.evaluate(SETTLE)
   const shot = (name) => page.screenshot({ path: join(OUT, `${label}-${name}.png`) })
 
   const check = async (name) => {
@@ -113,20 +192,7 @@ for (const s of SCREENS) {
       for (const [m, b] of Object.entries(still))
         if (n.startsWith('hud:') && /^(top|side):/.test(m) && cross(a, b)) bad.push(`${n} over ${m}`)
     report(`${name}: the player HUD keeps out of the top column`, bad)
-    const hit = []
-    let seen = 0
-    for (let i = 0; i < 24; i++) {
-      await page.evaluate((r) => window.pointAt(r), -Math.PI + (i * Math.PI) / 12)
-      await settle()
-      const now = await page.evaluate(PIECES)
-      if (!now.arrow) continue
-      seen++
-      for (const [m, b] of Object.entries(now)) if (m !== 'arrow' && cross(now.arrow, b)) hit.push(m)
-      const { width, height } = ctxOpts.viewport
-      if (now.arrow.l < 0 || now.arrow.t < 0 || now.arrow.r > width || now.arrow.b > height) hit.push('the screen edge')
-    }
-    if (seen < 20) hit.push(`only ${seen}/24 arrows seen`)
-    report(`${name}: the objective arrow touches nothing, all the way round`, hit)
+    report(`${name}: the objective arrow touches nothing, all the way round`, await arrowRound(page, ctxOpts.viewport))
     for (const [dir, deg] of [['up-left', -153], ['up', -92], ['left', -176], ['right', 4]]) {
       await page.evaluate((r) => window.pointAt(r), (deg * Math.PI) / 180)
       await settle()
@@ -138,6 +204,7 @@ for (const s of SCREENS) {
     world.revivesLeft = 1
   })
   await check('plain')
+  const plain = await share()
 
   await page.evaluate(() => {
     window.wasExit = world.level.exit
@@ -164,6 +231,7 @@ for (const s of SCREENS) {
   await page.evaluate(() => {
     const p = window.me()
     p.health.iframes = 1e6
+    window.met = { x: p.pos.x, y: p.pos.y }
     sporefall.verb(`spawn npc boss ${p.pos.x + 2} ${p.pos.y}`)
     const b = world.entities.findLast((e) => e.archetype === 'boss')
     b.status = { stun: 1e6, sleep: 0, hitFlashUntil: 0, cloakUntil: 0 }
@@ -196,14 +264,101 @@ for (const s of SCREENS) {
   else {
     const now = await page.evaluate(PIECES)
     for (const [m, b] of Object.entries(now)) if (m !== 'arrow' && cross(toast, b)) bad.push(m)
-    const { width: w, height: h } = ctxOpts.viewport
-    // The camera centres the player mid-stage here; the body is about 48 px tall.
-    if (cross(toast, { l: w / 2 - 20, r: w / 2 + 20, t: h / 2 - 44, b: h / 2 + 28 })) bad.push('the player')
+    if (cross(toast, playerRect(ctxOpts.viewport))) bad.push('the player')
     console.log('    toast', JSON.stringify(toast))
   }
   report('a toast touches nothing', bad)
   await shot('toast')
   report('no page errors', errs)
+
+  // ── the banner of a ?state= link ──────────────────────────────────────────
+  // Player and boss back where they met, and the boss shows itself again during
+  // the run-up, so its bar is up too.
+  await page.evaluate(() => {
+    const boss = world.entities.find((e) => e.id === world.mission.targetEntityId)
+    for (const [e, dx] of [[window.me(), 0], [boss, 2]]) for (const at of [e.pos, e.prevPos]) Object.assign(at, { x: window.met.x + dx, y: window.met.y })
+  })
+  const loaded = await share()
+  await page.close()
+  if (loaded.rewind) loaded.rewind.world.mission.bossRevealed = false
+  for (const [hud, base] of Object.entries({ plain, loaded })) {
+    if (!base.rewind) {
+      report(`banner, ${hud}: the shared link has a run-up`, ['none'])
+      continue
+    }
+    const variant = (note, edit = () => {}) => {
+      const p = structuredClone(base)
+      p.meta.note = note
+      edit(p)
+      return p
+    }
+    const inspect = async (link, name, { cut = false } = {}) => {
+      const now = await link.page.evaluate(PIECES)
+      const bad = []
+      if (!now.banner) bad.push('no banner')
+      else {
+        for (const [m, b] of Object.entries(now)) if (m !== 'banner' && cross(now.banner, b)) bad.push(m)
+        if (cross(now.banner, playerRect(ctxOpts.viewport))) bad.push('the player')
+        const { width, height } = ctxOpts.viewport
+        if (now.banner.l < 0 || now.banner.t < 0 || now.banner.r > width || now.banner.b > height) bad.push('the screen edge')
+        if (hud === 'loaded' && !now['top:boss bar']) bad.push('the boss bar was not up to be measured')
+        const text = await link.page.evaluate(() => {
+          const el = document.querySelector('[data-role="state-replay-banner"]')
+          const r = el.getBoundingClientRect()
+          const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)
+          const boxes = [el, ...el.children]
+          return {
+            taps: el === hit || el.contains(hit),
+            cut: boxes.some((b) => b.scrollHeight > b.clientHeight + 1 || b.scrollWidth > b.clientWidth + 1),
+            px: Math.min(...boxes.map((b) => parseFloat(getComputedStyle(b).fontSize))),
+          }
+        })
+        if (text.taps) bad.push('it takes taps')
+        if (text.cut !== cut) bad.push(cut ? 'nothing was cut' : 'its text is cut off')
+        if (text.px < 11) bad.push(`${text.px}px text`)
+      }
+      report(`banner, ${hud}, ${name}: readable, touches nothing, takes no taps`, bad)
+      await link.page.screenshot({ path: join(OUT, `${label}-banner-${hud}-${name}.png`) })
+    }
+    const landed = (link) => link.page.waitForFunction(() => window.__stateReplay && document.querySelector('#hp'), null, { timeout: 120000 })
+    const close = async (link, name) => {
+      report(`banner, ${hud}, ${name}: no page errors`, link.errs)
+      await link.page.close()
+    }
+
+    const live = await openLink(ctx, variant(NOTE), true)
+    await live.page.waitForFunction(() => window.hold && document.querySelector('#hp'), null, { timeout: 120000, polling: 100 })
+    await live.page.evaluate(HELPERS, safe)
+    await inspect(live, 'running')
+    await live.page.evaluate(() => window.release())
+    await landed(live)
+    await live.page.evaluate(SETTLE)
+    await inspect(live, 'live')
+    await live.page.waitForFunction(() => window.bannerAt.gone, null, { timeout: 15000 }).catch(() => {})
+    const verdict = await live.page.evaluate(() => ({ ok: window.__stateReplay.ok, reason: window.__stateReplay.reason }))
+    report(`banner, ${hud}, live: the link replays true`, verdict.ok ? [] : [verdict.reason])
+    const stayed = await live.page.evaluate(() => Math.round(window.bannerAt.gone - window.bannerAt.green))
+    report(`banner, ${hud}: a long note stays about five seconds`, stayed > 4500 && stayed < 7000 ? [] : [`${stayed} ms`])
+    await close(live, 'live')
+
+    const hostile = await openLink(ctx, variant(`${'log\n'.repeat(400)}${'W'.repeat(9000)}`))
+    await landed(hostile)
+    await hostile.page.evaluate(HELPERS, safe)
+    await inspect(hostile, 'hostile-note', { cut: true })
+    await close(hostile, 'hostile-note')
+
+    const red = await openLink(ctx, variant(NOTE, (p) => {
+      p.meta.build = '1241+'
+      p.rewind.world.rng += 1
+      p.world.entities[0].pos.x += 0.2537100089286981
+    }))
+    await landed(red)
+    await red.page.evaluate(HELPERS, safe)
+    if (await red.page.evaluate(() => window.__stateReplay.ok)) report(`banner, ${hud}, diverged: is red`, ['it was green'])
+    await inspect(red, 'diverged')
+    report(`banner, ${hud}, diverged: the objective arrow goes round it`, await arrowRound(red.page, ctxOpts.viewport))
+    await close(red, 'diverged')
+  }
   await ctx.close()
 }
 await browser.close()

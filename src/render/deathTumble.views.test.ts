@@ -34,7 +34,9 @@ const ghostsOf = (v: EntityViews): GhostPeek[] => (v as unknown as { ghosts: Gho
 
 const art = fakeArt()
 
-/** Trace with the tumble on, and every ghost each update kept by id. */
+/** Trace with the tumble on, and every ghost each update kept by id. The events
+ * are `bare`, from before deaths carried the killing blow, so these scenes prove
+ * what the renderer works out for itself; deathBlow.views.test.ts has the rest. */
 const run = (
   scene: Scene,
   opts: TraceOpts = {},
@@ -43,6 +45,7 @@ const run = (
   const live: number[] = []
   const frames = trace(scene, art, {
     tumble: true,
+    events: 'bare',
     ...opts,
     inspect: (v) => {
       for (const g of ghostsOf(v)) ghosts.set(g.id, g)
@@ -321,7 +324,7 @@ describe('the tumble, pinned', () => {
       return out
     }
     const now = {
-      brawl: Object.values(trace(brawlScene(), art, { tumble: true })).map(digest),
+      brawl: Object.values(trace(brawlScene(), art, { tumble: true, events: 'bare' })).map(digest),
       rocket: Object.values(run(rocketScene().scene).frames).map(digest),
     }
     if (process.env.DEATH_TUMBLE_GOLDEN) writeFileSync(ON_GOLDEN, JSON.stringify(now, null, 1) + '\n')

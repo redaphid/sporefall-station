@@ -13,7 +13,7 @@ import { spawnNpc } from '../game/populate'
 import { spawnPlayer } from '../game/player'
 import { spawnHive, spawnRaid, membersOf } from '../game/systems/groups'
 import { arm, runTicks, walledRoom, worldFromRows } from '../game/testkit'
-import type { InputCmd } from '../game/types'
+import type { InputCmd, SimEvent } from '../game/types'
 import type { World } from '../game/world'
 import type { AnimStateName } from './animState'
 import { WEAPONS } from '../game/data/items'
@@ -123,8 +123,9 @@ export interface TraceOpts {
   frozen?: (tick: number) => boolean
   /** What the views are handed as the event log: the log main.ts keeps
    * (default), only the rendered tick's own events (`view.events` on a host),
-   * or none at all. */
-  events?: 'log' | 'lastTick' | 'none'
+   * none at all, or the log as a build from before deaths carried the killing
+   * blow kept it (`bare`). */
+  events?: 'log' | 'lastTick' | 'none' | 'bare'
   /** A kill throws the body (displayBody.ts). Default off: the topple. */
   tumble?: boolean
   /** Called after every update, with the views (tests reading ghosts). */
@@ -134,6 +135,15 @@ export interface TraceOpts {
   /** Render alphas, one frame each, per rendered tick (a display faster than
    * the sim draws one tick several times); the last is recorded. Default [0.5]. */
   alphas?: readonly number[]
+}
+
+/** An event as it was written before issue 179: a death says only where. */
+export const withoutBlow = (ev: SimEvent): SimEvent => {
+  if (ev.type !== 'death') return ev
+  const bare = { ...ev }
+  delete bare.dir
+  delete bare.force
+  return bare
 }
 
 /** Run the scene and record each focus entity's sprite on every rendered tick.
@@ -148,7 +158,7 @@ export const trace = (scene: Scene, art: ArtRegistry, opts: TraceOpts = {}): Rec
   for (let i = 0; i < scene.n; i++) {
     scene.before(i)
     runTicks(scene.w, scene.inputsAt?.(i) ?? scene.inputs ?? new Map(), 1)
-    log.afterTick(scene.w.tick, scene.w.events)
+    log.afterTick(scene.w.tick, opts.events === 'bare' ? scene.w.events.map(withoutBlow) : scene.w.events)
     if ((i + 1) % stride !== 0 || opts.frozen?.(scene.w.tick)) continue
     const events =
       opts.events === 'none' ? [] : opts.events === 'lastTick' ? [{ tick: scene.w.tick, events: scene.w.events }] : log.entries

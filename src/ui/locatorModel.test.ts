@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { OVERSCAN_FRAC } from '../render/cameraModel'
 import {
+  arrowAnchor,
   DOWNED_COLOR,
   locatorMarkers,
   playerColor,
@@ -8,6 +9,7 @@ import {
   playerLabel,
   projectToScreen,
   screenToWorld,
+  type Box,
   type CameraState,
   type Teammate,
 } from './locatorModel'
@@ -290,5 +292,126 @@ describe('locator — teammates on another storey (stairs)', () => {
     const [same] = locatorMarkers({ x: 32, y: 32 }, [{ playerId: 2, x: 40, y: 30, downed: false }], cam)
     expect(same.label).not.toMatch(/[▲▼]/)
     expect(same.dz).toBe(0)
+  })
+})
+
+describe('arrowAnchor — an off-screen arrow keeps clear of the HUD', () => {
+  const HALF = { w: 27, h: 21 }
+  const SCREENS = [
+    [1280, 720],
+    [740, 360],
+    [844, 390],
+  ] as const
+  const at = (p: { x: number; y: number }, half = HALF): Box => ({
+    left: p.x - half.w,
+    right: p.x + half.w,
+    top: p.y - half.h,
+    bottom: p.y + half.h,
+  })
+  const hits = (a: Box, b: Box): boolean => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+  const EVERY_WAY = Array.from({ length: 720 }, (_, i) => -Math.PI + (i * Math.PI) / 360)
+  const bearing = (p: { x: number; y: number }, w: number, h: number): number => Math.atan2(p.y - h / 2, p.x - w / 2)
+
+  /** Boxes as the game lays them out: player HUD, mission chip, boss bar, corner buttons, touch cluster. */
+  const layout = (w: number, h: number): Record<string, Box> => ({
+    hud: { left: 12, top: 10, right: 12 + Math.min(230, w / 2 - 190), bottom: 85 },
+    tallHud: { left: 12, top: 10, right: 12 + Math.min(260, w / 2 - 190), bottom: 210 },
+    chip: { left: w / 2 - 170, top: 34, right: w / 2 + 170, bottom: 56 },
+    bossAndChip: { left: w / 2 - 170, top: 10, right: w / 2 + 170, bottom: 80 },
+    buttons: { left: w - 86, top: 10, right: w - 10, bottom: 44 },
+    touch: { left: w - 136, top: h - 208, right: w - 20, bottom: h - 92 },
+    bottomLeft: { left: 0, top: h - 90, right: 200, bottom: h },
+    bottomRight: { left: w - 200, top: h - 90, right: w, bottom: h },
+  })
+
+  for (const [w, h] of SCREENS) {
+    for (const [name, box] of Object.entries(layout(w, h))) {
+      it(`${w}x${h}: never touches the ${name} box, from any bearing, and stays on the bearing`, () => {
+        for (const angle of EVERY_WAY) {
+          const p = arrowAnchor(angle, w, h, HALF, [box])
+          expect(hits(at(p), box), `angle ${angle}`).toBe(false)
+          expect(Math.abs(Math.atan2(Math.sin(bearing(p, w, h) - angle), Math.cos(bearing(p, w, h) - angle)))).toBeLessThan(1e-6)
+        }
+      })
+    }
+    it(`${w}x${h}: clears every box at once`, () => {
+      const l = layout(w, h)
+      const all = [l.tallHud, l.bossAndChip, l.buttons, l.touch, l.bottomLeft]
+      for (const angle of EVERY_WAY) {
+        const p = arrowAnchor(angle, w, h, HALF, all)
+        for (const b of all) expect(hits(at(p), b), `angle ${angle}`).toBe(false)
+      }
+    })
+    it(`${w}x${h}: stops at the box instead of retreating to the middle`, () => {
+      const box = layout(w, h).hud
+      const p = arrowAnchor(Math.atan2(-h / 2, -w / 2), w, h, HALF, [box])
+      const m = at(p)
+      const gap = Math.max(m.left - box.right, m.top - box.bottom)
+      expect(gap).toBeGreaterThan(0)
+      expect(gap).toBeLessThanOrEqual(8)
+    })
+  }
+
+  it('with nothing in the way it is the same edge anchor as before, at every edge and corner', () => {
+    for (const angle of EVERY_WAY) {
+      const far = { x: 50 + Math.cos(angle) * 60, y: 50 + Math.sin(angle) * 60 }
+      const m = pointMarker({ x: 50, y: 50 }, far, cam({ levelW: 1000, levelH: 1000, levelX0: -500, levelY0: -500 }))!
+      const p = arrowAnchor(angle, 800, 600, HALF, [])
+      expect(p.x).toBeCloseTo(m.sx, 5)
+      expect(p.y).toBeCloseTo(m.sy, 5)
+    }
+  })
+
+  it('a wide label ("LAUNCH BAY · 128m") stays whole on screen and off the HUD', () => {
+    const wide = { w: 62, h: 21 }
+    const { hud } = layout(740, 360)
+    for (const angle of EVERY_WAY) {
+      const m = at(arrowAnchor(angle, 740, 360, wide, [hud]), wide)
+      expect(m.left).toBeGreaterThanOrEqual(0)
+      expect(m.right).toBeLessThanOrEqual(740)
+      expect(hits(m, hud)).toBe(false)
+    }
+  })
+
+  it('ignores empty, inverted and non-finite boxes', () => {
+    const junk: Box[] = [
+      { left: 0, top: 0, right: 0, bottom: 0 },
+      { left: 28, top: 28, right: 28, bottom: 300 },
+      { left: 300, top: 300, right: 10, bottom: 10 },
+      { left: NaN, top: 0, right: 300, bottom: 300 },
+      { left: 0, top: 0, right: Infinity, bottom: 300 },
+    ]
+    for (const angle of EVERY_WAY)
+      expect(arrowAnchor(angle, 800, 600, HALF, junk)).toEqual(arrowAnchor(angle, 800, 600, HALF, []))
+  })
+
+  it('a box over the whole screen, or over its centre, cannot be dodged: the arrow keeps the screen edge', () => {
+    for (const box of [
+      { left: -50, top: -50, right: 5000, bottom: 5000 },
+      { left: 100, top: 100, right: 700, bottom: 500 },
+    ])
+      for (const angle of EVERY_WAY)
+        expect(arrowAnchor(angle, 800, 600, HALF, [box])).toEqual(arrowAnchor(angle, 800, 600, HALF, []))
+  })
+
+  it('still clears the HUD when another box cannot be dodged', () => {
+    const { hud } = layout(1280, 720)
+    const whole = { left: 0, top: 0, right: 1280, bottom: 720 }
+    const angle = Math.atan2(-360, -640)
+    expect(arrowAnchor(angle, 1280, 720, HALF, [whole, hud])).toEqual(arrowAnchor(angle, 1280, 720, HALF, [hud]))
+  })
+
+  it('stays finite on a zero-size screen, a marker wider than the screen, and an unmeasured marker', () => {
+    const { hud } = layout(1280, 720)
+    for (const [w, h, half] of [
+      [0, 0, HALF],
+      [40, 30, { w: 200, h: 200 }],
+      [1280, 720, { w: 0, h: 0 }],
+      [1280, 720, { w: NaN, h: NaN }],
+    ] as const)
+      for (const angle of EVERY_WAY) {
+        const p = arrowAnchor(angle, w, h, half, [hud])
+        expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true)
+      }
   })
 })

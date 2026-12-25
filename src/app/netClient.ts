@@ -300,6 +300,8 @@ export class NetClientSession implements Session {
   private eventsOut: SimEvent[] = []
   /** The tick whose event batch renderView has already handed out. */
   private eventsTick = -1
+  /** True while the local input is being read, inside tick(). */
+  private sampling = false
   /** The boss this floor's `bossReveal` announced, and its max hp. Snapshots
    * carry only an hp fraction, so this is what turns it into a health bar. Kept
    * here and not on the entity: a boss that leaves our interest radius drops out
@@ -878,7 +880,13 @@ export class NetClientSession implements Session {
     this.watchLink()
     if (this.phase !== 'playing') return
 
-    const cmd = this.localInput.sample()
+    this.sampling = true
+    let cmd: InputCmd
+    try {
+      cmd = this.localInput.sample()
+    } finally {
+      this.sampling = false
+    }
     cmd.seq = ++this.inputSeq
     this.pendingEdges.attack ||= cmd.attack
     this.pendingEdges.interact ||= cmd.interact
@@ -968,16 +976,23 @@ export class NetClientSession implements Session {
     }
   }
 
+  peekView(): RenderView {
+    return this.viewWith([])
+  }
+
   renderView(): RenderView {
     // One batch per tick, as on a host. Frames outrun ticks, and every consumer
     // of `events` (toasts, sparks, sound) reads a tick's events once, so a batch
     // handed to a second frame of the same tick was never seen by any of them.
-    let events: SimEvent[] = []
-    if (this.tickCount !== this.eventsTick) {
-      this.eventsTick = this.tickCount
-      events = this.eventsOut
-      this.eventsOut = []
-    }
+    // An input source that calls this mid-tick is not the frame: it gets none.
+    if (this.sampling || this.tickCount === this.eventsTick) return this.viewWith([])
+    this.eventsTick = this.tickCount
+    const events = this.eventsOut
+    this.eventsOut = []
+    return this.viewWith(events)
+  }
+
+  private viewWith(events: SimEvent[]): RenderView {
     const hud = this.state.huds[this.slot]
     // `playerCtl` is CHECKED, not asserted: rendering must never be the thing
     // that throws. It is the last frame of the session if it does.

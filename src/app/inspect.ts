@@ -197,8 +197,8 @@ const compileFilter = (filter?: string | ((e: Entity) => boolean)): ((e: Entity)
 }
 
 export const createInspect = (deps: InspectDeps): Inspect => {
-  /** Latest RenderView, cached from the frame loop. Reads prefer it so client
-   * sessions are never asked to renderView() twice (which would drain events). */
+  /** Latest RenderView, cached from the frame loop. Before the first frame a read
+   * falls back to `getView`, which must not take a client's events (peekView). */
   let lastView: RenderView | undefined
   const view = (): RenderView => (lastView ??= deps.getView())
 

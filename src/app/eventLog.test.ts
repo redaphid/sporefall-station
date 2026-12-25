@@ -103,6 +103,92 @@ describe('event reader', () => {
     expect(read(view(log, 5, 1))).toEqual([11, 12, 13, 14, 15].map(noise))
   })
 
+  it('reads an entry added late to a tick it has already read', () => {
+    const log = createEventLog()
+    const read = createEventReader()
+    const frame = (tick: number, ...events: SimEvent[]): readonly SimEvent[] => {
+      log.frame(tick, events)
+      return read(view(log, tick))
+    }
+    const lob = noise(1)
+    expect([frame(100), frame(100, lob), frame(101), frame(102)]).toEqual([[], [lob], [], []])
+    expect([frame(103, noise(2)), frame(103, noise(3)), frame(103)], 'two late batches in one tick').toEqual([[noise(2)], [noise(3)], []])
+  })
+
+  it('takes two late batches of one tick together when a frame was missed', () => {
+    const log = createEventLog()
+    const read = createEventReader()
+    log.frame(100, [])
+    read(view(log, 100))
+    log.frame(100, [noise(1)])
+    log.frame(100, [noise(2)])
+    expect(read(view(log, 100))).toEqual([noise(1), noise(2)])
+  })
+
+  it('created mid-run, reads the history still held, once', () => {
+    const log = createEventLog()
+    for (let t = 500; t <= 503; t++) log.afterTick(t, [noise(t)])
+    const read = createEventReader()
+    expect(read(view(log, 503))).toEqual([500, 501, 502, 503].map(noise))
+    expect(read(view(log, 503))).toEqual([])
+  })
+
+  it('goes on after a rewind, reading the replayed ticks and no old one', () => {
+    const log = createEventLog()
+    const read = createEventReader()
+    for (let t = 50; t <= 60; t++) log.afterTick(t, [noise(t)])
+    read(view(log, 60))
+    expect(read(view(log, 52)), 'rewound, before the next tick').toEqual([])
+    log.afterTick(53, [noise(530)])
+    log.afterTick(54, [noise(540)])
+    expect(read(view(log, 54))).toEqual([noise(530), noise(540)])
+  })
+
+  it('never reads events left unread from the run before a restart', () => {
+    const log = createEventLog()
+    const read = createEventReader()
+    log.afterTick(5000, [noise(1)])
+    read(view(log, 5000))
+    log.afterTick(5001, [noise(2)])
+    expect(read(view(log, 0, 1))).toEqual([])
+    log.afterTick(1, [noise(3)])
+    expect(read(view(log, 1, 1))).toEqual([noise(3)])
+  })
+
+  it("replays nothing on a guest's play again, whose ticks run on", () => {
+    const log = createEventLog()
+    const read = createEventReader()
+    log.frame(100, [noise(1)])
+    log.frame(101, [noise(2)])
+    expect(read(view(log, 101, 0))).toEqual([noise(1), noise(2)])
+    expect(read(view(log, 102, 1))).toEqual([])
+    log.frame(103, [noise(3)])
+    expect(read(view(log, 103, 1))).toEqual([noise(3)])
+  })
+
+  it('takes everything still held when the log trimmed past a slow reader', () => {
+    const log = createEventLog()
+    const read = createEventReader()
+    log.afterTick(1, [noise(1)])
+    read(view(log, 1))
+    const last = EVENT_LOG_TICKS * 3
+    for (let t = 2; t <= last; t++) log.afterTick(t, [noise(t)])
+    const got = read(view(log, last))
+    expect(got).toEqual(log.entries.flatMap((e) => e.events))
+    expect(got).toHaveLength(EVENT_LOG_TICKS)
+    expect(read(view(log, last))).toEqual([])
+  })
+
+  it('keeps two readers of one log apart', () => {
+    const log = createEventLog()
+    const [a, b] = [createEventReader(), createEventReader()]
+    log.afterTick(1, [noise(1)])
+    expect(a(view(log, 1))).toEqual([noise(1)])
+    log.afterTick(2, [noise(2)])
+    expect(a(view(log, 2))).toEqual([noise(2)])
+    expect(b(view(log, 2))).toEqual([noise(1), noise(2)])
+  })
+
   it('falls back to view.events when the view has no log', () => {
     expect(createEventReader()({ tick: 1, runEpoch: 0, events: [noise(1)] })).toEqual([noise(1)])
   })

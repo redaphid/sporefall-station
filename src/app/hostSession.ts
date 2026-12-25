@@ -166,6 +166,10 @@ export class HostSession implements Session {
     tickWorld(this.world, this.inputs)
   }
 
+  peekView(): RenderView {
+    return this.renderView()
+  }
+
   renderView(): RenderView {
     return {
       entities: this.world.entities,

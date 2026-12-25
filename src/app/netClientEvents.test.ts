@@ -2,9 +2,12 @@
 // two frames of one tick. Every consumer (toasts, sparks, sound) reads a tick's
 // events once, so renderView must hand each batch to a tick's FIRST frame.
 
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import type { SimEvent } from '../game/types'
-import { netGuest } from './netGuestTestkit'
+import { emptyInput, type InputCmd, type SimEvent } from '../game/types'
+import { HostSession } from './hostSession'
+import type { NetClientSession } from './netClient'
+import { netGuest, SELF, wire, type NetGuest } from './netGuestTestkit'
 
 const cut = (wing: string): SimEvent => ({ type: 'powerCut', wing, byId: 1 })
 
@@ -51,5 +54,78 @@ describe("a net client's events in renderView", () => {
     g.events(cut('b'))
     g.session.tick()
     expect(g.session.renderView().events).toEqual([cut('a'), cut('b')])
+  })
+})
+
+/** Input sources that read the session while it samples them. The mouse does:
+ * it aims from where the player stands (main.ts, readPointerAim). */
+const readers: [string, (s: NetClientSession) => { events: readonly SimEvent[] }][] = [
+  ['peekView, as mouse aim does', (s) => s.peekView()],
+  ['renderView, by mistake', (s) => s.renderView()],
+]
+
+describe.each(readers)('a guest whose input reads the session with %s', (_name, read) => {
+  /** `ticks` and `frames` of one display pass, over ten passes. */
+  it.each([
+    { ticks: 1, frames: 1 },
+    { ticks: 1, frames: 4 },
+    { ticks: 4, frames: 1 },
+    { ticks: 3, frames: 2 },
+  ])('draws every event once, in order, at $ticks tick(s) then $frames frame(s)', async ({ ticks, frames }) => {
+    let sampled = 0
+    let taken = 0
+    const g: NetGuest = await netGuest({
+      sample: (): InputCmd => {
+        sampled++
+        taken += read(g.session).events.length
+        return emptyInput()
+      },
+    })
+    const sent: SimEvent[] = []
+    const seen: SimEvent[] = []
+    const send = (wing: string): void => {
+      sent.push(cut(wing))
+      g.events(cut(wing))
+    }
+    for (let pass = 0; pass < 10; pass++) {
+      for (let t = 0; t < ticks; t++) {
+        send(`${pass}.t${t}`)
+        g.session.tick()
+      }
+      send(`${pass}.late`)
+      for (let f = 0; f < frames; f++) seen.push(...g.session.renderView().events)
+    }
+    g.session.tick()
+    seen.push(...g.session.renderView().events)
+    expect(sampled).toBe(10 * ticks + 1)
+    expect(seen).toEqual(sent)
+    expect(taken, 'events the input source was handed').toBe(0)
+  })
+})
+
+describe('peekView', () => {
+  it('shows a guest the same world as the frame, and leaves the events for it', async () => {
+    const g = await netGuest()
+    g.snap(wire(9, 'door'))
+    g.events(cut('a'))
+    g.session.tick()
+    const peek = g.session.peekView()
+    expect(peek.self!.id).toBe(SELF)
+    expect(peek.events).toEqual([])
+    const drawn = g.session.renderView()
+    expect(drawn.events).toEqual([cut('a')])
+    expect({ ...drawn, events: [] }).toEqual(peek)
+  })
+
+  it('is the ordinary view on a host, whose events nobody can take', () => {
+    const host = new HostSession(7, { sample: () => emptyInput() })
+    host.tick()
+    expect(host.peekView()).toEqual(host.renderView())
+  })
+
+  it('is what main.ts reads everywhere but the frame loop', () => {
+    const main = readFileSync('src/main.ts', 'utf8')
+    expect(main.match(/renderView/g), 'only the frame may take the events').toHaveLength(1)
+    expect(main).toContain('const drawn = session.renderView()')
   })
 })

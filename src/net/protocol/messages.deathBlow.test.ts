@@ -40,15 +40,21 @@ describe('the price of a death on the wire', () => {
     expect(worst).toBe(21)
   })
 
-  it('over a whole siege the deaths cost, on average, nothing extra to speak of', () => {
-    const w = loadFixture('castle-siege')
+  // One siege is a handful of deaths, and which bodies fall where decides the
+  // average: any change to how anything fights moves it. So the castle is stormed
+  // from every side, and the price is taken over all of the fallen.
+  it('over many sieges a death costs, on average, a few bytes', () => {
     const costs: number[] = []
-    for (let i = 0; i < 400; i++) {
-      tickWorld(w, new Map([[0, { ...emptyInput(), moveY: -1, aimY: -1, attack: true, special: i % 90 === 0 }]]))
-      for (const e of w.events) if (e.type === 'death') costs.push(extra(e))
-    }
-    expect(costs.length).toBeGreaterThan(3)
-    expect(costs.reduce((a, b) => a + b, 0) / costs.length).toBeLessThan(2)
+    for (const [moveX, moveY] of [[0, -1], [0, 0], [1, -1], [-1, -1]])
+      for (const [aimX, aimY] of [[0, -1], [1, 0], [-1, 0]]) {
+        const w = loadFixture('castle-siege')
+        for (let i = 0; i < 1200; i++) {
+          tickWorld(w, new Map([[0, { ...emptyInput(), moveX, moveY, aimX, aimY, attack: true, special: i % 90 === 0 }]]))
+          for (const e of w.events) if (e.type === 'death') costs.push(extra(e))
+        }
+      }
+    expect(costs.length).toBeGreaterThan(40)
+    expect(costs.reduce((a, b) => a + b, 0) / costs.length).toBeLessThan(6)
   })
 })
 

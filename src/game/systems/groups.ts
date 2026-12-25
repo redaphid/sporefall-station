@@ -39,6 +39,7 @@ import { findPath } from '../path'
 import { spawnNpc } from '../populate'
 import { hashLabel, mulberry32, type Rng } from '../rng'
 import { vlen } from '../simMath'
+import { atan2, cos, sin } from '../simTrig'
 import { bodySpawnPoint } from '../spawnPlacement'
 import { SIM_RATE, type EntityId, type Vec2 } from '../types'
 import { addEntity, emitNoise, type World } from '../world'
@@ -747,7 +748,7 @@ const lob = (w: World, g: GroupState, gun: Entity, members: Entity[], target: En
   const shell = makeEntity('projectile', 'grenade', gun.pos.x, gun.pos.y, 0.15)
   shell.vel.x = ((tx - gun.pos.x) / ticks) * S
   shell.vel.y = ((ty - gun.pos.y) / ticks) * S
-  shell.facing = Math.atan2(ty - gun.pos.y, tx - gun.pos.x)
+  shell.facing = atan2(ty - gun.pos.y, tx - gun.pos.x)
   shell.projectile = {
     ownerId: gun.id,
     damage: 0,
@@ -799,8 +800,8 @@ export const ringSlot = (w: World, g: GroupState, members: readonly Entity[], m:
   const base = g.ringBase ?? 0
   const ang = base + (2 * Math.PI * k) / n
   for (const r of [RING_RADIUS, RING_RADIUS * 0.7, RING_RADIUS * 0.45]) {
-    const x = target.pos.x + Math.cos(ang) * r
-    const y = target.pos.y + Math.sin(ang) * r
+    const x = target.pos.x + cos(ang) * r
+    const y = target.pos.y + sin(ang) * r
     if (!isSolidTile(w.level, Math.floor(x), Math.floor(y))) return { x, y }
   }
   return { x: target.pos.x, y: target.pos.y }
@@ -842,7 +843,7 @@ const updatePack = (w: World, g: GroupState, members: Entity[]): void => {
       g.mark = { x: p.pos.x, y: p.pos.y }
       g.markAt = w.tick
       const c = centroid(members)
-      g.ringBase = Math.atan2(c.y - p.pos.y, c.x - p.pos.x)
+      g.ringBase = atan2(c.y - p.pos.y, c.x - p.pos.x)
       w.events.push({ type: 'packHunt', groupId: g.id, targetId: p.id, count: members.length })
       setPhase(w, g, 'encircle', members)
       return
@@ -885,8 +886,8 @@ const spreadSpot = (w: World, spire: Entity, players: Entity[]): Vec2 | null => 
   for (const rad of [5, 4, 6, 7]) {
     for (let i = 0; i < 8; i++) {
       const ang = ((start + i) % 8) * (Math.PI / 4)
-      const x = Math.floor(spire.pos.x + Math.cos(ang) * rad) + 0.5
-      const y = Math.floor(spire.pos.y + Math.sin(ang) * rad) + 0.5
+      const x = Math.floor(spire.pos.x + cos(ang) * rad) + 0.5
+      const y = Math.floor(spire.pos.y + sin(ang) * rad) + 0.5
       if (isSolidTile(w.level, Math.floor(x), Math.floor(y))) continue
       if (bodyAt(w, x, y)) continue
       if (players.some((p) => d2(p.pos, { x, y }) < 4)) continue

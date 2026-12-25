@@ -8,6 +8,7 @@ import { resistMult, type Entity, type Fx } from '../entity'
 import type { EntityId, SimEvent } from '../types'
 import type { World } from '../world'
 import { shock } from './interactions'
+import { cos, sin } from '../simTrig'
 
 // ── Anti-chain-lock for immobilize statuses ────────────────────────────────
 // `electrified` (stunGun, 45t on a 24t cooldown) and `frozen` (freeze ray/grenade,
@@ -194,7 +195,7 @@ const panic = (w: World, e: Entity, source?: EntityId): void => {
   // just behind the body — never the body's own position, which has no "away".
   e.ai.panicFrom = lighter
     ? { x: lighter.pos.x, y: lighter.pos.y }
-    : { x: e.pos.x - Math.cos(e.facing), y: e.pos.y - Math.sin(e.facing) }
+    : { x: e.pos.x - cos(e.facing), y: e.pos.y - sin(e.facing) }
   e.ai.thinkAt = w.tick
 }
 

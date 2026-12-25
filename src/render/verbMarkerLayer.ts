@@ -1,15 +1,17 @@
 // Draws verbMarkers' output over each NPC's head: a shaking double "!" for
-// burning PANIC and a slashed eye for spore BLINDNESS. Shapes, not text, so
-// they read with no colour vision and at any zoom. Mounted inside the y-sorted
+// burning PANIC, a slashed eye for spore BLINDNESS, and one big "!" for a body
+// that just noticed you (alertSnap.ts). Shapes, not text, so they read with no colour vision and at any zoom. Mounted inside the y-sorted
 // effects container (like groupFx) so no sprite paints over them.
 
 import { Container, Graphics } from 'pixi.js'
 import type { Entity } from '../game/entity'
+import { createShouts, shoutPop, type Startled } from './alertSnap'
 import { TILE_PX } from './art'
 import { verbMarks, type Verb } from './verbMarkers'
 
 const PANIC = 0xff5a1f
 const BLIND = 0x9cff6a
+const NOTICED = 0xffd84a
 const INK = { color: 0x000000, alpha: 0.7 } as const
 
 /** Tiles above the entity's position the mark is centred on (over the head). */
@@ -18,6 +20,7 @@ const HEAD_RISE = 1.15
 export class VerbMarkerLayer {
   readonly root = new Container()
   private readonly g = new Graphics()
+  private readonly shouts = createShouts()
 
   constructor() {
     this.root.eventMode = 'none'
@@ -29,7 +32,7 @@ export class VerbMarkerLayer {
     this.g.clear()
   }
 
-  update(entities: readonly Entity[], alpha: number, tick: number): void {
+  update(entities: readonly Entity[], alpha: number, tick: number, startled: readonly Startled[] = []): void {
     const g = this.g
     g.clear()
     const byId = new Map<number, Entity>()
@@ -50,6 +53,24 @@ export class VerbMarkerLayer {
       const cy = (y - HEAD_RISE) * TILE_PX
       this.draw(m.verb, cx, cy, tick)
     }
+    const players = entities.filter((e) => e.playerCtl && !e.dead).map((e) => e.pos)
+    for (const s of this.shouts.update(startled, tick, players)) {
+      if (count.has(s.id)) continue // already wearing a verb
+      const { scale, alpha: fade } = shoutPop(s.at, tick + alpha)
+      this.bang(s.x * TILE_PX, (s.y - 0.12) * TILE_PX, 1.7 * scale, NOTICED, fade)
+    }
+  }
+
+  /** One "!", its dot resting on (x, y). */
+  private bang(x: number, y: number, scale: number, color: number, alpha: number): void {
+    if (scale <= 0) return
+    const T = TILE_PX * scale
+    const w = T * 0.09
+    this.g
+      .roundRect(x - w / 2, y - T * 0.5, w, T * 0.34, w / 2)
+      .circle(x, y - T * 0.05, w * 0.6)
+      .fill({ color, alpha })
+      .stroke({ color: INK.color, alpha: INK.alpha * alpha, width: 1.5 })
   }
 
   private draw(verb: Verb, cx: number, cy: number, tick: number): void {

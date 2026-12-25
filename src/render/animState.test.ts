@@ -162,6 +162,7 @@ describe('resolveClip — per-state fallback chains', () => {
     death: ['d0', 'd1'],
     draw: ['dr0', 'dr1', 'dr2'],
     fidget: ['f0', 'f1'],
+    alert: ['al0', 'al1'],
     aim: ['am0', 'am1'],
     aimwalk: ['aw0', 'aw1', 'aw2'],
   }
@@ -307,7 +308,7 @@ describe('constants sanity', () => {
 
   it('the table: the today-states keep their exact windows, cadences and chains', () => {
     expect(STATE_TICKS).toEqual({ attack: 6, hurt: 8, death: 18 })
-    expect(DEFAULT_TPF).toEqual({ idle: 12, walk: 6, attack: 2, hurt: 3, roll: 3, death: 5, draw: 2, fidget: 3, aim: 12, aimwalk: 6 })
+    expect(DEFAULT_TPF).toEqual({ idle: 12, walk: 6, attack: 2, hurt: 3, roll: 3, death: 5, draw: 2, fidget: 3, alert: 2, aim: 12, aimwalk: 6 })
     expect(fallbackChain('attack')).toEqual(['attack', 'walk', 'idle'])
     expect(fallbackChain('death')).toEqual(['death', 'hurt', 'idle'])
     expect(fallbackChain('roll')).toEqual(['roll', 'walk', 'idle'])
@@ -397,7 +398,7 @@ describe('clip-sized windows: attack, hurt and death play a drawn clip whole', (
     onceEnd(s, 100, { tick: 100, moving: false, clipTicks: clipTicks === undefined ? {} : { [s]: clipTicks } })
 
   it('the table: every one-shot but roll reads its clip; attack/hurt/death are never shorter than STATE_TICKS', () => {
-    expect([...CLIP_SIZED_STATES].sort()).toEqual(['attack', 'death', 'draw', 'fidget', 'hurt'])
+    expect([...CLIP_SIZED_STATES].sort()).toEqual(['alert', 'attack', 'death', 'draw', 'fidget', 'hurt'])
     for (const s of fixed) expect(ANIM_STATE_DEFS[s].window).toEqual({ clipAtLeast: STATE_TICKS[s] })
   })
 

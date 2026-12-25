@@ -19,6 +19,7 @@ import {
 } from './animState'
 import { eventStarts, trackAnim, type AnimMemory } from './animTracker'
 import type { TickEvents } from '../app/eventLog'
+import { headHeight, noticesIn, snapLag, type Startled } from './alertSnap'
 import { composeMotion, IDENTITY_POSE, locomotionFor, type MotionPose } from './motion'
 import { deriveThrow, poseAt, restLift, simulateBody, TUMBLE, type BodyTrack, type DeathFacts, type IsSolid } from './displayBody'
 import { drawSkidDust, skidDust } from './skidDust'
@@ -239,6 +240,11 @@ const pickCharTexture = (
     const clips = effectiveClips<Texture>({ idle: pose.idle, step: pose.step }, pose.clips)
     const rc = resolveClip(clips, anim.state)
     if (rc) {
+      // A body that freezes does it on the idle frame it was showing.
+      if (anim.state === 'alert' && rc.source === 'idle') {
+        const frame = animFrame('idle', clips.idle!.length, anim.start, 0, art.animTpf('idle'), id)
+        return { texture: clips.idle![frame], key: `idle:idle:${dir}:${frame}` }
+      }
       const frame = animFrame(anim.state, rc.frames.length, tick, anim.start, art.animTpf(anim.state), id)
       return { texture: rc.frames[frame], key: `${anim.state}:${rc.source}:${dir}:${frame}` }
     }
@@ -305,21 +311,42 @@ export class EntityViews {
    * renderer drew before skids existed, exactly (the action-anims golden trace
    * pins it). */
   private skid: boolean
+  /** The double take on noticing a player (alertSnap.ts). Off = as before it. */
+  private alert: boolean
 
   /** `tumble`: a kill throws the body (displayBody.ts); off, the ghost
    * topples where it stood, as it always did. */
   constructor(
     private art: ArtRegistry,
-    opts: { tumble?: boolean; skid?: boolean } = {},
+    opts: { tumble?: boolean; skid?: boolean; alert?: boolean } = {},
   ) {
     this.root.sortableChildren = true
     this.tumble = opts.tumble ?? false
     this.skid = opts.skid ?? true
+    this.alert = opts.alert ?? false
   }
 
   /** Switch the skid on or off live (the `skidStop` feature flag). */
   setSkid(on: boolean): void {
     this.skid = on
+  }
+
+  /** Switch the double take on or off live (the `alertSnap` feature flag). */
+  setAlert(on: boolean): void {
+    this.alert = on
+  }
+
+  /** Every living body mid double take, with the top of its head as drawn. */
+  startled(): Startled[] {
+    const out: Startled[] = []
+    for (const [id, v] of this.views) {
+      if (!this.alert || v.anim.snap === undefined) continue
+      // The mark is pushed up by the stretch and does not duck with the crouch.
+      const size = Math.max(ARCHETYPE_SCALE[v.archetype] ?? 1, v.sprite.scale.y)
+      const head = headHeight(this.art.artKind(v.archetype)) * CHAR_PX * size
+      out.push({ id, at: v.anim.snap.at, x: v.sprite.position.x / TILE_PX, y: (v.sprite.position.y - head) / TILE_PX })
+    }
+    return out
   }
 
   /** The level a thrown body must stay out of the walls of. */
@@ -455,6 +482,7 @@ export class EntityViews {
     // the first update, a floor change or a rewind, this tick's alone.
     const since = this.prevFloor === floor && this.prevTick >= 0 && tick >= this.prevTick ? this.prevTick : tick - 1
     const fromEvents = eventStarts(eventLog, since, tick)
+    const noticed = this.alert ? noticesIn(eventLog, since, tick, entities) : undefined
 
     if (this.tumble) this.seeRounds(entities, tick)
     for (const e of entities) {
@@ -509,7 +537,7 @@ export class EntityViews {
       // Death never appears here — corpses are swept the same tick and
       // continue as ghosts (toGhost).
       const anim: ResolvedAnim = character
-        ? trackAnim(view.anim, e, tick, clipTicksFor(this.art, charSet, facing), fromEvents.get(e.id))
+        ? trackAnim(view.anim, e, tick, clipTicksFor(this.art, charSet, facing), fromEvents.get(e.id), noticed?.get(e.id))
         : { state: moving ? 'walk' : 'idle', start: 0 }
 
       const flashing = e.status !== undefined && e.status.hitFlashUntil > tick
@@ -525,6 +553,7 @@ export class EntityViews {
       // keeps its dedicated branch below.
       const style = locomotionFor(this.art.artKind(artKey))
       const skid = this.skid && character ? view.anim.skid : undefined
+      const snap = this.alert ? view.anim.snap : undefined
       const motion: MotionPose =
         character && !rolling
           ? composeMotion({
@@ -540,6 +569,7 @@ export class EntityViews {
               style,
               drawn: drawsState(charSet, facing, anim.state),
               skid,
+              snap,
             })
           : IDENTITY_POSE
 
@@ -573,7 +603,8 @@ export class EntityViews {
       // every reachability guarantee are untouched.
       const mountX = e.mount === 'wall' ? -Math.cos(e.facing) * WALL_MOUNT_NUDGE * TILE_PX : 0
       const mountY = e.mount === 'wall' ? -Math.sin(e.facing) * WALL_MOUNT_NUDGE * TILE_PX : 0
-      view.sprite.position.set(footX + motion.dx + mountX, footY + motion.dy + mountY)
+      const lag = snapLag(snap, x, y, t)
+      view.sprite.position.set(footX + motion.dx + mountX + lag.x * TILE_PX, footY + motion.dy + mountY + lag.y * TILE_PX)
       view.facing = e.facing
       view.footX = footX
       view.footY = footY

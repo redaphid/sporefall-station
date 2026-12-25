@@ -11,7 +11,9 @@
  * - hurt:   `status.hitFlashUntil` (the sim stamps the hit tick + 3);
  * - roll:   `playerCtl.roll` (the sim's own window);
  * - fidget: the body has been still and calm since `stillSince`, and the
- *           entity's hashed fidget grid has an onset (animState.fidgetStart).
+ *           entity's hashed fidget grid has an onset (animState.fidgetStart);
+ * - alert:  a sim event said it noticed a player (alertSnap.noticesIn), and it
+ *           was free to react (observeSnap).
  *
  * The aim loops need no memory: `aiming` is a pure read of the entity
  * (game/aiming.ts isAiming), the same on host, replay and, through the
@@ -41,7 +43,16 @@ import type { Entity } from '../game/entity'
 import { ROLL_TICKS } from '../game/systems/roll'
 import { SIM_DT, type EntityId, type SimEvent } from '../game/types'
 import { entityMoving } from './anim'
-import { fidgetStart, hurtStart, resolveAnimState, type AnimStateName, type ResolvedAnim } from './animState'
+import { snapHolds, SNAP, type Snap } from './alertSnap'
+import {
+  ANIM_PRIORITY,
+  ANIM_STATE_DEFS,
+  fidgetStart,
+  hurtStart,
+  resolveAnimState,
+  type AnimStateName,
+  type ResolvedAnim,
+} from './animState'
 import type { SkidMotion } from './motion'
 
 /** Ticks a body must spend NOT engaged before engaging again re-plays `draw`.
@@ -66,14 +77,17 @@ export interface AnimMemory {
   stillSince?: number
   /** Latest start per state from a sim event (EVENT_STARTS). */
   eventStarts?: Partial<Record<AnimStateName, number>>
-  /** Where the body was at the last observation (observeSkid). */
-  seen?: { tick: number; x: number; y: number }
+  /** Where the body was at the last observation (observeSkid), and whether it
+   * was on the move. */
+  seen?: { tick: number; x: number; y: number; moving: boolean }
   /** The run in progress at speed: since when, and the last step observed
    * (`vx/vy` tiles per tick, ending at `x/y` on `tick`). */
   run?: { since: number; peak: number; tick: number; x: number; y: number; vx: number; vy: number }
   /** The skid playing, or the last one while its dust is still in the air:
    * where the feet stopped and how fast the run was (tiles/s). */
   skid?: Skid
+  /** The last double take (alertSnap.ts), kept so the next can wait its turn. */
+  snap?: Snap
 }
 
 export interface Skid extends SkidMotion {
@@ -119,7 +133,7 @@ export const observeSkid = (mem: AnimMemory, e: Entity, tick: number, state: Ani
     mem.run = undefined // rewound: what was observed is in the future now
     mem.skid = undefined
   }
-  mem.seen = { tick, x: e.pos.x, y: e.pos.y }
+  mem.seen = { tick, x: e.pos.x, y: e.pos.y, moving: entityMoving(e, SIM_DT) }
   if (mem.skid !== undefined && tick >= mem.skid.at + SKID_GATE.life) mem.skid = undefined
 
   const vx = e.pos.x - e.prevPos.x
@@ -165,6 +179,26 @@ export const observeSkid = (mem: AnimMemory, e: Entity, tick: number, state: Ani
   if (e.intent.x * dirX + e.intent.y * dirY > 0.5) return // pushing into a wall
   mem.skid = { at, dirX, dirY, x: e.pos.x, y: e.pos.y, speed: len / SIM_DT }
 }
+
+/** Start a double take on a fresh notice, unless the body had one moments ago or
+ * cannot react (stunned, asleep, frozen, downed), and cut one short if it stops
+ * being able to. */
+export const observeSnap = (mem: AnimMemory, e: Entity, tick: number, noticedAt: number | undefined): void => {
+  if (mem.snap !== undefined && tick < mem.snap.at) mem.snap = undefined // rewound
+  if (still(e)) {
+    if (mem.snap !== undefined) mem.snap.cutAt ??= tick
+    return
+  }
+  if (noticedAt === undefined || (mem.snap !== undefined && noticedAt - mem.snap.at < SNAP.rearm)) return
+  const stood = mem.seen !== undefined && !mem.seen.moving
+  mem.snap = { at: noticedAt, ...(stood ? { held: { x: mem.seen!.x, y: mem.seen!.y } } : {}) }
+}
+
+/** Actions a double take gives way to: every one-shot that outranks walking. The
+ * body has something better to do, and a blow must never wait on a start. */
+const CUTS_SNAP: ReadonlySet<AnimStateName> = new Set(
+  ANIM_PRIORITY.slice(0, ANIM_PRIORITY.indexOf('walk')).filter((s) => ANIM_STATE_DEFS[s].play === 'once'),
+)
 
 type EventOf<K extends SimEvent['type']> = Extract<SimEvent, { type: K }>
 
@@ -228,7 +262,8 @@ export const isCalm = (e: Entity): boolean => {
  * `clipTicks` holds the length (frames × tpf) of the facing pose's OWN clip for
  * each measured state (animState.MEASURED_STATES); a state absent there is
  * not drawn. `fromEvents` are the starts the sim events since the last
- * observation call for on this entity (eventStarts).
+ * observation call for on this entity (eventStarts); `noticedAt` the tick it
+ * noticed a player since then, if it did (alertSnap.noticesIn).
  */
 export const trackAnim = (
   mem: AnimMemory,
@@ -236,7 +271,9 @@ export const trackAnim = (
   tick: number,
   clipTicks: Partial<Record<AnimStateName, number>>,
   fromEvents?: Partial<Record<AnimStateName, number>>,
+  noticedAt?: number,
 ): ResolvedAnim => {
+  observeSnap(mem, e, tick, noticedAt)
   for (const [s, at] of Object.entries(fromEvents ?? {}) as [AnimStateName, number][]) {
     if (!((mem.eventStarts?.[s] ?? -Infinity) >= at)) (mem.eventStarts ??= {})[s] = at
   }
@@ -262,6 +299,7 @@ export const trackAnim = (
     hurt: hurtStart(e.status?.hitFlashUntil),
     roll: rolling ? roll.untilTick - ROLL_TICKS : undefined,
     fidget: calm ? fidgetStart(e.id, tick, mem.stillSince, clipTicks.fidget ?? 0) : undefined,
+    alert: mem.snap?.cutAt === undefined ? mem.snap?.at : undefined,
   }
   // An event start counts only where the pose draws the state, only once its
   // tick has come (a rewound tracker can hold one from the future), and only
@@ -272,12 +310,14 @@ export const trackAnim = (
   }
   const anim = resolveAnimState({
     tick,
-    moving: entityMoving(e, SIM_DT),
+    moving: entityMoving(e, SIM_DT) && !snapHolds(mem.snap, tick),
     aiming: isAiming(e, tick),
     starts,
     simEnds: { roll: rolling ? roll.untilTick : undefined },
     clipTicks,
   })
+
+  if (mem.snap !== undefined && CUTS_SNAP.has(anim.state)) mem.snap.cutAt ??= tick
 
   const still = calm && (anim.state === 'idle' || anim.state === 'fidget')
   if (!still) mem.stillSince = undefined

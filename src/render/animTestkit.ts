@@ -131,6 +131,8 @@ export interface TraceOpts {
   inspect?: (views: EntityViews, tick: number) => void
   /** The skid feature (EntityViews `skid`); omitted = the renderer's default. */
   skid?: boolean
+  /** The double take (EntityViews `alert`); omitted = the renderer's default. */
+  alert?: boolean
   /** Render alphas, one frame each, per rendered tick (a display faster than
    * the sim draws one tick several times); the last is recorded. Default [0.5]. */
   alphas?: readonly number[]
@@ -139,7 +141,7 @@ export interface TraceOpts {
 /** Run the scene and record each focus entity's sprite on every rendered tick.
  * The event log is fed after every tick, the way main.ts feeds it. */
 export const trace = (scene: Scene, art: ArtRegistry, opts: TraceOpts = {}): Record<number, Frame[]> => {
-  const views = new EntityViews(art, { tumble: opts.tumble ?? false, ...(opts.skid === undefined ? {} : { skid: opts.skid }) })
+  const views = new EntityViews(art, { tumble: opts.tumble ?? false, ...(opts.skid === undefined ? {} : { skid: opts.skid }), ...(opts.alert === undefined ? {} : { alert: opts.alert }) })
   views.setLevel(scene.w.level)
   const log = createEventLog()
   const stride = opts.stride ?? 1

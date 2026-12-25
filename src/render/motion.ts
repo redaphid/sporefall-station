@@ -41,6 +41,7 @@
 import type { AnimStateName } from './animState'
 import { STATE_TICKS } from './animState'
 import { walkBob } from './anim'
+import { SNAP, snapStretch, type Snap } from './alertSnap'
 
 /** THE tunable table. Amplitudes are deliberately subtle — px are world
  * pixels on the 48px character canvas, rotations radians, times sim ticks. */
@@ -158,6 +159,8 @@ export interface MotionInput {
    * Omitted = no skid term at all, so a caller with the feature off keeps its
    * motion exactly. */
   skid?: SkidMotion
+  /** The double take this body is in (alertSnap.ts). Omitted = no such term. */
+  snap?: Snap
 }
 
 /** What the motion layer needs of a skid: when the body stopped, which way it
@@ -255,6 +258,10 @@ export const composeMotion = (m: MotionInput): MotionPose => {
       }
       break
     }
+    case 'alert':
+      // Frozen, except what floats or pulses: a drone that stops dead fell.
+      if (!m.drawn && !legged) applyLocomotion(p, style, m, false)
+      break
     case 'attack': {
       // Out-and-back lunge along facing: sin(π·progress) peaks mid-window and
       // returns exactly to 0 at the end.
@@ -298,6 +305,14 @@ export const composeMotion = (m: MotionInput): MotionPose => {
       p.sy *= 1 - MOTION.landSquash.amount * q
       p.sx *= 1 + MOTION.landSquash.amount * q
     }
+  }
+
+  // The double take, over whatever the body is doing. A drawn alert clip draws
+  // its own.
+  if (m.snap !== undefined && m.state !== 'roll' && m.state !== 'death' && !(m.state === 'alert' && m.drawn)) {
+    const k = snapStretch(m.snap, m.t)
+    p.sy *= 1 + k
+    p.sx *= 1 - k * SNAP.widen
   }
 
   // Skid to a stop: lean back against the run around the planted feet, braced.

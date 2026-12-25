@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { makeEntity } from '../game/entity'
+import { dealFloorDraft } from '../game/systems/draft'
 import { walledRoom, worldFromRows } from '../game/testkit'
 import { emptyInput, type InputCmd } from '../game/types'
 import { addEntity, type World } from '../game/world'
@@ -25,16 +26,23 @@ const hatch = (w: World): void => {
   addEntity(w, d)
 }
 
+interface Outcome {
+  door: boolean[]
+  /** The cards taken, by who took them. */
+  cards: { byId: number; timedOut: boolean }[]
+  guest: number
+}
+
 /** The guest stands at the door and presses Use on the ticks named, from the
- * moment both ends have settled. Returns what the door did. */
-const press = async (on: readonly number[], lost: (i: number) => boolean = () => false): Promise<boolean[]> => {
+ * moment both ends have settled. `deal` puts a hand of cards in front of it. */
+const press = async (on: readonly number[], o: { lost?: (i: number) => boolean; deal?: boolean } = {}): Promise<Outcome> => {
   let i = -Infinity
   const rig = await coopRig({
     makeWorld: room(hatch),
     guestInput: () => ({ sample: (): InputCmd => ({ ...emptyInput(), interact: on.includes(i) }) }),
   })
   const step = async (): Promise<void> => {
-    if (!lost(i)) rig.guest.frame(TICK)
+    if (!o.lost?.(i)) rig.guest.frame(TICK)
     rig.host.frame(TICK)
     await rig.deliver()
   }
@@ -43,11 +51,15 @@ const press = async (on: readonly number[], lost: (i: number) => boolean = () =>
   const avatar = world.entities.find((e) => e.playerCtl?.playerId === 1)!
   Object.assign(avatar.pos, { x: 9.5, y: 6.6 })
   Object.assign(avatar.prevPos, avatar.pos)
+  if (o.deal) dealFloorDraft(world, 1)
   for (let n = 0; n < 6; n++) await step()
-  const did: boolean[] = []
+  const did: Outcome = { door: [], cards: [], guest: avatar.id }
   for (i = 0; i < Math.max(...on) + 12; i++) {
     await step()
-    for (const ev of world.events) if (ev.type === 'doorToggle') did.push(ev.open)
+    for (const ev of world.events) {
+      if (ev.type === 'doorToggle') did.door.push(ev.open)
+      if (ev.type === 'draftPick') did.cards.push({ byId: ev.byId, timedOut: ev.timedOut })
+    }
   }
   return did
 }
@@ -55,15 +67,23 @@ const press = async (on: readonly number[], lost: (i: number) => boolean = () =>
 describe('a guest\'s Use', () => {
   for (const at of [0, 1, 2, 3]) {
     it(`pressed once, ${at} ticks in: the door opens, and stays open`, async () => {
-      expect(await press([at])).toEqual([true])
+      expect((await press([at])).door).toEqual([true])
     })
   }
 
   it('pressed twice opens it and shuts it, on any two ticks far enough apart to be two letters', async () => {
-    for (const gap of [2, 3, 4, 5]) for (const at of [0, 1]) expect(await press([at, at + gap]), `${at}, then ${gap} later`).toEqual([true, false])
+    for (const gap of [2, 3, 4, 5]) for (const at of [0, 1]) expect((await press([at, at + gap])).door, `${at}, then ${gap} later`).toEqual([true, false])
   })
 
   it('pressed once just before the line goes quiet: still once, however long the host waits for the next letter', async () => {
-    for (const at of [0, 1]) expect(await press([at], (i) => i > at + 1 && i < at + 9), `tick ${at}`).toEqual([true])
+    for (const at of [0, 1]) expect((await press([at], { lost: (i) => i > at + 1 && i < at + 9 })).door, `tick ${at}`).toEqual([true])
+  })
+
+  it('takes the card it is pointing at, and leaves the door behind it alone', async () => {
+    for (const at of [0, 1]) {
+      const { door, cards, guest } = await press([at], { deal: true })
+      expect(cards, `tick ${at}`).toEqual([{ byId: guest, timedOut: false }])
+      expect(door, `tick ${at}`).toEqual([])
+    }
   })
 })

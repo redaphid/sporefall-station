@@ -88,7 +88,9 @@ export const createSealHint = (nameOf: (archetype: string) => string): SealHint 
         sealedDoor = door
       }
       leaningOn = door?.id
-      if (!kind || view.tick - shownAt < SEAL_HINT_COOLDOWN_TICKS) return undefined
+      // A tick behind the last hint is a new run, which owes no cooldown.
+      const since = view.tick - shownAt
+      if (!kind || (since >= 0 && since < SEAL_HINT_COOLDOWN_TICKS)) return undefined
       shownAt = view.tick
       return sealHintText(kind, nameOf, sealedDoor?.door?.keyId)
     },

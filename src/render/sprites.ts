@@ -50,6 +50,7 @@ import {
   type HeldWeaponView,
 } from './art'
 import { DIR_FALLBACK, WEAPON_VIEW_FALLBACK, type Dir5, type WeaponView } from './theme'
+import { indoorArtKey } from './indoorSkin'
 import { weaponStack } from '../game/systems/inventory'
 import { hasHeldWeapon, isMeleeWeapon } from './weaponArt'
 import { HAND_RIG, heldPose, isAiming, recoilKick } from './weaponPose'
@@ -332,6 +333,7 @@ export class EntityViews {
   private ghosts: Ghost[] = []
   private readonly tumble: boolean
   private readonly slam: boolean
+  private indoor = false
   private solid: IsSolid = () => false
   private level?: Level
   private rounds = new Map<number, SeenRound>()
@@ -367,6 +369,11 @@ export class EntityViews {
     if (level !== this.level) this.prevTick = -1
     this.level = level
     this.solid = (tx, ty) => isSolidTile(level, tx, ty)
+  }
+
+  /** Draw the indoor prop art (indoorSkin.INDOOR_PROP_ART): set per level. */
+  setIndoor(indoor: boolean): void {
+    this.indoor = indoor
   }
 
   /** Drop every pooled sprite so the next update() rebuilds them against the
@@ -519,7 +526,10 @@ export class EntityViews {
       if (e.kind === 'projectile' && e.archetype === 'projectile') continue
       // Doors render differently open vs closed vs LOCKED (padlock art) —
       // treat state as part of identity so unlocking swaps the sprite.
-      const artKey = e.door ? (e.door.open ? 'door.open' : e.door.locked ? 'door.locked' : 'door') : e.archetype
+      const artKey = indoorArtKey(
+        e.door ? (e.door.open ? 'door.open' : e.door.locked ? 'door.locked' : 'door') : e.archetype,
+        this.indoor,
+      )
       let view = this.views.get(e.id)
       if (!view || view.archetype !== artKey) {
         if (view) {

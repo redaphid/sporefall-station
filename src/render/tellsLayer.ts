@@ -163,8 +163,9 @@ export class TellsLayer {
         const s = 1.15 * clamp01((ROUT_TICKS - age) / LEAVE)
         this.bell({ x, y: y - 10 - drop }, s, split)
       } else {
-        // The ranks, knocked down one by one, and the one left standing.
-        for (const i of [0, 1, 2]) this.raider({ x: x + (i - 1) * 25, y: y - 12 }, sizeAt(age - i * 5, ROUT_TICKS - i * 5), i < 2)
+        // The ranks, knocked down one by one, and the one left standing. Over
+        // head height: the middle of a raid is often where the player stands.
+        for (const i of [0, 1, 2]) this.raider({ x: x + (i - 1) * 25, y: y - 44 }, sizeAt(age - i * 5, ROUT_TICKS - i * 5), i < 2)
       }
     }
   }

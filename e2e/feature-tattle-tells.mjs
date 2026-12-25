@@ -3,6 +3,7 @@
 // build, films it, and asserts on both the sim and the page.
 //
 //   BASE_URL=http://127.0.0.1:5173 node e2e/feature-tattle-tells.mjs [stage...]
+//   E2E_STILLS=only skips the videos, E2E_DPR sets the pixel density
 //
 // The page's clock is stepped by hand, 1/60 s a frame, instead of recorded live:
 // the renderer echoes its previous FRAME, so on a machine drawing 5 fps a live
@@ -25,9 +26,10 @@ const STAGES = {
   bell: { ticks: 130, stills: [34, 38, 44, 52, 60, 80], sim: 'raidRouted', toast: 'Their bell is down. The raid runs!' },
   worn: { ticks: 130, stills: [40, 46, 54, 62, 80], sim: 'raidRouted', toast: 'Too few left. The raid runs!' },
   howl: { ticks: 120, stills: [34, 38, 44, 50, 58, 70], sim: 'packRage' },
-  'turn-tell': { ticks: 24, stills: [6, 12, 20], sim: 'aiGoal' },
-  'turn-rout': { ticks: 40, stills: [8, 16, 30], sim: 'raidRouted' },
-  'turn-howl': { ticks: 70, stills: [36, 42, 50, 58], sim: 'packRage' },
+  // For the eye alone: every facing under its mark.
+  'turn-tell': { ticks: 24, stills: [6, 12, 20] },
+  'turn-rout': { ticks: 40, stills: [8, 16, 30] },
+  'turn-howl': { ticks: 70, stills: [36, 42, 50, 58] },
   crowd: { ticks: 170, stills: [36, 42, 50, 60, 80, 110], sim: 'packRage' },
 }
 
@@ -87,11 +89,11 @@ const film = async (stage) => {
     if (s.tick >= (wanted[0] ?? Infinity)) execFileSync('cp', [shot, join(OUT, `tattle-${stage}-${String(wanted.shift()).padStart(3, '0')}.png`)])
     if (s.tick >= ticks) break
   }
-  if (failures.length || !saw.has(sim)) console.error(await page.evaluate(() => window.__world.entities.filter((e) => e.ai).map((e) => `${e.archetype}@${e.pos.x.toFixed(1)},${e.pos.y.toFixed(1)} hp${e.health?.hp} ${e.ai.goal}`).join(' ')))
+  if (failures.length || (sim && !saw.has(sim))) console.error(await page.evaluate(() => window.__world.entities.filter((e) => e.ai).map((e) => `${e.archetype}@${e.pos.x.toFixed(1)},${e.pos.y.toFixed(1)} hp${e.health?.hp} ${e.ai.goal}`).join(' ')))
   await context.close()
   if (!shared) await browser.close()
 
-  if (!saw.has(sim)) failures.push(`the sim never raised ${sim}`)
+  if (sim && !saw.has(sim)) failures.push(`the sim never raised ${sim}`)
   if (toast && !read.includes(toast)) failures.push(`no toast "${toast}"`)
   if (process.env.E2E_STILLS !== 'only') {
     const mp4 = join(OUT, `tattle-${stage}.mp4`)

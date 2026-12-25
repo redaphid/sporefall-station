@@ -11,7 +11,7 @@ import type { FloorModifier } from '../../game/floorModifiers'
 import { onDeathGrid } from '../../game/systems/deathBlow'
 import type { InputCmd, SimEvent } from '../../game/types'
 import { emptyInput } from '../../game/types'
-import { ByteReader, ByteWriter } from '../framing/codec'
+import { ByteReader, ByteWriter, decodeJson, encodeJson } from '../framing/codec'
 import { MsgType } from '../types'
 
 /**
@@ -678,9 +678,21 @@ export interface GoMsg {
   /** slot → entity id of that player's avatar */
   entityIds: Record<number, number>
 }
+/** Events in the order the host made them, `tick` being the newest one's. Ticks
+ * that waited on a slow link share a message (joinEvents), so it is not every
+ * event's own tick; a guest dates events by when it hears them. */
 export interface EventsMsg {
   tick: number
   events: unknown[]
+}
+
+/** Two Events messages as one, for a tick that finds the last one still waiting
+ * to be sent. A tick that changes floor starts afresh. */
+export const joinEvents = (waiting: Uint8Array, next: Uint8Array): Uint8Array | null => {
+  if (waiting[0] !== MsgType.Events || next[0] !== MsgType.Events) return null
+  const { tick, events } = decodeJson<EventsMsg>(next)
+  if ((events as SimEvent[]).some((ev) => ev.type === 'floorChange')) return null
+  return encodeJson(MsgType.Events, { tick, events: [...decodeJson<EventsMsg>(waiting).events, ...events] })
 }
 
 /** One tick's events as the host sends them. JSON as they are, but a death's

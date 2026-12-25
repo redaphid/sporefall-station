@@ -23,6 +23,37 @@ import type { PeerId, Transport } from '../types'
  */
 const RELIABLE_BURST = 4
 
+/** Folds a message into the one waiting ahead of it, or null to leave both. */
+export type Join = (waiting: Uint8Array, next: Uint8Array) => Uint8Array | null
+
+/**
+ * The longest message a join may build. A packet costs the link the same full or
+ * half empty, and one tick's events fill about half of one, so a backlog that
+ * travels together clears in fewer packets.
+ *
+ * Why 1000: the crowded hall of earshot.slowLink.test.ts, 20 events a second for
+ * 90 s between two tabs (one 244-byte packet in flight, 50 ms each):
+ *
+ *   batch   worst event delay       snapshots a second
+ *   none    776 ticks               2.8
+ *   480     53 ticks, still rising  2.3
+ *   1000    18 ticks, steady        2.8
+ *
+ * Twice the events fill the link with bytes alone, and no batch helps. On a
+ * phone's Bluetooth (180 bytes; 30 or 15 ms a packet, both guesses that nobody
+ * has timed) less waits, so less joins.
+ */
+export const JOINED_MAX = 1000
+/**
+ * And never more than this many of the link's own packets, since a waiting
+ * snapshot sits out the whole batch. At the 20-byte MTU floor a flat 1000 bytes
+ * halved the same hall's snapshots (60 a minute down to 31). Five packets there
+ * hold about one tick's events, so little joins and no snapshot waits longer.
+ */
+const JOINED_PACKETS = 5
+/** Less the two bytes frameMessage puts in front. */
+const joinedMax = (maxPacket: number): number => Math.min(JOINED_MAX, JOINED_PACKETS * maxPacket - 2)
+
 /**
  * Two-lane send queue per peer:
  * - reliable FIFO: never dropped (events, lobby, control)
@@ -44,9 +75,21 @@ export class SendQueue {
     private onFatal: (err: unknown) => void,
   ) {}
 
-  queueReliable(msg: Uint8Array): void {
-    this.reliable.push(msg)
+  /** With `join`, the message may ride in the last one waiting instead of
+   * behind it. One already being sent is off the queue and never touched. */
+  queueReliable(msg: Uint8Array, join?: Join): void {
+    const joined = join && this.joinTail(msg, join)
+    if (joined) this.reliable[this.reliable.length - 1] = joined
+    else this.reliable.push(msg)
     void this.pump()
+  }
+
+  private joinTail(msg: Uint8Array, join: Join): Uint8Array | null {
+    const tail = this.reliable.at(-1)
+    const max = joinedMax(this.transport.maxPacket)
+    if (!tail || tail.length >= max || msg.length >= max) return null
+    const joined = join(tail, msg)
+    return joined && joined.length <= max ? joined : null
   }
 
   /** Newest-wins state (snapshots, input bundles): a datagram where the

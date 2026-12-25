@@ -16,6 +16,7 @@ import { isSolidTile } from '../game/levelgen/level'
 import { assignPatrol, spawnNpc } from '../game/populate'
 import { spawnPlayer } from '../game/player'
 import { deserializeWorld, serializeWorld } from '../game/serialize'
+import { applyDamage } from '../game/systems/combat'
 import { groupSpeedMult } from '../game/systems/groupFx'
 import { membersOf, spawnPack } from '../game/systems/groups'
 import { ENRAGE_SPEED_MULT } from '../game/systems/mireclaw'
@@ -29,7 +30,7 @@ import { createShouts, noticesIn, SHOUT, shoutPop, SNAP, snapHolds, snapLag, sna
 import { ANIM_PRIORITY } from './animState'
 import { fakeArt, KINDS, shown, tank, teleport, trace, type Frame, type Scene, type TraceOpts } from './animTestkit'
 import { trackAnim, type AnimMemory } from './animTracker'
-import { TILE_PX } from './art'
+import { CHAR_PX, TILE_PX } from './art'
 import { EntityViews } from './sprites'
 import { VerbMarkerLayer } from './verbMarkerLayer'
 
@@ -470,13 +471,52 @@ describe('something better to do cuts it short', () => {
     expect(fall(true).filter((x) => Array.isArray(x) && x.length === 0).length).toBe(29) // nobody was ever startled
   })
 
-  it('killed mid-freeze: the ghost is the one it always left, and the mark goes with the body', () => {
-    const scene = (): Scene => interrupted(3, (_w, m) => void (m.dead = true))
-    const on = watch(scene())
-    const ghost = (w: Watched): Frame[] => w.frames.filter((f) => f.ghost)
-    expect(ghost(on).length).toBeGreaterThan(10)
-    expect(ghost(on)).toEqual(ghost(watch(scene(), OFF)))
-    expect(on.startled.get(ghost(on)[0].tick)).toEqual([])
+  it('killed mid-start: it falls the way it always did, from where it was drawn, and the mark goes with it', () => {
+    interface Spot {
+      ghost: boolean
+      x: number
+      y: number
+      rot: number
+    }
+    const look = fakeArt({ warden: {} }, {}, { warden: 'spore-drone' }, undefined, CHAR_PX)
+    /** The night watch, shot dead `after` ticks into its start, frame by frame. */
+    const shotDead = (kind: string, after: number, alert: boolean, tumble: boolean): Spot[] => {
+      const s = nightWatch([kind])
+      const [m] = s.crew
+      const views = new EntityViews(look, { alert, tumble, slam: tumble })
+      views.setLevel(s.w.level)
+      const log = createEventLog()
+      const out: Spot[] = []
+      for (let i = 0; i < WOKEN + 30; i++) {
+        runTicks(s.w, s.inputsAt!(i), 1)
+        if (s.w.tick === WOKEN + after) applyDamage(s.w, m, 9999, m.pos.x + 1, m.pos.y, 4, 0)
+        log.afterTick(s.w.tick, s.w.events)
+        views.update(s.w.entities, 0.5, s.w.tick, 1, log.entries)
+        const alive = spriteOf(views, m.id)
+        const body = alive ?? (views as unknown as { ghosts: { sprite: Sprite }[] }).ghosts[0]?.sprite
+        if (body) out.push({ ghost: !alive, x: body.position.x, y: body.position.y, rot: body.rotation })
+        if (!alive) expect(views.startled()).toEqual([])
+      }
+      return out
+    }
+    for (const kind of ['mutant', 'gloamhound', 'sporeling', 'warden']) {
+      for (const tumble of [false, true]) {
+        for (let after = 1; after < SNAP.hold + SNAP.release; after++) {
+          const on = shotDead(kind, after, true, tumble)
+          const off = shotDead(kind, after, false, tumble)
+          const died = on.findIndex((f) => f.ghost)
+          const behind = on[died - 1].x - off[died - 1].x
+          const why = `${kind} ${tumble ? 'thrown' : 'toppling'} ${after} ticks in, drawn ${behind.toFixed(1)} px behind`
+          if (after > 2) expect(behind, why).toBeLessThan(-1)
+          expect(on.length - died, why).toBeGreaterThan(5)
+          for (let i = died; i < on.length; i++) {
+            expect(on[i].x - off[i].x, `${why}, frame ${i - died} of the fall`).toBeCloseTo(behind, 6)
+            expect(on[i].y - off[i].y, why).toBeCloseTo(0, 6)
+            expect(on[i].rot, why).toBeCloseTo(off[i].rot, 6)
+          }
+        }
+      }
+    }
   })
 })
 

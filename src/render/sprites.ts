@@ -140,6 +140,8 @@ interface View {
   flip: boolean
   footX: number
   footY: number
+  /** Tiles from where the sim had it to where it was drawn (alertSnap.ts snapLag). */
+  lag: { x: number; y: number }
   /** Held-weapon sprite (melee/ranged), pinned to the hand and swung on attack.
    * Absent for bare fists / non-characters. A separate sibling sprite (not a
    * child of the body) so it keeps its own grip anchor and mirror-free rotation. */
@@ -512,9 +514,14 @@ export class EntityViews {
   ): { start: number; body: BodyTrack } | undefined {
     const last = view.last!
     const hovers = locomotionFor(this.art.artKind(view.archetype)) === 'hover'
-    const fly = (th: Throw): BodyTrack => simulateBody(th, this.solid, stopAtWall, { slam: this.slam })
+    // A body killed while its display trailed the sim falls from where it was seen.
+    const seen = (th: Throw): Throw => {
+      const [x, y] = [th.x + view.lag.x, th.y + view.lag.y]
+      return this.solid(Math.floor(x), Math.floor(y)) ? th : { ...th, x, y }
+    }
+    const fly = (th: Throw): BodyTrack => simulateBody(seen(th), this.solid, stopAtWall, { slam: this.slam })
     if (death && tellsBlow(death)) {
-      if (hovers) return { start: death.tick, body: simulateCrash(crashFromBlow(id, death), this.solid) }
+      if (hovers) return { start: death.tick, body: simulateCrash(seen(crashFromBlow(id, death)), this.solid) }
       const told = throwFromBlow(id, death)
       return told && { start: death.tick, body: fly(told) }
     }
@@ -549,7 +556,7 @@ export class EntityViews {
       projectiles,
       hostiles,
     })
-    if (hovers) return { start: at.tick, body: simulateCrash(th ?? crashInPlace(id, at.x, at.y), this.solid) }
+    if (hovers) return { start: at.tick, body: simulateCrash(seen(th ?? crashInPlace(id, at.x, at.y)), this.solid) }
     return th && { start: at.tick, body: fly(th) }
   }
 
@@ -607,6 +614,7 @@ export class EntityViews {
           flip: false,
           footX: 0,
           footY: 0,
+          lag: { x: 0, y: 0 },
         }
         this.views.set(e.id, view)
       }
@@ -693,8 +701,9 @@ export class EntityViews {
       const lag = snapLag(snap, x, y, t)
       view.sprite.position.set(footX + motion.dx + mountX + lag.x * TILE_PX, footY + motion.dy + mountY + lag.y * TILE_PX)
       view.facing = e.facing
-      view.footX = footX
-      view.footY = footY
+      view.footX = footX + lag.x * TILE_PX
+      view.footY = footY + lag.y * TILE_PX
+      view.lag = lag
       if (this.tumble) {
         view.last = {
           x: e.pos.x,

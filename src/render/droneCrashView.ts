@@ -19,6 +19,18 @@ const SPARK = { hot: 0xfff4c2, cool: 0xffa23a, tail: 0xd9541e } as const
 const BIT = [0x8fae5a, 0x8a949c, 0x3fd6b0] as const
 const SCORCH = 0xc9c0b4
 
+/** The sprite's scale once the body has buckled by `flat` (crumple). */
+export const wreckScale = (flat: number): { sx: number; sy: number } => ({ sx: 1 + flat * 0.5, sy: 1 - flat })
+
+/** The walls around the crash (sprites.ts, keepClear.ts). */
+export interface CrashRoom {
+  /** Where the body's middle goes, px, given where its track has it, its spin
+   * and its height off the floor. */
+  hold: (x: number, y: number, rot: number, air: number) => { x: number; y: number }
+  /** The top edge of a wall to the south, px: the shadow stays off it. */
+  south: number
+}
+
 export class CrashView {
   /** Behind the drone, so its smoke never hides it: shadow, bits, smoke. */
   private readonly under = new Graphics()
@@ -33,28 +45,35 @@ export class CrashView {
   }
 
   /** Pose everything `t` ticks after the hit. `spins` is false when the pack
-   * draws the death itself: those frames carry their own fall. */
-  draw(sprite: Sprite, flip: boolean, spins: boolean, t: number): void {
+   * draws the death itself: those frames carry their own fall. `room` keeps
+   * the crash and all around it off the walls. */
+  draw(sprite: Sprite, flip: boolean, spins: boolean, t: number, room?: CrashRoom): void {
     const c = this.track
     const p = poseAt(c, t)
     const rot = spins ? p.rot : 0
     const flat = spins ? crumple(c, t) : 0
     const alpha = wreckAlpha(c, t)
     const footY = charFootPx(p.y, TILE_PX)
-    const sy = 1 - flat
+    const { sx, sy } = wreckScale(flat)
+    const x = p.x * TILE_PX
+    const y = footY - restLift(rot, sprite.texture.height) * sy - p.z * TILE_PX
+    const at = room ? room.hold(x, y, rot, p.z * TILE_PX) : { x, y }
+    const dy = at.y - y
     sprite.anchor.set(0.5, 0.5)
-    sprite.position.set(p.x * TILE_PX, footY - restLift(rot, sprite.texture.height) * sy - p.z * TILE_PX)
+    sprite.position.set(at.x, at.y)
     sprite.rotation = rot
-    sprite.scale.set((flip ? -1 : 1) * (1 + flat * 0.5), sy)
+    sprite.scale.set((flip ? -1 : 1) * sx, sy)
     sprite.alpha = alpha
     sprite.tint = t >= c.crash ? SCORCH : 0xffffff
     sprite.zIndex = depthKey('npc', p.y)
 
     const fx = crashFx(c, t)
     const { under, over } = this
+    under.position.set(at.x - x, dy)
+    over.position.set(at.x - x, dy)
     under.clear()
     under
-      .ellipse(p.x * TILE_PX, footY - SHADOW.ry, SHADOW.rx * fx.shadow.scale, SHADOW.ry * fx.shadow.scale)
+      .ellipse(x, Math.min(footY - SHADOW.ry, (room?.south ?? Infinity) - dy - SHADOW.ry * fx.shadow.scale), SHADOW.rx * fx.shadow.scale, SHADOW.ry * fx.shadow.scale)
       .fill({ color: 0x000000, alpha: fx.shadow.alpha })
     for (const b of fx.bits) {
       const s = b.big ? 3 : 2

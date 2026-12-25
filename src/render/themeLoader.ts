@@ -52,25 +52,29 @@ export const ART_FILES_AT_ONCE = 32
 /** `loaded` of `total` files are in; a file that failed counts, it is over. */
 export type ArtProgress = (loaded: number, total: number) => void
 
-/** Runs file loads ART_FILES_AT_ONCE at a time, in order, and counts them. */
+/** Runs file loads ART_FILES_AT_ONCE at a time, in order, and counts each file
+ * once however many sprites are cut from it. */
 const fileQueue = (onProgress?: ArtProgress) => {
   const waiting: (() => void)[] = []
   let active = 0
   let loaded = 0
-  let total = 0
-  const report = (): void => onProgress?.(loaded, total)
-  const run = async <T>(load: () => Promise<T>): Promise<T> => {
-    total++
+  const urls = new Set<string>()
+  const report = (): void => onProgress?.(loaded, urls.size)
+  const run = async <T>(url: string, load: (url: string) => Promise<T>): Promise<T> => {
+    const first = !urls.has(url)
+    urls.add(url)
     if (active < ART_FILES_AT_ONCE) active++
     else await new Promise<void>((go) => waiting.push(go)) // takes over a finished file's place
     try {
-      return await load()
+      return await load(url)
     } finally {
       const next = waiting.shift()
       if (next) next()
       else active--
-      loaded++
-      report()
+      if (first) {
+        loaded++
+        report()
+      }
     }
   }
   return { run, report }
@@ -198,7 +202,7 @@ export const loadSpriteTextures = async (
   const one = async (key: string, size: number): Promise<Texture | undefined> => {
     const paths = resolveSpritePaths(key, chain)
     if (!paths || paths.length === 0) return undefined
-    const tex = await files.run(() => bake(renderer, BASE + paths[0], size, artScale))
+    const tex = await files.run(BASE + paths[0], (url) => bake(renderer, url, size, artScale))
     const a = HAND_ANCHORS[paths[0].replace(/^themes\//, '')]
     if (tex && a) {
       const g = gridOf(paths[0])
@@ -208,7 +212,7 @@ export const loadSpriteTextures = async (
   }
   const many = async (key: string, size: number): Promise<Texture[]> => {
     const u = urls(key) ?? []
-    return (await Promise.all(u.map((f) => files.run(() => bake(renderer, f, size, artScale))))).filter((t): t is Texture => t !== undefined)
+    return (await Promise.all(u.map((f) => files.run(f, (url) => bake(renderer, url, size, artScale))))).filter((t): t is Texture => t !== undefined)
   }
 
   // Animation-state clip: frames n = 0,1,2,… must be CONTIGUOUS from 0 in the
@@ -290,7 +294,7 @@ export const loadSpriteTextures = async (
   const weaponClip = (key: string): Promise<Texture[]> =>
     frames(key, (k) => {
       const path = resolveSpritePaths(k, chain)![0]
-      return files.run(() => bakeNative(BASE + path, gridOf(path)))
+      return files.run(BASE + path, (url) => bakeNative(url, gridOf(path)))
     })
   const heldWeapons = async (): Promise<Record<string, HeldWeaponArt>> => {
     const out: Record<string, HeldWeaponArt> = {}

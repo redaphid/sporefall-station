@@ -69,7 +69,8 @@ describe('art loading progress', () => {
     await done
     expect(new Set(seen.map(([, of]) => of)), 'the total never moves').toEqual(new Set([total]))
     expect(seen.map(([n]) => n)).toEqual(Array.from({ length: total + 1 }, (_, i) => i))
-    expect(asked).toHaveLength(total)
+    expect(new Set(asked).size, 'a file shared by two sprites is one file').toBe(total)
+    expect(asked.length, 'the shipped pack does share files').toBeGreaterThan(total)
   })
 
   it('a failed file still counts: the count reaches the total and boot goes on without it', async () => {

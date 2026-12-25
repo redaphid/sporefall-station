@@ -25,9 +25,11 @@ export const BEAT_TICKS = { up: 24, lost: 18, gone: 20 } as const
 /** Progress worth mourning when it breaks: half a second of it. */
 const LOST_MIN_TICKS = 15
 
-/** The longest silence a guest's count survives. Past it a helper may have come
- * and gone unseen, so the count is no longer worth showing. */
-const TRUST_TICKS = 45
+/** The longest silence each of a guest's counts survives. Past it a helper may
+ * have come and gone unseen. Two seconds is a sliver of a thirty-second bleed,
+ * but most of a three-second revive. */
+const BLEED_TRUST_TICKS = 60
+const HELP_TRUST_TICKS = 45
 
 /** How far past the end a guest's count may run before the host has, in effect,
  * said it was wrong. */
@@ -163,7 +165,6 @@ const createGuestCount = () => {
       const snap = view.snapshot!
       if (snap.tick < 0 || snap.tick === last) return
       const gap = last >= 0 && snap.tick > last ? snap.tick - last : Infinity
-      const quiet = gap > TRUST_TICKS
       last = snap.tick
       const now = new Map(players.map((e) => {
         const { x, y } = snap.at(e.id) ?? e.pos
@@ -190,12 +191,16 @@ const createGuestCount = () => {
         const fall = e.playerCtl!.downed
         if (!fall) continue
         const known = falls.get(e.id)
-        let r: Reckoning
-        if (!quiet && known?.fall === fall) r = known
-        else if (!quiet && before.get(e.id)?.upright) r = { fall, helped: false, bleed: BLEED_TICKS, progress: 0, doubt: 0, slack: 0 }
-        else r = { fall, helped: false, doubt: 0, slack: 0 }
-        if (quiet) step(r, reachAt(e.id, 1))
-        else for (let k = 1; k <= gap; k++) step(r, reachAt(e.id, k / gap))
+        const seen = known?.fall === fall
+        const r: Reckoning = seen ? known : { fall, helped: false, doubt: 0, slack: 0 }
+        if (!seen && before.get(e.id)?.upright) {
+          r.bleed = BLEED_TICKS
+          r.progress = 0
+        }
+        if (gap > BLEED_TRUST_TICKS) r.bleed = undefined
+        if (gap > HELP_TRUST_TICKS) r.progress = r.broken = undefined
+        const steps = gap > BLEED_TRUST_TICKS ? 1 : gap
+        for (let k = 1; k <= steps; k++) step(r, reachAt(e.id, k / steps))
         next.set(e.id, r)
       }
       falls = next
@@ -206,9 +211,9 @@ const createGuestCount = () => {
       if (!r) return { helped: false }
       const { helped } = r
       const ahead = Math.max(0, (view.simTick ?? last) - last)
-      if (view.snapshot!.tick < 0 || ahead > TRUST_TICKS) return { helped }
-      const bleed = r.bleed === undefined || r.slack > OVERDUE_TICKS || r.bleed < -OVERDUE_TICKS ? undefined : r.bleed
-      const progress = r.progress === undefined || r.progress > REVIVE_TICKS + OVERDUE_TICKS || r.doubt > BLINK_TICKS || (!helped && r.progress > 0) ? undefined : r.progress
+      if (view.snapshot!.tick < 0) return { helped }
+      const bleed = r.bleed === undefined || ahead > BLEED_TRUST_TICKS || r.slack > OVERDUE_TICKS || r.bleed < -OVERDUE_TICKS ? undefined : r.bleed
+      const progress = r.progress === undefined || ahead > HELP_TRUST_TICKS || r.progress > REVIVE_TICKS + OVERDUE_TICKS || r.doubt > BLINK_TICKS || (!helped && r.progress > 0) ? undefined : r.progress
       return {
         helped,
         bleed: bleed === undefined || helped ? bleed : bleed - ahead,

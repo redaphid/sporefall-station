@@ -216,6 +216,33 @@ describe('when the guess has nothing to stand on', () => {
     expect(g.ring(id)!.amount).toBeUndefined()
   })
 
+  it('two seconds of silence: too long to time a revive, no time at all in half a minute of bleeding', async () => {
+    const fire = await campfire(1)
+    const [g] = fire.guests
+    fire.place(fire.host.self, 0)
+    fire.place(g.body(), -5)
+    await fire.run(10)
+    g.cut = g.lossy = true
+    await fire.run(20)
+    fire.fell(fire.host.self)
+    const id = fire.host.self.id
+    await fire.run(30)
+    g.cut = false
+    await fire.run(6)
+    // It never saw the moment, so it assumes the worst: down since it last looked.
+    expect(g.ring(id)!.fate).toBe('waking')
+    expect(drift(fire, g, id)).toBeLessThanOrEqual(24)
+    fire.place(g.body(), 1)
+    await fire.run(20)
+    expect(g.ring(id)).toMatchObject({ fate: 'helped' })
+    g.cut = g.lossy = true
+    await fire.run(48)
+    g.cut = false
+    await fire.run(6)
+    expect(g.ring(id)).toMatchObject({ fate: 'helped' })
+    expect(g.ring(id)!.amount).toBeUndefined()
+  })
+
   it('a friend who fell while the link was down: seen, not timed', async () => {
     const fire = await campfire(1)
     const [g] = fire.guests

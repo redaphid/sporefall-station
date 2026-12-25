@@ -47,7 +47,7 @@ def post_job(job, manifest):
     rel = f"chars/{kind}-s-idle.png"
     dst = os.path.join(HIRES, rel)
     os.makedirs(os.path.dirname(dst), exist_ok=True)
-    P.sprite(Image.open(raw), PX, content=CONTENT, anchor="bottom").save(dst)
+    P.face_right(P.sprite(Image.open(raw), PX, content=CONTENT, anchor="bottom"), cur).save(dst)
     # Every direction borrows `s` (theme.ts DIR_FALLBACK), and the engine reads
     # the mapping not the filename, so one drawn pose fills the whole set until
     # real per-direction art exists.

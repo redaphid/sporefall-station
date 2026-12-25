@@ -4,15 +4,17 @@
 
 import { describe, expect, it } from 'vitest'
 import type { RenderView } from '../app/session'
-import type { Entity } from '../game/entity'
+import { makeEntity, type Entity } from '../game/entity'
 import { spawnPlayer } from '../game/player'
 import { spawnNpc } from '../game/populate'
 import { deserializeWorld, serializeWorld } from '../game/serialize'
-import { LOCKDOWN_ALARM, LOCKDOWN_TICKS, exitSealed, lockdownView } from '../game/systems/alarm'
+import { LOCKDOWN_ALARM, LOCKDOWN_TICKS, exitSealed, lockdownView, seeAttackOnPlayer } from '../game/systems/alarm'
+import { detonate } from '../game/systems/combat'
+import { spawnObject, useObject } from '../game/systems/objects'
 import { commitMisdeed } from '../game/systems/relationships'
 import { runTicks, walledRoom, worldFromRows } from '../game/testkit'
 import type { InputCmd } from '../game/types'
-import type { World } from '../game/world'
+import { addEntity, type World } from '../game/world'
 import { alarmLevel, alarmMark } from './alarmModel'
 
 const said = (alarm: unknown) => alarmMark({ alarm: alarm as number })
@@ -24,8 +26,8 @@ describe('what the lamps say', () => {
   })
 
   it('counts one lamp per level, and prices the only level that costs anything', () => {
-    expect(said(1)).toEqual({ level: 1, cost: 'noise to 3 seals the Launch Bay' })
-    expect(said(2)).toEqual({ level: 2, cost: 'more noise seals the Launch Bay' })
+    expect(said(1)).toEqual({ level: 1, cost: '2 more alarms seal\nthe Launch Bay' })
+    expect(said(2)).toEqual({ level: 2, cost: '1 more alarm seals\nthe Launch Bay' })
     expect(said(3), 'nothing left to raise, and the mission line owns the lockdown').toEqual({ level: 3 })
   })
 
@@ -72,7 +74,36 @@ const messDeck = (alarm: number, over: { hostile?: boolean } = {}): World => {
   return reload(w)
 }
 
-describe('"noise ... seals the Launch Bay" is what the station does', () => {
+/** Every way a crew can raise the alarm by one, driven the way the sim drives it.
+ * Two of the five make no noise, and in one the crew is the victim. */
+const WAYS_UP: [string, (w: World) => void][] = [
+  ['gunfire someone hears', (w) => {
+    const from = w.alarm
+    for (let i = 0; i < 30 * 60 && w.alarm === from; i++) act(w, FIRE, 1)
+  }],
+  ['Auntie sees something bite you', (w) => {
+    const beast = spawnNpc(w, 'brute', 17.5, 3.5)
+    const from = w.alarm
+    diver(w).pos = { x: 12.5, y: 6.5 } // where she can see it
+    for (let i = 0; i < 20 && w.alarm === from; i++) seeAttackOnPlayer(w, diver(w), beast.id)
+  }],
+  ['a warden sees you hit her', (w) => {
+    spawnNpc(w, 'warden', 13.5, 5.5)
+    commitMisdeed(w, w.entities.find((e) => e.archetype === 'civilian')!, diver(w))
+  }],
+  ['a wing loses power', (w) => {
+    const breaker = spawnObject(w, 'generator', 20.5, 3.5)
+    breaker.wing = 'wing1'
+    useObject(w, diver(w), breaker)
+  }],
+  ['a sealed hatch blown open', (w) => {
+    const hatch = addEntity(w, makeEntity('door', 'door', 28.5, 3.5, 0.5))
+    hatch.door = { open: false, locked: true, lockLevel: 2, sealKind: 'keycard', keyId: 'keycard.wing1', wing: 'wing1' }
+    detonate(w, 28.5, 3.5, 1.8, 40, diver(w).id)
+  }],
+]
+
+describe('"N more alarms seal the Launch Bay" is what the station does', () => {
   it('level 1 and level 2 cost nothing by themselves', () => {
     for (const alarm of [1, 2]) {
       const w = act(messDeck(alarm), IDLE, 60)
@@ -82,20 +113,28 @@ describe('"noise ... seals the Launch Bay" is what the station does', () => {
     }
   })
 
-  it('at level 2, more noise is all it takes: level 3 latches the seal', () => {
-    const w = messDeck(LOCKDOWN_ALARM - 1)
-    let ticks = 0
-    while (w.alarm < LOCKDOWN_ALARM && ticks++ < 30 * 60) act(w, FIRE, 1)
-    expect(w.alarm).toBe(LOCKDOWN_ALARM)
+  it.each(WAYS_UP)('%s: two of them from level 1, one from level 2', (_name, raise) => {
+    const w = messDeck(1)
+    raise(w)
     act(w, IDLE, 1)
-    expect(exitSealed(w)).toBe(true)
+    expect([w.alarm, exitSealed(w)]).toEqual([2, false])
+
+    const last = messDeck(2)
+    raise(last)
+    act(last, IDLE, 1)
+    expect([last.alarm, exitSealed(last)]).toEqual([LOCKDOWN_ALARM, true])
+  })
+
+  it('the seal is the kind that bites: it holds the bay for the whole cycle once the prize is in hand', () => {
+    const w = messDeck(LOCKDOWN_ALARM)
+    act(w, IDLE, 1)
     diver(w).loadout!.inventory.push({ itemId: 'canister', qty: 1 })
     act(w, IDLE, 1)
     expect(w.mission.complete).toBe(true)
     expect(lockdownView(w)?.secondsLeft).toBe(LOCKDOWN_TICKS / 30)
   })
 
-  it('the finale goes from 2 to 3 with no seal, which is why the words say noise and not "the next level"', () => {
+  it('the finale is the one way to 3 that seals nothing, and the mark then claims nothing', () => {
     const w = messDeck(2)
     diver(w).loadout!.inventory.push({ itemId: 'canister', qty: 1 })
     act(w, IDLE, 2)
@@ -138,7 +177,7 @@ it('one blow in front of two wardens jumps two levels with no toast, so the lamp
   w.events.length = 0
   commitMisdeed(w, w.entities.find((e) => e.archetype === 'civilian')!, diver(w))
   expect(w.events.filter((e) => e.type === 'alarmRaised')).toEqual([])
-  expect(alarmMark(w)).toEqual({ level: 2, cost: 'more noise seals the Launch Bay' })
+  expect(alarmMark(w)).toEqual({ level: 2, cost: '1 more alarm seals\nthe Launch Bay' })
 })
 
 it('a RenderView is all the mark needs', () => {

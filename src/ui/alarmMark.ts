@@ -1,18 +1,19 @@
 // Paints alarmModel's answer: a row of beacon lamps under the menu buttons, lit
-// from the left, and the price of more noise beneath. A lit lamp is a solid dome
-// throwing rays and an unlit one a bare outline, so the count reads without colour.
+// from the left, and under them, for a few seconds after each change, what the rest
+// would cost. A lit lamp is a solid dome throwing rays and an unlit one a bare
+// outline, so the count reads without colour.
 
 import type { RenderView } from '../app/session'
-import { loadSettings } from '../app/settings'
 import { ALARM_LAMPS, alarmLevel, alarmMark } from './alarmModel'
+import { wantsCalm } from './healFlash'
 
 /** How long a newly lit lamp stays bright: as long as the toast is up. */
 const NEW_MS = 2200
 
-/** No movement for a player who asked for none: the OS's reduced-motion switch, or
- * the game's own Effects: Off. Their new lamp just burns brighter for a while. */
-const wantsCalm = (): boolean =>
-  loadSettings().effectsQuality === 'off' || matchMedia('(prefers-reduced-motion: reduce)').matches
+/** How long the words stay after a change. The lamps are the standing answer; the
+ * words are twice their size, in a corner a phone has little of. Counted in ticks,
+ * so pausing to read them does not take them away. */
+export const COST_TICKS = 180
 
 const LAMP =
   '<svg viewBox="0 0 22 18" width="22" height="18" style="display:block">' +
@@ -59,16 +60,26 @@ export const createAlarmMark = (mount: HTMLElement): { update(view: RenderView):
   row.append(...lamps)
   const cost = document.createElement('div')
   cost.dataset.alarmCost = ''
-  cost.style.cssText = 'width:min-content;min-width:98px;margin:3px 0 0 auto'
+  cost.style.cssText = 'white-space:pre;margin-top:3px'
   box.append(row, cost)
   mount.appendChild(box)
 
   let shown = 0
+  /** The tick the words went up on; undefined while there are none. */
+  let toldAt: number | undefined
+  const hush = (): void => {
+    toldAt = undefined
+    cost.style.display = 'none'
+  }
   let settle: ReturnType<typeof setTimeout> | undefined
   return {
     update(view) {
       const level = alarmLevel(view.alarm)
-      if (level === shown) return
+      if (level === shown) {
+        // Either way round: a loaded save can set the clock back.
+        if (toldAt !== undefined && Math.abs(view.tick - toldAt) >= COST_TICKS) hush()
+        return
+      }
       const call = level > shown ? (wantsCalm() ? 'calm' : 'pop') : undefined
       lamps.forEach((lamp, i) => {
         lamp.toggleAttribute('data-lit', i < level)
@@ -83,9 +94,12 @@ export const createAlarmMark = (mount: HTMLElement): { update(view: RenderView):
       const mark = alarmMark(view)
       box.style.display = mark ? 'block' : 'none'
       box.style.setProperty('--lamp', level === ALARM_LAMPS ? '#ff6b5a' : '#ffb454')
-      box.setAttribute('aria-label', `Alarm ${level} of ${ALARM_LAMPS}`)
-      cost.textContent = mark?.cost ?? ''
-      cost.style.display = mark?.cost ? 'block' : 'none'
+      const name = `Alarm ${level} of ${ALARM_LAMPS}`
+      box.setAttribute('aria-label', mark?.cost ? `${name}: ${mark.cost.replace('\n', ' ')}` : name)
+      if (!mark?.cost) return hush()
+      toldAt = view.tick
+      cost.textContent = mark.cost
+      cost.style.display = 'block'
     },
   }
 }

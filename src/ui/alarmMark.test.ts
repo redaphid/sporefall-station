@@ -14,6 +14,7 @@ import { HEAT_PER_ALARM, LOCKDOWN_TICKS } from '../game/systems/alarm'
 import { walledRoom, worldFromRows } from '../game/testkit'
 import { emptyInput, type InputCmd, type SimEvent } from '../game/types'
 import type { World } from '../game/world'
+import { COST_TICKS } from './alarmMark'
 import { createHud, type Hud } from './hud'
 import { missionChipText } from './missionModel'
 
@@ -39,11 +40,11 @@ const lit = (): string =>
   box().style.display === 'none' ? '' : lamps().map((l) => (l.dataset.lit === undefined ? 'o' : '#')).join('')
 const cost = (): string => {
   const el = box().querySelector<HTMLElement>('[data-alarm-cost]')!
-  return el.style.display === 'none' ? '' : el.textContent!
+  return el.style.display === 'none' ? '' : el.textContent!.replace('\n', ' ')
 }
 /** Which lamps are calling for attention, and how. */
 const fresh = (): string[] => lamps().map((l) => l.dataset.new ?? '')
-const show = (alarm?: number): void => hud.update({ alarm, tick: 1, entities: [] } as unknown as RenderView)
+const show = (alarm?: number, tick = 1): void => hud.update({ alarm, tick, entities: [] } as unknown as RenderView)
 
 /** The pump room: Bram with a loud gun, Auntie Brine with good ears. */
 const pumpRoom = (over: { peaceful?: boolean } = {}) => {
@@ -85,8 +86,10 @@ describe('a loud shift, level by level', () => {
     }
     expect(steps).toEqual([
       ' ',
-      '#oo noise to 3 seals the Launch Bay',
-      '##o more noise seals the Launch Bay',
+      '#oo 2 more alarms seal the Launch Bay',
+      '#oo ',
+      '##o 1 more alarm seals the Launch Bay',
+      '##o ',
       '### ',
     ])
     expect(p.heard.flatMap((e) => (e.type === 'alarmRaised' ? [e.level] : []))).toEqual([1, 2, 3])
@@ -170,9 +173,14 @@ describe('odd callers', () => {
     expect(box().style.pointerEvents).toBe('none')
   })
 
-  it('names the level for a screen reader', () => {
+  it('tells a screen reader the level and its price, for as long as the lamps are up', () => {
     show(2)
-    expect(box().getAttribute('aria-label')).toBe('Alarm 2 of 3')
+    expect(box().getAttribute('aria-label')).toBe('Alarm 2 of 3: 1 more alarm seals the Launch Bay')
+    show(2, 100_000)
+    expect(cost()).toBe('')
+    expect(box().getAttribute('aria-label')).toBe('Alarm 2 of 3: 1 more alarm seals the Launch Bay')
+    show(3)
+    expect(box().getAttribute('aria-label')).toBe('Alarm 3 of 3')
   })
 })
 
@@ -230,6 +238,48 @@ describe('a level going up is news once', () => {
   it('writes nothing to the page while the level holds', () => {
     show(2)
     vi.advanceTimersByTime(10_000)
+    expect(writesOver(120, 2)).toBe(0)
+  })
+})
+
+describe('the words leave after a while and the lamps stay', () => {
+  const TWO = '1 more alarm seals the Launch Bay'
+
+  it('six seconds, from each change', () => {
+    show(2, 1000)
+    show(2, 1000 + COST_TICKS - 1)
+    expect([lit(), cost()]).toEqual(['##o', TWO])
+    show(2, 1000 + COST_TICKS)
+    expect([lit(), cost()]).toEqual(['##o', ''])
+    expect(COST_TICKS / 30).toBe(6)
+  })
+
+  it('a second level starts the count again, with its own words', () => {
+    show(1, 0)
+    show(2, COST_TICKS - 1)
+    show(2, COST_TICKS + 1)
+    expect(cost()).toBe(TWO)
+    show(2, 2 * COST_TICKS)
+    expect(cost()).toBe('')
+  })
+
+  it('a paused game keeps them up: nobody reads by the wall clock', () => {
+    show(2, 50)
+    vi.advanceTimersByTime(600_000)
+    for (let i = 0; i < 100; i++) show(2, 50)
+    expect(cost()).toBe(TWO)
+  })
+
+  it('a clock that jumps back, as a loaded save does, cannot strand them', () => {
+    show(2, 90_000)
+    show(2, 5)
+    expect(cost()).toBe('')
+  })
+
+  it('writes to the page once to take them down, and never after', () => {
+    show(2, 0)
+    vi.advanceTimersByTime(10_000)
+    show(2, COST_TICKS)
     expect(writesOver(120, 2)).toBe(0)
   })
 })

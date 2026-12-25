@@ -1,7 +1,7 @@
 // The alarm lamps, filmed over one loud shift. Bram tests a rivet driver on a
 // scrap brute while two settlers play cards beside him. Unbroken fire takes the
 // station alarm through every level; the lamps under the menu buttons follow it and
-// say what more noise costs. Then the bill: the prize in hand, and a Launch Bay that
+// say what the next ones cost. Then the bill: the prize in hand, and a Launch Bay that
 // stays shut for 20 seconds. The next floor starts dark.
 //
 // The mark is sampled on every sim tick, so the run also asserts what an eye would
@@ -93,11 +93,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     },
     stills: [
       { tick: 50, label: '01-calm' },
-      { tick: 560, label: '02-one' },
-      { tick: 940, label: '03-two' },
-      { tick: 1235, label: '04-three-lockdown' },
-      { tick: 1420, label: '05-sealed-in' },
-      { tick: 1960, label: '06-next-floor-dark' },
+      { tick: 520, label: '02-one' },
+      { tick: 700, label: '03-one-words-gone' },
+      { tick: 900, label: '04-two' },
+      { tick: 1235, label: '05-three-lockdown' },
+      { tick: 1420, label: '06-sealed-in' },
+      { tick: 1960, label: '07-next-floor-dark' },
     ],
     readState: () => {
       const steps = []
@@ -117,8 +118,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     expect: (s) => {
       const want = [
         '1: 0',
-        '1: 1 noise to 3 seals the Launch Bay',
-        '1: 2 more noise seals the Launch Bay',
+        '1: 1 2 more alarms seal the Launch Bay',
+        '1: 1',
+        '1: 2 1 more alarm seals the Launch Bay',
+        '1: 2',
         '1: 3',
         '2: 0',
       ]

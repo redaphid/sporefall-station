@@ -25,7 +25,7 @@ import { storeyOf } from '../stairs'
 import type { Level, Wing } from '../levelgen/level'
 import { spawnNpc } from '../populate'
 import { vlen } from '../simMath'
-import { SIM_RATE, type EntityId } from '../types'
+import { SIM_RATE, type EntityId, type SimEvent } from '../types'
 import { emitNoise, type World } from '../world'
 
 /** First vent swarm no earlier than this many ticks into the floor. */
@@ -204,6 +204,15 @@ export const wingForPoint = (level: Level, x: number, y: number): number => {
   return best
 }
 
+/** The blackout as it was announced, while a wing is dark: whoever comes in now
+ * has not heard it. */
+export const blackoutInForce = (w: World): SimEvent | undefined => {
+  const dark = w.director?.dark
+  const rect = dark && w.level.complex?.wings[dark.wing]?.rect
+  if (!rect) return undefined
+  return { type: 'lightsOut', wing: dark.wing, until: dark.until, x: rect.x, y: rect.y, w: rect.w, h: rect.h }
+}
+
 const lightsSystem = (w: World, d: DirectorState, players: Entity[]): void => {
   if (d.dark && w.tick >= d.dark.until) {
     w.events.push({ type: 'lightsOn', wing: d.dark.wing })
@@ -224,7 +233,7 @@ const lightsSystem = (w: World, d: DirectorState, players: Entity[]): void => {
     if (!inRect(rect, e.pos.x, e.pos.y)) continue
     rouse(w, e, 'lightsOut')
   }
-  w.events.push({ type: 'lightsOut', wing, until, x: rect.x, y: rect.y, w: rect.w, h: rect.h })
+  w.events.push(blackoutInForce(w)!)
   d.nextLightsAt = until + w.rng.int(LIGHTS_GAP_TICKS[0], LIGHTS_GAP_TICKS[1])
 }
 

@@ -185,14 +185,14 @@ export const observeSkid = (mem: AnimMemory, e: Entity, tick: number, state: Ani
  * being able to. A body thrown somewhere is drawn there, not where it froze. */
 export const observeSnap = (mem: AnimMemory, e: Entity, tick: number, noticedAt: number | undefined): void => {
   if (mem.snap !== undefined && tick < mem.snap.at) mem.snap = undefined // rewound
-  const thrown = mem.seen !== undefined && wasThrown(mem.seen, e, tick)
-  if (thrown) delete mem.snap?.held
+  const thrown = (): boolean => mem.seen !== undefined && wasThrown(mem.seen, e, tick)
+  if (mem.snap?.held !== undefined && thrown()) delete mem.snap.held
   if (still(e)) {
     if (mem.snap !== undefined) mem.snap.cutAt ??= tick
     return
   }
   if (noticedAt === undefined || (mem.snap !== undefined && noticedAt - mem.snap.at < SNAP.rearm)) return
-  const stood = mem.seen !== undefined && !mem.seen.moving && !thrown
+  const stood = mem.seen !== undefined && !mem.seen.moving && !thrown()
   mem.snap = { at: noticedAt, ...(stood ? { held: { x: mem.seen!.x, y: mem.seen!.y } } : {}) }
 }
 

@@ -385,6 +385,10 @@ const applyGoal = (w: World, e: Entity, goal: Goal): void => {
   if (ai.mode === 'aggro' || ai.mode === 'flee' || ai.mode === 'seek') {
     ai.targetId = undefined
     ai.lastKnownTargetPos = undefined
+    // It may have been on its way somewhere when the trouble began. It goes on there:
+    // still in a fighting or a running mode, with nobody to fight or run from, it
+    // would stand on the spot for good.
+    if (ai.waypoint) ai.mode = 'wander'
   }
   if (!ai.guard && !ai.waypoint && w.rng.chance(0.3)) {
     const tx = ai.home.x + w.rng.int(-WANDER_RADIUS, WANDER_RADIUS)

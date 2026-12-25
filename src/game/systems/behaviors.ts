@@ -67,6 +67,7 @@ import { determineRel, dispositionToward, initialFactionHate } from './relations
 import { strongestStimulus } from './stimulus'
 import { isPanicking } from './statusFx'
 import { vlen } from '../simMath'
+import { cos, sin } from '../simTrig'
 import {
   ALERT,
   BREACH,
@@ -656,8 +657,8 @@ const squadFollow: Consideration = (w, e) => {
     const door = nearestClosedDoor(w, lead, DOOR_NEAR)
     if (door) return [{ code: FORMUP, score: STACKUP_SCORE, tier: TIER_MEMORY, at: stackSlot(w, lead, door, role) }]
   }
-  const fx = Math.cos(lead.facing)
-  const fy = Math.sin(lead.facing)
+  const fx = cos(lead.facing)
+  const fy = sin(lead.facing)
   const at =
     role === 'flank'
       ? { x: lead.pos.x - fx * 1.1 - fy * 1.4, y: lead.pos.y - fy * 1.1 + fx * 1.4 }
@@ -1037,7 +1038,7 @@ const raidOrders: Consideration = (w, e) => {
     const k = Math.max(0, members.indexOf(e))
     const ang = (2 * Math.PI * k) / Math.max(1, members.length)
     const r = k === 0 ? 0 : 1.4
-    const at = { x: g.rally.x + Math.cos(ang) * r, y: g.rally.y + Math.sin(ang) * r }
+    const at = { x: g.rally.x + cos(ang) * r, y: g.rally.y + sin(ang) * r }
     return [{ code: STAGE, score: STAGE_SCORE, tier: TIER_MEMORY, at }]
   }
   if (g.phase === 'siege') {
@@ -1046,7 +1047,7 @@ const raidOrders: Consideration = (w, e) => {
     if (!gun) return []
     const k = Math.max(0, members.indexOf(e))
     const ang = (2 * Math.PI * k) / Math.max(1, members.length)
-    const at = { x: gun.pos.x + Math.cos(ang) * 2, y: gun.pos.y + Math.sin(ang) * 2 }
+    const at = { x: gun.pos.x + cos(ang) * 2, y: gun.pos.y + sin(ang) * 2 }
     return [{ code: GUARD, score: ESCORT_SCORE, tier: TIER_MEMORY, at }]
   }
   if (g.phase === 'sapping') {
@@ -1177,7 +1178,7 @@ const packFollow: Consideration = (w, e) => {
   if (!lead || lead === e) return []
   const k = members.indexOf(e)
   const ang = k * 2.1
-  const at = { x: lead.pos.x + Math.cos(ang) * 1.6, y: lead.pos.y + Math.sin(ang) * 1.6 }
+  const at = { x: lead.pos.x + cos(ang) * 1.6, y: lead.pos.y + sin(ang) * 1.6 }
   return [{ code: FORMUP, score: FORM_SCORE, tier: TIER_MEMORY, at }]
 }
 

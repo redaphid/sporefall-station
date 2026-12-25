@@ -13,6 +13,7 @@
 import type { ActivityClaim, ActivityKind, Entity } from '../entity'
 import { isSolidTile } from '../levelgen/level'
 import { vlen } from '../simMath'
+import { atan2 } from '../simTrig'
 import { sameStorey } from '../stairs'
 import { SIM_RATE, type EntityId, type Vec2 } from '../types'
 import type { World } from '../world'
@@ -174,7 +175,7 @@ export const shownActivity = (e: Entity): { kind: ActivityKind; playing: boolean
 export const sitDown = (w: World, e: Entity): void => {
   const claim = e.ai!.activity!
   const site = w.byId.get(claim.site)
-  if (site && claim.kind !== 'rest') e.facing = Math.atan2(site.pos.y - e.pos.y, site.pos.x - e.pos.x)
+  if (site && claim.kind !== 'rest') e.facing = atan2(site.pos.y - e.pos.y, site.pos.x - e.pos.x)
   if (claim.phase === 'going') {
     claim.phase = 'seated'
     claim.since = w.tick

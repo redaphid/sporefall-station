@@ -50,6 +50,12 @@ const lockdownText = (v: Pick<MissionViewLike, 'lockdown'>): string | undefined 
   return `LOCKDOWN · the alarm will hold the Launch Bay ${LOCKDOWN_TICKS / 30}s after the objective`
 }
 
+/** The banner for the tick the target room unlocks. The station lets go of every
+ * other door with it, and the alarm is already as loud as it goes. A lock that a
+ * power cut took off leaves its own hatch shut, so only the others are counted. */
+export const unsealedText = (doors: number): string =>
+  doors > 0 ? `STATION UNSEALED — ${doors} ${doors === 1 ? 'DOOR' : 'DOORS'} OPENED` : 'ALARM 3/3 — TARGET ROOM UNLOCKED'
+
 /** Case-insensitive "this mission IS the exit objective" test, so a `reach`
  * template doesn't render as two identical rows. The exit is the Launch Bay. */
 const isReachText = (text: string): boolean => text.trim().toLowerCase() === 'reach the launch bay'

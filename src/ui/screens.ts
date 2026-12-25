@@ -16,6 +16,7 @@ import { createTwoPressGroup, MAIN_MENU_ARMED_LABEL, MAIN_MENU_LABEL } from './t
 import { ANNOUNCE_MS, modifierKey, modifierStripText, modifierToast } from './modifierModel'
 import { createSealHint } from './sealHintModel'
 import { createWorldHint } from './worldHintModel'
+import { unsealedText } from './missionModel'
 
 export interface Screens {
   update(view: RenderView): void
@@ -81,9 +82,10 @@ export const createScreens = (
   onMainMenu?: () => void,
 ): Screens => {
   const banner = document.createElement('div')
+  banner.dataset.role = 'banner'
   banner.style.cssText =
-    'position:absolute;top:35%;left:50%;transform:translate(-50%,-50%);color:#ffd76a;font:800 28px system-ui;' +
-    'text-shadow:0 2px 6px #000;pointer-events:none;opacity:0;transition:opacity .4s;text-align:center'
+    'position:absolute;top:35%;left:50%;transform:translate(-50%,-50%);color:#ffd76a;font:800 min(28px,4.4vmax) system-ui;' +
+    'text-shadow:0 2px 6px #000;pointer-events:none;opacity:0;transition:opacity .4s;text-align:center;text-wrap:balance'
   mount.appendChild(banner)
 
   const overlay = document.createElement('div')
@@ -396,6 +398,7 @@ export const createScreens = (
           else if (ev.type === 'floorChange') showBanner(`FLOOR ${ev.floor}`)
           else if (ev.type === 'alarmRaised')
             showBanner(`ALARM ${ev.level}/3 — ${ev.cause === 'gunfire' ? 'THE CREW HEARD GUNFIRE' : 'THE CREW SAW THE ATTACK'}`)
+          else if (ev.type === 'doorsReleased') showBanner(unsealedText(ev.count))
           else if (ev.type === 'lockdown') showBanner('LOCKDOWN — THE LAUNCH BAY IS SEALED')
           else if (ev.type === 'lockdownLifted') showBanner('LOCKDOWN LIFTED — LAUNCH BAY OPEN')
           else if (ev.type === 'modPickup' && ev.byId === view.self?.id) {

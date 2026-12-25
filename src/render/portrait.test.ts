@@ -35,11 +35,16 @@ describe('portraitTexture', () => {
 
 describe('portraitCrop', () => {
   /** Rows of a drawing: `#` solid, `:` a faint shadow, anything else empty. */
-  const draw = (...rows: string[]): ReturnType<typeof portraitCrop> =>
-    portraitCrop([...rows.join('')].flatMap((c) => [9, 9, 9, c === '#' ? 255 : c === ':' ? 20 : 0]), rows[0].length, rows.length)
+  const crop = (bust: boolean, rows: string[]): ReturnType<typeof portraitCrop> =>
+    portraitCrop([...rows.join('')].flatMap((c) => [9, 9, 9, c === '#' ? 255 : c === ':' ? 20 : 0]), rows[0].length, rows.length, bust)
+  const draw = (...rows: string[]): ReturnType<typeof portraitCrop> => crop(true, rows)
 
   it('someone standing: head and shoulders', () => {
     expect(draw('......', '..##..', '.####.', '..##..', '..##..', '..##..', '.::::.')).toEqual({ x: 1, y: 1, w: 4, h: 4 })
+  })
+
+  it('a tall machine is shown whole, feet and all', () => {
+    expect(crop(false, ['....', '.##.', '.##.', '.##.', '.##.'])).toEqual({ x: 1, y: 1, w: 2, h: 4 })
   })
 
   it('a hound, wider than it is tall, is shown whole', () => {
@@ -49,6 +54,6 @@ describe('portraitCrop', () => {
   it('a drawing that fills its frame is left alone, and an empty one has no portrait', () => {
     expect(draw('##', '##')).toEqual({ x: 0, y: 0, w: 2, h: 2 })
     expect(draw('::', '..')).toBeUndefined()
-    expect(portraitCrop([], 0, 0)).toBeUndefined()
+    expect(portraitCrop([], 0, 0, true)).toBeUndefined()
   })
 })

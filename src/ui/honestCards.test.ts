@@ -85,6 +85,22 @@ describe('a creature card says whether it will come for you', () => {
     }
   }
 
+  it('says "around" only of what gets around', () => {
+    for (const archetype of Object.keys(NPCS)) {
+      const w = worldFromRows(walledRoom(14, 14))
+      w.hostile = false
+      const e = spawnNpc(w, archetype, 7, 7)
+      const from = { ...e.pos }
+      let strayed = 0
+      let claimed = false
+      wait(w, 900, () => {
+        strayed = Math.max(strayed, Math.hypot(e.pos.x - from.x, e.pos.y - from.y))
+        claimed ||= cardOf(w, e).tagline === 'Wandering around'
+      })
+      expect(claimed, `${archetype} strayed ${strayed.toFixed(2)}`).toBe(strayed > 0.5)
+    }
+  })
+
   it('a grudge still shows on a peaceful station', () => {
     const w = worldFromRows(walledRoom(14, 14))
     w.hostile = false

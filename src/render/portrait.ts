@@ -26,10 +26,10 @@ export interface Crop {
 /** Alpha below this is a soft edge or a shadow, not the body. */
 const OPAQUE = 40
 
-/** The part of a portrait worth showing: the body without its empty margins,
- * and of someone standing, the top square. `rgba` is row-major, 4 bytes a pixel.
+/** The part of a portrait worth showing: the drawing without its empty margins,
+ * and for a `bust`, of someone standing, the top square. `rgba` is row-major, 4 bytes a pixel.
  * Undefined when there is nothing drawn. */
-export const portraitCrop = (rgba: ArrayLike<number>, width: number, height: number): Crop | undefined => {
+export const portraitCrop = (rgba: ArrayLike<number>, width: number, height: number, bust: boolean): Crop | undefined => {
   let [left, top, right, bottom] = [width, height, -1, -1]
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -42,5 +42,6 @@ export const portraitCrop = (rgba: ArrayLike<number>, width: number, height: num
   }
   if (right < 0) return undefined
   const w = right - left + 1
-  return { x: left, y: top, w, h: Math.min(bottom - top + 1, w) }
+  const h = bottom - top + 1
+  return { x: left, y: top, w, h: bust ? Math.min(h, w) : h }
 }

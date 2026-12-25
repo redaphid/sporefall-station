@@ -396,9 +396,9 @@ export const createRenderer = async (
   // Inspect-card thumbnails: art key → data URL, extracted lazily from the live
   // registry. Theme-keyed implicitly — the cache empties on every theme swap.
   const thumbs = new Map<string, string | undefined>()
-  const cropped = (canvas: HTMLCanvasElement): HTMLCanvasElement => {
+  const cropped = (canvas: HTMLCanvasElement, bust: boolean): HTMLCanvasElement => {
     const pixels = canvas.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height)
-    const crop = pixels && portraitCrop(pixels.data, canvas.width, canvas.height)
+    const crop = pixels && portraitCrop(pixels.data, canvas.width, canvas.height, bust)
     if (!crop) return canvas
     const out = document.createElement('canvas')
     out.width = crop.w
@@ -411,7 +411,7 @@ export const createRenderer = async (
     let url: string | undefined
     try {
       const canvas = app.renderer.extract.canvas(portraitTexture(inner, artKey)) as HTMLCanvasElement
-      url = typeof canvas.toDataURL === 'function' ? cropped(canvas).toDataURL() : undefined
+      url = typeof canvas.toDataURL === 'function' ? cropped(canvas, inner.isCharacterSprite(artKey)).toDataURL() : undefined
     } catch {
       url = undefined // headless/degraded contexts: the card falls back to a glyph
     }

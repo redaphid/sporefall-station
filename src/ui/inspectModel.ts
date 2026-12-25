@@ -285,7 +285,9 @@ export const buildInfoCard = (e: Entity, ctx: InfoCardCtx = {}, nameFor: (archet
   const hostile = ctx.hostile ?? true
   const temper = naturePhrase(e.archetype, hostile)
   if (e.ai) {
-    card.tagline = aiPhrase(e.ai)
+    // A thing with roots may want to wander. It does not get to.
+    const rooted = def?.speed === 0 && !e.ai.dormant && e.ai.mode !== 'aggro'
+    card.tagline = rooted ? 'Rooted to the spot' : aiPhrase(e.ai)
     // "Will it come after ME?" If its kind would not, what this one has since
     // come to think of the local player.
     const opinion = ctx.selfId !== undefined ? dispositionToward(e, ctx.selfId) : determineRel(initialPlayerHate(e.ai.faction))

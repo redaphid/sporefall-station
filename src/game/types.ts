@@ -86,7 +86,11 @@ export interface Annotation {
 
 export type SimEvent =
   | { type: 'hit'; x: number; y: number; targetId: EntityId; amount: number }
-  | { type: 'death'; x: number; y: number; entityId: EntityId }
+  /** `dir` and `force`: the killing blow's shove (systems/deathBlow.ts). `dir`
+   * is its heading in 1/BLOW_DIRS turns, absent when nothing shoved the body;
+   * `force` is 0..100, the blow as a percentage of the body's max hp. Both are
+   * absent on events recorded before deaths carried them. */
+  | { type: 'death'; x: number; y: number; entityId: EntityId; dir?: number; force?: number }
   | { type: 'doorToggle'; entityId: EntityId; open: boolean }
   /** A close was refused because `byId`'s body is standing in the doorway — a shut
    * door's tile is solid, so closing it there would entomb them permanently. */

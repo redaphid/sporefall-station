@@ -273,7 +273,7 @@ const hop = (w: World, e: Entity, dt: number, spent: boolean): void => {
     // off bullets i-frames had already voided, and mod triggers fired on hits
     // that never connected. A body's i-frames are 5 ticks, so a multi-pellet
     // volley lands most of its pellets straight into them.
-    const dealt = applyDamage(w, other, p.damage, e.pos.x - e.vel.x * dt, e.pos.y - e.vel.y * dt, 3, p.ownerId)
+    const dealt = applyDamage(w, other, p.damage, e.pos.x - e.vel.x * dt, e.pos.y - e.vel.y * dt, 3, p.ownerId, { round: e })
     // `!== null`, NOT truthiness: 0 is a hit that landed and dealt no hp (the
     // freeze ray), and it must still apply its status.
     const landed = dealt !== null

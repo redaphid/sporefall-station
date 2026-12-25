@@ -7,7 +7,8 @@ import { isRolling, ROLL_TICKS } from '../../game/systems/roll'
 import { shownActivity } from '../../game/systems/activities'
 import { isAiming } from '../../game/aiming'
 import type { FloorModifier } from '../../game/floorModifiers'
-import type { InputCmd } from '../../game/types'
+import { onDeathGrid } from '../../game/systems/deathBlow'
+import type { InputCmd, SimEvent } from '../../game/types'
 import { emptyInput } from '../../game/types'
 import { ByteReader, ByteWriter } from '../framing/codec'
 import { MsgType } from '../types'
@@ -679,6 +680,12 @@ export interface EventsMsg {
   tick: number
   events: unknown[]
 }
+
+/** One tick's events as the host sends them. JSON as they are, but a death's
+ * position is cut to the grid the display body falls on. */
+export const wireEvents = (events: readonly SimEvent[]): SimEvent[] =>
+  events.map((ev) => (ev.type === 'death' ? { ...ev, x: onDeathGrid(ev.x), y: onDeathGrid(ev.y) } : ev))
+
 export interface StateMsg {
   floor: number
   missionText: string

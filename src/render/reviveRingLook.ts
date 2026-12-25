@@ -144,13 +144,14 @@ const dying = (left: number | undefined, t: number, sign: SignAt): Mark[] => {
   const thump = Math.max(0, 1 - p * 3)
   const r = RING_R + thump * 2.5
   const s = sign.scale * (1 + thump * 0.25)
+  const color = thump > 0.5 ? HOT : ALARM
   return [
     ...track(left, r),
     arc(RING_R + 14 * (1 - p), 0, 1, 2, ALARM, p * 0.8),
-    ...(left ? [arc(r, 1 - left, 1, 6, thump > 0.5 ? HOT : ALARM, 1)] : []),
+    ...(left ? [arc(r, 1 - left, 1, 6, color, 1)] : []),
     ...inked([
-      { kind: 'line', points: [[0, sign.y - 7 * s], [0, sign.y + 1.5 * s]], width: 4.5 * s, color: ALARM, alpha: 1 },
-      { kind: 'dot', x: 0, y: sign.y + 6.5 * s, r: 2.4 * s, color: ALARM, alpha: 1 },
+      { kind: 'line', points: [[0, sign.y - 7 * s], [0, sign.y + 1.5 * s]], width: 4.5 * s, color, alpha: 1 },
+      { kind: 'dot', x: 0, y: sign.y + 6.5 * s, r: 2.4 * s, color, alpha: 1 },
     ]),
   ]
 }

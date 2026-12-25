@@ -80,6 +80,12 @@ describe('three rings, no colours', () => {
     }
   })
 
+  it('and the whole of the dying ring flares together on the beat, which is what a grey screen has instead of red', () => {
+    const colours = (t: number) => new Set(ringMarks({ fate: 'dying', amount: 0.5 }, t).filter((m) => m.alpha === 1).map((m) => m.color))
+    expect([colours(0).size, colours(12).size]).toEqual([1, 1])
+    expect([...colours(0)]).not.toEqual([...colours(12)])
+  })
+
   it('the heart of the dying ring beats faster as it runs out', () => {
     const beats = (amount: number): number => {
       const r = TICKS.map((t) => (ringMarks({ fate: 'dying', amount }, t)[0] as { r: number }).r)

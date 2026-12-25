@@ -2,8 +2,11 @@ import { SPECIAL_NAME } from '../game/player'
 import { CONSUMABLES, WEAPONS } from '../game/data/items'
 import type { RenderView } from '../app/session'
 import { hotbarSlots, modBadge } from './hotbarModel'
+import { reviveBadge, type ReviveBadge } from './reviveModel'
 import { buildSequence } from './sequenceModel'
 import { createSequenceStrip } from './sequenceStrip'
+
+const REVIVE_COLOR: Record<ReviveBadge['tone'], string> = { plenty: '#c9c9c9', low: '#ffd166', last: '#ff8a80' }
 
 export interface Hud {
   update(view: RenderView): void
@@ -27,11 +30,13 @@ export const createHud = (mount: HTMLElement, onModSwap?: (a: number, b: number)
       <div id="hp" style="width:100%;height:100%;background:linear-gradient(#7fd17f,#4a9a4a);transition:width .15s"></div>
     </div>
     <div id="info" style="margin-top:4px;opacity:.9"></div>
+    <div id="revives" data-role="revives" style="display:none;margin-top:2px;font:700 12px system-ui"></div>
     <div id="hotbar" style="display:flex;gap:4px;margin-top:6px"></div>
   `
   mount.appendChild(root)
   const hpBar = root.querySelector<HTMLElement>('#hp')!
   const info = root.querySelector<HTMLElement>('#info')!
+  const revives = root.querySelector<HTMLElement>('#revives')!
   const hotbar = root.querySelector<HTMLElement>('#hotbar')!
   // The sequence strip is the one interactive piece of the HUD (the root stays
   // click-through); it only appears while the weapon carries mods.
@@ -40,6 +45,7 @@ export const createHud = (mount: HTMLElement, onModSwap?: (a: number, b: number)
 
   let lastHp = -1
   let lastInfo = ''
+  let lastRevives = ''
   let lastHotbar = ''
   return {
     update(view: RenderView): void {
@@ -68,6 +74,15 @@ export const createHud = (mount: HTMLElement, onModSwap?: (a: number, b: number)
       if (text !== lastInfo) {
         lastInfo = text
         info.textContent = text
+      }
+
+      const badge = reviveBadge(view)
+      const reviveText = badge?.text ?? ''
+      if (reviveText !== lastRevives) {
+        lastRevives = reviveText
+        revives.textContent = reviveText
+        revives.style.display = badge ? 'block' : 'none'
+        if (badge) revives.style.color = REVIVE_COLOR[badge.tone]
       }
 
       seq.update(buildSequence(self, view.simTick ?? view.tick))

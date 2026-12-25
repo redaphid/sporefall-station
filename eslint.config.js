@@ -54,6 +54,7 @@ export default tseslint.config(
       ].map((selector) => ({ selector, message: 'Take hp with combat.hurt(), which records the hurt.' })),
         { selector: "BinaryExpression[operator='**']", message: NO_POW },
         { selector: "AssignmentExpression[operator='**=']", message: NO_POW },
+        { selector: "MemberExpression[property.name='localeCompare']", message: "localeCompare sorts by the phone's language. Use compareIds() from src/game/simMath.ts." },
       ],
     },
   },

@@ -59,3 +59,10 @@ export const powInt = (base: number, n: number): number => {
   for (let i = 0; i < n; i++) out *= base
   return out
 }
+
+/**
+ * Orders two ids the same way on every device, for `.sort()`. `localeCompare`
+ * sorts by the phone's language: Czech files `choke` after `heavy`, so two
+ * players would carry one gun's mods in two orders.
+ */
+export const compareIds = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)

@@ -15,7 +15,7 @@
 import type { WeaponDef, StatusApply } from '../data/items'
 import { MODS, modMaxStacks, normalizeMods, type BulletBehavior, type ResolvedTrigger, type WeaponStats } from '../data/mods'
 import type { WeaponMod } from '../entity'
-import { powInt } from '../simMath'
+import { compareIds, powInt } from '../simMath'
 
 export interface ResolvedWeapon {
   base: WeaponDef
@@ -99,7 +99,7 @@ export const resolveWeapon = (base: WeaponDef, mods: readonly WeaponMod[] = []):
   // Sorted-key fold → order-independent stats. Skip unknown ids and non-positive stacks.
   const active = known
     .map((m) => ({ def: MODS[m.id], stacks: Math.min(Math.floor(m.stacks), modMaxStacks(m.id)) }))
-    .sort((a, b) => a.def.id.localeCompare(b.def.id))
+    .sort((a, b) => compareIds(a.def.id, b.def.id))
 
   for (const { def, stacks } of active) {
     if (def.add) for (const k of Object.keys(def.add) as (keyof WeaponStats)[]) add[k] += (def.add[k] ?? 0) * stacks

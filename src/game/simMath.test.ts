@@ -8,15 +8,15 @@
 // them. The last test stops the swap being quietly undone.
 
 import { readdirSync, readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { populateWorld } from './populate'
 import { spawnPlayer } from './player'
 import { playerSpawnPoint } from './spawnPlacement'
 import { setupFloor } from './systems/missions'
 import { emptyInput, LEVEL_H, LEVEL_W, type InputCmd } from './types'
 import { createWorld, tickWorld } from './world'
-import { MODS, modMaxStacks } from './data/mods'
-import { powInt, vlen } from './simMath'
+import { MODS, modMaxStacks, normalizeMods } from './data/mods'
+import { compareIds, powInt, vlen } from './simMath'
 
 /** Distance between two finite positive doubles counted in representable steps
  * ("units in the last place"). 0 means bit-identical. */
@@ -181,5 +181,31 @@ describe('the swap stays swapped', () => {
       if (text.includes('Math.hypot(')) offenders.push(path)
     }
     expect(offenders, 'use vlen() from src/game/simMath.ts instead').toEqual([])
+  })
+})
+
+describe('compareIds', () => {
+  const ids = Object.keys(MODS)
+
+  it('keeps the order an English phone already had, for every pair of mods', () => {
+    const english = new Intl.Collator('en').compare
+    for (const a of ids) for (const b of ids) expect(compareIds(a, b), `${a} vs ${b}`).toBe(Math.sign(english(a, b)))
+  })
+
+  it('files the same crate the same way in Prague as anywhere else', () => {
+    const crate = [
+      { id: 'heavy', stacks: 1 },
+      { id: 'choke', stacks: 2 },
+    ]
+    // The Czech alphabet has a letter "ch", and it comes after "h".
+    expect(crate.map((m) => m.id).sort(new Intl.Collator('cs').compare)).toEqual(['heavy', 'choke'])
+    const praha = vi.spyOn(String.prototype, 'localeCompare').mockImplementation(function (this: string, other: string) {
+      return new Intl.Collator('cs').compare(String(this), other)
+    })
+    try {
+      expect(normalizeMods(crate)?.map((m) => m.id)).toEqual(['choke', 'heavy'])
+    } finally {
+      praha.mockRestore()
+    }
   })
 })

@@ -71,6 +71,9 @@ export const hapticForEvent = (ev: SimEvent, self?: HapticSelf): HapticCmd | nul
     case 'burnDoused':
       // Smothering your own burn earns a firmer confirmation than the roll's tap.
       return self != null && ev.entityId === self.id ? { key: 'burnDoused', style: 'medium', vibrateMs: 35 } : null
+    case 'steam':
+      // Fire just boiled the water off YOU: no harm done, but the next flame takes.
+      return self != null && ev.entityId === self.id ? { key: 'steam', style: 'light' } : null
     default:
       return null
   }

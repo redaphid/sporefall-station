@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { spawnNpc } from '../game/populate'
-import { addStatus, removeStatus } from '../game/systems/statusFx'
-import { emptyInput } from '../game/types'
+import { igniteCell } from '../game/systems/fire'
+import { wet } from '../game/systems/interactions'
+import { addStatus, applyStatus, isWet, removeStatus } from '../game/systems/statusFx'
+import { emptyInput, type SimEvent } from '../game/types'
 import type { InputSource } from '../input/input'
-import type { PeerId, Transport, TransportEvent } from '../net/types'
+import { encodeJson } from '../net/framing/codec'
+import { toWireEntity } from '../net/protocol/messages'
+import { MsgType, type PeerId, type Transport, type TransportEvent } from '../net/types'
 import { composeStatus } from '../render/statusUniforms'
+import { steamPuffs } from '../render/steamPuff'
 import { NetClientSession } from './netClient'
 import { NetHostSession } from './netHost'
 
@@ -149,5 +154,53 @@ describe('element statuses reach a co-op client', () => {
     removeStatus(npc, 'poisoned')
     await step(6)
     expect(drawnStatuses(bob, npc.id)).toEqual([])
+  })
+})
+
+/**
+ * Steam (#147) is a sim event, not entity state, so it rides the reliable Events
+ * message like every other cosmetic event and adds nothing to a snapshot. If it
+ * did not cross, the joiner would be the one player who still sees fire do nothing.
+ */
+describe('steam reaches a co-op client', () => {
+  type Steam = Extract<SimEvent, { type: 'steam' }>
+  const steams = (evs: readonly SimEvent[]): Steam[] => evs.filter((e): e is Steam => e.type === 'steam')
+
+  it('fire drying a wet enemy puffs once on the joiner, at the spot the host saw it', async () => {
+    const { host, bob, step, near } = await coop()
+    const p = near()
+    const npc = spawnNpc(host.world, 'mutant', p.x, p.y)
+    npc.speed = 0
+    npc.health = { hp: 5000, max: 5000, iframes: 0 }
+    wet(host.world, npc)
+    await step(4)
+    bob.renderView() // drain whatever the floor's opening said
+    igniteCell(host.world, Math.floor(npc.pos.x), Math.floor(npc.pos.y))
+    await step(1)
+    const sent = steams(host.world.events)
+    expect(sent).toEqual([{ type: 'steam', x: npc.pos.x, y: npc.pos.y, entityId: npc.id }])
+    const view = bob.renderView()
+    expect(steams(view.events)).toEqual(sent)
+    expect(steamPuffs([{ tick: view.tick, events: view.events }], view.tick)).toHaveLength(1)
+    await step(6) // the fire has him now: burning, and no second puff
+    expect(steams(bob.renderView().events)).toEqual([])
+    expect(drawnStatuses(bob, npc.id)).toEqual(['burning'])
+  })
+
+  it('costs a snapshot nothing, and one reliable message under a single BLE packet', async () => {
+    const { host, near } = await coop()
+    const p = near()
+    const npc = spawnNpc(host.world, 'mutant', p.x + 1 / 3, p.y + 1 / 7) // long floats: the dear case
+    npc.id = 65535
+    host.world.events.length = 0
+    wet(host.world, npc)
+    applyStatus(host.world, npc, 'burning', 240)
+    expect(isWet(npc)).toBe(false)
+    expect(npc.lockout?.steam).toBeDefined() // the host's own clock for the gap...
+    expect(toWireEntity(npc, 0)).toEqual(toWireEntity({ ...npc, lockout: undefined }, 0)) // ...stays on the host
+    const alone = encodeJson(MsgType.Events, { tick: 99999, events: host.world.events })
+    expect(host.world.events).toHaveLength(1)
+    expect(JSON.stringify(host.world.events[0]).length).toBeLessThanOrEqual(80)
+    expect(alone.length).toBeLessThan(180)
   })
 })

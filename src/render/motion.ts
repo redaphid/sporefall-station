@@ -17,8 +17,8 @@
  * facing mirror's sign composes outside); `rot` adds to sprite rotation in
  * parent space (visually identical whether or not the sprite is mirrored);
  * `alpha` multiplies the sprite alpha. Only the deliberate hop components
- * (walk bob, waddle rise, attack lunge) and the skid's slide along the floor
- * ever move `dy` — every other state keeps dy = 0 so the feet never leave the
+ * (walk bob, waddle rise, attack lunge) and the slides along the floor (the
+ * skid, a committed blow) ever move `dy` — every other state keeps dy = 0 so the feet never leave the
  * ground.
  *
  * That last sentence holds for `stride`, which is every character with legs and
@@ -41,6 +41,9 @@
 import type { AnimStateName } from './animState'
 import { STATE_TICKS } from './animState'
 import { walkBob } from './anim'
+
+/** Which way a body topples when it dies: +1 clockwise, fixed per entity. */
+export const toppleSide = (id: number): 1 | -1 => (id % 2 === 0 ? 1 : -1)
 
 /** THE tunable table. Amplitudes are deliberately subtle — px are world
  * pixels on the 48px character canvas, rotations radians, times sim ticks. */
@@ -95,6 +98,31 @@ export const MOTION = {
     cutTicks: 3,
     gain: { stride: 1, waddle: 0.6 },
   },
+  /** A COMMITTED BLOW (animState windup, attack with `blow`, recover): weight
+   * back and head down, a growing tremble, a last coil; then the spring; then a
+   * sag. `*Rad` tips the nose down in profile and `*NS` is the crouch that
+   * stands in for it up and down screen, where a tip cannot show. Pixels are
+   * world px along the facing. Tuned by eye at 1x and 4x. */
+  windup: {
+    back: 5,
+    backTicks: 6,
+    coil: 2.5,
+    coilTicks: 5,
+    rad: 0.13,
+    squash: 0.08,
+    squashNS: 0.1,
+    coilSquash: 0.07,
+    tremble: [0.3, 1.5],
+    trembleFreq: 2.8,
+    /** Hoof strikes, ticks into the wind-up: the body stamps and throws dust
+     * back (windupFx.ts). */
+    paws: [4, 10, 16],
+    pawTicks: 4,
+    pawRad: 0.06,
+    pawSquash: 0.05,
+  },
+  blow: { px: 8, riseTicks: 1.5, stretch: 0.1, settle: 4 },
+  recover: { fwd: 4, rad: 0.19, squash: 0.16, squashNS: 0.08, heave: 0.07, heaveFreq: 0.6, riseTicks: 5 },
 } as const
 
 /** How a character's body carries itself. The 48px canvas is the reason this
@@ -158,6 +186,11 @@ export interface MotionInput {
    * Omitted = no skid term at all, so a caller with the feature off keeps its
    * motion exactly. */
   skid?: SkidMotion
+  /** `attack` is the live part of a committed blow: a full spring out of the
+   * wind-up that settles into the `recover` sag, instead of the light lunge. */
+  blow?: boolean
+  /** Tick the last hit landed: a body in `recover` rocks under it. */
+  hitAt?: number
 }
 
 /** What the motion layer needs of a skid: when the body stopped, which way it
@@ -185,6 +218,31 @@ export interface MotionPose {
 export const IDENTITY_POSE: MotionPose = { dx: 0, dy: 0, rot: 0, sx: 1, sy: 1, alpha: 1 }
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v)
+const smooth = (v: number): number => v * v * (3 - 2 * v)
+
+/** The hurt shudder's sideways px, `s` ticks after the hit; 0 once it settles. */
+const flinch = (s: number): number =>
+  s < 0 ? 0 : Math.sin(s * MOTION.hurtFlinch.freq * Math.PI) * MOTION.hurtFlinch.px * (1 - clamp01(s / STATE_TICKS.hurt))
+
+/** The tell: rock back off the front feet with the nose down, stamp, tremble
+ * harder and harder, then coil for the last few ticks. */
+const blowWindup = (p: MotionPose, m: MotionInput): void => {
+  const c = MOTION.windup
+  const s = m.t - m.start
+  const end = Math.max(m.end ?? m.start, m.start + 1)
+  const back = smooth(clamp01(s / c.backTicks))
+  const coil = clamp01((m.t - (end - c.coilTicks)) / c.coilTicks)
+  const stamp = c.paws.reduce((k, at) => (s >= at && s < at + c.pawTicks ? 1 - (s - at) / c.pawTicks : k), 0)
+  const amp = c.tremble[0] + (c.tremble[1] - c.tremble[0]) * clamp01(s / (end - m.start))
+  const ns = Math.abs(Math.sin(m.facing))
+  const squash = (c.squash + c.squashNS * ns) * back + c.coilSquash * coil + c.pawSquash * stamp
+  const d = c.back * back + c.coil * coil
+  p.dx += Math.sin(s * c.trembleFreq) * amp * back - Math.cos(m.facing) * d
+  p.dy -= Math.sin(m.facing) * d
+  p.rot += Math.cos(m.facing) * (c.rad * back + c.pawRad * stamp)
+  p.sy *= 1 - squash
+  p.sx *= 1 + squash * 0.5
+}
 
 /** Whole-body locomotion for non-striding bodies, shared by idle and walk (they
  * differ only in gain — these creatures never change gait, they just do more of
@@ -255,7 +313,41 @@ export const composeMotion = (m: MotionInput): MotionPose => {
       }
       break
     }
+    case 'windup': {
+      blowWindup(p, m)
+      break
+    }
+    case 'recover': {
+      // Sagged over its front feet, heaving, and pulling itself up at the end.
+      const c = MOTION.recover
+      const end = m.end ?? m.start
+      const k = smooth(clamp01((end - m.t) / c.riseTicks))
+      const ns = Math.abs(Math.sin(m.facing))
+      const squash = (c.squash + c.squashNS * ns + Math.sin((m.t - m.start) * c.heaveFreq) * c.heave) * k
+      p.dx += Math.cos(m.facing) * c.fwd * k
+      p.dy += Math.sin(m.facing) * c.fwd * k
+      p.rot += Math.cos(m.facing) * c.rad * k
+      p.sy *= 1 - squash
+      p.sx *= 1 + squash * 0.5
+      if (m.hitAt !== undefined) p.dx += flinch(m.t - m.hitAt)
+      break
+    }
     case 'attack': {
+      if (m.blow) {
+        const c = MOTION.blow
+        const s = m.t - m.start
+        const k = s < c.riseTicks ? clamp01(s / c.riseTicks) : 1 - smooth(clamp01((s - c.riseTicks) / c.settle))
+        // From the wind-up's coil, out to `px`, back to where the sag starts.
+        const from = s < c.riseTicks ? -(MOTION.windup.back + MOTION.windup.coil) : MOTION.recover.fwd
+        const d = from + (c.px - from) * k
+        const side = Math.abs(Math.cos(m.facing))
+        p.dx += Math.cos(m.facing) * d
+        p.dy += Math.sin(m.facing) * d
+        p.sx *= 1 + c.stretch * k * (2 * side - 1)
+        p.sy *= 1 - c.stretch * k * (2 * side - 1) * 0.6
+        p.rot += Math.cos(m.facing) * MOTION.recover.rad * (1 - k)
+        break
+      }
       // Out-and-back lunge along facing: sin(π·progress) peaks mid-window and
       // returns exactly to 0 at the end.
       const prog = clamp01((m.t - m.start) / STATE_TICKS.attack)
@@ -267,8 +359,7 @@ export const composeMotion = (m: MotionInput): MotionPose => {
     }
     case 'hurt': {
       // Sideways shudder that decays to zero across the hurt window.
-      const prog = clamp01((m.t - m.start) / STATE_TICKS.hurt)
-      p.dx += Math.sin((m.t - m.start) * MOTION.hurtFlinch.freq * Math.PI) * MOTION.hurtFlinch.px * (1 - prog)
+      p.dx += flinch(m.t - m.start)
       break
     }
     case 'death': {
@@ -277,8 +368,7 @@ export const composeMotion = (m: MotionInput): MotionPose => {
       // ticks; alpha hits exactly 0 as the window closes.
       const prog = clamp01((m.t - m.start) / STATE_TICKS.death)
       const fadeFrom = (m.end ?? m.start + STATE_TICKS.death) - STATE_TICKS.death
-      const side = m.id % 2 === 0 ? 1 : -1
-      if (!m.drawn) p.rot += side * MOTION.deathFall.rot * Math.pow(prog, 0.7)
+      if (!m.drawn) p.rot += toppleSide(m.id) * MOTION.deathFall.rot * Math.pow(prog, 0.7)
       p.alpha *= 1 - clamp01((m.t - fadeFrom) / STATE_TICKS.death)
       break
     }

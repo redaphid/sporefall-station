@@ -47,7 +47,7 @@ export interface Puff {
 }
 
 /** murmur3's finalizer over (id, tick): well-mixed and deterministic. */
-const hash = (id: number, tick: number, k: number): number => {
+export const hash = (id: number, tick: number, k: number): number => {
   let x = Math.imul(id ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(tick + k * 0x27d4eb2f, 0xc2b2ae35)
   x ^= x >>> 13
   x = Math.imul(x, 0xc2b2ae35)
@@ -84,7 +84,7 @@ export const skidDust = (skid: Skid, id: number, t: number, style: LocomotionSty
 }
 
 /** Draw a pixel disc: one rect per row, so the puff stays on the pixel grid. */
-const disc = (g: Graphics, cx: number, cy: number, r: number, color: number, alpha: number): void => {
+export const disc = (g: Graphics, cx: number, cy: number, r: number, color: number, alpha: number): void => {
   for (let dy = -r; dy <= r; dy++) {
     const w = Math.floor(Math.sqrt(r * r - dy * dy) + 0.35)
     g.rect(cx - w, cy + dy, w * 2 + 1, 1)

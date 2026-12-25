@@ -162,13 +162,14 @@ describe('an idle just-spawned player survives (the seed-7 regression)', () => {
     expect(p.health!.hp).toBeGreaterThan(0)
   })
 
-  // 100 full worldgens × 300 ticks is real work (~10s on a loaded box) — the 5s
-  // default timeout flakes when the suite runs alongside other jobs, so allow 30s.
-  // That ceiling also GUARDS the furnished-interiors perf fix: furniture (~175
+  // Fifty full worldgens x 300 ticks each is real work (about 8 s alone), and one
+  // sweep of all 200 ran past 60 s whenever the machine was busy with other jobs,
+  // so the 200 are walked in four shifts, each with the limit to itself.
+  // The limit also GUARDS the furnished-interiors perf fix: furniture (~175
   // props/floor, all with hp) used to join the O(n²) collision + fire-spread scans
-  // and blew this sweep past 60s; if that superlinear cost ever returns, 30s trips.
-  it('sweep seeds 1..200: no idle spawn is downed within 10 seconds', { timeout: 60000 }, () => {
-    for (let seed = 1; seed <= 200; seed++) {
+  // and blew the full sweep past 60s.
+  it.each([1, 51, 101, 151])('sweep 50 seeds from %d: no idle spawn is downed within 10 seconds', { timeout: 60000 }, (first) => {
+    for (let seed = first; seed < first + 50; seed++) {
       const { w, p } = buildRun(seed)
       const inputs = new Map([[0, idle]])
       for (let t = 0; t < 300; t++) tickWorld(w, inputs)

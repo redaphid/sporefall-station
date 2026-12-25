@@ -212,6 +212,20 @@ export interface AiState {
    * and only an archetype with a wind-up ever carries it, so every other
    * snapshot is unchanged. */
   draw?: { readyAt: number; holsteredAt?: number }
+  /** The committed blow in progress (`NpcDef.attack`, systems/attackPhases.ts).
+   * Absent when not attacking, and only an archetype with an attack pattern ever
+   * carries it, so every other snapshot is unchanged. */
+  attack?: AttackState
+}
+
+/** A committed blow's stage: the tell, the live blow, the punish window. */
+export type AttackPhase = 'windup' | 'active' | 'recover'
+
+/** One phase of a committed blow, over the absolute ticks [since, until). */
+export interface AttackState {
+  phase: AttackPhase
+  since: number
+  until: number
 }
 
 /** A member's job inside its group (systems/groups.ts). */
@@ -316,6 +330,11 @@ export interface Entity {
    * aim trailer), set on every entity a snapshot carries. The host never sets
    * it: there the truth is the AI, weapon and status state the client lacks. */
   aimShown?: boolean
+
+  /** CLIENT render mirror of the host's `ai.attack` (net/protocol flag bits),
+   * its ticks on the client's own clock. The host never sets it; read both
+   * through attackPhases.shownAttack. */
+  attackShown?: AttackState
 
   health?: {
     hp: number
@@ -476,7 +495,8 @@ export interface Entity {
   status?: { stun: number; sleep: number; hitFlashUntil: number; cloakUntil: number }
   /** Active status/element effects, keyed by kind ('burning', ...). */
   fx?: Fx
-  /** Anti-chain-lock trackers for immobilize statuses, keyed by kind. Absent until
+  /** Anti-chain-lock trackers for immobilize statuses, keyed by kind (plus `steam`,
+   * which only spaces out the hiss of fire meeting water). Absent until
    * an immobilize lands; pruned when its chain cools (statusFx.ts). Never immobilizes
    * on its own — pure bookkeeping that a single stunGun can't perma-lock the player. */
   lockout?: Record<string, LockoutEntry>

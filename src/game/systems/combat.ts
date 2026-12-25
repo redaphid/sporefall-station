@@ -6,6 +6,7 @@ import { makeEntity, resistMult, type Entity, type WeaponMod } from '../entity'
 import type { EntityId, InputCmd } from '../types'
 import { addEntity, emitFear, emitNoise, type World } from '../world'
 import { applyStatus, isFrozen, isImmobilized, removeStatus } from './statusFx'
+import { shrugsOff } from './attackPhases'
 import { groupDamageMult } from './groupFx'
 import { equipSlot, useHeld, wearMelee, weaponStack } from './inventory'
 import { commitMisdeed } from './relationships'
@@ -14,6 +15,7 @@ import { destroyObject, isObject, resistsDamage } from './objects'
 import { resolveWeapon, type CarriedElements, type ResolvedWeapon } from './resolveWeapon'
 import { isRolling, tryStartRoll } from './roll'
 import { applyModSwap, pelletShares, planPull, recharging } from './modSequence'
+import { deathBlow, NO_BLOW, type BlowSource, type DeathBlow } from './deathBlow'
 import { meleeDamage } from './modEffect'
 import { spawnSporeBurst } from './spore'
 import { vlen } from '../simMath'
@@ -108,6 +110,7 @@ export const applyDamage = (
   fromY: number,
   knockback: number,
   attackerId: number,
+  source?: BlowSource,
 ): number | null => {
   if (!target.health || target.dead || target.health.iframes > 0) return null
   if (target.playerCtl?.downed) return null // downed players are out of the fight, not a piñata
@@ -162,8 +165,10 @@ export const applyDamage = (
   const dx = target.pos.x - fromX
   const dy = target.pos.y - fromY
   const len = vlen(dx, dy) || 1
-  target.vel.x += (dx / len) * knockback
-  target.vel.y += (dy / len) * knockback
+  if (!shrugsOff(w, target, amount)) {
+    target.vel.x += (dx / len) * knockback
+    target.vel.y += (dy / len) * knockback
+  }
   w.events.push({ type: 'hit', x: target.pos.x, y: target.pos.y, targetId: target.id, amount })
 
   // A landed blow breaks a lockpick channel — the one non-movement interrupt.
@@ -208,13 +213,14 @@ export const applyDamage = (
       if (!isObject(target)) target.shattered = true
       w.events.push({ type: 'shatter', x: target.pos.x, y: target.pos.y, entityId: target.id })
     }
-    if (isObject(target)) destroyObject(w, target, attackerId)
-    else kill(w, target)
+    const blow = deathBlow(w, target, amount, fromX, fromY, attackerId, source)
+    if (isObject(target)) destroyObject(w, target, attackerId, blow)
+    else kill(w, target, blow)
   }
   return amount
 }
 
-export const kill = (w: World, target: Entity): void => {
+export const kill = (w: World, target: Entity, blow: DeathBlow = NO_BLOW): void => {
   // Already bleeding out? A second lethal blow (a DOT tick landing on the downed
   // body, a stray hit) must NOT re-arm the bleed timer or emit a fresh death —
   // that would reset the 30s clock every DOT interval and trap a downed solo
@@ -224,7 +230,7 @@ export const kill = (w: World, target: Entity): void => {
     target.health!.hp = 0
     return
   }
-  w.events.push({ type: 'death', x: target.pos.x, y: target.pos.y, entityId: target.id })
+  w.events.push({ type: 'death', x: target.pos.x, y: target.pos.y, entityId: target.id, ...blow })
   if (target.playerCtl) {
     target.health!.hp = 0
     target.vel.x = 0
@@ -248,8 +254,9 @@ export const kill = (w: World, target: Entity): void => {
   target.dead = true
 }
 
-/** Swing at the nearest live target inside range and a 90° arc around facing. */
-export const meleeAttack = (w: World, attacker: Entity, damage: number, range: number, knockback: number): Entity | null => {
+/** The body a swing would hit: the nearest live one inside range and a 90° arc
+ * around facing. `lands` narrows who counts (a committed blow's lane). */
+export const meleeTarget = (w: World, attacker: Entity, range: number, lands?: (t: Entity) => boolean): Entity | null => {
   const fx = Math.cos(attacker.facing)
   const fy = Math.sin(attacker.facing)
   let best: Entity | null = null
@@ -263,11 +270,32 @@ export const meleeAttack = (w: World, attacker: Entity, damage: number, range: n
     if (dist > range + attacker.radius + e.radius) continue
     // Within 90° of facing (or point-blank)
     if (dist > 0.3 && (dx * fx + dy * fy) / dist < 0.5) continue
-    if (dist < bestDist) {
+    if (dist < bestDist && (lands?.(e) ?? true)) {
       best = e
       bestDist = dist
     }
   }
+  return best
+}
+
+/** What a committed blow (systems/ai.ts) changes about a melee swing. */
+export interface Swing {
+  /** Damage multiplier. */
+  damage: number
+  /** Who the blow may land on. */
+  lands: (t: Entity) => boolean
+}
+
+/** Swing at the nearest live target in front of `attacker` (meleeTarget). */
+export const meleeAttack = (
+  w: World,
+  attacker: Entity,
+  damage: number,
+  range: number,
+  knockback: number,
+  lands?: (t: Entity) => boolean,
+): Entity | null => {
+  const best = meleeTarget(w, attacker, range, lands)
   if (!best) return null
   let finalDamage = damage
   // Cloaked backstab: attacker unseen and behind the target's facing → triple damage.
@@ -376,7 +404,7 @@ export const detonate = (
     if (other.dead || !other.health) continue
     const dist = vlen(other.pos.x - x, other.pos.y - y)
     if (dist > radius + other.radius) continue
-    const landed = applyDamage(w, other, damage, x, y, 10, ownerId) !== null
+    const landed = applyDamage(w, other, damage, x, y, 10, ownerId, { blast: 1 - dist / radius }) !== null
     if (landed && onHit) applyStatus(w, other, onHit.status, onHit.ticks, ownerId)
   }
   // Breach: a blast centred close enough blows a door open, locked or not —
@@ -463,8 +491,10 @@ const projectileSpec = (rw: ResolvedWeapon): ProjectileSpec | undefined => {
  * splits its pellets between casts, laid out left to right across the fan in
  * cast order. Running off the end of a cycle of two or more casts wraps the
  * index and locks the weapon for `rechargeOnWrap` ticks.
+ *
+ * `swing` shapes a melee blow that was committed to earlier; a gun ignores it.
  */
-export const fireWeapon = (w: World, e: Entity): boolean => {
+export const fireWeapon = (w: World, e: Entity, swing?: Swing): boolean => {
   if (!e.combat) return false
   const weapon = WEAPONS[e.combat.weapon] ?? WEAPONS.fists
   const stack = weaponStack(e)
@@ -480,8 +510,8 @@ export const fireWeapon = (w: World, e: Entity): boolean => {
   if (weapon.kind === 'melee') {
     const rw = resolveWeapon(weapon, casts[0].mods)
     cooldown = rw.cooldownTicks
-    const damage = meleeDamage(rw.damage, e.playerCtl !== undefined)
-    const hit = meleeAttack(w, e, damage, weapon.range, rw.knockback)
+    const damage = meleeDamage(rw.damage * (swing?.damage ?? 1), e.playerCtl !== undefined)
+    const hit = meleeAttack(w, e, damage, weapon.range, rw.knockback, swing?.lands)
     if (weapon.durability !== undefined && stack) wearMelee(e)
     if (hit) {
       if (rw.onHit) applyStatus(w, hit, rw.onHit.status, rw.onHit.ticks, e.id)

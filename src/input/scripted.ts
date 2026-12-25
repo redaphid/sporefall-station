@@ -211,6 +211,19 @@ export const SCRIPTS: Record<string, ScriptStep[]> = {
   // Control for stop-drop-and-roll: never roll — the same burn runs all 240 ticks.
   stopDropControl: [{ ticks: 240 }],
 
+  // Fire on a wet body (#147, e2e/feature-steam.mjs): two single incendiary
+  // rounds at a soaked target. The first only dries it, the second lights it.
+  steamThenBurn: [
+    { ticks: 30 },
+    { ticks: 1, attack: true },
+    { ticks: 59 }, // the whole puff, and a beat to wonder why nothing burns
+    { ticks: 1, attack: true },
+    { ticks: 59 },
+  ],
+
+  // The tide coming in over burning bodies: just watch.
+  steamTide: [{ ticks: 200 }],
+
   // Animation-state showcase (feat/sprite-animation): cycle a character through
   // every animation state against the `anim-stage` inline world (player on the
   // lane at x6, one guard mutant at x12, a slow bullet inbound from the west that
@@ -439,6 +452,21 @@ export const SCRIPTS: Record<string, ScriptStep[]> = {
     { ticks: 6, x: 1 }, // turn to face east toward the targets
     { ticks: 150, attack: true }, // plant and fire down the row (aim holds east)
     { ticks: 26 }, // aftermath beat on the on-hit effect
+  ],
+
+  // The lifesteal flash (e2e/feature-lifesteal-flash.mjs): four lanes, three tiles
+  // apart, one round down each. Turn east, fire once, watch the bar settle, walk
+  // down to the next. Each stop is shorter than the 75 still ticks that start
+  // regen, so every hp gained is stolen.
+  lifestealFlash: [
+    { ticks: 20 },
+    ...[0, 1, 2, 3].flatMap((lane) => [
+      { ticks: 2, x: 1 },
+      { ticks: 2, attack: true },
+      { ticks: 50 },
+      { ticks: lane < 3 ? 20 : 1, y: 1 },
+    ]),
+    { ticks: 20 },
   ],
 
   // A full mission: grab the canister (objective complete), then reach the exit.

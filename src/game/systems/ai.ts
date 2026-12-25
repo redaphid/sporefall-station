@@ -7,12 +7,12 @@
 
 import { weaponDrawn } from '../aiming'
 import { WEAPONS } from '../data/items'
-import { DRAW_REARM_TICKS, NPCS } from '../data/npcs'
+import { DRAW_REARM_TICKS, NPCS, type AttackPattern } from '../data/npcs'
 import type { Entity } from '../entity'
 import { hasLineOfSight } from '../los'
 import { isSolidTile } from '../levelgen/level'
 import { findPath } from '../path'
-import { emitFear, type World } from '../world'
+import { emitFear, isBlocked, type World } from '../world'
 import {
   ALERT,
   BREACH,
@@ -40,10 +40,12 @@ import {
 } from './goalCodes'
 import { commitTicks, decide } from './behaviors'
 import { activitySystem, claimSeat, isActivityCode, releaseSeat, seatPoint, SEAT_ARRIVE, sitDown } from './activities'
-import { fireWeapon } from './combat'
+import { attackPattern, dropAttack, inLane, phaseAt, windupRange } from './attackPhases'
+import { fireWeapon, meleeTarget } from './combat'
 import { perceives, type Goal } from './goals'
 import { MISDEED_HATE, addHate } from './relationships'
-import { isImmobilized } from './statusFx'
+import { isRolling } from './roll'
+import { isImmobilized, isPanicking } from './statusFx'
 import { vlen } from '../simMath'
 
 const THINK_INTERVAL = 5 // ~6Hz per NPC at 30Hz sim, phase-spread by id
@@ -138,10 +140,12 @@ export const aiSystem = (w: World): void => {
     }
     if ((e.status && (e.status.stun > 0 || e.status.sleep > 0)) || isImmobilized(e)) {
       trackDraw(w, e)
+      dropAttack(w, e)
       e.intent.x = 0
       e.intent.y = 0
       continue
     }
+    if (runAttack(w, e)) continue
     if (w.tick >= e.ai.thinkAt) {
       think(w, e)
       e.ai.thinkAt = w.tick + THINK_INTERVAL + (e.id % 5)
@@ -177,6 +181,58 @@ const trackDraw = (w: World, e: Entity): void => {
 
 /** Weapon out: past its engage wind-up (always, for archetypes without one). */
 const drawn = (w: World, e: Entity): boolean => weaponDrawn(e, w.tick)
+
+// ── The committed blow (attackPhases.ts) ────────────────────────────────────
+
+const startAttack = (w: World, e: Entity, p: AttackPattern): void => {
+  e.ai!.attack = phaseAt(p, 'windup', w.tick)
+  w.events.push({ type: 'windup', entityId: e.id, x: e.pos.x, y: e.pos.y })
+}
+
+/** Carry on with the blow `e` is committed to. True while that is all it does:
+ * it neither thinks nor steers until it has recovered, so losing sight of its
+ * target, or killing it, never turns a blow already on its way. Catching fire
+ * does end it, spent or not: a body in a panic bolts. */
+const runAttack = (w: World, e: Entity): boolean => {
+  const ai = e.ai!
+  if (!ai.attack) return false
+  const p = attackPattern(e)
+  if (!p || isPanicking(w, e)) {
+    delete ai.attack
+    return false
+  }
+  if (ai.attack.phase === 'windup' && w.tick >= ai.attack.until) ai.attack = phaseAt(p, 'active', w.tick)
+  if (ai.attack.phase === 'active' && w.tick >= ai.attack.until) ai.attack = phaseAt(p, 'recover', w.tick)
+  if (ai.attack.phase === 'recover' && w.tick >= ai.attack.until) {
+    delete ai.attack
+    return false
+  }
+  e.intent.x = 0
+  e.intent.y = 0
+  if (ai.attack.phase === 'active') strike(w, e, p)
+  return true
+}
+
+/** One live tick of the blow: hit the nearest body standing in the lane, or
+ * surge a step further down it. A body the blow cannot touch (rolling, downed,
+ * in its i-frames, round a corner) does not use it up; anything else in the way
+ * does, crates and packmates included. */
+const strike = (w: World, e: Entity, p: AttackPattern): void => {
+  const lands = (t: Entity): boolean =>
+    inLane(e, t, p) &&
+    !isRolling(t, w.tick) &&
+    t.playerCtl?.downed === undefined &&
+    t.health!.iframes <= 0 &&
+    hasLineOfSight(w.level, e.pos.x, e.pos.y, t.pos.x, t.pos.y, (tx, ty) => isBlocked(w, tx, ty))
+  const weapon = WEAPONS[e.combat?.weapon ?? 'fists'] ?? WEAPONS.fists
+  if (meleeTarget(w, e, weapon.range, lands)) {
+    fireWeapon(w, e, { damage: p.damage, lands })
+    e.ai!.attack = phaseAt(p, 'recover', w.tick)
+  } else if (e.speed > 0) {
+    e.intent.x = (Math.cos(e.facing) * p.lunge) / e.speed
+    e.intent.y = (Math.sin(e.facing) * p.lunge) / e.speed
+  }
+}
 
 const think = (w: World, e: Entity): void => {
   const ai = e.ai!
@@ -638,6 +694,7 @@ const steer = (w: World, e: Entity, ctx: DoorCtx): void => {
     const dy = goal.y - e.pos.y
     const dist = vlen(dx, dy)
     const weapon = WEAPONS[e.combat?.weapon ?? 'fists']
+    const pattern = attackPattern(e)
 
     if (weapon.kind === 'ranged') {
       // Engage only a PERCEIVED target — `dist` is to the live position exactly
@@ -661,9 +718,12 @@ const steer = (w: World, e: Entity, ctx: DoorCtx): void => {
         }
         return
       }
-    } else if (seen && dist <= weapon.range + target.radius) {
+    } else if (seen && dist <= (pattern ? windupRange(pattern, weapon.range, target.radius) : weapon.range + target.radius)) {
       e.facing = Math.atan2(dy, dx)
-      if (e.combat && e.combat.cooldown <= 0 && drawn(w, e)) fireWeapon(w, e) // shared melee swing
+      if (e.combat && e.combat.cooldown <= 0 && drawn(w, e)) {
+        if (pattern) startAttack(w, e, pattern)
+        else fireWeapon(w, e) // shared melee swing
+      }
       return
     }
     if (seen) {

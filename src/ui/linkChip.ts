@@ -1,5 +1,6 @@
 import { linkChip, type ChipTone, type LinkStatus } from '../app/linkHealth'
 import { markUiChrome } from './chrome'
+import { markHudBox } from './hudRoom'
 
 const TONE: Record<ChipTone, string> = { good: '#7fd17f', fair: '#ffd76a', bad: '#ff7a7a' }
 
@@ -22,6 +23,7 @@ export const installLinkChip = (mount: HTMLElement, read: () => LinkStatus): (()
   dot.style.cssText = 'width:8px;height:8px;border-radius:50%'
   const text = document.createElement('span')
   el.append(dot, text)
+  markHudBox(el, 'corner')
   mount.appendChild(el)
   const paint = (): void => {
     const chip = linkChip(read())

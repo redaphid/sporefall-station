@@ -86,7 +86,11 @@ export interface Annotation {
 
 export type SimEvent =
   | { type: 'hit'; x: number; y: number; targetId: EntityId; amount: number }
-  | { type: 'death'; x: number; y: number; entityId: EntityId }
+  /** `dir` and `force`: the killing blow's shove (systems/deathBlow.ts). `dir`
+   * is its heading in 1/BLOW_DIRS turns, absent when nothing shoved the body;
+   * `force` is 0..100, the blow as a percentage of the body's max hp. Both are
+   * absent on events recorded before deaths carried them. */
+  | { type: 'death'; x: number; y: number; entityId: EntityId; dir?: number; force?: number }
   | { type: 'doorToggle'; entityId: EntityId; open: boolean }
   /** A close was refused because `byId`'s body is standing in the doorway — a shut
    * door's tile is solid, so closing it there would entomb them permanently. */
@@ -161,9 +165,16 @@ export type SimEvent =
   | { type: 'noise'; x: number; y: number }
   | { type: 'runOver'; floor: number }
   | { type: 'roll'; x: number; y: number; entityId: EntityId }
-  /** Stop-drop-and-roll: a roll start smothered `entityId`'s burning status.
-   * `remainingTicks` is the burn left AFTER the douse — 0 = fully extinguished. */
+  /** An enemy committed to a blow and is winding up (systems/attackPhases.ts). */
+  | { type: 'windup'; entityId: EntityId; x: number; y: number }
+  /** `entityId`'s burning status was smothered, by the start of a roll or by
+   * water (which always puts it right out). `remainingTicks` is the burn left
+   * AFTER the douse — 0 = fully extinguished. */
   | { type: 'burnDoused'; x: number; y: number; entityId: EntityId; remainingTicks: number }
+  /** Fire landed on a wet body: it boiled the water off instead of lighting it, so
+   * `entityId` is now dry and the next flame will catch. At most one per body per
+   * STEAM_GAP_TICKS (statusFx.ts). */
+  | { type: 'steam'; x: number; y: number; entityId: EntityId }
   /** An NPC's AI adopted a new goal worth noting (aggro/flee/alert/search/…) —
    * `prev` is the goal it left, `targetId` who/what the new goal concerns. */
   | { type: 'aiGoal'; entityId: EntityId; goal: string; prev: string; targetId?: EntityId }
@@ -210,6 +221,10 @@ export type SimEvent =
   | { type: 'dissolve'; entityId: EntityId; x: number; y: number }
   /** A medic (`byId`) patched `entityId` for `amount` hp. */
   | { type: 'heal'; entityId: EntityId; byId: EntityId; amount: number }
+  /** Player `entityId`'s lifesteal put `amount` hp on their bar this tick: hp
+   * really gained, summed over the tick's rounds, never a clamped or zero heal
+   * and never regen or a revive. */
+  | { type: 'lifesteal'; entityId: EntityId; amount: number }
   /** A siege gun lobbed a shell from x,y that comes down at tx,ty in `ticks`. */
   | { type: 'lob'; entityId: EntityId; x: number; y: number; tx: number; ty: number; ticks: number }
   /** A sapper planted a charge on door `doorId` (at x,y) that blows in `fuse` ticks. */

@@ -47,7 +47,7 @@ export interface Puff {
 }
 
 /** murmur3's finalizer over (id, tick): well-mixed and deterministic. */
-const hash = (id: number, tick: number, k: number): number => {
+export const hash = (id: number, tick: number, k: number): number => {
   let x = Math.imul(id ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(tick + k * 0x27d4eb2f, 0xc2b2ae35)
   x ^= x >>> 13
   x = Math.imul(x, 0xc2b2ae35)

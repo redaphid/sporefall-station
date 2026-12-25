@@ -10,7 +10,7 @@
 //     of them, nor the corner buttons, the touch buttons or the touch hotbar
 //   • a toast touches none of them, nor the player
 //   • the banner of a `?state=` link, in every state it has, touches none of them,
-//     nor the player, and a tap goes through it
+//     nor the player, and a tap goes through it; the same with the player down
 //   • down, being revived, dead beside a living teammate, and game over: the
 //     title, the loadout, every button, the mission chip, the modifier strip, a
 //     toast, the revive dial and a teammate's arrow each keep to themselves
@@ -99,6 +99,13 @@ const playerRect = ({ width: w, height: h }) =>
 const HELPERS = (insets) => {
   for (const [k, v] of Object.entries(insets ?? {})) document.getElementById('stage').style.setProperty(`--sf-safe-${k}`, `${v}px`)
   window.me = () => world.entities.find((e) => e.playerCtl)
+  // The second player, put somewhere relative to the first.
+  window.mateAt = (dx, dy) => {
+    const q = window.me().pos
+    const mate = world.entities.find((e) => e.playerCtl?.playerId === 1)
+    Object.assign(mate.pos, { x: q.x + dx, y: q.y + dy })
+    Object.assign(mate.prevPos, mate.pos)
+  }
   // The mission target circles the player from far away, one bearing per call.
   window.pointAt = (rad) => {
     const p = window.me().pos
@@ -129,6 +136,23 @@ const arrowRound = async (page, { width, height }) => {
   }
   if (seen < 20) hit.push(`only ${seen}/24 arrows seen`)
   return hit
+}
+
+/** The same for a teammate's arrow, on the run-over screen. `up`: he is due north. */
+const mateRound = async (page, up) => {
+  const far = []
+  let seen = 0
+  for (let i = 0; i < 16; i++) {
+    await page.evaluate((r) => window.mateAt(Math.cos(r) * 60, Math.sin(r) * 60), (i * Math.PI) / 8)
+    await page.evaluate(SETTLE)
+    const at = await page.evaluate(PIECES)
+    if (!at.mate) continue
+    seen++
+    for (const [n, b] of Object.entries(at)) if (n !== 'mate' && n !== 'toast' && cross(at.mate, b)) far.push(n)
+    if (i === 12) await up?.()
+  }
+  if (seen < 12) far.push(`only ${seen}/16 arrows seen`)
+  return far
 }
 
 const NOTE = 'soaked mutant: the first fire round only steams it dry, the next one lights it'
@@ -286,6 +310,15 @@ for (const s of SCREENS) {
   report('a toast touches nothing', bad)
   await shot('toast')
 
+  // For the banner checks below: a link with all of this on it. Player and boss go
+  // back where they met, and the boss shows itself again during the run-up.
+  await page.evaluate(() => {
+    const boss = world.entities.find((e) => e.id === world.mission.targetEntityId)
+    for (const [e, dx] of [[window.me(), 0], [boss, 2]]) for (const at of [e.pos, e.prevPos]) Object.assign(at, { x: window.met.x + dx, y: window.met.y })
+  })
+  const loaded = await share()
+  if (loaded.rewind) loaded.rewind.world.mission.bossRevealed = false
+
   // ---- the run-over screen. A second player makes "dead" and "being revived" real.
   await page.evaluate(() => {
     const p = window.me()
@@ -295,12 +328,6 @@ for (const s of SCREENS) {
     mate.playerCtl.playerId = 1
     world.entities.push(mate)
     world.byId.set(mate.id, mate)
-    window.mate = mate
-    window.mateAt = (dx, dy) => {
-      const q = window.me().pos
-      Object.assign(mate.pos, { x: q.x + dx, y: q.y + dy })
-      Object.assign(mate.prevPos, mate.pos)
-    }
     window.beMe = (over) => {
       Object.assign(p, { dead: false }, over.dead ? { dead: true } : {})
       p.playerCtl.downed = over.downed
@@ -313,6 +340,7 @@ for (const s of SCREENS) {
     'dead, mate fights on': { me: { dead: true }, mate: [40, 0] },
     'game over': { me: { dead: true, gameOver: true }, mate: [40, 0] },
   }
+  let downed
   for (const [state, how] of Object.entries(STATES)) {
     await page.evaluate((h) => {
       window.beMe({ ...h.me, gameOver: false })
@@ -338,33 +366,15 @@ for (const s of SCREENS) {
     if (now['run:loadout'] && thin(now['run:loadout']) < 60) hit.push('no room left for the loadout')
     report(`run-over (${state}): everything keeps to itself`, hit)
     if (state !== 'downed') continue
-    const far = []
-    let seen = 0
-    for (let i = 0; i < 16; i++) {
-      await page.evaluate((r) => window.mateAt(Math.cos(r) * 60, Math.sin(r) * 60), (i * Math.PI) / 8)
-      await settle()
-      const at = await page.evaluate(PIECES)
-      if (!at.mate) continue
-      seen++
-      for (const [n, b] of Object.entries(at)) if (n !== 'mate' && n !== 'toast' && cross(at.mate, b)) far.push(n)
-      if (i === 12) await shot('run-downed-mate-up')
-    }
-    if (seen < 12) far.push(`only ${seen}/16 arrows seen`)
+    const far = await mateRound(page, () => shot('run-downed-mate-up'))
     report("run-over (downed): a teammate's arrow touches nothing, all the way round", far)
+    downed = await share() // now: the dead are taken off the map
   }
   report('no page errors', errs)
 
   // ── the banner of a ?state= link ──────────────────────────────────────────
-  // Player and boss back where they met, and the boss shows itself again during
-  // the run-up, so its bar is up too.
-  await page.evaluate(() => {
-    const boss = world.entities.find((e) => e.id === world.mission.targetEntityId)
-    for (const [e, dx] of [[window.me(), 0], [boss, 2]]) for (const at of [e.pos, e.prevPos]) Object.assign(at, { x: window.met.x + dx, y: window.met.y })
-  })
-  const loaded = await share()
   await page.close()
-  if (loaded.rewind) loaded.rewind.world.mission.bossRevealed = false
-  for (const [hud, base] of Object.entries({ plain, loaded })) {
+  for (const [hud, base] of Object.entries({ plain, loaded, downed })) {
     if (!base.rewind) {
       report(`banner, ${hud}: the shared link has a run-up`, ['none'])
       continue
@@ -380,8 +390,11 @@ for (const s of SCREENS) {
       const bad = []
       if (!now.banner) bad.push('no banner')
       else {
-        for (const [m, b] of Object.entries(now)) if (m !== 'banner' && cross(now.banner, b)) bad.push(m)
-        if (cross(now.banner, playerRect(ctxOpts.viewport))) bad.push('the player')
+        // Down, the run-over screen has the middle, and what it dims does not count.
+        const dim = hud === 'downed' ? /^(hud:|side:(?!pause|gear))/ : /^$/
+        for (const [m, b] of Object.entries(now)) if (m !== 'banner' && !dim.test(m) && cross(now.banner, b)) bad.push(m)
+        if (hud === 'downed' && !now['run:loadout']) bad.push('the run-over screen was not up to be measured')
+        if (hud !== 'downed' && cross(now.banner, playerRect(ctxOpts.viewport))) bad.push('the player')
         const { width, height } = ctxOpts.viewport
         if (now.banner.l < 0 || now.banner.t < 0 || now.banner.r > width || now.banner.b > height) bad.push('the screen edge')
         if (hud === 'loaded' && !now['top:boss bar']) bad.push('the boss bar was not up to be measured')
@@ -439,7 +452,8 @@ for (const s of SCREENS) {
     await red.page.evaluate(HELPERS, safe)
     if (await red.page.evaluate(() => window.__stateReplay.ok)) report(`banner, ${hud}, diverged: is red`, ['it was green'])
     await inspect(red, 'diverged')
-    report(`banner, ${hud}, diverged: the objective arrow goes round it`, await arrowRound(red.page, ctxOpts.viewport))
+    if (hud === 'downed') report(`banner, ${hud}, diverged: a teammate's arrow goes round it`, await mateRound(red.page))
+    else report(`banner, ${hud}, diverged: the objective arrow goes round it`, await arrowRound(red.page, ctxOpts.viewport))
     await close(red, 'diverged')
   }
   await ctx.close()

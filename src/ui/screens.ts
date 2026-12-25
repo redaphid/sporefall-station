@@ -1,3 +1,4 @@
+import { createEventReader } from '../app/eventLog'
 import type { RenderView } from '../app/session'
 import { cameraRect, onViewerStorey } from '../game/stairs'
 import { MODS } from '../game/data/mods'
@@ -199,7 +200,7 @@ export const createScreens = (
   const modStrip = document.createElement('div')
   modStrip.dataset.role = 'floor-modifier'
   modStrip.style.cssText =
-    'position:absolute;top:calc(var(--sf-safe-top, 0px) + 62px);left:50%;transform:translateX(-50%);' +
+    'position:absolute;top:calc(var(--sf-safe-top, 0px) + var(--sf-boss-drop, 0px) + 62px);left:50%;transform:translateX(-50%);' +
     'color:#bfe6d6;font:700 12px system-ui;letter-spacing:.04em;text-shadow:0 1px 3px #000;white-space:nowrap;' +
     'background:rgba(12,14,22,.45);border-radius:999px;padding:2px 10px;pointer-events:none;z-index:70;display:none'
   mount.appendChild(modStrip)
@@ -284,6 +285,9 @@ export const createScreens = (
     const key = bar ? `${bar.name}|${bar.hpFrac.toFixed(3)}|${bar.phase}` : ''
     if (key === lastBossKey) return
     lastBossKey = key
+    // The mission chip and the modifier strip hang below the bar while it is up;
+    // at their own height the chip covers the phase line.
+    mount.style.setProperty('--sf-boss-drop', bar ? '24px' : '0px')
     if (!bar) {
       bossHud.style.display = 'none'
       return
@@ -343,8 +347,10 @@ export const createScreens = (
 
   let shownReason: RestartReason | null = null
   let lastEventTick = -1
+  const readEvents = createEventReader()
   return {
-    update(view: RenderView): void {
+    update(drawn: RenderView): void {
+      const view: RenderView = { ...drawn, events: readEvents(drawn) }
       if (view.tick !== lastEventTick) {
         lastEventTick = view.tick
         // Suppressed while the local player is out of the fight: in co-op a

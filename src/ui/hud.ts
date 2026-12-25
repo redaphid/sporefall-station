@@ -30,7 +30,7 @@ export const createHud = (mount: HTMLElement, onModSwap?: (a: number, b: number)
       <div id="hp" style="width:100%;height:100%;background:linear-gradient(#7fd17f,#4a9a4a);transition:width .15s"></div>
     </div>
     <div id="info" style="margin-top:4px;opacity:.9"></div>
-    <div id="revives" data-role="revives" style="display:none;margin-top:2px;font:700 12px system-ui"></div>
+    <div id="revives" data-role="revives" style="display:none;width:fit-content;margin-top:2px;font:700 12px system-ui"></div>
     <div id="hotbar" style="display:flex;gap:4px;margin-top:6px"></div>
   `
   mount.appendChild(root)

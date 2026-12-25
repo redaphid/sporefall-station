@@ -6,7 +6,7 @@ import { spawnNpc } from '../game/populate'
 import { spawnPlayer } from '../game/player'
 import { runTicks, walledRoom, worldFromRows } from '../game/testkit'
 import type { SimEvent } from '../game/types'
-import { createEventLog, EVENT_LOG_TICKS } from './eventLog'
+import { createEventLog, createEventReader, EVENT_LOG_TICKS } from './eventLog'
 
 const noise = (x: number): SimEvent => ({ type: 'noise', x, y: 0 })
 
@@ -76,5 +76,34 @@ describe('event log', () => {
     expect(log.entries).toEqual([{ tick: 3, events: [noise(-3)] }])
     log.frame(1, [noise(-1)])
     expect(log.entries).toEqual([{ tick: 1, events: [noise(-1)] }])
+  })
+})
+
+describe('event reader', () => {
+  const view = (log: ReturnType<typeof createEventLog>, tick: number, runEpoch = 0) => ({ tick, runEpoch, events: [], eventLog: [...log.entries] })
+
+  it('takes every tick of a slow frame, once, though view.events holds only the last', () => {
+    const log = createEventLog()
+    const read = createEventReader()
+    for (let t = 1; t <= 4; t++) log.afterTick(t, [noise(t)])
+    expect(read(view(log, 4))).toEqual([1, 2, 3, 4].map(noise))
+    expect(read(view(log, 4)), 'a second frame of the tick').toEqual([])
+    log.afterTick(5, [])
+    log.afterTick(6, [noise(6)])
+    expect(read(view(log, 6))).toEqual([noise(6)])
+  })
+
+  it('starts over with a new run, whether its ticks look older or newer', () => {
+    const log = createEventLog()
+    const read = createEventReader()
+    for (let t = 1; t <= 3; t++) log.afterTick(t, [noise(t)])
+    read(view(log, 3))
+    expect(read(view(log, 0, 1)), 'the old run is not replayed before the new one ticks').toEqual([])
+    for (let t = 1; t <= 5; t++) log.afterTick(t, [noise(10 + t)])
+    expect(read(view(log, 5, 1))).toEqual([11, 12, 13, 14, 15].map(noise))
+  })
+
+  it('falls back to view.events when the view has no log', () => {
+    expect(createEventReader()({ tick: 1, runEpoch: 0, events: [noise(1)] })).toEqual([noise(1)])
   })
 })

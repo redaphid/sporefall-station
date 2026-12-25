@@ -16,6 +16,7 @@
  */
 
 import { SIM_RATE, type SimEvent } from '../game/types'
+import type { RenderView } from './session'
 
 /** The events of one sim tick (client: of one frame, stamped with its tick). */
 export interface TickEvents {
@@ -61,5 +62,30 @@ export const createEventLog = (): EventLog => {
     frame(tick, events) {
       add(tick, events)
     },
+  }
+}
+
+/** What a once-per-frame reader needs of a RenderView. */
+type EventsView = Pick<RenderView, 'events' | 'eventLog' | 'tick' | 'runEpoch'>
+
+/**
+ * The events of every tick since this reader's last frame. `view.events` alone
+ * holds the newest tick's, so on a slow frame, which runs several ticks, a
+ * one-shot event (a boss reveal, a refusal) could pass unread. A view with no
+ * log falls back to `view.events`, which its reader must gate by tick itself.
+ */
+export const createEventReader = (): ((view: EventsView) => readonly SimEvent[]) => {
+  let read = -1
+  let epoch: number | undefined
+  return (view) => {
+    if (!view.eventLog) return view.events
+    // A new run (or a rewind) starts the ticks over.
+    if (view.runEpoch !== epoch || view.tick < read) read = -1
+    epoch = view.runEpoch
+    const since = read
+    read = view.tick
+    // Entries past `view.tick` belong to the old run: a restart clears the log
+    // only once the new one ticks.
+    return view.eventLog.filter((t) => t.tick > since && t.tick <= view.tick).flatMap((t) => t.events)
   }
 }

@@ -1,1 +1,1 @@
-export default 'Alarm lamps show how loud you have been'
+export default 'Alarm lamps show how near lockdown is'

@@ -441,6 +441,16 @@ export const SCRIPTS: Record<string, ScriptStep[]> = {
     { ticks: 26 }, // aftermath beat on the on-hit effect
   ],
 
+  // Tattle tells (the snitch, the rout, the rage): one short burst east from a
+  // standstill, then hands off and watch what it set in motion. Pairs with the
+  // stages of scripts/test/tattle-tells-world.mts.
+  tattle: [
+    { ticks: 30 }, // establish the cast
+    { ticks: 1, x: 1 }, // aim east
+    { ticks: 34, attack: true }, // the shots somebody saw
+    { ticks: 195 }, // the run, the report, the rout, the howl
+  ],
+
   // A full mission: grab the canister (objective complete), then reach the exit.
   mission: [
     { ticks: 40 },

@@ -115,6 +115,7 @@ describe('specsForEvents — event → primitive mapping', () => {
       { type: 'shatter', x: 2, y: 2, entityId: 8 },
       { type: 'shock', x: 3, y: 3, targetId: 7 },
       { type: 'burnDoused', x: 4, y: 4, entityId: 6, remainingTicks: 0 },
+      { type: 'steam', x: 5, y: 5, entityId: 5 },
     ]
     expect(specsForEvents(evs, 0)).toHaveLength(0)
   })

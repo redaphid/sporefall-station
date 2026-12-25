@@ -99,14 +99,29 @@ const homeToward = (w: World, e: Entity): void => {
   e.facing = na
 }
 
-/** Reflect a projectile off the wall it just entered, stepping it back out and
- * flipping the blocked axis (corner → flip both). Returns false when it can't
+/** The longest step (tiles) a round takes in one go: just over the fastest
+ * unmodded gun's (16 tiles/s). Anything longer is flown as several hops. */
+const MAX_STEP = 0.55
+/** The longest hop: under the slowest gun's own step (11 tiles/s), so a round
+ * hot enough to hop looks where it is more often than any cold round does. */
+const MAX_HOP = 0.36
+
+/** How many hops `e` flies its tick in. A round at or under MAX_STEP takes one.
+ * So does a lobbed shell, which looks at nothing on the way, and a round whose
+ * speed is not a finite number, which no count of hops could cut up. */
+const hopsFor = (e: Entity): number => {
+  const step = vlen(e.vel.x, e.vel.y) * SIM_DT
+  return step > MAX_STEP && step < Infinity && !e.projectile!.arc ? Math.ceil(step / MAX_HOP) : 1
+}
+
+/** Reflect a projectile off the wall it entered in its last `dt` of flight,
+ * stepping it back out and flipping the blocked axis (corner → flip both). Returns false when it can't
  * bounce (no bounces left) so the caller resolves it as a normal wall impact. */
-const bounceOffWall = (w: World, e: Entity): boolean => {
+const bounceOffWall = (w: World, e: Entity, dt: number): boolean => {
   const p = e.projectile!
   if (!p.bounceLeft || p.bounceLeft <= 0) return false
-  const px = e.pos.x - e.vel.x * SIM_DT
-  const py = e.pos.y - e.vel.y * SIM_DT
+  const px = e.pos.x - e.vel.x * dt
+  const py = e.pos.y - e.vel.y * dt
   const blockX = isBlocked(w, Math.floor(e.pos.x), Math.floor(py))
   const blockY = isBlocked(w, Math.floor(px), Math.floor(e.pos.y))
   if (blockX) e.vel.x = -e.vel.x
@@ -126,7 +141,7 @@ const bounceOffWall = (w: World, e: Entity): boolean => {
  * inherit the owner (so kill credit / PvP scoring stay correct) and deal reduced
  * damage. Children never re-split, so a huge split stack can't cascade. Each
  * shard applies the element its split carries. */
-const spawnSplit = (w: World, e: Entity): void => {
+const spawnSplit = (w: World, e: Entity, struck: EntityId): void => {
   const p = e.projectile!
   const s = p.split!
   const base = Math.atan2(e.vel.y, e.vel.x)
@@ -138,7 +153,7 @@ const spawnSplit = (w: World, e: Entity): void => {
     child.facing = a
     child.vel.x = Math.cos(a) * s.speed
     child.vel.y = Math.sin(a) * s.speed
-    shardOf(child, p.ownerId, s, p.mods)
+    shardOf(child, p.ownerId, s, p.mods, struck)
     addEntity(w, child)
   }
 }
@@ -153,7 +168,7 @@ const spawnSplit = (w: World, e: Entity): void => {
  * element the splinter carries and inherit the parent's provenance (for the
  * shared visual) but not its explode/split/pierce/triggers, so a shatter can't
  * cascade or double-detonate. */
-const spawnSplinter = (w: World, e: Entity): void => {
+const spawnSplinter = (w: World, e: Entity, struck?: EntityId): void => {
   const p = e.projectile!
   const s = p.splinter!
   const base = w.rng.next() * Math.PI * 2 // deterministic ring rotation
@@ -166,7 +181,7 @@ const spawnSplinter = (w: World, e: Entity): void => {
     child.facing = a
     child.vel.x = Math.cos(a) * s.speed
     child.vel.y = Math.sin(a) * s.speed
-    shardOf(child, p.ownerId, s, p.mods)
+    shardOf(child, p.ownerId, s, p.mods, struck)
     addEntity(w, child)
   }
 }
@@ -174,121 +189,137 @@ const spawnSplinter = (w: World, e: Entity): void => {
 /** Arm a split shard or splinter fragment: the owner, its damage and life, the
  * element its parent behavior carries, and the parent's provenance. That
  * provenance already shows the element: it is the one element mod the round
- * lands, and a base weapon's own element rides no child. */
+ * lands, and a base weapon's own element rides no child.
+ *
+ * `struck` is the body the parent burst on. A shard that hops looks too often to
+ * leave that body unseen, and its i-frames would swallow the shard, so it starts
+ * out having hit it. A shard slow enough for one step flies as it always has. */
 const shardOf = (
   child: Entity,
   ownerId: EntityId,
   s: { damage: number; ttl: number; element?: string },
   parentMods: readonly WeaponMod[] | undefined,
+  struck: EntityId | undefined,
 ): void => {
   child.projectile = { ownerId, damage: s.damage, ttl: s.ttl }
   const onHit = s.element ? MODS[s.element]?.onHit : undefined
   if (onHit) child.projectile.onHit = { ...onHit }
   if (parentMods) child.projectile.mods = parentMods.map((m) => ({ ...m }))
+  if (struck !== undefined && hopsFor(child) > 1) child.projectile.hitIds = [struck]
 }
 
+/** Fly `e` for `dt` seconds, then resolve whatever it is in. `spent` marks the
+ * hop its life runs out at the end of. */
+const hop = (w: World, e: Entity, dt: number, spent: boolean): void => {
+  const p = e.projectile!
+  e.pos.x += e.vel.x * dt
+  e.pos.y += e.vel.y * dt
+
+  if (spent) {
+    if (p.explode) detonate(w, e.pos.x, e.pos.y, p.explode.radius, p.explode.damage, p.ownerId, p.explode.element)
+    if (p.splinter) spawnSplinter(w, e)
+    land(w, e)
+    e.dead = true
+    return
+  }
+  // A lobbed shell is in the AIR until its ttl runs out: it sails over walls
+  // and heads alike and comes down only where it was aimed (the siege gun,
+  // systems/groups.ts). Nothing below — wall stop, body hit — applies to it.
+  if (p.arc) return
+  if (isBlocked(w, Math.floor(e.pos.x), Math.floor(e.pos.y))) {
+    if (bounceOffWall(w, e, dt)) return // ricochet — stays alive
+    if (p.explode) detonate(w, e.pos.x, e.pos.y, p.explode.radius, p.explode.damage, p.ownerId, p.explode.element)
+    if (p.splinter) spawnSplinter(w, e)
+    land(w, e)
+    e.dead = true
+    return
+  }
+
+  // A group fights as one body: a member's round passes through its own
+  // group mates. Without this a tide shooting down a corridor or through a
+  // breached doorway gunned down its own front rank, so the wounded never
+  // lived to reach the Bog Mender and a sapper raid routed itself on the
+  // threshold it had just blown.
+  const squad = w.byId.get(p.ownerId)?.ai?.group?.id
+  for (const other of w.entities) {
+    if (other.id === p.ownerId || other.dead || !other.health) continue
+    if (squad !== undefined && other.ai?.group?.id === squad) continue
+    if (p.hitIds && p.hitIds.includes(other.id)) continue // pierce: don't re-hit a body
+    const dx = other.pos.x - e.pos.x
+    const dy = other.pos.y - e.pos.y
+    const rr = other.radius + e.radius
+    if (dx * dx + dy * dy >= rr * rr) continue
+
+    if (p.explode) {
+      detonate(w, e.pos.x, e.pos.y, p.explode.radius, p.explode.damage, p.ownerId, p.explode.element)
+      if (p.splinter) spawnSplinter(w, e, other.id)
+      land(w, e)
+      e.dead = true
+      break
+    }
+    if (p.onLand) {
+      // A thrown item's whole effect is its onLand (fire/blast/status burst); the
+      // point-damage hit is a no-op that would only grant iframes — skip it and
+      // let land() resolve the area effect.
+      land(w, e)
+      e.dead = true
+      break
+    }
+
+    // Normal bullet hit (incl. pierce/split/lifesteal/triggers).
+    // EVERY on-hit effect below is gated on the blow actually landing. It used
+    // not to be, and that single omission produced three separate bugs: you
+    // could be stunned by a swing you dodge-rolled through, lifesteal healed
+    // off bullets i-frames had already voided, and mod triggers fired on hits
+    // that never connected. A body's i-frames are 5 ticks, so a multi-pellet
+    // volley lands most of its pellets straight into them.
+    const dealt = applyDamage(w, other, p.damage, e.pos.x - e.vel.x * dt, e.pos.y - e.vel.y * dt, 3, p.ownerId)
+    // `!== null`, NOT truthiness: 0 is a hit that landed and dealt no hp (the
+    // freeze ray), and it must still apply its status.
+    const landed = dealt !== null
+    if (landed && p.onHit) applyStatus(w, other, p.onHit.status, p.onHit.ticks, p.ownerId)
+    const killed = !!other.dead || (other.health?.hp ?? 1) <= 0
+    if (landed && p.lifestealFrac) {
+      // Pay out on damage ACTUALLY DEALT, never the bullet's intended damage.
+      // Reading `p.damage` here ignored resist entirely, so an armoured target
+      // absorbed most of the blow while the shooter was still paid in full.
+      const owner = w.byId.get(p.ownerId) // may be gone — guard
+      if (owner?.health) {
+        const owed = (owner.health.lifestealCarry ?? 0) + dealt * p.lifestealFrac
+        const heal = Math.round(owed)
+        owner.health.lifestealCarry = owed - heal
+        owner.health.hp = Math.min(owner.health.max, owner.health.hp + heal)
+      }
+    }
+    if (landed) runHitTriggers(w, other, p.triggers, p.ownerId, killed)
+    if (landed && p.split) spawnSplit(w, e, other.id)
+
+    if (p.pierceLeft && p.pierceLeft > 0) {
+      p.pierceLeft -= 1
+      ;(p.hitIds ??= []).push(other.id)
+      // pierce keeps flying — but split fires once, on the first body only.
+      if (p.split) p.split = undefined
+      continue
+    }
+    // Terminal body impact: shatter into shrapnel (splinter fires alongside any
+    // forward split fork above — both are bounded, neither cascades).
+    if (p.splinter) spawnSplinter(w, e, other.id)
+    land(w, e)
+    e.dead = true
+    break
+  }
+}
+
+/** Fly every round for one tick. Steering and life are counted by the tick, so
+ * speed changes how often a round looks where it is and nothing else. */
 export const projectileSystem = (w: World): void => {
   for (const e of w.entities) {
     if (!e.projectile || e.dead) continue
     const p = e.projectile
     if (p.homing) homeToward(w, e)
-    e.pos.x += e.vel.x * SIM_DT
-    e.pos.y += e.vel.y * SIM_DT
     p.ttl--
-
-    if (p.ttl <= 0) {
-      if (p.explode) detonate(w, e.pos.x, e.pos.y, p.explode.radius, p.explode.damage, p.ownerId, p.explode.element)
-      if (p.splinter) spawnSplinter(w, e)
-      land(w, e)
-      e.dead = true
-      continue
-    }
-    // A lobbed shell is in the AIR until its ttl runs out: it sails over walls
-    // and heads alike and comes down only where it was aimed (the siege gun,
-    // systems/groups.ts). Nothing below — wall stop, body hit — applies to it.
-    if (p.arc) continue
-    if (isBlocked(w, Math.floor(e.pos.x), Math.floor(e.pos.y))) {
-      if (bounceOffWall(w, e)) continue // ricochet — stays alive
-      if (p.explode) detonate(w, e.pos.x, e.pos.y, p.explode.radius, p.explode.damage, p.ownerId, p.explode.element)
-      if (p.splinter) spawnSplinter(w, e)
-      land(w, e)
-      e.dead = true
-      continue
-    }
-
-    // A group fights as one body: a member's round passes through its own
-    // group mates. Without this a tide shooting down a corridor or through a
-    // breached doorway gunned down its own front rank, so the wounded never
-    // lived to reach the Bog Mender and a sapper raid routed itself on the
-    // threshold it had just blown.
-    const squad = w.byId.get(p.ownerId)?.ai?.group?.id
-    for (const other of w.entities) {
-      if (other.id === p.ownerId || other.dead || !other.health) continue
-      if (squad !== undefined && other.ai?.group?.id === squad) continue
-      if (p.hitIds && p.hitIds.includes(other.id)) continue // pierce: don't re-hit a body
-      const dx = other.pos.x - e.pos.x
-      const dy = other.pos.y - e.pos.y
-      const rr = other.radius + e.radius
-      if (dx * dx + dy * dy >= rr * rr) continue
-
-      if (p.explode) {
-        detonate(w, e.pos.x, e.pos.y, p.explode.radius, p.explode.damage, p.ownerId, p.explode.element)
-        if (p.splinter) spawnSplinter(w, e)
-        land(w, e)
-        e.dead = true
-        break
-      }
-      if (p.onLand) {
-        // A thrown item's whole effect is its onLand (fire/blast/status burst); the
-        // point-damage hit is a no-op that would only grant iframes — skip it and
-        // let land() resolve the area effect.
-        land(w, e)
-        e.dead = true
-        break
-      }
-
-      // Normal bullet hit (incl. pierce/split/lifesteal/triggers).
-      // EVERY on-hit effect below is gated on the blow actually landing. It used
-      // not to be, and that single omission produced three separate bugs: you
-      // could be stunned by a swing you dodge-rolled through, lifesteal healed
-      // off bullets i-frames had already voided, and mod triggers fired on hits
-      // that never connected. A body's i-frames are 5 ticks, so a multi-pellet
-      // volley lands most of its pellets straight into them.
-      const dealt = applyDamage(w, other, p.damage, e.pos.x - e.vel.x * SIM_DT, e.pos.y - e.vel.y * SIM_DT, 3, p.ownerId)
-      // `!== null`, NOT truthiness: 0 is a hit that landed and dealt no hp (the
-      // freeze ray), and it must still apply its status.
-      const landed = dealt !== null
-      if (landed && p.onHit) applyStatus(w, other, p.onHit.status, p.onHit.ticks, p.ownerId)
-      const killed = !!other.dead || (other.health?.hp ?? 1) <= 0
-      if (landed && p.lifestealFrac) {
-        // Pay out on damage ACTUALLY DEALT, never the bullet's intended damage.
-        // Reading `p.damage` here ignored resist entirely, so an armoured target
-        // absorbed most of the blow while the shooter was still paid in full.
-        const owner = w.byId.get(p.ownerId) // may be gone — guard
-        if (owner?.health) {
-          const owed = (owner.health.lifestealCarry ?? 0) + dealt * p.lifestealFrac
-          const heal = Math.round(owed)
-          owner.health.lifestealCarry = owed - heal
-          owner.health.hp = Math.min(owner.health.max, owner.health.hp + heal)
-        }
-      }
-      if (landed) runHitTriggers(w, other, p.triggers, p.ownerId, killed)
-      if (landed && p.split) spawnSplit(w, e)
-
-      if (p.pierceLeft && p.pierceLeft > 0) {
-        p.pierceLeft -= 1
-        ;(p.hitIds ??= []).push(other.id)
-        // pierce keeps flying — but split fires once, on the first body only.
-        if (p.split) p.split = undefined
-        continue
-      }
-      // Terminal body impact: shatter into shrapnel (splinter fires alongside any
-      // forward split fork above — both are bounded, neither cascades).
-      if (p.splinter) spawnSplinter(w, e)
-      land(w, e)
-      e.dead = true
-      break
-    }
+    const hops = hopsFor(e)
+    for (let left = hops; left > 0 && !e.dead; left--) hop(w, e, SIM_DT / hops, p.ttl <= 0 && left === 1)
   }
 }
 

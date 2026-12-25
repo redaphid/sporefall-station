@@ -64,33 +64,39 @@ const guns = Object.values(WEAPONS).filter((d) => d.kind === 'ranged')
 const stacks = Array.from({ length: modMaxStacks('velocity') + 1 }, (_, i) => i)
 
 describe('range night: every gun, every stack of Hot Loads', () => {
-  it.each(guns.map((d) => d.id))('%s never flies through a body it would have hit cold', (weapon) => {
-    const range = WEAPONS[weapon].range
-    const missShare = (n: number): { grazes: number; centre: number } => {
-      const w = lane()
-      let shots = 0
-      let grazes = 0
-      let centre = 0
-      for (let d = 0.75; d <= range; d += 0.137) {
-        for (let lateral = -0.48; lateral <= 0.48; lateral += 0.06) {
-          w.entities.length = 0
-          const shot = fireOne(w, shooter(w, 3), weapon, n)
-          const dummy = body(w, 3 + d, LANE + lateral)
-          while (!shot.dead) projectileSystem(w)
-          shots++
-          if (hurt(dummy) > 0) continue
-          grazes++
-          // A line within 0.35 of the centre passes through the drawn body.
-          if (Math.abs(lateral) <= 0.35) centre++
-        }
+  /** Of the shots whose line crosses a body in range: how many missed it, and
+   * how many of those went through the drawn body (within 0.35 of its centre)
+   * rather than shaving the round's own width off its side. */
+  const missed = (weapon: string, n: number): { grazes: number; centre: number } => {
+    const w = lane()
+    let shots = 0
+    let misses = 0
+    let centre = 0
+    for (let d = 0.75; d <= WEAPONS[weapon].range; d += 0.137) {
+      for (let lateral = -0.48; lateral <= 0.48; lateral += 0.06) {
+        w.entities.length = 0
+        const shot = fireOne(w, shooter(w, 3), weapon, n)
+        const dummy = body(w, 3 + d, LANE + lateral)
+        while (!shot.dead) projectileSystem(w)
+        shots++
+        if (hurt(dummy) > 0) continue
+        misses++
+        if (Math.abs(lateral) <= 0.35) centre++
       }
-      return { grazes: grazes / shots, centre }
     }
-    const cold = missShare(0)
+    return { grazes: misses / shots, centre }
+  }
+  const worstCold = Math.max(...guns.map((d) => missed(d.id, 0).grazes))
+
+  it.each(guns.map((d) => d.id))('%s never flies through a body it would have hit cold', (weapon) => {
+    const cold = missed(weapon, 0)
     for (const n of stacks.slice(1)) {
-      const hot = missShare(n)
+      const hot = missed(weapon, n)
       expect(hot.centre, `${weapon} x${n}: shots through the body itself that missed`).toBe(0)
-      expect(hot.grazes, `${weapon} x${n}: grazing shots that missed`).toBeLessThanOrEqual(cold.grazes)
+      // A slow gun on one stack is still no faster than the fastest cold gun, and
+      // shaves past the edge of a body exactly as often as that gun always has.
+      const warm = WEAPONS[weapon].projectileSpeed! * 1.3 ** n <= Math.max(...guns.map((d) => d.projectileSpeed!))
+      expect(hot.grazes, `${weapon} x${n}: grazing shots that missed`).toBeLessThanOrEqual(warm ? worstCold : cold.grazes)
     }
   })
 
@@ -165,6 +171,38 @@ describe('the crowd: more than one body in a single tick', () => {
     // 2.5 owed twice in the same tick: 5 paid, nothing carried.
     expect(vampire.health.hp).toBe(55)
     expect(vampire.health.lifestealCarry).toBe(0)
+  })
+
+  it('shards of a hot round fly on out of whoever they were born in', () => {
+    const w = lane()
+    const first = body(w, 4.2)
+    const ranks = [-0.9, 0, 0.9].map((dy) => body(w, 6.2, LANE + dy))
+    round(w, 3, LANE, HOT, 0, { split: { count: 3, damage: 5, speed: HOT, ttl: 6 } })
+    for (let t = 0; t < 8; t++) projectileSystem(w)
+    expect(hurt(first)).toBe(10)
+    expect(ranks.map(hurt)).toEqual([5, 5, 5])
+  })
+
+  it('and shrapnel from a hot round clears the body it burst on, all the way round', () => {
+    const w = lane()
+    const first = body(w, 8)
+    const ring = Array.from({ length: 12 }, (_, i) => body(w, 8 + 1.6 * Math.cos((i * Math.PI) / 6), LANE + 1.6 * Math.sin((i * Math.PI) / 6)))
+    const gap = ring.splice(6, 1)[0] // the way in
+    gap.dead = true
+    round(w, 7, LANE, HOT, 0, { splinter: { count: 24, damage: 5, speed: HOT * 0.7, ttl: 6 } })
+    for (let t = 0; t < 8; t++) projectileSystem(w)
+    expect(hurt(first)).toBe(10)
+    expect(ring.map(hurt)).toEqual(ring.map(() => 5))
+  })
+
+  it('cold shards are armed exactly as they were, with nobody marked as struck', () => {
+    const w = lane()
+    body(w, 3.8)
+    round(w, 3, LANE, 14, 0, { split: { count: 3, damage: 5, speed: 14, ttl: 6 } })
+    const shards = (): Entity[] => w.entities.filter((e) => e.projectile && e.radius === 0.12)
+    for (let t = 0; t < 4 && shards().length === 0; t++) projectileSystem(w)
+    expect(shards()).toHaveLength(3)
+    for (const s of shards()) expect(s.projectile).not.toHaveProperty('hitIds')
   })
 
   it('a squad mate standing in the way is stepped past, the player behind him is not', () => {

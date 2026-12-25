@@ -4,6 +4,7 @@ import { THROWABLES } from '../../game/data/items'
 import { OBJECTS } from '../../game/data/objects'
 import { SnapFlags } from '../../game/snapshot'
 import { isRolling, ROLL_TICKS } from '../../game/systems/roll'
+import { PLAYER_HP } from '../../game/player'
 import { shownActivity } from '../../game/systems/activities'
 import { isAiming } from '../../game/aiming'
 import type { FloorModifier } from '../../game/floorModifiers'
@@ -620,7 +621,8 @@ export const applyWireEntity = (target: Entity | undefined, we: WireEntity, tick
     e.playerCtl.roll = (we.flags & SnapFlags.Rolling) !== 0
       ? { untilTick: tick + ROLL_TICKS, cooldownUntilTick: tick + ROLL_TICKS, dirX: Math.cos(e.facing), dirY: Math.sin(e.facing) }
       : undefined
-    e.health ??= { hp: 100, max: 100, iframes: 0 }
+    // The byte is a fraction; the max is not on the wire, so it must be the real one.
+    e.health ??= { hp: PLAYER_HP, max: PLAYER_HP, iframes: 0 }
     e.health.hp = Math.round(we.hpPct * e.health.max)
   }
   return e

@@ -288,7 +288,9 @@ const hop = (w: World, e: Entity, dt: number, spent: boolean): void => {
         const owed = (owner.health.lifestealCarry ?? 0) + dealt * p.lifestealFrac
         const heal = Math.round(owed)
         owner.health.lifestealCarry = owed - heal
-        owner.health.hp = Math.min(owner.health.max, owner.health.hp + heal)
+        const before = owner.health.hp
+        owner.health.hp = Math.min(owner.health.max, before + heal)
+        reportLifesteal(w, owner, owner.health.hp - before)
       }
     }
     if (landed) runHitTriggers(w, other, p.triggers, p.ownerId, killed)
@@ -321,6 +323,19 @@ export const projectileSystem = (w: World): void => {
     const hops = hopsFor(e)
     for (let left = hops; left > 0 && !e.dead; left--) hop(w, e, SIM_DT / hops, p.ttl <= 0 && left === 1)
   }
+}
+
+/** Tell the HUD what a player's lifesteal really put on their bar: the hp gained
+ * after the clamp at max. One event per player per tick, so a volley costs the
+ * wire no more than a single round. */
+const reportLifesteal = (w: World, owner: Entity, gained: number): void => {
+  if (gained <= 0 || !owner.playerCtl || owner.dead || owner.playerCtl.downed) return
+  for (const ev of w.events) {
+    if (ev.type !== 'lifesteal' || ev.entityId !== owner.id) continue
+    ev.amount += gained
+    return
+  }
+  w.events.push({ type: 'lifesteal', entityId: owner.id, amount: gained })
 }
 
 /** A thrown item applies its area effect where it lands (grenade → explode, freeze

@@ -114,6 +114,20 @@ describe('the boss health bar and the death screen', () => {
     expect(visible(mount)).toBe(true)
   })
 
+  it('shows the bar when the reveal lands on an earlier tick of a slow frame', () => {
+    const screens = createScreens(mount, () => {})
+    screens.update(view({ tick: 13, entities: [boss()], events: [], eventLog: [{ tick: 11, events: [reveal()] }] }))
+    expect(visible(mount)).toBe(true)
+    expect(cardShowing(mount)).toBe(true)
+  })
+
+  it('drops the mission chip below the bar while it is up, and lifts it back', () => {
+    const screens = engageBoss()
+    expect(mount.style.getPropertyValue('--sf-boss-drop')).toBe('24px')
+    screens.update(view({ tick: 12, entities: [deadBoss()] }))
+    expect(mount.style.getPropertyValue('--sf-boss-drop')).toBe('0px')
+  })
+
   it('REGRESSION: hides the bar the frame the player DIES, with the boss still at full health', () => {
     const screens = engageBoss()
     expect(visible(mount)).toBe(true)

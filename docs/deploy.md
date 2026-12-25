@@ -25,8 +25,8 @@ keeps a rolling `latest` prerelease. Tagged releases are handled only by
 **Worker** serves both the static game and the multiplayer relay from one origin:
 
 - **Static game** — the `assets` binding in `wrangler.jsonc` (`directory: "./dist"`)
-  serves the Vite build. Only `/ws/*` and `/ota/*` run Worker code
-  (`run_worker_first`); everything else is served straight from assets (free,
+  serves the Vite build. The `run_worker_first` paths and paths with no file run
+  Worker code; every real file is served straight from assets (free,
   cached). `public/_redirects` and `public/_headers` are honored (SPA fallback,
   cache/security headers, `/download` APK links). PWA:
   `public/manifest.webmanifest` + `public/icons/*` + an **offline service
@@ -90,9 +90,8 @@ unit-tested as data in `src/app/swConfig.ts` (see `swConfig.test.ts`):
   back on re-opens it.
 - **`/ota/*` must never be cached by the SW** (no precache glob, no runtime rule,
   and on the navigation denylist) or a client can never observe a new version.
-- **Content is checked, never status.** `not_found_handling:
-  "single-page-application"` means every path returns 200, so a missing file
-  arrives as `index.html`. The version check requires a JSON content-type and
+- **Content is checked, never status.** A missing file under `/assets/` or `/ota/`
+  is a 404, but any other missing path returns 200 with `index.html`. The version check requires a JSON content-type and
   the documented shape; before swapping, `verifyPrecacheIntegrity` confirms no
   critical asset was cached with the wrong content-type (i.e. the SPA fallback
   stored under an `/assets/*.js` URL, which `install` would happily accept).
@@ -182,16 +181,15 @@ both compiles.
 
 ### Verifying a deploy — never by loading the root
 
-`wrangler.jsonc` sets `not_found_handling: "single-page-application"`, which means
-**every path returns HTTP 200**, including paths that do not exist. The root URL
-loading, and a `200` status, prove nothing whatsoever: a missing file is served
-`index.html` with a success code.
+Outside `/assets/` and `/ota/` (404 `no-store` when missing, see
+`src/worker/router.ts`), **every path returns HTTP 200**, including paths that do
+not exist: they are served `index.html`. The root URL loading proves nothing.
 
 To actually confirm a build is live, fetch the **hashed JS bundle** and check two
 things:
 
-1. the `content-type` is `application/javascript` — the SPA fallback returns
-   `text/html`, so this alone catches a missing asset;
+1. the `content-type` is `application/javascript` — a missing asset is
+   a 404 `text/plain`;
 2. the body contains a **build-unique string** (the hash in the filename you took
    from the fresh `dist/`, or a literal you know is new in this build).
 
@@ -199,7 +197,7 @@ things:
 # take the hashed entry chunk from the build you just made
 asset=$(ls dist/assets/index-*.js | head -1 | xargs basename)
 curl -sSI "https://<origin>/assets/$asset" | grep -i '^content-type'
-# expect: content-type: application/javascript   (text/html = NOT deployed)
+# expect: content-type: application/javascript   (text/plain, 404 = NOT deployed)
 ```
 
 Expect a **transient stale edge** for a short window right after a deploy — a
@@ -421,9 +419,9 @@ stale; re-uploading identical bytes is a no-op.
   what makes it render). Don't publish anything you wouldn't put on the live site.
 - **Only images.** `.png/.jpg/.jpeg/.gif/.webp/.avif`. `.svg` and `.html` are
   refused on purpose — this path is same-origin with the game and both can script.
-- **Verify by content-type and magic bytes, never by status code.** `assets.
-  not_found_handling` is `single-page-application`, so *every* unknown path answers
-  **200 with the game's index.html**. A broken image URL looks perfectly healthy.
+- **Verify by content-type and magic bytes, never by status code.** The router
+  answers unknown paths outside `/assets/` and `/ota/` with
+  **200 and the game's index.html**. A broken image URL looks perfectly healthy.
   `/review/*` is in `run_worker_first` and `src/worker/reviewImages.ts` never falls
   through to ASSETS: a miss is an honest 404 `text/plain`. `review:image` re-fetches
   each URL after upload and refuses to print one that isn't real image bytes.
@@ -509,8 +507,7 @@ to this repository as `preview/<name>`.
    Defence: `BETA_SLUG` makes `vite.config.ts` set `base`, and
    `scripts/publish-beta.mts` **refuses to upload** a `dist/index.html` that
    does not reference `/betas/<slug>/assets/`.
-2. **The SPA fallback.** `not_found_handling: "single-page-application"` answers
-   every unknown path with 200 + production's index.html. Defence: `/betas` and
+2. **The SPA fallback.** The router answers unknown deep links with 200 + production's index.html. Defence: `/betas` and
    `/betas/*` are in `run_worker_first`, and `src/worker/betas.ts` never calls
    `env.ASSETS` — a deep link falls back to *that beta's own* index.html, and a
    missing hashed chunk is a plain-text 404.

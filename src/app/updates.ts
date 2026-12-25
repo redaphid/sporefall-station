@@ -45,7 +45,14 @@ export const startUpdates = (): Updates => {
       web?.reportMoment(moment, peers)
       native?.reportMoment(moment, peers)
     },
-    freshen: (timeoutMs) => web?.freshen(timeoutMs) ?? native?.freshen(timeoutMs) ?? Promise.resolve('unavailable'),
+    // The limit covers the CHECK as well as the download. `registration.update()`
+    // waits for an install already running, which on a first visit is the whole
+    // offline copy, and a version check on a bad link may never answer.
+    freshen: (timeoutMs) =>
+      Promise.race([
+        web?.freshen(timeoutMs) ?? native?.freshen(timeoutMs) ?? Promise.resolve<CheckOutcome>('unavailable'),
+        new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), timeoutMs)),
+      ]),
     get latest(): string | null {
       return web?.latest ?? native?.latest ?? null
     },

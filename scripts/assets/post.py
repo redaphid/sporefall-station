@@ -7,7 +7,7 @@ Flashback-derived palette (nearest color, no dither) -> hard alpha.
 Tiles skip alpha and get a seam self-check. Effects use luma-keyed alpha.
 """
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 from palette import RGB
 
@@ -98,6 +98,14 @@ def black_key(im: Image.Image, dist_thresh: float = 30, lum_thresh: float = 22) 
     rgba = np.dstack([np.asarray(im.convert("RGB")),
                       np.where(mask, 255, 0).astype(np.uint8)])
     return Image.fromarray(rgba, "RGBA")
+
+
+def face_right(im: Image.Image, pick: dict) -> Image.Image:
+    """A posted sprite, flipped if its curated raw was drawn facing left (`"mirror": true` in
+    curation.json): drawn side art faces RIGHT, the engine mirrors the west half. Flips the
+    finished sprite, not the raw: `kcentroid` cuts cells from the left, so posting a flipped
+    raw redraws the picture instead of turning it round."""
+    return ImageOps.mirror(im) if pick.get("mirror") else im
 
 
 def corner_bg(im: Image.Image) -> np.ndarray:

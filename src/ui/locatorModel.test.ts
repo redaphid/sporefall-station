@@ -394,6 +394,22 @@ describe('arrowAnchor — an off-screen arrow keeps clear of the HUD', () => {
         expect(arrowAnchor(angle, 800, 600, HALF, [box])).toEqual(arrowAnchor(angle, 800, 600, HALF, []))
   })
 
+  it('a panel over the screen centre: the arrow goes round it, to the nearest clear spot on the edge', () => {
+    // The run-over screen on a 740x360 phone, between the chip and a toast.
+    const panel = { left: 150, top: 62, right: 590, bottom: 352 }
+    const l = layout(740, 360)
+    const all = [panel, l.hud, l.chip, l.buttons, l.touch]
+    for (const angle of EVERY_WAY) {
+      const p = arrowAnchor(angle, 740, 360, HALF, all)
+      for (const b of all) expect(hits(at(p), b), `angle ${angle}`).toBe(false)
+      const m = at(p)
+      expect(m.left >= 0 && m.top >= 0 && m.right <= 740 && m.bottom <= 360).toBe(true)
+    }
+    // Left stays left, right stays right.
+    expect(arrowAnchor(Math.PI, 740, 360, HALF, all).x).toBeLessThan(150)
+    expect(arrowAnchor(0, 740, 360, HALF, all).x).toBeGreaterThan(590)
+  })
+
   it('still clears the HUD when another box cannot be dodged', () => {
     const { hud } = layout(1280, 720)
     const whole = { left: 0, top: 0, right: 1280, bottom: 720 }

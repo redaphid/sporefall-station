@@ -6,7 +6,8 @@
 //   /review/*  → review-only before/after images from KV (handleReviewImage)
 //   /state/*   → shared debug-state captures from KV (handleWorldStore)
 //   /betas/*   → per-branch BETA builds from KV (handleBeta)
-//   everything else → the built game in dist/, via the ASSETS binding
+//   everything else → the built game in dist/, via the ASSETS binding; no such
+//                file → 404 under /assets/ and /ota/, index.html elsewhere
 //
 // SPLIT OUT OF index.ts SO IT CAN BE TESTED. index.ts must
 // `export { RoomDO }`, which drags in `cloudflare:workers` — a module that only
@@ -15,10 +16,10 @@
 // paths are allowed to reach the SPA fallback) with no test at all. Here, the
 // only Workers-specific things are the BINDINGS, which a test can fake.
 //
-// wrangler.jsonc routes only these prefixes through the Worker at all
-// (`run_worker_first`); every other path is served straight from static assets
-// (free, cached, with public/_headers + public/_redirects honored). The ASSETS
-// fallback at the bottom is belt-and-suspenders for anything that still gets here.
+// wrangler.jsonc routes these prefixes through the Worker first
+// (`run_worker_first`). Every file in dist/ is served straight from static assets
+// (free, cached, with public/_headers + public/_redirects honored). A path with no
+// file (`not_found_handling: "none"`) lands at the bottom of `route`.
 
 import { STATE_PREFIX, handleWorldStore } from './worldStore'
 import { handleOta } from './ota'
@@ -70,5 +71,17 @@ export const route = async (request: Request, env: Env): Promise<Response> => {
   if (url.pathname === BETAS_PREFIX.slice(0, -1) || url.pathname.startsWith(BETAS_PREFIX))
     return handleBeta(request, env)
 
-  return env.ASSETS.fetch(request)
+  const asset = await env.ASSETS.fetch(request)
+  if (asset.status !== 404) return asset
+
+  // A file that is not in this deploy. Only these two folders carry public/_headers'
+  // year-long `immutable` rule, so a page of HTML here used to be kept under a
+  // script's own name: a page from the previous build stayed broken after a
+  // deploy, however often it was reloaded.
+  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/ota/'))
+    return new Response('not found', { status: 404, headers: { 'cache-control': 'no-store' } })
+
+  // Everything else is a deep link into the game.
+  if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('method not allowed', { status: 405 })
+  return env.ASSETS.fetch(new Request(new URL('/', url), request))
 }

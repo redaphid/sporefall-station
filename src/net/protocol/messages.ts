@@ -268,6 +268,9 @@ export interface WireEntity {
   /** The body holds a ranged weapon ready (game/aiming.ts): the client plays
    * the aim loops from it. Absent = not aiming. */
   aiming?: true
+  /** The body struck or fired since the last snapshot: the client plays the
+   * attack from it. Absent = it did not. */
+  struck?: true
 }
 
 export interface WireSnapshot {
@@ -341,23 +344,33 @@ export const encodeSnapshot = (s: WireSnapshot): Uint8Array => {
     const k = e.activity ? WIRE_ACTIVITIES.indexOf(e.activity.kind) : -1
     if (k >= 0) seated.push([i, (k + 1) | (e.activity!.playing ? ACTIVITY_PLAYING : 0)])
   })
-  // Sparse aim trailer, last: u8 count, then the u8 record index of each body
-  // that aims. When it is present both counts before it are written, even as 0.
+  // Sparse aim trailer: u8 count, then the u8 record index of each body that
+  // aims. When it is present both counts before it are written, even as 0.
   const aimers: number[] = []
   entities.forEach((e, i) => {
     if (e.aiming) aimers.push(i)
   })
-  if (statused.length > 0 || seated.length > 0 || aimers.length > 0) {
+  // Sparse strike trailer, last, in the same shape: each body that attacked
+  // since the last snapshot. When it is present all counts before it are written.
+  const strikers: number[] = []
+  entities.forEach((e, i) => {
+    if (e.struck) strikers.push(i)
+  })
+  if (statused.length > 0 || seated.length > 0 || aimers.length > 0 || strikers.length > 0) {
     w.u8(statused.length)
     for (const [i, mask] of statused) w.u8(i).u8(mask)
   }
-  if (seated.length > 0 || aimers.length > 0) {
+  if (seated.length > 0 || aimers.length > 0 || strikers.length > 0) {
     w.u8(seated.length)
     for (const [i, code] of seated) w.u8(i).u8(code)
   }
-  if (aimers.length > 0) {
+  if (aimers.length > 0 || strikers.length > 0) {
     w.u8(aimers.length)
     for (const i of aimers) w.u8(i)
+  }
+  if (strikers.length > 0) {
+    w.u8(strikers.length)
+    for (const i of strikers) w.u8(i)
   }
   return w.finish()
 }
@@ -419,6 +432,13 @@ export const decodeSnapshot = (bytes: Uint8Array): WireSnapshot => {
     for (let j = 0; j < n && r.remaining >= 1; j++) {
       const target = entities[r.u8()]
       if (target) target.aiming = true
+    }
+  }
+  if (r.remaining > 0) {
+    const n = r.u8()
+    for (let j = 0; j < n && r.remaining >= 1; j++) {
+      const target = entities[r.u8()]
+      if (target) target.struck = true
     }
   }
   return { tick, epoch, floor, alarm, lastInputSeq, entities }
@@ -609,6 +629,7 @@ export const applyWireEntity = (target: Entity | undefined, we: WireEntity, tick
   if (we.activity) e.activityShown = { ...we.activity }
   else delete e.activityShown
   e.aimShown = we.aiming === true
+  if (we.struck) e.struckShown = tick
   if (e.kind === 'npc') applyAttackFlags(e, we.flags, tick)
   if ((we.flags & SnapFlags.HitFlash) !== 0) {
     e.status ??= { stun: 0, sleep: 0, hitFlashUntil: 0, cloakUntil: 0 }

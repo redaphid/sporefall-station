@@ -331,6 +331,11 @@ export interface Entity {
    * it: there the truth is the AI, weapon and status state the client lacks. */
   aimShown?: boolean
 
+  /** CLIENT render mirror: the client's tick on which it last heard this body
+   * strike or fire (net/protocol strike trailer). The host never sets it: there
+   * the truth is `combat.cooldown` rising, which the client does not hold. */
+  struckShown?: number
+
   /** CLIENT render mirror of the host's `ai.attack` (net/protocol flag bits),
    * its ticks on the client's own clock. The host never sets it; read both
    * through attackPhases.shownAttack. */

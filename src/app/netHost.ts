@@ -26,7 +26,6 @@ import {
   type PingMsg,
   type PongMsg,
   type StateMsg,
-  type WireEntity,
 } from '../net/protocol/messages'
 import {
   isKnownMsgType,
@@ -38,6 +37,7 @@ import {
   type PeerId,
   type Transport,
 } from '../net/types'
+import { createRosterDesk } from '../net/protocol/roster'
 import type { RenderView, Session } from './session'
 import { foldInputRecord, newInputState, takeTickInput, type InputState } from './inputGate'
 import { linkHealth, type LinkStatus } from './linkHealth'
@@ -63,6 +63,8 @@ interface PeerState extends InputState {
   reader: StreamReader
   /** Signature of the last inventory we shipped this peer — send only on change. */
   lastInvSig: string
+  /** What this peer knows of who is who and who holds what. */
+  roster: ReturnType<typeof createRosterDesk>
   entityId?: number
   /** Clock reading of this peer's newest byte. */
   lastHeardAt: number
@@ -96,6 +98,11 @@ export class NetHostSession implements Session {
   private inputs = new Map<number, InputCmd>()
   started = false
   private runEpoch = 0
+  /** Every body's `combat.cooldown` as of the last tick. By body, not by id:
+   * ids are handed out again on the next floor. */
+  private readonly cooldowns = new WeakMap<Entity, number>()
+  /** Bodies that struck or fired since the last snapshot went out. */
+  private readonly strikers = new Set<Entity>()
   onLobbyChange?: (players: LobbyPlayer[]) => void
   /** Fires just before each tick with the slot → command map it will run,
    * remote players included, so a state-share ring can record it. */
@@ -262,6 +269,7 @@ export class NetHostSession implements Session {
     if (this.world.events.length > 0) {
       this.broadcastJson(MsgType.Events, { tick: this.world.tick, events: wireEvents(this.world.events) }, joinEvents)
     }
+    this.watchBlows()
     if (this.world.tick % SNAPSHOT_INTERVAL_TICKS === 0) this.sendSnapshots()
     if (this.world.tick % STATE_INTERVAL_TICKS === 0) this.sendState()
     this.sendInventories()
@@ -296,6 +304,16 @@ export class NetHostSession implements Session {
     }
   }
 
+  /** Note who struck or fired this tick. The sign is the one the host's own
+   * renderer goes by (render/animTracker.ts): a cooldown that ROSE. */
+  private watchBlows(): void {
+    for (const e of this.world.entities) {
+      if (!e.combat) continue
+      if (e.combat.cooldown > (this.cooldowns.get(e) ?? Infinity)) this.strikers.add(e)
+      this.cooldowns.set(e, e.combat.cooldown)
+    }
+  }
+
   /**
    * Per-peer interest set, in two passes.
    *
@@ -321,12 +339,12 @@ export class NetHostSession implements Session {
     for (const p of this.peers.values()) {
       if (p.entityId === undefined) continue
       const avatar = this.world.byId.get(p.entityId)
-      const entities: WireEntity[] = []
+      const shown: Entity[] = []
       const nearby: { e: Entity; d: number }[] = []
       for (const e of this.world.entities) {
         if (e.dead) continue
         if (e.playerCtl !== undefined) {
-          if (entities.length < SNAPSHOT_ENTITY_CAP) entities.push(toWireEntity(e, this.world.tick))
+          if (shown.length < SNAPSHOT_ENTITY_CAP) shown.push(e)
           continue
         }
         if (avatar === undefined) continue
@@ -336,13 +354,15 @@ export class NetHostSession implements Session {
         nearby.push({ e, d: Math.max(dx, dy) })
       }
       // Only pay for the ordering when the budget is actually oversubscribed.
-      if (entities.length + nearby.length > SNAPSHOT_ENTITY_CAP) {
+      if (shown.length + nearby.length > SNAPSHOT_ENTITY_CAP) {
         nearby.sort((a, b) => (a.d === b.d ? a.e.id - b.e.id : a.d - b.d))
       }
       for (const n of nearby) {
-        if (entities.length >= SNAPSHOT_ENTITY_CAP) break
-        entities.push(toWireEntity(n.e, this.world.tick))
+        if (shown.length >= SNAPSHOT_ENTITY_CAP) break
+        shown.push(n.e)
       }
+      const news = p.roster.news(this.runEpoch, this.world.floor, shown)
+      if (news) p.queue.queueReliable(encodeJson(MsgType.Roster, news))
       p.queue.queueSnapshot(
         encodeSnapshot({
           tick: this.world.tick,
@@ -350,10 +370,11 @@ export class NetHostSession implements Session {
           floor: this.world.floor,
           alarm: this.world.alarm,
           lastInputSeq: p.lastInputSeq,
-          entities,
+          entities: shown.map((e) => ({ ...toWireEntity(e, this.world.tick), ...(this.strikers.has(e) ? { struck: true as const } : {}) })),
         }),
       )
     }
+    this.strikers.clear()
   }
 
   private sendState(): void {
@@ -425,6 +446,7 @@ export class NetHostSession implements Session {
         onDesync: () => this.streamDesyncs++,
       }),
       lastInvSig: '',
+      roster: createRosterDesk(),
       lastHeardAt: this.now(),
       rttMs: null,
     }
@@ -678,5 +700,6 @@ export class NetHostSession implements Session {
     // show an empty hotbar until its loadout happened to change — and a client
     // that re-runs GameStart clears `localInv` on the way through.
     p.lastInvSig = ''
+    p.roster.forget()
   }
 }

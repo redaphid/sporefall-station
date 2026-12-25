@@ -23,6 +23,8 @@ import type { TickEvents } from '../app/eventLog'
 import { composeMotion, IDENTITY_POSE, locomotionFor, type MotionPose } from './motion'
 import { deriveThrow, poseAt, restLift, simulateBody, TUMBLE, type BodyTrack, type DeathFacts, type IsSolid } from './displayBody'
 import { tellsBlow, throwFromBlow, type DeathReport } from './blowThrow'
+import { crashEnd, crashFromBlow, crashInPlace, isCrash, simulateCrash } from './droneCrash'
+import { CrashView } from './droneCrashView'
 import { drawSkidDust, skidDust } from './skidDust'
 import {
   ARCHETYPE_SCALE,
@@ -172,6 +174,8 @@ interface Ghost {
   body?: BodyTrack
   /** Its blob on the floor while it flies (thrown bodies only). */
   shadow?: Graphics
+  /** A hovering body's crash, in place of the shadow (droneCrash.ts). */
+  crash?: CrashView
 }
 
 /** The thrown body's floor shadow: a dark blob that stays on the floor while
@@ -347,6 +351,7 @@ export class EntityViews {
       this.root.removeChild(g.sprite)
       g.sprite.destroy()
       g.shadow?.destroy()
+      g.crash?.destroy()
     }
     this.ghosts.length = 0
   }
@@ -356,6 +361,7 @@ export class EntityViews {
     this.root.removeChild(g.sprite)
     g.sprite.destroy()
     g.shadow?.destroy()
+    g.crash?.destroy()
     this.ghosts.splice(i, 1)
   }
 
@@ -375,8 +381,9 @@ export class EntityViews {
     view.sprite.rotation = 0
     view.sprite.scale.set(view.flip ? -1 : 1, 1)
     const thrown = this.tumble && view.last?.tumbles ? this.throwBody(view, id, tick, entities, eventLog) : undefined
+    const crash = thrown && isCrash(thrown.body) ? new CrashView(this.root, thrown.body) : undefined
     let shadow: Graphics | undefined
-    if (thrown) {
+    if (thrown && !crash) {
       shadow = new Graphics().ellipse(0, 0, SHADOW.rx, SHADOW.ry).fill({ color: 0x000000 })
       this.root.addChild(shadow)
     }
@@ -390,6 +397,7 @@ export class EntityViews {
       texKey: view.texKey,
       body: thrown?.body,
       shadow,
+      crash,
     })
     if (this.ghosts.length > MAX_GHOSTS) this.expireGhost(0)
   }
@@ -405,12 +413,14 @@ export class EntityViews {
     eventLog: readonly TickEvents[],
   ): { start: number; body: BodyTrack } | undefined {
     const last = view.last!
+    const hovers = locomotionFor(this.art.artKind(view.archetype)) === 'hover'
     let death: (DeathReport & { tick: number }) | undefined
     for (const { tick: t, events } of eventLog) {
       if (t > tick) continue
       for (const ev of events) if (ev.type === 'death' && ev.entityId === id) death = { ...ev, tick: t }
     }
     if (death && tellsBlow(death)) {
+      if (hovers) return { start: death.tick, body: simulateCrash(crashFromBlow(id, death), this.solid) }
       const told = throwFromBlow(id, death)
       return told && { start: death.tick, body: simulateBody(told, this.solid) }
     }
@@ -445,6 +455,7 @@ export class EntityViews {
       projectiles,
       hostiles,
     })
+    if (hovers) return { start: at.tick, body: simulateCrash(th ?? crashInPlace(id, at.x, at.y), this.solid) }
     return th && { start: at.tick, body: simulateBody(th, this.solid) }
   }
 
@@ -928,7 +939,7 @@ export class EntityViews {
       const { dir } = facingDir(g.facing)
       const set = this.art.characterSet(g.artKey)
       const end = g.body
-        ? g.start + g.body.settle + TUMBLE.hold + STATE_TICKS.death
+        ? g.start + (isCrash(g.body) ? crashEnd(g.body) : g.body.settle + TUMBLE.hold + STATE_TICKS.death)
         : onceEnd('death', g.start, { tick, moving: false, clipTicks: clipTicksFor(this.art, set, dir) })!
       if (tick >= end) {
         this.expireGhost(i)
@@ -947,6 +958,10 @@ export class EntityViews {
             g.texKey = key
           }
         }
+      }
+      if (g.crash) {
+        g.crash.draw(g.sprite, g.flip, !drawn, t - g.start)
+        continue
       }
       const motion = composeMotion({
         state: 'death',

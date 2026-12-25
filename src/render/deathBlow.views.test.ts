@@ -20,6 +20,7 @@ import { emptyInput, type InputCmd, type SimEvent } from '../game/types'
 import type { World } from '../game/world'
 import { fakeArt, tank, trace, withoutBlow, type Scene } from './animTestkit'
 import type { BodyTrack } from './displayBody'
+import { isCrash } from './droneCrash'
 import { EntityViews } from './sprites'
 
 const art = fakeArt()
@@ -33,13 +34,15 @@ interface Fall {
  * feeds them, remembering every body it saw fall. */
 class Screen {
   readonly falls = new Map<number, Fall>()
-  private readonly views = new EntityViews(art, { tumble: true })
+  private readonly views: EntityViews
   private readonly log = createEventLog()
 
   constructor(
     level: Level,
     private readonly hear: (e: SimEvent) => SimEvent = (e) => e,
+    cast = art,
   ) {
+    this.views = new EntityViews(cast, { tumble: true })
     this.views.setLevel(level)
   }
 
@@ -73,7 +76,7 @@ interface Coop {
 
 /** Two phones in one room near the spawn, everybody else sent home. `hear` is
  * what both screens make of each event. */
-const coop = async (hear?: (e: SimEvent) => SimEvent): Promise<Coop> => {
+const coop = async (hear?: (e: SimEvent) => SimEvent, cast = art): Promise<Coop> => {
   const hub = new LoopbackHub()
   const still = { sample: () => emptyInput() }
   const host = new NetHostSession(4242, 'Alice', still, hub.hostTransport)
@@ -88,8 +91,8 @@ const coop = async (hear?: (e: SimEvent) => SimEvent): Promise<Coop> => {
   expect(guest.phase).toBe('playing')
   for (const e of host.world.entities) if (e.ai) e.dead = true
   const player = host.world.entities.find((e) => e.playerCtl)!
-  const alice = new Screen(host.world.level, hear)
-  const bob = new Screen(host.world.level, hear)
+  const alice = new Screen(host.world.level, hear, cast)
+  const bob = new Screen(host.world.level, hear, cast)
   return {
     world: host.world,
     player,
@@ -117,8 +120,8 @@ const coop = async (hear?: (e: SimEvent) => SimEvent): Promise<Coop> => {
 
 /** Point blank, fired and landed between two snapshots: the guest's phone never
  * shows the round, only a mutant that was there and is not. */
-const unseenRivet = async (hear?: (e: SimEvent) => SimEvent): Promise<Coop & { m: Entity }> => {
-  const c = await coop(hear)
+const unseenRivet = async (hear?: (e: SimEvent) => SimEvent, cast = art): Promise<Coop & { m: Entity }> => {
+  const c = await coop(hear, cast)
   const m = c.put('mutant', 2, 0, 5)
   m.health!.max = 20
   await c.step(9)
@@ -141,6 +144,14 @@ describe('the host and the guest', () => {
     expect(alice.falls.get(m.id)?.body?.throw.source).toBe('projectile')
     expect(bob.falls.has(m.id)).toBe(true)
     expect(bob.falls.get(m.id)?.body).toBeUndefined() // a topple: a guest is never told anyone's max hp
+  })
+
+  it('a drone goes down the same spiral on both phones, and on both it is a drone', async () => {
+    const { alice, bob, m } = await unseenRivet(undefined, fakeArt({}, {}, { mutant: 'spore-drone' }))
+    const seen = alice.falls.get(m.id)?.body
+    expect(seen && isCrash(seen)).toBe(true)
+    expect(seen?.throw.dirX).toBe(1)
+    expect(bob.falls.get(m.id)?.body).toEqual(seen)
   })
 
   it('a rocket into a crowd: every body its own way, the same way on both phones, and the spire stays rooted', async () => {

@@ -131,7 +131,7 @@ export interface DeathFacts {
 }
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v)
-const lerp = (a: number, b: number, t: number): number => a + (b - a) * t
+export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t
 
 /** 32-bit integer hash (murmur3 finaliser) of a few integers. */
 const hash = (...xs: number[]): number => {
@@ -149,7 +149,7 @@ const hash = (...xs: number[]): number => {
 export const bodySeed = (id: number, x: number, y: number): number => hash(id, Math.round(x * 64), Math.round(y * 64))
 
 /** A deterministic 0..1 from the seed and a salt. */
-const unit = (seed: number, salt: number): number => hash(seed, salt) / 0x100000000
+export const unit = (seed: number, salt: number): number => hash(seed, salt) / 0x100000000
 
 /** Snap a direction to the nearest sector; a zero vector stays undefined. */
 const snapDir = (x: number, y: number): Vec | undefined => {
@@ -308,7 +308,7 @@ export const blocked = (solid: IsSolid, x: number, y: number, rx: number, ry: nu
 
 /** The largest footprint, up to TUMBLE.footprint, that is clear where the body
  * died (a body flush against a wall gets a narrower one). */
-const fitFootprint = (solid: IsSolid, x: number, y: number): { rx: number; ry: number } => {
+export const fitFootprint = (solid: IsSolid, x: number, y: number): { rx: number; ry: number } => {
   const shrink = (full: number, clear: (r: number) => boolean): number => {
     for (let r = full; r > 0; r -= 0.05) if (clear(r)) return r
     return 0

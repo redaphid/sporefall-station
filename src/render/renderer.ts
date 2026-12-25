@@ -160,6 +160,7 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
     animTpf: (s) => inner.animTpf(s),
     heldWeapon: (id) => inner.heldWeapon(id),
     fistOf: (f) => inner.fistOf(f),
+    bodyHull: (f) => inner.bodyHull(f),
     fistCap: (f, b) => inner.fistCap(f, b),
   }
   const world = new Container()

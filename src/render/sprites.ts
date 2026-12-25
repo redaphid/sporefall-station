@@ -19,7 +19,7 @@ import {
 } from './animState'
 import { eventStarts, trackAnim, type AnimMemory } from './animTracker'
 import type { TickEvents } from '../app/eventLog'
-import { composeMotion, IDENTITY_POSE, locomotionFor, type MotionPose } from './motion'
+import { composeMotion, IDENTITY_POSE, locomotionFor, MOTION, toppleSide, type MotionPose } from './motion'
 import {
   deriveThrow,
   poseAt,
@@ -33,7 +33,8 @@ import {
   type DeathFacts,
   type IsSolid,
 } from './displayBody'
-import { burstBlocks, dustBlocks, FAN, reachToWall, squashMatrix, type Block } from './slamFx'
+import { burstBlocks, dustBlocks, FAN, squashMatrix, type Block } from './slamFx'
+import { ellipseSupport, extentOf, holdClear, hullSupport, placeLying, type Lie, type Support } from './keepClear'
 import { drawSkidDust, skidDust } from './skidDust'
 import {
   ARCHETYPE_SCALE,
@@ -185,6 +186,14 @@ interface Ghost {
   shadow?: Graphics
   /** The slam's impact burst and dust puff (bodies that slammed only). */
   fx?: Graphics
+  /** Where it stood when it died, world px (the feet). */
+  footX: number
+  footY: number
+  /** Where the lying body goes, clear of the walls (keepClear.ts), and which
+   * way a topple falls to get there: worked out on its first drawn frame. */
+  lie?: Lie & { fall: 1 | -1 }
+  /** The floor around a body that fits nowhere: it is clipped to it. */
+  floor?: Graphics
 }
 
 /** The thrown body's floor shadow: a dark blob that stays on the floor while
@@ -359,21 +368,21 @@ export class EntityViews {
   }
 
   private clearGhosts(): void {
-    for (const g of this.ghosts) {
-      this.root.removeChild(g.sprite)
-      g.sprite.destroy()
-      g.shadow?.destroy()
-      g.fx?.destroy()
-    }
+    for (const g of this.ghosts) this.freeGhost(g)
     this.ghosts.length = 0
   }
 
-  private expireGhost(i: number): void {
-    const g = this.ghosts[i]
+  private freeGhost(g: Ghost): void {
     this.root.removeChild(g.sprite)
+    g.sprite.mask = null
     g.sprite.destroy()
     g.shadow?.destroy()
     g.fx?.destroy()
+    g.floor?.destroy()
+  }
+
+  private expireGhost(i: number): void {
+    this.freeGhost(this.ghosts[i])
     this.ghosts.splice(i, 1)
   }
 
@@ -414,6 +423,8 @@ export class EntityViews {
       body: thrown?.body,
       shadow,
       fx,
+      footX: view.footX,
+      footY: view.footY,
     })
     if (this.ghosts.length > MAX_GHOSTS) this.expireGhost(0)
   }
@@ -945,22 +956,24 @@ export class EntityViews {
    * south wall's edge the wall-side edge stays on the face while the far side
    * comes in; face-on to a north wall it splats about its middle. Then the impact burst and the
    * dust puff on `g.fx`. */
-  private slamGhost(g: Ghost, body: BodyTrack, ticks: number, rot: number): void {
+  private slamGhost(g: Ghost, body: BodyTrack, ticks: number, rot: number, reach: Support): void {
     const sl = body.slam!
-    const { width: w, height: h } = g.sprite.texture
     const s = g.sprite
+    const h = s.texture.height
+    /** The body's own extent along the normal from its centre, toward the wall. */
+    const toWall = (r: number, nx: number, ny: number): number => reach(r, g.flip, -nx, -ny)
     s.skew.set(0, 0)
     let x = s.position.x
     let y = s.position.y
     if (sl.faceX !== undefined) {
-      const lim = sl.faceX * TILE_PX + Math.sign(sl.nx) * reachToWall(rot, w, h, 1, 0)
+      const lim = sl.faceX * TILE_PX + Math.sign(sl.nx) * toWall(rot, Math.sign(sl.nx), 0)
       if (Math.sign(sl.nx) * (x - lim) < 0) x = lim
     }
     if (sl.faceY !== undefined && sl.ny < 0) {
       // The back of a south wall is drawn flat, as its top edge: a body in
       // the air above it would hit nothing on screen. Over the last ticks
       // of the flight it comes down onto that edge and stays on it.
-      const edge = sl.faceY * TILE_PX - reachToWall(rot, w, h, 0, 1)
+      const edge = sl.faceY * TILE_PX - toWall(rot, 0, -1)
       const u = Math.min(1, Math.max(0, (ticks - sl.tick + SLAM.onto) / SLAM.onto))
       if (edge > y) y += (edge - y) * u * u * (3 - 2 * u)
       y = Math.min(y, edge)
@@ -970,7 +983,7 @@ export class EntityViews {
       const m = squashMatrix(rot, g.flip, sq.q, sq.nx, sq.ny)
       // A side wall or the back of a south wall: the edge on the face stays.
       const pressed = sl.faceX !== undefined || sl.ny < 0
-      const press = pressed ? sq.q * reachToWall(rot, w, h, sq.nx, sq.ny) : 0
+      const press = pressed ? sq.q * toWall(rot, sq.nx, sq.ny) : 0
       s.setFromMatrix(new Matrix(m.a, m.b, m.c, m.d, x - sq.nx * press, y - sq.ny * press))
     } else s.position.set(x, y)
 
@@ -981,7 +994,7 @@ export class EntityViews {
       // behind, a ring over the middle of the splat.
       const midY =
         sl.faceY !== undefined && sl.ny < 0
-          ? sl.faceY * TILE_PX - reachToWall(sl.rot, w, h, 0, 1)
+          ? sl.faceY * TILE_PX - toWall(sl.rot, 0, -1)
           : charFootPx(sl.y, TILE_PX) - restLift(sl.rot, h) - sl.z * TILE_PX
       const profile = sl.faceX !== undefined
       const cx = profile ? sl.faceX! * TILE_PX : sl.x * TILE_PX
@@ -998,6 +1011,50 @@ export class EntityViews {
     for (const b of blocks) fx.rect(b.x, b.y, b.w, b.h).fill({ color: b.color, alpha: b.alpha })
     fx.visible = blocks.length > 0
     fx.zIndex = s.zIndex + 0.01
+  }
+
+  /** The drawn body's reach: its frame's measured hull, else an ellipse. */
+  private reachOf(texture: Texture): Support {
+    const hull = this.art.bodyHull(texture)
+    return hull ? hullSupport(hull) : ellipseSupport(texture.width, texture.height)
+  }
+
+  /** Where this ghost will lie, clear of the walls. A thrown body falls the way
+   * it was thrown. A topple pivots on its feet, so it lands a body's length to
+   * one side: it falls the other way when that side leaves it more room. */
+  private lieOf(g: Ghost, reach: Support, restRot: number): Lie & { fall: 1 | -1 } {
+    const h = g.sprite.texture.height
+    const at = (rot: number): Lie => {
+      const ext = extentOf(reach, rot, g.flip)
+      if (!g.body) return placeLying(this.solid, g.footX + (Math.sin(rot) * h) / 2, g.footY - (Math.cos(rot) * h) / 2, ext, TILE_PX)
+      const end = g.body.poses[g.body.poses.length - 1]
+      return placeLying(this.solid, end.x * TILE_PX, charFootPx(end.y, TILE_PX) - restLift(rot, h), ext, TILE_PX)
+    }
+    const lie = at(restRot)
+    if (g.body || (lie.fits && lie.dx === 0 && lie.dy === 0)) return { ...lie, fall: 1 }
+    const other = at(-restRot)
+    const worse = (l: Lie): number => (l.fits ? 0 : 1000) + Math.hypot(l.dx, l.dy)
+    return worse(other) + 1 < worse(lie) ? { ...other, fall: -1 } : { ...lie, fall: 1 }
+  }
+
+  /** Clip a body that fits nowhere (a one-tile doorway) to the floor around it
+   * once it lies down: the jamb hides what would be drawn over it. */
+  private clipToFloor(g: Ghost, on: boolean): void {
+    if (!on) {
+      g.sprite.mask = null
+      return
+    }
+    if (!g.floor) {
+      const cx = Math.floor(g.sprite.position.x / TILE_PX)
+      const cy = Math.floor(g.sprite.position.y / TILE_PX)
+      const floor = new Graphics()
+      for (let ty = cy - 2; ty <= cy + 2; ty++) {
+        for (let tx = cx - 2; tx <= cx + 2; tx++) if (!this.solid(tx, ty)) floor.rect(tx * TILE_PX, ty * TILE_PX, TILE_PX, TILE_PX)
+      }
+      g.floor = floor.fill(0xffffff)
+      this.root.addChild(floor)
+    }
+    g.sprite.mask = g.floor
   }
 
   /** Advance death ghosts: play the death clip (theme frames or the held last
@@ -1029,6 +1086,7 @@ export class EntityViews {
           }
         }
       }
+      const reach = this.reachOf(g.sprite.texture)
       const motion = composeMotion({
         state: 'death',
         start: g.start,
@@ -1049,17 +1107,23 @@ export class EntityViews {
         const p = poseAt(g.body, t - g.start)
         const rot = drawn ? 0 : p.rot
         g.sprite.anchor.set(0.5, 0.5)
-        g.sprite.position.set(p.x * TILE_PX, charFootPx(p.y, TILE_PX) - restLift(rot, g.sprite.texture.height) - p.z * TILE_PX)
+        const track = { x: p.x * TILE_PX, y: charFootPx(p.y, TILE_PX) - restLift(rot, g.sprite.texture.height) - p.z * TILE_PX }
+        if (!drawn) g.lie ??= this.lieOf(g, reach, g.body.poses[g.body.poses.length - 1].rot)
+        const lying = Math.min(1, Math.abs(rot) / (Math.PI / 2))
+        const at = g.lie ? holdClear(g.lie, track.x, track.y, extentOf(reach, rot, g.flip), lying, p.z * TILE_PX) : track
+        g.sprite.position.set(at.x, at.y)
         g.sprite.rotation = rot
         g.sprite.alpha = motion.alpha
         g.sprite.scale.set(g.flip ? -1 : 1, 1)
         g.sprite.zIndex = depthKey('npc', p.y)
-        if (g.fx) this.slamGhost(g, g.body, t - g.start, rot)
+        if (g.fx) this.slamGhost(g, g.body, t - g.start, rot, reach)
+        if (g.lie && !g.lie.fits) this.clipToFloor(g, lying === 1 && p.z === 0)
         if (g.shadow) {
           // On the floor under the body, fading out once it has landed.
           const since = t - g.start - g.body.landed
           const fade = since <= 0 ? 1 : Math.max(0, 1 - since / TUMBLE.rollTicks)
-          g.shadow.position.set(p.x * TILE_PX, charFootPx(p.y, TILE_PX) - SHADOW.ry)
+          // It follows the body off a wall, and stays off a south wall itself.
+          g.shadow.position.set(g.sprite.position.x, Math.min(charFootPx(p.y, TILE_PX) + (at.y - track.y), g.lie?.s ?? Infinity) - SHADOW.ry)
           g.shadow.scale.set(1 + 0.6 * Math.abs(Math.sin(rot)) - 0.25 * Math.min(1, p.z), 1)
           g.shadow.alpha = SHADOW.alpha * fade * motion.alpha
           g.shadow.visible = g.shadow.alpha > 0
@@ -1067,7 +1131,21 @@ export class EntityViews {
         }
         continue
       }
-      g.sprite.rotation = motion.rot
+      let rot = motion.rot
+      if (!drawn) {
+        g.lie ??= this.lieOf(g, reach, toppleSide(g.id) * MOTION.deathFall.rot)
+        rot *= g.lie.fall
+        const half = g.sprite.texture.height / 2
+        const x = g.footX + Math.sin(rot) * half
+        const y = g.footY - Math.cos(rot) * half
+        // Clear of the walls two thirds of the way down: a topple fades as it
+        // falls, so its last third is barely seen.
+        const lying = Math.min(1, (1.5 * Math.abs(rot)) / MOTION.deathFall.rot)
+        const at = holdClear(g.lie, x, y, extentOf(reach, rot, g.flip), lying, 0)
+        g.sprite.position.set(g.footX + (at.x - x), g.footY + (at.y - y))
+        if (!g.lie.fits) this.clipToFloor(g, lying === 1)
+      }
+      g.sprite.rotation = rot
       g.sprite.alpha = motion.alpha
       g.sprite.scale.set((g.flip ? -1 : 1) * motion.sx, motion.sy)
     }

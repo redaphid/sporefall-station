@@ -22,12 +22,19 @@ const TAIL = 5
 /** A plate with its corner pixels nicked off, like the HUD's own art. */
 const chip = (g: Graphics, x: number, y: number, w: number, h: number): Graphics => g.rect(x + 1, y, w - 2, h).rect(x, y + 1, 1, h - 2).rect(x + w - 1, y + 1, 1, h - 2)
 
-/** The player's own sprite, on the glass. */
-const bodyBox = (self: { x: number; y: number }, { scale, position }: Container): Box => {
-  const tile = TILE_PX * scale.x
-  const [x, y] = [position.x + self.x * tile, position.y + self.y * tile]
-  return { left: x - 0.35 * tile, top: y - 1.05 * tile, right: x + 0.35 * tile, bottom: y + 0.5 * tile }
-}
+type Reach = Readonly<{ up: number; down: number; across: number }>
+/** Room round a pair of feet, in tiles, as a box on the glass. */
+const roomFor =
+  ({ up, down, across }: Reach) =>
+  (at: { x: number; y: number }, { scale, position }: Container): Box => {
+    const tile = TILE_PX * scale.x
+    const [x, y] = [position.x + at.x * tile, position.y + at.y * tile]
+    return { left: x - across * tile, top: y - up * tile, right: x + across * tile, bottom: y + down * tile }
+  }
+/** The player's own sprite. */
+const bodyBox = roomFor({ up: 1.05, down: 0.5, across: 0.35 })
+/** A fallen friend, and the call for help drawn round them. */
+const fallenBox = roomFor({ up: 1.9, down: 0.75, across: 0.95 })
 
 const printed = (fill: number): Text => {
   const t = new Text({ text: '', style: { fontFamily: 'monospace', fontSize: FONT_PX, fontWeight: 'bold', fill }, resolution: 2 })
@@ -68,7 +75,7 @@ export class UseTagLayer {
         prefer: tag.below ? 'below' : 'above',
         was: this.on?.id === tag.id && this.on.side !== (tag.below ? 'above' : 'below') ? this.on.side : undefined,
         screen: { w: screen.width, h: screen.height },
-        taken: [...taken(), bodyBox(tag.self, world)],
+        taken: [...taken(), bodyBox(tag.self, world), ...tag.fallen.map((at) => fallenBox(at, world))],
       })
     this.root.visible = !!spot
     if (!tag || !at || !size || !spot) {

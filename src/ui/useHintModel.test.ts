@@ -319,6 +319,22 @@ describe('nobody is prompted who cannot, or should not, be pressing', () => {
     expect(hint.update(viewOf(next)).tag).toBeUndefined()
   })
 
+  it('with their hands on a friend: the rescue has its own mark', () => {
+    const { w, p, hint } = byTheDoor()
+    const friend = spawnPlayer(w, 1, 7.4, 5.6)
+    friend.playerCtl!.downed = { bleedTicks: 900, reviveProgress: 0 }
+    expect(hint.update(viewOf(w)).tag).toBeUndefined()
+    expect(hint.update(viewOf(w)).intent?.label, 'the button still knows').toBe('Open')
+    runTicks(w, IDLE, 1)
+    expect(friend.playerCtl!.downed.reviveProgress, 'the sim agrees that is a rescue').toBe(1)
+    at(friend, 9, 5.6)
+    runTicks(w, IDLE, 1)
+    expect(friend.playerCtl!.downed.reviveProgress).toBe(0)
+    expect(settle(w, hint).tag).toMatchObject({ text: 'Open', fallen: [{ x: 9, y: 5.6 }] })
+    at(friend, p.pos.x + 20, 5.6)
+    expect(hint.update(viewOf(w)).tag?.fallen).toEqual([])
+  })
+
   it('while blows are landing nearby, and it comes back when the room goes quiet', () => {
     const { w, p, hint } = byTheDoor()
     const mutant = spawnNpc(w, 'mutant', 8.5, 5.5)

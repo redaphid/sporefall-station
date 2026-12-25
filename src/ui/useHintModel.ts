@@ -18,7 +18,7 @@ import { createEventReader } from '../app/eventLog'
 import type { RenderView } from '../app/session'
 import { OBJECTS } from '../game/data/objects'
 import type { Entity } from '../game/entity'
-import { doorwayOccupant, hasKeycard, nearestInteractable } from '../game/systems/interaction'
+import { doorwayOccupant, hasKeycard, INTERACT_RANGE, nearestInteractable } from '../game/systems/interaction'
 import { isMovementLocked } from '../game/systems/statusFx'
 import type { SimEvent } from '../game/types'
 import type { SealKind } from './sealHintModel'
@@ -136,6 +136,8 @@ export interface UseTag {
   below: boolean
   /** Where the player stands, so the tag can keep off them. */
   self: { x: number; y: number }
+  /** Friends down nearby, whose marks matter more than this one. */
+  fallen: readonly { x: number; y: number }[]
 }
 
 export interface UseHint {
@@ -154,6 +156,8 @@ const STANDING = 0.075
 /** A blow landing this near, in tiles, is this player's fight, for this long. */
 const FIGHT_RANGE = 6
 const FIGHT_TICKS = 45
+/** Near enough, in tiles, for a fallen friend's marks to meet the tag. */
+const FALLEN_RANGE = 5
 /** How far whoever stands in a doorway sticks up out of it, in tiles. */
 const A_HEAD = 0.35
 /** A guest's own pick ends on an event; if that is lost, this long after it was due. */
@@ -216,7 +220,11 @@ export const createUseHint = (): UseHint => {
       if (picking && view.tick > picking.until) picking = undefined
 
       const intent = useIntent(view, learned)
+      const fallen = self ? view.entities.filter((e) => e !== self && e.playerCtl?.downed && !e.dead).map((e) => e.pos) : []
+      const near = (range: number) => (at: { x: number; y: number }): boolean => !!self && Math.hypot(at.x - self.pos.x, at.y - self.pos.y) < range
+      // Hands on a friend are reviving them: that has its own mark, and all the attention.
       const busy =
+        fallen.some(near(INTERACT_RANGE)) ||
         menu || view.gameOver || !self || view.tick < fightUntil || isMovementLocked(self) || picking !== undefined || self.playerCtl?.channel !== undefined
       // On a host the lock prompt speaks for a lock, with its level and its time.
       const prompted = intent?.picks && !view.snapshot
@@ -250,6 +258,7 @@ export const createUseHint = (): UseHint => {
           alpha: Math.min(1, (settled - wants + 1) / FADE_TICKS),
           below,
           self: self.pos,
+          fallen: fallen.filter(near(FALLEN_RANGE)),
         },
       }
     },

@@ -86,7 +86,7 @@ describe('one sign to a door', () => {
 })
 
 describe('the layer', () => {
-  const TAG = { id: 7, x: 10, y: 6, text: 'Open', acts: true, alpha: 1, below: false, self: { x: 10, y: 7.1 } }
+  const TAG = { id: 7, x: 10, y: 6, text: 'Open', acts: true, alpha: 1, below: false, self: { x: 10, y: 7.1 }, fallen: [] as { x: number; y: number }[] }
   const SCREEN = { width: 740, height: 360 }
   const at = (zoom: number) => {
     const world = new Container()
@@ -117,6 +117,15 @@ describe('the layer', () => {
     expect(layer.root.position.x).toBeGreaterThan(370 + 16)
     layer.update({ ...TAG, x: 99 }, 'E', world, SCREEN, taken)
     expect(layer.root.visible).toBe(false)
+  })
+
+  it('never hangs over a friend who is down just past the door', () => {
+    const layer = new UseTagLayer()
+    for (const zoom of [1, 1.5, 2]) {
+      layer.update({ ...TAG, fallen: [{ x: 10, y: 4.9 }] }, 'E', at(zoom), SCREEN, () => [])
+      expect(layer.root.visible).toBe(true)
+      expect(layer.root.position.x, `zoom ${zoom}`).toBeGreaterThan(370 + 16 * zoom)
+    }
   })
 
   it('swaps words, keys and refusals without leaving old print behind', () => {

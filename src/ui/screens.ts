@@ -9,6 +9,7 @@ import { markUiChrome } from './chrome'
 import { createLoadoutPanel, type WeaponThumb } from './loadoutPanel'
 import { buildLoadout, selfModVerdict } from './loadoutModel'
 import { installGamepadMenuNav } from './gamepadMenu'
+import { createReviveDial } from './reviveDial'
 import { createTwoPressGroup, MAIN_MENU_ARMED_LABEL, MAIN_MENU_LABEL } from './twoPress'
 import { ANNOUNCE_MS, modifierKey, modifierStripText, modifierToast } from './modifierModel'
 import { createSealHint } from './sealHintModel'
@@ -107,6 +108,9 @@ export const createScreens = (
   // The gun + mods readout, shared with the pause overlay's copy in main.ts.
   const loadout = createLoadoutPanel(weaponThumb)
   overlay.querySelector<HTMLElement>('#loadoutHost')!.appendChild(loadout.el)
+
+  const reviveDial = createReviveDial()
+  overlay.appendChild(reviveDial.el)
 
   const newseedBtn = overlay.querySelector<HTMLButtonElement>('#newseed')!
   if (onNewSeed) {
@@ -391,6 +395,7 @@ export const createScreens = (
       // Restart affordance: up at game-over AND the moment the local player is
       // downed/dead, so they can bail the level without waiting out the bleed-out.
       const affordance = restartAffordance(view)
+      reviveDial.update(view)
       if (affordance.reason !== shownReason) {
         shownReason = affordance.reason
         if (affordance.reason) {

@@ -41,6 +41,7 @@ import {
   VIGNETTE_MAX,
 } from './juice'
 import { createPickTracker } from './pickModel'
+import { drawPickRing } from './pickRing'
 import { PlayerMarkerLayer } from './playerMarkerLayer'
 import { ReviveRingLayer } from './reviveRingLayer'
 import { createSettingsPanel } from './settingsPanel'
@@ -246,15 +247,7 @@ export const createRenderer = async (
   const drawPickUi = (view: RenderView): void => {
     const ui = pickTracker.update(view)
     pickRingG.clear()
-    if (ui.ring) {
-      const cx = ui.ring.x * TILE_PX
-      const cy = ui.ring.y * TILE_PX
-      const r = TILE_PX * 0.62
-      pickRingG.circle(cx, cy, r).stroke({ color: 0x000000, width: 5, alpha: 0.45 })
-      pickRingG
-        .arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + ui.ring.progress * Math.PI * 2)
-        .stroke({ color: 0xffe28a, width: 3, alpha: 0.95 })
-    }
+    if (ui.ring) drawPickRing(pickRingG, ui.ring)
     const label = ui.ring ? { x: ui.ring.x, y: ui.ring.y, text: 'Picking… stand still' } : ui.prompt
     pickText.visible = !!label
     if (label) {

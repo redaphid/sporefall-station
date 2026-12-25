@@ -16,6 +16,7 @@
  */
 
 import { SIM_RATE, type SimEvent } from '../game/types'
+import type { RenderView } from './session'
 
 /** The events of one sim tick (client: of one frame, stamped with its tick). */
 export interface TickEvents {
@@ -61,5 +62,33 @@ export const createEventLog = (): EventLog => {
     frame(tick, events) {
       add(tick, events)
     },
+  }
+}
+
+/** What a once-per-frame reader needs of a RenderView. */
+type EventsView = Pick<RenderView, 'events' | 'eventLog' | 'tick' | 'runEpoch'>
+
+/**
+ * The events logged since this reader's last frame, each exactly once.
+ * `view.events` alone holds the newest tick's, so on a slow frame, which runs
+ * several ticks, a one-shot event (a boss reveal, a refusal) could pass unread.
+ * A view with no log falls back to `view.events`, which its reader must gate by
+ * tick itself.
+ *
+ * The cursor is the last ENTRY read, not its tick: a client can log a second
+ * batch under a tick already read. Pass the log's own entries, not copies. A
+ * reader created mid-run first reads the history the log still holds.
+ */
+export const createEventReader = (): ((view: EventsView) => readonly SimEvent[]) => {
+  let last: TickEvents | undefined
+  return ({ eventLog, events, tick }) => {
+    if (!eventLog) return events
+    // Not there (-1): the log was cleared by a new run or a rewind, or trimmed
+    // past a slow reader. Either way, all it holds now is unread.
+    const unread = eventLog.slice(last ? eventLog.lastIndexOf(last) + 1 : 0)
+    last = eventLog.at(-1) ?? last
+    // Entries past the view's tick belong to the old run: a restart clears the
+    // log only once the new one ticks.
+    return unread.filter((t) => t.tick <= tick).flatMap((t) => t.events)
   }
 }

@@ -71,6 +71,15 @@ describe('sealed-door hint on a press', () => {
     expect(shown).toEqual([1, 1 + SEAL_HINT_COOLDOWN_TICKS, 1 + 2 * SEAL_HINT_COOLDOWN_TICKS])
   })
 
+  it('speaks at once in a new run, whose ticks start over', () => {
+    const hint = createSealHint(nameOf)
+    const old = corridor({ sealKind: 'power' })
+    old.w.tick = 5000
+    expect(step(old.w, old.p, hint, press)).toBeDefined()
+    const fresh = corridor({ sealKind: 'power' })
+    expect(step(fresh.w, fresh.p, hint, press)).toBeDefined()
+  })
+
   it("stays quiet for another player's press", () => {
     const { w, p } = corridor({ sealKind: 'keycard' })
     p.pos.x = p.prevPos.x = 2.5

@@ -7,7 +7,8 @@
 //   electrified jumps — stuns, leaps to the nearest NPC, floods the wet
 //                                                           (interactions.shock)
 //   spore       blinds — sees only arm's reach, loses you   (goals.perceives)
-//   wet         douses fire and conducts shock              (statusFx, interactions)
+//   wet         douses fire and conducts shock; fire boils it off in a puff of
+//               steam instead of catching                   (statusFx, interactions)
 //   poisoned    no verb and no source in play: a cut candidate.
 // Control verbs (holds, jumps' stun, panics) share one lockout guard in statusFx,
 // so no pair of elements keeps a body out of the fight longer than one can alone.

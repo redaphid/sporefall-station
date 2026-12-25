@@ -8,6 +8,15 @@
 import { MODS } from '../game/data/mods'
 import type { SimEvent } from '../game/types'
 
+// --- Bursts ------------------------------------------------------------------
+
+/** What a frame that ran `ticks` sim ticks gets for the `amounts` its events
+ * earned: an average tick's worth, and never less than the hardest single hit.
+ * On an ordinary frame (one tick) that is their plain sum. Without this a
+ * stutter would pay out several ticks of shake and freeze at once. */
+export const burst = (amounts: readonly number[], ticks: number): number =>
+  Math.max(0, ...amounts, amounts.reduce((sum, a) => sum + a, 0) / Math.max(1, ticks))
+
 // --- Screen shake (magnitude in world tiles) ---------------------------------
 
 /** Hard ceiling so a pile-up of explosions can't fling the camera off-screen. */

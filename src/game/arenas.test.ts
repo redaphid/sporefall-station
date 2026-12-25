@@ -131,14 +131,14 @@ describe('arena scenarios', () => {
     })
   }
 
-  it('is dangerous: a player who does nothing is downed inside 20 s in every arena on every seed', () => {
-    for (const name of names) {
-      for (const seed of SEEDS) {
-        const { w } = arena(seed, name)
-        runTicks(w, new Map(), 20 * SIM_RATE)
-        const me = player(w)
-        expect(me.dead || me.playerCtl!.downed !== undefined, `${name} seed ${seed}`).toBe(true)
-      }
+  // One case per arena, so each has the time limit to itself: all of them in a
+  // single case ran past it whenever the machine was busy with other jobs.
+  it.each(names)('is dangerous: a player who does nothing is downed inside 20 s in %s on every seed', (name) => {
+    for (const seed of SEEDS) {
+      const { w } = arena(seed, name)
+      runTicks(w, new Map(), 20 * SIM_RATE)
+      const me = player(w)
+      expect(me.dead || me.playerCtl!.downed !== undefined, `${name} seed ${seed}`).toBe(true)
     }
   })
 

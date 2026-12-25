@@ -5,7 +5,7 @@
 // (`warden`, a spore-drone in swampspace) are killed one beat at a time:
 //   east      a heavy round east (45 of 60): the long drift
 //   plink     the last 14 hp, shot north: a light blow still brings it down
-//   wall      a heavy round into a drone near the block's west wall (x 46)
+//   wall      a heavy round into a drone a tile short of the block's wall (x 46)
 //   burn      fire finishes it: nobody shoved it, it winds down on the spot
 //   grenade   three at once, each away from the blast, with a mutant among
 //             them that is thrown the old way
@@ -14,7 +14,8 @@
 // every tick of each fall and every sixth of the wreck, for
 // scripts/test/drone-crash-strip.py (4x nearest sheets).
 //
-// Env: BASE_URL (served dist), E2E_OUT, CRASH_STEP_OUT (stepped frames dir).
+// Env: BASE_URL (served dist), E2E_OUT, CRASH_STEP_OUT (stepped frames dir),
+// CRASH_STEPS_ONLY (skip the clip), CRASH_ONLY and CRASH_TOTAL (fewer frames).
 import { mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -29,7 +30,7 @@ const PLAYER = { x: 34, y: 9 }
 const VICTIMS = [
   { x: 37, y: 9, hp: 45 },
   { x: 33, y: 5, hp: 14, facing: Math.PI },
-  { x: 43.6, y: 6.5, hp: 45, facing: Math.PI },
+  { x: 44.9, y: 6.5, hp: 45, facing: Math.PI },
   { x: 30, y: 9, hp: 2 },
   { x: 38, y: 13, hp: 24 },
   { x: 38.9, y: 13.3, hp: 24, facing: Math.PI },
@@ -41,12 +42,14 @@ const round = (x, y, vx, vy, damage) => ({ x, y, vx, vy, projectile: { damage, t
 const SHOTS = [
   [20, 'east', [round(35, 9, 14, 0, 45)]],
   [75, 'plink', [round(33, 7.6, 0, -14, 14)]],
-  [130, 'wall', [round(40, 6.5, 14, 0, 45)]],
+  [130, 'wall', [round(43, 6.5, 14, 0, 45)]],
   [185, 'burn', [], 203],
   [240, 'grenade', [{ x: 36, y: 11, vx: (2.4 / 15) * 30, vy: (2.4 / 15) * 30, projectile: { damage: 0, ttl: 15, onLand: { kind: 'explode', radius: 1.8, damage: 40 }, arc: true } }]],
 ]
 const TOTAL = Number(process.env.CRASH_TOTAL ?? 400)
-const onSheet = (t) => SHOTS.some(([t0]) => t >= t0 && (t <= t0 + 60 || (t - t0) % 6 === 0))
+/** CRASH_ONLY=<label>: shoot that beat's frames alone. */
+const only = SHOTS.find(([, label]) => label === process.env.CRASH_ONLY)
+const onSheet = (t) => (!only || (t >= only[0] && t <= only[0] + 135)) && SHOTS.some(([t0]) => t >= t0 && (t <= t0 + 60 || (t - t0) % 6 === 0))
 
 const stage = () => {
   const w = JSON.parse(JSON.stringify(base))

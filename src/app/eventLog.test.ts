@@ -155,6 +155,17 @@ describe('event reader', () => {
     expect(read(view(log, 1, 1))).toEqual([noise(3)])
   })
 
+  it("replays nothing on a guest's play again, whose ticks run on", () => {
+    const log = createEventLog()
+    const read = createEventReader()
+    log.frame(100, [noise(1)])
+    log.frame(101, [noise(2)])
+    expect(read(view(log, 101, 0))).toEqual([noise(1), noise(2)])
+    expect(read(view(log, 102, 1))).toEqual([])
+    log.frame(103, [noise(3)])
+    expect(read(view(log, 103, 1))).toEqual([noise(3)])
+  })
+
   it('takes everything still held when the log trimmed past a slow reader', () => {
     const log = createEventLog()
     const read = createEventReader()

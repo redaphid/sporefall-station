@@ -262,9 +262,11 @@ constrain any future mod work.
 - **Status: partly shipped.** Mireclaw Alpha is the phased descendant (summon /
   retreat-to-spore-regen / enrage). Three more shipped in PR #77 (Vigil, Echo,
   Sealkeeper) and are designed in `docs/design/boss-variety.md`. **The
-  telegraph half is still missing** — `boss-variety.md` §3.3 records that no
-  telegraph system exists anywhere in the sim, which is open issue #1, and
-  several designs are unfair without it.
+  telegraph half is piloted on one enemy** (issue #1): the Carapace Brute winds
+  up, surges down the line it picked, and stands spent
+  (`src/game/systems/attackPhases.ts`). The next enemy is an `attack` row in
+  `src/game/data/npcs.ts`. No boss has one yet, and several designs are unfair
+  without it.
 - **The bar the doc sets, worth keeping:** *"If two bosses are beaten by doing
   the same thing, there is only one boss"* — so each design leads with the
   **player verb**, not the monster (PR #74).

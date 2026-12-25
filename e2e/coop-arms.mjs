@@ -1,7 +1,7 @@
 /**
- * What is in everyone's hands, on both phones: a host page and a guest page
- * through one fight, side by side. Two raiders with guns, one with a lance and
- * one with nothing but its horns come for the pair. Then it goes quiet and the
+ * What is in everyone's hands, on both phones, down to what has been fitted to
+ * it: a host page and a guest page through one fight, side by side. Two raiders
+ * with guns, one with a lance and one with nothing but its horns come for the pair. Then it goes quiet and the
  * weapons go home, and at last the host wanders off to look at something, and
  * the guest's arrow should say who went.
  *
@@ -79,9 +79,10 @@ await host.evaluate(() => {
   players.forEach((p, i) => {
     p.health.hp = p.health.max = 100_000
     verb(`teleport ${p.id} ${x + 1} ${y + 1 + 1.75 * i}`)
+    verb(`addMod ${p.id} ${['frost', 'rapid'][i]} 2`)
   })
-  for (const [who, dx, dy, weapon] of [
-    ['drowner', 6, 0],
+  for (const [who, dx, dy, weapon, mod] of [
+    ['drowner', 6, 0, undefined, 'pierce'],
     ['acolyte', 6, 3, 'scatterFunnel'],
     ['breacher', 4, 1],
     ['brute', 5, 2],
@@ -90,6 +91,7 @@ await host.evaluate(() => {
     verb(`spawn npc ${who} ${x + dx} ${y + dy}`)
     const e = w.entities.find((b) => !known.has(b.id))
     if (weapon) e.combat.weapon = weapon
+    if (mod) verb(`addMod ${e.id} ${mod}`)
     e.health.hp = e.health.max = 100_000
     e.ai.mode = 'aggro'
     e.ai.targetId = players[1].id
@@ -97,8 +99,10 @@ await host.evaluate(() => {
   }
 })
 
-const hands = () =>
-  Object.fromEntries(window.world.entities.filter((e) => e.combat).map((e) => [e.id, `${e.archetype}${e.playerCtl ? e.playerCtl.playerId : ''} ${e.combat.weapon}`]))
+const hands = () => {
+  const fitted = (e) => (e.loadout?.inventory.find((s) => s.itemId === e.combat.weapon)?.mods ?? []).map((m) => ` +${m.id} x${m.stacks}`).join('')
+  return Object.fromEntries(window.world.entities.filter((e) => e.combat).map((e) => [e.id, `${e.archetype}${e.playerCtl ? e.playerCtl.playerId : ''} ${e.combat.weapon}${fitted(e)}`]))
+}
 // Aim east from the off: a gun shows best from the side.
 await host.mouse.move(600, 240)
 /** Every blow, frame by frame, as each phone knows it: on the host a cooldown
@@ -130,6 +134,10 @@ for (let i = 0; i < total; i++) {
   if (i === 45) await host.keyboard.down('Space')
   if (i === 90) await guest.keyboard.down('Space')
   if (i === 240) for (const p of [host, guest]) await p.keyboard.up('Space')
+  // The company stands down before it leaves: the last blow is still on its way.
+  if (i === FIGHT_S * 60 - 15) await host.evaluate(() => {
+    for (const e of window.world.entities) if (e.ai) e.ai.dormant = true
+  })
   if (i === FIGHT_S * 60) await host.evaluate(() => {
     // Whoever the brute shoved about is stood back up in the middle, to put the gun away in peace.
     for (const e of window.world.entities) {

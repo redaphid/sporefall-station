@@ -3,6 +3,8 @@
 // element sizes and feeds them here; these functions decide wrapping, on-screen
 // clamping, entity-anchor offset, and de-overlap nudging. No DOM, no pixi.
 
+import type { Box } from './locatorModel'
+
 /** A positioned box in screen pixels. */
 export interface Rect {
   x: number
@@ -113,6 +115,10 @@ export const entityLabelAnchor = (
  * would clip. Finally clamped fully on-screen — a card on an entity at the
  * screen corner slides inward rather than clipping. Same measured-then-clamped
  * discipline as the annotation labels.
+ *
+ * `keepOff` is print that lies over the card and would cover its name (the
+ * objective, in the top centre): the card slides up or down, never across the
+ * sprite, to the nearest height where the fewest of them do.
  */
 export const cardAnchor = (
   sx: number,
@@ -121,11 +127,17 @@ export const cardAnchor = (
   h: number,
   vw: number,
   vh: number,
+  keepOff: readonly Box[] = [],
   gap = 18,
   margin = 6,
 ): { x: number; y: number } => {
-  const x = sx + gap + w > vw - margin ? sx - gap - w : sx + gap
-  return clampToViewport({ x, y: sy - h / 2, w, h }, vw, vh, margin)
+  const left = sx + gap + w > vw - margin ? sx - gap - w : sx + gap
+  const { x, y } = clampToViewport({ x: left, y: sy - h / 2, w, h }, vw, vh, margin)
+  const covered = (at: number): number =>
+    keepOff.filter((b) => overlaps({ x, y: at, w, h }, { x: b.left, y: b.top, w: b.right - b.left, h: b.bottom - b.top })).length
+  const spots = keepOff.flatMap((b) => [b.bottom + margin, b.top - margin - h]).filter((at) => at >= margin && at + h <= vh - margin)
+  const [best] = [y, ...spots].map((at) => ({ at, covered: covered(at) })).sort((a, b) => a.covered - b.covered || Math.abs(a.at - y) - Math.abs(b.at - y))
+  return { x, y: best.at }
 }
 
 /** Overlap in both axes exceeds `thr` px (i.e. the boxes visibly cover). */

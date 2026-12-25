@@ -4,10 +4,9 @@ import { sealKeys } from '../game/sealKeys'
 import { spawnPlayer } from '../game/player'
 import { dealOpeningDraft, dealOpeningHand } from '../game/systems/draft'
 import { playerSpawnPoint } from '../game/spawnPlacement'
-import { populateWorld } from '../game/populate'
-import { setupFloor } from '../game/systems/missions'
+import { startRun } from '../game/runStart'
 import { lockdownView } from '../game/systems/alarm'
-import { createWorld, stationAlerted, tickWorld, type RunMode, type World } from '../game/world'
+import { stationAlerted, tickWorld, type RunMode, type World } from '../game/world'
 import type { InputCmd } from '../game/types'
 import type { InputSource } from '../input/input'
 import type { CoopSample } from '../input/gamepadCoop'
@@ -39,6 +38,7 @@ export class HostSession implements Session {
   readonly remoteInputs = new Map<number, InputCmd>()
 
   private joined = new Set<number>()
+  private authored?: () => World
   isPaused = false
   /** Debug harness hook: sees the composed slot→command map right before it is
    * fed to `tickWorld` — the ground-truth input for record/replay. */
@@ -61,19 +61,30 @@ export class HostSession implements Session {
    * and by restart() — a fresh run from default state. */
   private buildRun(): void {
     this.runEpoch++
-    this.world = createWorld(this.seed, 1, this.mode)
-    populateWorld(this.world)
-    setupFloor(this.world)
-    const at = playerSpawnPoint(this.world.level, 0)
-    this.self = spawnPlayer(this.world, 0, at.x, at.y)
-    if (this.opening) dealOpeningDraft(this.world)
+    const authored = this.authored?.()
+    const { world, self } = authored
+      ? { world: authored, self: authored.entities.find((e) => e.playerCtl)! }
+      : startRun(this.seed, this.mode)
+    this.world = world
+    this.self = self
+    if (this.opening && !authored) dealOpeningDraft(this.world)
+  }
+
+  /** Play an authored world (a test scenario) in place of the seeded run, now and
+   * on every "Run it back". A new seed leaves it for an ordinary run. */
+  playAuthored(build: () => World): void {
+    this.authored = build
+    this.restart()
   }
 
   /** Play again from a game-over: rebuild the run in place. (Solo has no
    * transport; joined co-op pads re-press to rejoin.) A `seed` argument starts a
    * FRESH run from a new seed ("New Seed"); omitted replays the current seed. */
   restart(seed?: number): void {
-    if (seed !== undefined) this.seed = seed >>> 0
+    if (seed !== undefined) {
+      this.seed = seed >>> 0
+      this.authored = undefined
+    }
     this.joined.clear()
     this.buildRun()
     this.isPaused = false
@@ -91,7 +102,7 @@ export class HostSession implements Session {
     this.joined.add(slot)
     const at = playerSpawnPoint(this.world.level, slot)
     const joiner = spawnPlayer(this.world, slot, at.x, at.y)
-    if (this.opening) dealOpeningHand(this.world, joiner)
+    if (this.opening && !this.authored) dealOpeningHand(this.world, joiner)
   }
 
   tick(): void {

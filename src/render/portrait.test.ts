@@ -8,7 +8,11 @@ import { portraitCrop, portraitTexture } from './portrait'
 
 const tex = (name: string): Texture => ({ name }) as unknown as Texture
 const ball = tex('ball')
-const wardrobe = (set?: CharSet): Pick<ArtRegistry, 'characterSet' | 'entity'> => ({ characterSet: () => set, entity: () => ball })
+const wardrobe = (set?: CharSet, ...flames: Texture[]): Pick<ArtRegistry, 'characterSet' | 'entity' | 'flameFrames'> => ({
+  characterSet: () => set,
+  entity: () => ball,
+  flameFrames: () => flames,
+})
 
 describe('portraitTexture', () => {
   it('a creature faces the camera, else turns as little as its art allows', () => {
@@ -20,6 +24,15 @@ describe('portraitTexture', () => {
 
   it('never shows its back; a body drawn only from behind keeps the plain picture', () => {
     expect(portraitTexture(wardrobe({ n: { idle: tex('n') } }), 'settler')).toBe(ball)
+  })
+
+  it('a fire is its first flame, and so are spores; a pack with no flames keeps the plain picture', () => {
+    const [first, second] = [tex('flame-1'), tex('flame-2')]
+    for (const key of ['fire', 'spore']) {
+      expect(portraitTexture(wardrobe(undefined, first, second), key)).toBe(first)
+      expect(portraitTexture(wardrobe(), key)).toBe(ball)
+    }
+    expect(portraitTexture(wardrobe(undefined, first), 'sporeNode')).toBe(ball)
   })
 
   it('a pose with a clip and no still gives the first frame of the clip', () => {

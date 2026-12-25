@@ -7,6 +7,7 @@
 
 import { Texture, TextureSource, type Renderer, type Sprite } from 'pixi.js'
 import { createEventLog } from '../app/eventLog'
+import { isAiming } from '../game/aiming'
 import type { Entity } from '../game/entity'
 import { spawnNpc } from '../game/populate'
 import { spawnPlayer } from '../game/player'
@@ -15,7 +16,8 @@ import { arm, runTicks, walledRoom, worldFromRows } from '../game/testkit'
 import type { InputCmd } from '../game/types'
 import type { World } from '../game/world'
 import type { AnimStateName } from './animState'
-import { createArt, type ArtRegistry, type CharSet, type DirPose } from './art'
+import { WEAPONS } from '../game/data/items'
+import { createArt, type ArtRegistry, type CharSet, type DirPose, type HeldWeaponArt } from './art'
 import { EntityViews } from './sprites'
 
 const DIRS = ['s', 'se', 'e', 'ne', 'n'] as const
@@ -50,11 +52,33 @@ export const KINDS = ['player', 'mutant', 'drowner', 'gloamhound', 'lobber', 'hi
 export const fakeArt = (
   clips: Partial<Record<(typeof KINDS)[number], FakeClips>> = {},
   tpf: Partial<Record<AnimStateName, number>> = {},
+  /** Art kind per set (ArtRegistry.artKind), e.g. `{ mutant: 'spore-drone' }`
+   * to draw a kind with the hover locomotion. */
+  kinds: Record<string, string> = {},
+  weapons?: Record<string, HeldWeaponArt>,
+  /** Frame size of every set; omitted = the fake frames' own small size. */
   px?: number,
 ): ArtRegistry => {
   const chars: Record<string, CharSet> = {}
   for (const k of KINDS) chars[k] = fakeSet(k, clips[k], px)
-  return createArt(fakeRenderer, { chars }, {}, tpf, true)
+  return createArt(fakeRenderer, { chars, charKinds: kinds, weapons }, {}, tpf, true)
+}
+
+/** Placeholder held-weapon art for every weapon in the game: each view one
+ * 17x11 idle frame, grip (3,6). A pack without weapon art draws no held weapon
+ * (sprites.ts updateWeapon), so a test that checks where the held sprite shows
+ * or hides passes this as fakeArt's `weapons`. */
+export const fakeWeapons = (): Record<string, HeldWeaponArt> => {
+  const out: Record<string, HeldWeaponArt> = {}
+  for (const id of Object.keys(WEAPONS)) {
+    const art: HeldWeaponArt = {}
+    for (const v of ['e', 'se', 's', 'ne', 'n'] as const) {
+      const t = new Texture({ source: new TextureSource({ width: 17, height: 11 }), label: `weapon.${id}.${v}` })
+      art[v] = { idle: [t], attack: [], grip: [3, 6], muzzle: [14, 2] }
+    }
+    out[id] = art
+  }
+  return out
 }
 
 interface ViewInternals {
@@ -76,6 +100,8 @@ export interface Scene {
   n: number
   /** Inputs per player slot, every tick. */
   inputs?: Map<number, Partial<InputCmd>>
+  /** Inputs per player slot for tick i (0-based); wins over `inputs`. */
+  inputsAt?: (i: number) => Map<number, Partial<InputCmd>>
 }
 
 export interface Frame {
@@ -90,6 +116,8 @@ export interface Frame {
   weapon: string | null
   /** The sprite is a death ghost (the entity has left the snapshot). */
   ghost?: true
+  /** The body aims (game/aiming.ts isAiming) on this tick. */
+  aiming?: true
 }
 
 export interface TraceOpts {
@@ -108,12 +136,21 @@ export interface TraceOpts {
   slam?: boolean
   /** Called after every update, with the views (tests reading ghosts). */
   inspect?: (views: EntityViews, tick: number) => void
+  /** The skid feature (EntityViews `skid`); omitted = the renderer's default. */
+  skid?: boolean
+  /** Render alphas, one frame each, per rendered tick (a display faster than
+   * the sim draws one tick several times); the last is recorded. Default [0.5]. */
+  alphas?: readonly number[]
 }
 
 /** Run the scene and record each focus entity's sprite on every rendered tick.
  * The event log is fed after every tick, the way main.ts feeds it. */
 export const trace = (scene: Scene, art: ArtRegistry, opts: TraceOpts = {}): Record<number, Frame[]> => {
-  const views = new EntityViews(art, { tumble: opts.tumble ?? false, slam: opts.slam ?? false })
+  const views = new EntityViews(art, {
+    tumble: opts.tumble ?? false,
+    slam: opts.slam ?? false,
+    ...(opts.skid === undefined ? {} : { skid: opts.skid }),
+  })
   views.setLevel(scene.w.level)
   const log = createEventLog()
   const stride = opts.stride ?? 1
@@ -121,12 +158,12 @@ export const trace = (scene: Scene, art: ArtRegistry, opts: TraceOpts = {}): Rec
   for (const e of scene.focus) out[e.id] = []
   for (let i = 0; i < scene.n; i++) {
     scene.before(i)
-    runTicks(scene.w, scene.inputs ?? new Map(), 1)
+    runTicks(scene.w, scene.inputsAt?.(i) ?? scene.inputs ?? new Map(), 1)
     log.afterTick(scene.w.tick, scene.w.events)
     if ((i + 1) % stride !== 0 || opts.frozen?.(scene.w.tick)) continue
     const events =
       opts.events === 'none' ? [] : opts.events === 'lastTick' ? [{ tick: scene.w.tick, events: scene.w.events }] : log.entries
-    views.update(scene.w.entities, 0.5, scene.w.tick, scene.w.floor, events)
+    for (const a of opts.alphas ?? [0.5]) views.update(scene.w.entities, a, scene.w.tick, scene.w.floor, events)
     opts.inspect?.(views, scene.w.tick)
     for (const e of scene.focus) {
       const v = internals(views).views.get(e.id)
@@ -142,8 +179,11 @@ export const trace = (scene: Scene, art: ArtRegistry, opts: TraceOpts = {}): Rec
         sx: s.scale.x,
         sy: s.scale.y,
         alpha: s.alpha,
-        weapon: v?.weapon ? `${v.weapon.rotation.toFixed(6)}@${v.weapon.position.x.toFixed(3)},${v.weapon.position.y.toFixed(3)}` : null,
+        weapon: v?.weapon
+          ? `${v.weapon.texture.label ?? '?'}:${v.weapon.rotation.toFixed(6)}@${v.weapon.position.x.toFixed(3)},${v.weapon.position.y.toFixed(3)}`
+          : null,
         ...(g ? { ghost: true as const } : {}),
+        ...(v && isAiming(e, scene.w.tick) ? { aiming: true as const } : {}),
       })
     }
   }
@@ -170,7 +210,7 @@ export const tank = (w: World, x: number, y: number): Entity => {
 export const brawlScene = (): Scene => {
   const w = worldFromRows(walledRoom(20, 10), { seed: 5 })
   const p = tank(w, 5.5, 5.5)
-  arm(p, 'pistol')
+  arm(p, 'rivetDriver')
   const h = spawnNpc(w, 'mutant', 9.5, 5.5)
   h.health!.max = 90
   h.health!.hp = 90
@@ -180,6 +220,40 @@ export const brawlScene = (): Scene => {
     before: () => {},
     n: 240,
     inputs: new Map([[0, { attack: true, aimX: 1, aimY: 0 }]]),
+  }
+}
+
+/** A player with a pistol (the tank) holds aim east the whole time while it
+ * stands (0..39), strafes north (40..79), backpedals west (80..119), walks
+ * east (120..159) and stands firing (160..199); then it swaps to a wrench and
+ * walks south (200..259). A drowner is brought into sight at 100 (it engages,
+ * winds up, aims and fires back) and taken out of it at 200. */
+export const aimScene = (): Scene => {
+  const w = worldFromRows(walledRoom(30, 14), { seed: 9 })
+  const p = tank(w, 12.5, 9.5)
+  arm(p, 'rivetDriver')
+  const d = spawnNpc(w, 'drowner', 27.5, 1.5)
+  const input = (i: number): Partial<InputCmd> => {
+    const aim = { aimX: 1, aimY: 0 }
+    if (i < 40) return aim
+    if (i < 80) return { ...aim, moveY: -1 }
+    if (i < 120) return { ...aim, moveX: -1 }
+    if (i < 160) return { ...aim, moveX: 1 }
+    if (i < 200) return { ...aim, attack: true }
+    return { aimX: 0, aimY: 1, moveY: 1 }
+  }
+  return {
+    w,
+    focus: [p, d],
+    before: (i: number): void => {
+      if (i === 100) teleport(d, p.pos.x + 6, p.pos.y)
+      if (i === 200) {
+        teleport(d, 27.5, 1.5)
+        arm(p, 'pressureLance')
+      }
+    },
+    n: 260,
+    inputsAt: (i) => new Map([[0, input(i)]]),
   }
 }
 

@@ -68,7 +68,7 @@ const mutant = (s: Scene['w'], x: number, y: number, hp: number, max = 90): Enti
 const pistolScene = (mx = 9.5, max = 24): Scene => {
   const world = worldFromRows(walledRoom(20, 10), { seed: 5 })
   const p = tank(world, mx - 5, 5.5)
-  arm(p, 'pistol')
+  arm(p, 'rivetDriver')
   const m = mutant(world, mx, 5.5, 14, max)
   return { w: world, focus: [m], before: () => {}, n: 140, inputs: new Map([[0, { attack: true, aimX: 1, aimY: 0 }]]) }
 }
@@ -77,7 +77,7 @@ const pistolScene = (mx = 9.5, max = 24): Scene => {
 const wrenchScene = (): Scene => {
   const world = worldFromRows(walledRoom(20, 10), { seed: 5 })
   const p = tank(world, 6.5, 5.5)
-  arm(p, 'wrench')
+  arm(p, 'pressureLance')
   const m = mutant(world, 7.6, 5.5, 30, 30)
   return { w: world, focus: [m], before: () => {}, n: 140, inputs: new Map([[0, { attack: true, aimX: 1, aimY: 0 }]]) }
 }
@@ -305,6 +305,9 @@ describe('the same body at the same tick, whatever the frames do', () => {
 // digests of 50-tick windows. Regenerate deliberately, when the tumble's look
 // is meant to change:
 //   DEATH_TUMBLE_GOLDEN=1 pnpm exec vitest run src/render/deathTumble.views.test.ts
+// ship/integrate-1106 regenerated it once for weapon v2 (the fake pack has no
+// weapon art, so no held weapon is drawn) and the aim trace field: with the
+// weapon and aiming fields dropped, every frame matches the tumble branch's.
 const ON_GOLDEN = join(process.cwd(), 'src', 'render', '__fixtures__', 'death-tumble-on-trace.json')
 
 describe('the tumble, pinned', () => {

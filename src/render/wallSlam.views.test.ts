@@ -35,7 +35,7 @@ const ghostsOf = (v: EntityViews): GhostPeek[] => (v as unknown as { ghosts: Gho
 
 // Sized frames (the game's CHAR_PX canvas): the slam measures how far the
 // drawn body reaches toward the wall.
-const art = fakeArt({}, {}, CHAR_PX)
+const art = fakeArt({}, {}, {}, undefined, CHAR_PX)
 /** The plain testkit art (unsized frames), as the tumble's golden was made with. */
 const plainArt = fakeArt()
 const F = TUMBLE.footprint
@@ -52,7 +52,7 @@ const slamScene = (wall: Wall, gap = 0.3, max = 24): Scene => {
   const mx = wall === 'E' ? 19 - F.x - gap : wall === 'W' ? 1 + F.x + gap : 10.5
   const my = wall === 'S' ? 9 - F.y - gap : wall === 'N' ? 1 + F.y + gap : 5.5
   const p = tank(world, mx - 5 * ax, my - 5 * ay)
-  arm(p, 'pistol')
+  arm(p, 'rivetDriver')
   const m: Entity = spawnNpc(world, 'mutant', mx, my)
   m.speed = 0
   m.health!.max = max
@@ -210,7 +210,7 @@ describe('a pistol kill throws a mutant into each wall', () => {
     const mx = 19 - F.x - 0.2
     const my = 9 - F.y - 0.2
     const p = tank(world, mx - 4, my - 4)
-    arm(p, 'pistol')
+    arm(p, 'rivetDriver')
     const m = spawnNpc(world, 'mutant', mx, my)
     m.speed = 0
     // 14 of 16: a hard throw, so each axis of the diagonal is a slam.

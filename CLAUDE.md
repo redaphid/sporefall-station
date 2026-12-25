@@ -38,9 +38,9 @@ What "AI-native" means here, concretely:
   self-documents). Mutation via `sporefall.verb(...)` stays `?debug`-gated. An
   agent driving Chrome needs no hub for this — see `docs/ai-inspection.md`.
 - **Inspect & mutate at runtime.** Under `?debug`, the webview dials out to a
-  WebSocket hub (`tools/debug-hub`); a CLI (`tools/debug-cli`) and an MCP server
-  (`tools/mcp-debug`, Streamable HTTP) expose verbs — entities/get/set/spawn/kill/
-  teleport/state/events, plus world dump/load and tick-step. Implementation and
+  WebSocket hub (`tools/debug-hub`); an MCP server (`tools/mcp-debug`, Streamable
+  HTTP) exposes verbs — entities/get/set/spawn/kill/teleport/state/events, plus
+  world dump/load and tick-step. Implementation and
   verbs: `src/debug/`. Attach procedure: the **`.claude/skills/ecs-debug` skill**
   and `docs/` (a real JS debugger can attach to a headless run via `node --inspect`).
 - **Communicate back to the player.** Drawing/labelling on screen and tap-to-inspect
@@ -93,6 +93,17 @@ the branch. For behaviour, the feature works in the page. Put the preview branch
 URL in your report and the PR body. A report without a working preview URL reports
 the feature as unfinished.
 
+**ALWAYS zoom in and check visual work by eye, for every change that touches what
+the player sees** (sprites, weapons, props, tiles, effects, UI). Owner's rule. A
+scene-scale screenshot, a passing gate, a test or a "the defect is gone" diff is not a
+review. Crop each affected character or object and enlarge it 3-4x with
+nearest-neighbour, in every facing it can show (profile, three-quarter, front, back)
+and every pose it uses (idle, walk, aim, attack), composited the way the game draws
+it. Look at every cell and judge it as a 1990s sprite artist would: silhouette, outline,
+shading, the pixel grid, how it is held or worn, whether it reads as what it is at 1x.
+Put the zoom sheet in your report and the PR body. 11-06 lesson: held pistols passed a
+scene-scale before/after and read as "tiny knives" up close.
+
 **Link the owner to interesting situations.** Every finished feature ships with
 2-5 `?state=<id>` links: playable replays of moments that show the feature off,
 such as the squad breaking when its leader dies, or the player walking into the pillared hall.
@@ -128,6 +139,34 @@ prefix is the sort key, so a stale-dated note lands below newer ones and may
 never reach the menu at all. Skip it only for pure internals with nothing a
 player would notice.
 
+## Art direction and the owner's PC
+
+Anything the player sees follows `docs/art-direction.md` (generated art only, hand
+pixels only as ControlNet/IPAdapter structure; thematic animated weapons, none on
+beasts; the Flashback feel; display physics never on the wire). Long GPU runs on the
+owner's machine follow `docs/owner-pc-ops.md` (hard crashes, GPU lock, mindmeld
+stand-down, crash auto-resume, the draw-board dashboard in `scripts/dashboard/`).
+
+## Decide by drawing scenario comics first
+
+Owner's rule. Before deciding what to build, or how, walk through several concrete
+scenarios from the game and draw each as a short comic strip (3-6 panels) on the draw
+whiteboard (`https://draw.hypnodroid.com`, the draw MCP; one board per effort).
+**Illustrate ON the board, live**, with its own elements (frames, shapes, freedraw
+strokes, arrows, sticky notes, text), so the owner can watch it appear and draw on it.
+Pasting finished images composed offline is not a storyboard (owner, 11-06: "I was
+thinking the agent would _illustrate_, storyboard on the board"); a small game-sprite
+inset in a panel is fine. A panel
+shows a real moment: who is on screen, what the player does, what the sim does, what
+the player should see and feel. Use the game's own sprites, tiles and palette in the
+panels where you can, so the comic doubles as a proposed screenshot. Make them mildly
+entertaining and good-looking (a caption with a little wit, clean layout) while
+conveying the scenario plainly. Let the strips pick the build: what the
+scenarios need, in what order, and what the player would notice. Then build it, and
+link the board from the issue, the PR body and your report. Ideas you are not
+building now become GitHub issues carrying their comic panel as the proposed
+screenshot.
+
 ## Map of the codebase
 
 | Path | What |
@@ -139,7 +178,7 @@ player would notice.
 | `src/ui/` | HUD, screens/overlays, menus (DOM) |
 | `src/input/` | Keyboard, touch/twin-stick, gamepad co-op, scripted (`?script=`) input |
 | `src/debug/` | Live debug channel, verbs, record/replay |
-| `tools/` | `debug-hub` (WS), `debug-cli`, `mcp-debug` (MCP) |
+| `tools/` | `debug-hub` (WS), `mcp-debug` (MCP) |
 | `e2e/` | Playwright + ffmpeg deterministic video recorder + scenario assertions |
 | `scripts/test/` | Debug/exploratory harness scripts (not unit tests; no `test_` prefix) |
 

@@ -1,6 +1,6 @@
 ---
 name: ecs-debug
-description: Attach to the running Sporefall Station ECS engine to inspect, mutate, snapshot/restore, and single-step the live world. Use when debugging or reasoning about game runtime state — connecting via the debug hub/CLI/MCP, dumping or loading an exact WorldJson, stepping N ticks, reading entities/events, discovering component shape via the schema verb, or attaching a real JS debugger with `node --inspect`. Ports: hub 7810, MCP 7811.
+description: Attach to the running Sporefall Station ECS engine to inspect, mutate, snapshot/restore, and single-step the live world. Use when debugging or reasoning about game runtime state — connecting via the debug hub/MCP, dumping or loading an exact WorldJson, stepping N ticks, reading entities/events, discovering component shape via the schema verb, or attaching a real JS debugger with `node --inspect`. Ports: hub 7810, MCP 7811.
 ---
 
 # ECS debug: attach & inspect the live world
@@ -39,52 +39,40 @@ co-op session driven by verbs.
 npx tsx tools/debug-harness/host.ts       # registers as a "game" on the hub
 ```
 
-Confirm what's connected:
+Confirm what's connected — call the MCP `games` tool: id, name, `live?`,
+`ticking?` (`null` = no tick reported/headless, `false` = a real-time tick
+stopped advancing, `true` = advancing; `live` does not imply `ticking`),
+gameOver, last-seen.
 
-```sh
-npx tsx tools/debug-cli/cli.ts games      # id, name, live?, ticking?, gameOver, last-seen
-```
+## 3. Drive it — MCP tools
 
-## 3. Drive it — CLI (one-shot verbs)
+The MCP server exposes the verb surface as typed tools. Reads: `game_state`
+(tick/seed/floor/counts), `schema` (live component/archetype shape),
+`list_entities` (every entity, verbatim JSON), `inspect` (one entity), `events`,
+`games`, `select_game`. Writes: `set_entity` (deep-merge a patch), `set_field`,
+`spawn`, `kill`, `teleport`, `add_mod`, `set_behavior`, `annotate`,
+`clear_annotations`, `restore_world`, `step`. Escape hatch: `command` (raw verb
+line). A failed verb returns `isError: true` with an `ERROR: …` block.
 
-```sh
-npx tsx tools/debug-cli/cli.ts state                    # tick/seed/floor/counts summary
-npx tsx tools/debug-cli/cli.ts schema                   # live component/archetype shape
-npx tsx tools/debug-cli/cli.ts entities                 # every entity, verbatim JSON
-npx tsx tools/debug-cli/cli.ts get 5                    # one entity
-npx tsx tools/debug-cli/cli.ts set 5 '{"health":{"hp":1}}'   # deep-merge a patch
-npx tsx tools/debug-cli/cli.ts spawn npc warden 20 20
-npx tsx tools/debug-cli/cli.ts teleport 5 30 30
-npx tsx tools/debug-cli/cli.ts kill 5
-npx tsx tools/debug-cli/cli.ts --watch                  # tail the live event stream
-# target a specific game on a multi-game hub:  --game g2 <verb>
-# non-default hub:  DEBUG_HUB_PORT=7900  or  DEBUG_HUB_URL=ws://host:port
-```
+Writes are deferred onto the sim step and race a live game's frame loop — on a
+live ~30 tps game the edit lands on the next tick, and `step` only means anything
+on a paused/headless game. `select_game` is server-wide (one shared bridge), not
+per-client.
 
 ## 4. Snapshot / inject an EXACT world state
 
-`dump` → lossless `WorldJson` (entities + RNG stream position). `load` restores
-it exactly, in place — byte-identical on every subsequent tick. Use it to pin a
-scenario and reset to it precisely.
-
-```sh
-npx tsx tools/debug-cli/cli.ts dump > world.json                 # snapshot everything
-npx tsx tools/debug-cli/cli.ts load "$(cat world.json)"          # restore it exactly
-```
+`dump_world` → lossless `WorldJson` (entities + RNG stream position).
+`restore_world` puts it back exactly, in place — byte-identical on every
+subsequent tick. Use it to pin a scenario and reset to it precisely.
 
 ## 5. Single-step the sim
 
-`step [n]` (alias `tick`) advances `n` deterministic ticks with neutral input
-(default 1). 30 ticks = 1s.
+The `step` tool advances `n` deterministic ticks with neutral input (default 1).
+30 ticks = 1s. Only meaningful on a paused/headless game — a live game already
+ticks ~30/s, so there the world advances without you.
 
-```sh
-npx tsx tools/debug-cli/cli.ts step        # 1 tick
-npx tsx tools/debug-cli/cli.ts step 30     # ~1 second of sim
-npx tsx tools/debug-cli/cli.ts state       # observe the advance
-```
-
-Loop `load world.json` → tweak with `set`/`spawn` → `step N` → `dump`/`state` to
-run a controlled, reproducible experiment.
+Loop `restore_world` → tweak with `set_entity`/`spawn` → `step N` →
+`dump_world`/`game_state` to run a controlled, reproducible experiment.
 
 ## 6. Read runtime state via MCP (for Claude)
 
@@ -100,10 +88,12 @@ npx tsx tools/mcp-debug/server.ts          # http://localhost:7811/mcp
 { "mcpServers": { "sporefall-ecs-debug": { "type": "http", "url": "http://localhost:7811/mcp" } } }
 ```
 
-Tools: `game_state`, `schema`, `list_entities`, `inspect`, `events`,
-`dump_world`, `restore_world`, `step`, `set_entity`, `set_field`, `spawn`,
-`kill`, `teleport`, `command`, plus the session/record tools
-(`session_create` … `replay`, `save_world`, `load_world`).
+Tools: `games`, `select_game`, `game_state`, `schema`, `list_entities`, `inspect`,
+`events`, `dump_world`, `restore_world`, `step`, `set_entity`, `set_field`,
+`spawn`, `kill`, `add_mod`, `behaviors`, `set_behavior`, `annotate`,
+`clear_annotations`, `list_selected`, `teleport`, `command`, plus the
+session/record tools (`session_create` … `replay`, `save_world`, `load_world`).
+A failed verb comes back as `isError: true` with an `ERROR: …` text block.
 
 ## 7. Reason about unfamiliar entities
 
@@ -129,7 +119,7 @@ node --inspect-brk --import tsx scripts/test/inspect-world.ts src/game/__fixture
 #     runs the whole sim step under the debugger.
 ```
 
-Grab a live world first with `... cli.ts dump > world.json` and pass it in.
+Grab a live world first with the MCP `dump_world` tool and pass it in.
 
 ## Verify the harness itself
 

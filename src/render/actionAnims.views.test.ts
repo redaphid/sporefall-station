@@ -15,6 +15,19 @@
 // shot 16 ticks; draw windows from tick 51 moved, window 0 and the kennel not.)
 // The brawl, siege and hive scenes were added the same way, from 8ecfd465's
 // renderer over this branch's sim; 828dffad's renderer gives the same digests.
+//
+// Aiming (feat/aim-anims-1106) moved one thing in a pack without aim frames:
+// where the held weapon sat on an aiming tick. So the digest records only
+// WHETHER a weapon is held on those ticks, not where. Every digest, the aim
+// scene's included, was regenerated from the actions renderer
+// (origin/ship/actions-1106 at 55d400a3) over this branch's src/game and this
+// test kit.
+//
+// Held weapons (fix/weapon-sprites-v2-1106) are pack art only, and this fake
+// pack carries none, so no frame here holds a weapon. ship/integrate-1106
+// regenerated the digests for that and nothing else: with the weapon field
+// blanked, the old (aim) and new (weapon v2) renderers give identical digests
+// in every window. The draw test passes fakeWeapons() so the stow is measured.
 
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -24,8 +37,10 @@ import { spawnNpc } from '../game/populate'
 import { spawnPlayer } from '../game/player'
 import { walledRoom, worldFromRows } from '../game/testkit'
 import {
+  aimScene,
   brawlScene,
   fakeArt,
+  fakeWeapons,
   hiveScene,
   shown,
   siegeScene,
@@ -33,11 +48,17 @@ import {
   trace as traceWith,
   type Frame,
   type Scene,
+  type TraceOpts,
 } from './animTestkit'
 
-const trace = (scene: Scene, extra: readonly ('draw' | 'fidget')[]): Record<number, Frame[]> => {
+const trace = (
+  scene: Scene,
+  extra: readonly ('draw' | 'fidget')[],
+  opts: TraceOpts = {},
+  weapons?: ReturnType<typeof fakeWeapons>,
+): Record<number, Frame[]> => {
   const clips = Object.fromEntries(extra.map((s) => [s, 8]))
-  return traceWith(scene, fakeArt({ drowner: clips, gloamhound: clips }))
+  return traceWith(scene, fakeArt({ drowner: clips, gloamhound: clips }, {}, {}, weapons), opts)
 }
 
 /** The draw scene of actionAnims.test.ts, rendered every tick. */
@@ -71,7 +92,7 @@ describe('draw at the entity layer', () => {
   it('the drowner shows draw.0 .. draw.7 at tpf 2 from the engage tick, with its held weapon hidden', () => {
     const scene = drawScene()
     const d = scene.focus[0]
-    const frames = trace(scene, ['draw'])[d.id]
+    const frames = trace(scene, ['draw'], {}, fakeWeapons())[d.id]
     const at = frames.findIndex((f) => shown(f).startsWith('draw.'))
     expect(at).toBeGreaterThan(0)
     const clip = frames.slice(at, at + 16)
@@ -116,7 +137,8 @@ const GOLDEN = join(process.cwd(), 'src', 'render', '__fixtures__', 'action-anim
 /** sha256 of each 50-tick window of each entity's trace: a small fixture that
  * still says WHERE a divergence starts. */
 const digest = (t: Frame[][]): string[][] =>
-  t.map((frames) => {
+  t.map((all) => {
+    const frames = all.map((f) => (f.aiming ? { ...f, weapon: f.weapon === null ? null : 'held' } : f))
     const out: string[] = []
     for (let i = 0; i < frames.length; i += 50) {
       const w = frames.slice(i, i + 50)
@@ -127,19 +149,25 @@ const digest = (t: Frame[][]): string[][] =>
 
 describe('a pack without action frames renders exactly as origin/main did', () => {
   const plain = fakeArt()
+  // The skid (skid.test.ts) is a later feature with its own switch; off, the
+  // renderer must draw exactly what it drew before it existed.
+  const off: TraceOpts = { skid: false }
   const now = {
-    draw: digest(Object.values(trace(drawScene(), []))),
-    kennel: digest(Object.values(trace(kennelScene(), []))),
+    draw: digest(Object.values(trace(drawScene(), [], off))),
+    kennel: digest(Object.values(trace(kennelScene(), [], off))),
     // Attack (wrench swing, pistol recoil), hurt and a death ghost; the
     // lobber's shells; a hive spire budding and spreading.
-    brawl: digest(Object.values(traceWith(brawlScene(), plain))),
-    siege: digest(Object.values(traceWith(siegeScene(), plain))),
-    hive: digest(Object.values(traceWith(hiveScene(), plain))),
+    brawl: digest(Object.values(traceWith(brawlScene(), plain, off))),
+    siege: digest(Object.values(traceWith(siegeScene(), plain, off))),
+    hive: digest(Object.values(traceWith(hiveScene(), plain, off))),
+    // A pistol player standing, strafing, backpedalling and firing with its
+    // aim held east, then a wrench; a drowner engaging and firing back.
+    aim: digest(Object.values(traceWith(aimScene(), plain, off))),
   }
   const out = process.env.ACTION_ANIMS_GOLDEN
   if (out) writeFileSync(out, JSON.stringify(now, null, 1) + '\n')
 
-  it('the golden digest exists and covers the engage, the long idle, a fight to the death, shelling and budding', () => {
+  it('the golden digest exists and covers the engage, the long idle, a fight to the death, shelling, budding and aiming', () => {
     expect(existsSync(GOLDEN)).toBe(true)
     const golden = JSON.parse(readFileSync(GOLDEN, 'utf8')) as typeof now
     expect(golden.draw.map((c) => c.length)).toEqual([7])
@@ -147,6 +175,7 @@ describe('a pack without action frames renders exactly as origin/main did', () =
     expect(golden.brawl.map((c) => c.length)).toEqual([5, 3])
     expect(golden.siege.map((c) => c.length)).toEqual([6])
     expect(golden.hive.map((c) => c.length)).toEqual([6])
+    expect(golden.aim.map((c) => c.length)).toEqual([6, 6])
   })
 
   it('sprite texture, transform, alpha and held weapon match the old renderer on every tick', () => {

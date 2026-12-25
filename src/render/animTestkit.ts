@@ -139,6 +139,8 @@ export interface TraceOpts {
   inspect?: (views: EntityViews, tick: number) => void
   /** The skid feature (EntityViews `skid`); omitted = the renderer's default. */
   skid?: boolean
+  /** Holster and turn once the room is clear (EntityViews `roomClear`). Default off. */
+  roomClear?: boolean
   /** Render alphas, one frame each, per rendered tick (a display faster than
    * the sim draws one tick several times); the last is recorded. Default [0.5]. */
   alphas?: readonly number[]
@@ -160,6 +162,7 @@ export const trace = (scene: Scene, art: ArtRegistry, opts: TraceOpts = {}): Rec
     tumble: opts.tumble ?? false,
     slam: opts.slam ?? false,
     ...(opts.skid === undefined ? {} : { skid: opts.skid }),
+    roomClear: opts.roomClear ?? false,
   })
   views.setLevel(scene.w.level)
   const log = createEventLog()

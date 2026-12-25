@@ -20,6 +20,12 @@ interface White {
 export class WhiteFrames {
   private readonly whites = new Map<Texture, White>()
   private sweeps = 0
+  /** What `cut` draws. The sheet is a sprite and not a clear colour because
+   * pixi's canvas renderer remembers the blend mode from one canvas to the next,
+   * and a new canvas only takes one on when the mode changes. */
+  private readonly sheet = new Sprite(Texture.WHITE)
+  private readonly shape = new Sprite({ anchor: 0, blendMode: 'erase' })
+  private readonly table = new Container({ children: [this.sheet, this.shape] })
 
   constructor(
     private readonly renderer: Renderer,
@@ -67,6 +73,7 @@ export class WhiteFrames {
   private whiten(frame: Texture): Texture {
     const offcut = this.cut(frame)
     const drawn = this.cut(offcut)
+    this.shape.texture = Texture.EMPTY
     offcut.destroy(true)
     drawn.source.resolution = frame.source.resolution
     return new Texture({ source: drawn.source, label: `white:${frame.label ?? ''}` })
@@ -76,20 +83,15 @@ export class WhiteFrames {
    * pixel (generateTexture drops the half unit of an odd-sized hi-res frame). */
   private cut(frame: Texture): Texture {
     const res = frame.source.resolution
-    const shape = new Sprite(frame)
-    shape.anchor.set(0)
-    shape.scale.set(res)
-    shape.blendMode = 'erase'
-    const target = new Container()
-    target.addChild(shape)
-    const sheet = this.renderer.generateTexture({
-      target,
-      frame: new Rectangle(0, 0, Math.round(frame.orig.width * res), Math.round(frame.orig.height * res)),
+    const size = new Rectangle(0, 0, Math.round(frame.orig.width * res), Math.round(frame.orig.height * res))
+    this.sheet.setSize(size.width, size.height)
+    this.shape.texture = frame
+    this.shape.scale.set(res)
+    return this.renderer.generateTexture({
+      target: this.table,
+      frame: size,
       resolution: 1,
-      clearColor: [1, 1, 1, 1],
       textureSourceOptions: { scaleMode: frame.source.scaleMode },
     })
-    target.destroy({ children: true })
-    return sheet
   }
 }

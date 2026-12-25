@@ -140,6 +140,9 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
   // Facade over the swappable registry so the tilemap/entity/effect layers keep
   // a stable reference across runtime theme changes.
   let inner: ArtRegistry = await buildArt(chain)
+  // The first white copy is the slow one, while the driver readies its blend: spend
+  // that behind the loading screen and not on the first hit.
+  inner.whites.of(Texture.WHITE)
   const art: ArtRegistry = {
     tile: (id, v, tx, ty, skin) => inner.tile(id, v, tx, ty, skin),
     tileOverlayPool: (id, skin) => inner.tileOverlayPool(id, skin),

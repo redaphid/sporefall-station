@@ -161,6 +161,8 @@ export type SimEvent =
   | { type: 'noise'; x: number; y: number }
   | { type: 'runOver'; floor: number }
   | { type: 'roll'; x: number; y: number; entityId: EntityId }
+  /** An enemy committed to a blow and is winding up (systems/attackPhases.ts). */
+  | { type: 'windup'; entityId: EntityId; x: number; y: number }
   /** Stop-drop-and-roll: a roll start smothered `entityId`'s burning status.
    * `remainingTicks` is the burn left AFTER the douse — 0 = fully extinguished. */
   | { type: 'burnDoused'; x: number; y: number; entityId: EntityId; remainingTicks: number }

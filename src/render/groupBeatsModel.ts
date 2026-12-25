@@ -14,12 +14,12 @@
 // routed raiders are the ones whose `aiGoal` says they fled as the raid broke,
 // and its pack is the `count` hounds nearest the centre the event names.
 
+import { createEventReader } from '../app/eventLog'
 import type { RenderView } from '../app/session'
 import { NPCS } from '../game/data/npcs'
 import type { Entity } from '../game/entity'
 import { FLEE } from '../game/systems/goalCodes'
 import type { EntityId, SimEvent } from '../game/types'
-import { createEventCursor } from './eventCursor'
 
 export interface GroupBeatsUi {
   routs: { reason: 'leader' | 'casualties'; x: number; y: number; age: number }[]
@@ -36,7 +36,7 @@ export const GLARE_TICKS = 42
 const HOWL_PACE = 0.45
 const HOWL_LAG_MAX = 24
 /** A blow lands after the group system has run, so the rage or rout it causes is
- * the next tick's event. A guest stamps frames, not ticks: leave it slack. */
+ * the next tick's event. Beats are stamped by the frame that read them: slack. */
 const CAUSE_TICKS = 4
 
 const RAID_BRAINS: ReadonlySet<string> = new Set(['raider', 'mender', 'mortar'])
@@ -44,7 +44,7 @@ const brain = (e: Entity): string | undefined => NPCS[e.archetype]?.behavior
 const isLeader = (e: Entity): boolean => e.archetype === 'bellwether'
 const isHound = (e: Entity): boolean => brain(e) === 'hound'
 
-type View = Pick<RenderView, 'tick' | 'runEpoch' | 'entities' | 'eventLog'>
+type View = Pick<RenderView, 'tick' | 'runEpoch' | 'entities' | 'events' | 'eventLog'>
 type Of<T extends SimEvent['type']> = Extract<SimEvent, { type: T }>
 
 export interface GroupBeatsTracker {
@@ -58,7 +58,7 @@ export const routToast = (ev: SimEvent): string | undefined => {
 }
 
 export const createGroupBeatsTracker = (): GroupBeatsTracker => {
-  const read = createEventCursor()
+  const read = createEventReader()
   /** Bell-bearers seen alive: a `death` names an id, and by then it is swept. */
   const leaders = new Set<EntityId>()
   const flags = new Set<EntityId>()
@@ -81,11 +81,11 @@ export const createGroupBeatsTracker = (): GroupBeatsTracker => {
     glares = []
   }
 
-  const rout = (ev: Of<'raidRouted'>, at: number, tickEvents: readonly SimEvent[], byId: ReadonlyMap<EntityId, Entity>): void => {
+  const rout = (ev: Of<'raidRouted'>, at: number, news: readonly SimEvent[], byId: ReadonlyMap<EntityId, Entity>): void => {
     const where = ev.reason === 'leader' && fallen && at - fallen.at <= CAUSE_TICKS ? fallen : ev
     routs.push({ reason: ev.reason, x: where.x, y: where.y, at })
     for (const e of byId.values()) if (e.ai?.group?.id === ev.groupId) flags.add(e.id)
-    for (const g of tickEvents) {
+    for (const g of news) {
       if (g.type !== 'aiGoal' || g.goal !== FLEE) continue
       const e = byId.get(g.entityId)
       if (e && !e.ai && RAID_BRAINS.has(brain(e) ?? '')) flags.add(e.id)
@@ -117,16 +117,15 @@ export const createGroupBeatsTracker = (): GroupBeatsTracker => {
 
       const byId = new Map(view.entities.filter((e) => !e.dead).map((e) => [e.id, e]))
       const hounds = [...byId.values()].filter(isHound)
-      for (const { tick: at, events } of read(view.eventLog ?? [])) {
-        for (const ev of events) {
-          if (ev.type === 'hit') bitten.set(ev.targetId, at)
-          else if (ev.type === 'death') {
-            if (leaders.has(ev.entityId)) fallen = { x: ev.x, y: ev.y, at }
-            flags.delete(ev.entityId)
-          } else if (ev.type === 'dissolve') flags.delete(ev.entityId)
-          else if (ev.type === 'raidRouted') rout(ev, at, events, byId)
-          else if (ev.type === 'packRage') rage(ev, at, hounds)
-        }
+      const news = read(view)
+      for (const ev of news) {
+        if (ev.type === 'hit') bitten.set(ev.targetId, tick)
+        else if (ev.type === 'death') {
+          if (leaders.has(ev.entityId)) fallen = { x: ev.x, y: ev.y, at: tick }
+          flags.delete(ev.entityId)
+        } else if (ev.type === 'dissolve') flags.delete(ev.entityId)
+        else if (ev.type === 'raidRouted') rout(ev, tick, news, byId)
+        else if (ev.type === 'packRage') rage(ev, tick, hounds)
       }
       for (const e of byId.values()) if (isLeader(e)) leaders.add(e.id)
       for (const [id, at] of bitten) if (tick - at > CAUSE_TICKS) bitten.delete(id)

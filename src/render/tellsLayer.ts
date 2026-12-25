@@ -89,7 +89,7 @@ export class TellsLayer {
     this.root.addChild(this.g)
   }
 
-  update(view: Pick<RenderView, 'tick' | 'runEpoch' | 'entities' | 'eventLog'>, alpha: number): void {
+  update(view: Pick<RenderView, 'tick' | 'runEpoch' | 'entities' | 'events' | 'eventLog'>, alpha: number): void {
     const ui = (this.last = { ...this.snitch.update(view), ...this.beats.update(view) })
     this.g.clear()
     const byId = new Map(view.entities.map((e) => [e.id, e]))

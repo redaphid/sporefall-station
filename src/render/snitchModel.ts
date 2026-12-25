@@ -17,12 +17,12 @@
 //     a player's misdeed scares bystanders (relationships.commitMisdeed). One
 //     that was itself hurt could be running from anyone, and is left unmarked.
 
+import { createEventReader } from '../app/eventLog'
 import type { RenderView } from '../app/session'
 import type { Entity } from '../game/entity'
 import { ALERT, FLEE } from '../game/systems/goalCodes'
 import { isMovementLocked } from '../game/systems/statusFx'
 import type { EntityId } from '../game/types'
-import { createEventCursor } from './eventCursor'
 
 export interface SnitchUi {
   /** `guardId`: the warden being run to, when one is in view. */
@@ -40,7 +40,7 @@ export const POP_TICKS = 9
 /** A settler hurt by who knows what: its scarer is not on the wire. */
 const UNSURE = 'unsure'
 
-type View = Pick<RenderView, 'tick' | 'runEpoch' | 'entities' | 'eventLog'>
+type View = Pick<RenderView, 'tick' | 'runEpoch' | 'entities' | 'events' | 'eventLog'>
 
 export interface SnitchTracker {
   update(view: View): SnitchUi
@@ -61,7 +61,7 @@ const nearestWarden = (entities: readonly Entity[], to: Entity): EntityId | unde
 }
 
 export const createSnitchTracker = (): SnitchTracker => {
-  const read = createEventCursor()
+  const read = createEventReader()
   /** Who is on an errand to a warden, by the events alone. */
   const errands = new Set<EntityId>()
   const scarer = new Map<EntityId, EntityId | typeof UNSURE>()
@@ -91,25 +91,23 @@ export const createSnitchTracker = (): SnitchTracker => {
       const told = new Set<EntityId>()
       const killed = new Set<EntityId>()
 
-      for (const { tick: at, events } of read(view.eventLog ?? [])) {
-        for (const ev of events) {
-          if (ev.type === 'hit') scarer.set(ev.targetId, UNSURE)
-          else if (ev.type === 'death') {
-            killed.add(ev.entityId)
-            errands.delete(ev.entityId)
-            scarer.delete(ev.entityId)
-          } else if (ev.type === 'aiGoal') {
-            if (ev.goal === ALERT) errands.add(ev.entityId)
-            else errands.delete(ev.entityId)
-            if (ev.goal === FLEE && ev.targetId !== undefined) scarer.set(ev.entityId, ev.targetId)
-            else if (ev.goal !== FLEE && ev.goal !== ALERT) scarer.delete(ev.entityId) // calm again
-          } else if (ev.type === 'alerted') {
-            errands.delete(ev.byId)
-            told.add(ev.byId)
-            const from = byId.get(ev.byId) ?? byId.get(ev.entityId)
-            if (from && isPlayer(ev.targetId))
-              tips.push({ fromId: ev.byId, guardId: ev.entityId, culpritId: ev.targetId, x: from.pos.x, y: from.pos.y, at })
-          }
+      for (const ev of read(view)) {
+        if (ev.type === 'hit') scarer.set(ev.targetId, UNSURE)
+        else if (ev.type === 'death') {
+          killed.add(ev.entityId)
+          errands.delete(ev.entityId)
+          scarer.delete(ev.entityId)
+        } else if (ev.type === 'aiGoal') {
+          if (ev.goal === ALERT) errands.add(ev.entityId)
+          else errands.delete(ev.entityId)
+          if (ev.goal === FLEE && ev.targetId !== undefined) scarer.set(ev.entityId, ev.targetId)
+          else if (ev.goal !== FLEE && ev.goal !== ALERT) scarer.delete(ev.entityId) // calm again
+        } else if (ev.type === 'alerted') {
+          errands.delete(ev.byId)
+          told.add(ev.byId)
+          const from = byId.get(ev.byId) ?? byId.get(ev.entityId)
+          if (from && isPlayer(ev.targetId))
+            tips.push({ fromId: ev.byId, guardId: ev.entityId, culpritId: ev.targetId, x: from.pos.x, y: from.pos.y, at: tick })
         }
       }
 

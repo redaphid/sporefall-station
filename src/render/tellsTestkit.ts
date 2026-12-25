@@ -15,7 +15,8 @@ export const SEATS: readonly Seat[] = ['host', 'guest']
 export interface ScreenView {
   tick: number
   runEpoch: number
-  entities: readonly Entity[]
+  entities: Entity[]
+  events: SimEvent[]
   eventLog: readonly TickEvents[]
 }
 
@@ -60,6 +61,7 @@ export const watch = (w: World, seat: Seat, runEpoch = 1): Screen => {
     tick: w.tick,
     runEpoch,
     entities: seat === 'host' ? w.entities : toGuest(w, seen),
+    events: [], // what the log is for: nobody here may read the last tick alone
     eventLog: log.entries,
   })
   return {

@@ -2,6 +2,7 @@
 // and a hound that yelps brings the pack down on whoever hurt it.
 
 import { describe, expect, it } from 'vitest'
+import { createEventLog } from '../app/eventLog'
 import type { Entity } from '../game/entity'
 import { spawnPlayer } from '../game/player'
 import { spawnNpc } from '../game/populate'
@@ -10,6 +11,7 @@ import { TIDE_GROUND } from '../game/stages/tideGround'
 import { applyDamage } from '../game/systems/combat'
 import { HOWL_RADIUS, membersOf, spawnPack, spawnRaid } from '../game/systems/groups'
 import { stageWorld, walledRoom, worldFromRows } from '../game/testkit'
+import type { SimEvent } from '../game/types'
 import type { World } from '../game/world'
 import { createGroupBeatsTracker, GLARE_TICKS, HOWL_TICKS, ROUT_TICKS, routToast, type GroupBeatsUi } from './groupBeatsModel'
 import { SEATS, watch } from './tellsTestkit'
@@ -134,6 +136,24 @@ describe('the rout toast', () => {
   })
   it('stays silent for every other group beat', () => {
     expect(routToast({ type: 'packRage', groupId: 1, targetId: 2, x: 0, y: 0, count: 3 })).toBeUndefined()
+  })
+})
+
+describe('the packet that lands late', () => {
+  it('between two frames of one tick, still breaks the raid once', () => {
+    const { w } = bog()
+    const { entities } = watch(w, 'guest').view()
+    const tracker = createGroupBeatsTracker()
+    const log = createEventLog()
+    const rout: SimEvent = { type: 'raidRouted', groupId: 1, reason: 'casualties', x: 20, y: 15, count: 2 }
+    const starts: number[] = []
+    for (const [tick, events] of [[99, []], [100, []], [100, [rout]], [101, []], [102, []]] as [number, SimEvent[]][]) {
+      log.frame(tick, events)
+      const ui = tracker.update({ tick, runEpoch: 1, entities, events: [], eventLog: log.entries })
+      starts.push(ui.routs.length)
+      expect(ui.routs.filter((r) => r.age !== tick - 100)).toEqual([])
+    }
+    expect(starts).toEqual([0, 0, 1, 1, 1])
   })
 })
 

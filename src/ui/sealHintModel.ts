@@ -36,7 +36,7 @@ export const sealHintText = (kind: SealKind, nameOf: (archetype: string) => stri
   `${KEY_STEP[kind](nameOf, keyId)}, or blast it with your ${SPECIAL_NAME} special`
 
 /** The seal on a shut door, if it has one. A plain lock is not a seal. */
-const sealOf = (d: Entity): SealKind | undefined => {
+export const sealOf = (d: Entity): SealKind | undefined => {
   if (!d.door || d.door.open) return undefined
   if (d.door.overgrown) return 'overgrown'
   if (!d.door.locked) return undefined

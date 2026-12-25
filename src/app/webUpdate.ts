@@ -34,9 +34,9 @@
 // ---------------------------------------------------------------------------
 // The one hole workbox does NOT plug, and why `verifyPrecacheIntegrity` exists
 // ---------------------------------------------------------------------------
-// wrangler.jsonc sets `not_found_handling: "single-page-application"`, so EVERY
-// path on this origin returns 200. A missing `/assets/index-abc123.js` does not
-// 404 — it returns `index.html` with status 200 and `content-type: text/html`.
+// The live Worker now answers a missing /assets/ file with a 404 (router.ts), but
+// any host with an SPA fallback returns 200 for EVERY path. There a missing
+// `/assets/index-abc123.js` does not 404 — it returns `index.html` with status 200 and `content-type: text/html`.
 // Workbox checks status, not content, so it would cache that HTML under a .js
 // URL, `install` would SUCCEED, and we would swap into an app whose entry
 // script is a copy of the page. Offline-first then makes it permanent: the

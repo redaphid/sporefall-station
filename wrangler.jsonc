@@ -48,7 +48,13 @@
   // and public/_redirects (copied into dist/ by Vite) are honored, including the SPA
   // fallback and the /download APK short-links.
   //
-  // /review/* MUST stay in run_worker_first: `not_found_handling` below answers any
+  // `not_found_handling` is "none", so a path with no file runs the Worker, and
+  // src/worker/router.ts decides: 404 no-store under /assets/ and /ota/, index.html
+  // for every other deep link. The built-in "single-page-application" answered a
+  // missing hashed script with 200 + HTML, cached for a year by public/_headers. Do
+  // not add /assets/* to run_worker_first: real files should never cost a run.
+  //
+  // /review/* MUST stay in run_worker_first: the router answers any
   // other unknown path with 200 + index.html, which would turn a missing review
   // image into a healthy-looking 200 that still renders broken.
   //
@@ -62,7 +68,7 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
+    "not_found_handling": "none",
     "run_worker_first": ["/ws/*", "/ota/*", "/review/*", "/state", "/state/*", "/betas", "/betas/*"]
   },
 

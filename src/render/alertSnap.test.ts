@@ -561,14 +561,17 @@ describe('on a guest phone', () => {
       for (let i = 0; i < 90; i++) {
         shoot(i === 30)
         host.tick()
-        if (!stalled(i)) await deliver()
         guest.tick()
-        const v = guest.renderView()
-        log.frame(v.tick, v.events)
-        views.update(v.entities, 0.5, v.tick, v.floor, log.entries)
-        const sprite = spriteOf(views, id)
-        if (sprite) heights.push(sprite.scale.y)
-        startled = Math.max(startled, views.startled().length)
+        // Two frames a tick, and the news comes in between them.
+        for (const alpha of [0.25, 0.75]) {
+          const v = guest.renderView()
+          log.frame(v.tick, v.events)
+          views.update(v.entities, alpha, v.tick, v.floor, log.entries)
+          const sprite = spriteOf(views, id)
+          if (sprite) heights.push(sprite.scale.y)
+          startled = Math.max(startled, views.startled().length)
+          if (alpha < 0.5 && !stalled(i)) await deliver()
+        }
       }
       expect(startled).toBe(1)
       expect(Math.max(...heights)).toBeGreaterThan(1.08)

@@ -333,6 +333,10 @@ export class NetHostSession implements Session {
    * every seed sampled) the cap was reached before the loop ever saw a player,
    * and snapshots carried ZERO of the 8.
    *
+   * The mission's target goes with them: a guest's objective arrow points at the
+   * body it has, and at nothing when it has none. Only the arrow gives away where
+   * it is, as on the host.
+   *
    * PASS 2 — spend what is left of the budget on the CLOSEST in-radius entities.
    * Array order is spawn order, so it favoured whatever the level generator made
    * first: a mutant standing on your toes could be dropped in favour of a table
@@ -348,7 +352,7 @@ export class NetHostSession implements Session {
       const nearby: { e: Entity; d: number }[] = []
       for (const e of this.world.entities) {
         if (e.dead) continue
-        if (e.playerCtl !== undefined) {
+        if (e.playerCtl !== undefined || e.id === this.world.mission.targetEntityId) {
           if (shown.length < SNAPSHOT_ENTITY_CAP) shown.push(e)
           continue
         }

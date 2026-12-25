@@ -84,6 +84,7 @@ import { loadZoom, persistZoomSink } from './render/zoomPersist'
 import { wireWheelZoom } from './input/wheelZoom'
 import { createPadZoom, type PadZoom } from './input/padZoom'
 import { createHud } from './ui/hud'
+import { markHudBox } from './ui/hudRoom'
 import { createDebugLog } from './ui/debugLog'
 import {
   frameErrorBannerText,
@@ -1299,6 +1300,7 @@ const runLoop = (
   pauseBtn.setAttribute('aria-label', canPause ? 'Pause' : 'Menu')
   pauseBtn.dataset.role = 'pause-button'
   markUiChrome(pauseBtn)
+  markHudBox(pauseBtn, 'corner')
   pauseBtn.style.cssText =
     'position:absolute;right:52px;top:10px;z-index:74;width:34px;height:34px;border-radius:8px;' +
     'border:1px solid #0008;background:#222c;color:#eee;font-size:16px;cursor:pointer;pointer-events:auto;' +

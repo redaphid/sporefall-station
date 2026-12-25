@@ -43,6 +43,9 @@ import { STATE_TICKS } from './animState'
 import { walkBob } from './anim'
 import { SNAP, snapStretch, type Snap } from './alertSnap'
 
+/** Which way a body topples when it dies: +1 clockwise, fixed per entity. */
+export const toppleSide = (id: number): 1 | -1 => (id % 2 === 0 ? 1 : -1)
+
 /** THE tunable table. Amplitudes are deliberately subtle — px are world
  * pixels on the 48px character canvas, rotations radians, times sim ticks. */
 export const MOTION = {
@@ -284,8 +287,7 @@ export const composeMotion = (m: MotionInput): MotionPose => {
       // ticks; alpha hits exactly 0 as the window closes.
       const prog = clamp01((m.t - m.start) / STATE_TICKS.death)
       const fadeFrom = (m.end ?? m.start + STATE_TICKS.death) - STATE_TICKS.death
-      const side = m.id % 2 === 0 ? 1 : -1
-      if (!m.drawn) p.rot += side * MOTION.deathFall.rot * Math.pow(prog, 0.7)
+      if (!m.drawn) p.rot += toppleSide(m.id) * MOTION.deathFall.rot * Math.pow(prog, 0.7)
       p.alpha *= 1 - clamp01((m.t - fadeFrom) / STATE_TICKS.death)
       break
     }

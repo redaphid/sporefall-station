@@ -34,7 +34,9 @@ const ghostsOf = (v: EntityViews): GhostPeek[] => (v as unknown as { ghosts: Gho
 
 const art = fakeArt()
 
-/** Trace with the tumble on, and every ghost each update kept by id. */
+/** Trace with the tumble on, and every ghost each update kept by id. The events
+ * are `bare`, from before deaths carried the killing blow, so these scenes prove
+ * what the renderer works out for itself; deathBlow.views.test.ts has the rest. */
 const run = (
   scene: Scene,
   opts: TraceOpts = {},
@@ -43,6 +45,7 @@ const run = (
   const live: number[] = []
   const frames = trace(scene, art, {
     tumble: true,
+    events: 'bare',
     ...opts,
     inspect: (v) => {
       for (const g of ghostsOf(v)) ghosts.set(g.id, g)
@@ -277,8 +280,7 @@ describe('the same body at the same tick, whatever the frames do', () => {
     return other.size
   }
 
-  // 6 is the most ticks one frame may run and still count as the same scene
-  // (animState.MAX_TICK_SKIP); past it every ghost is dropped as a scene cut.
+  // Longer frames, across the death itself: longFrameDeath.views.test.ts.
   it('pistol kill: every tick vs 3 and 6 ticks a frame', () => {
     compare(() => pistolScene(), { stride: 3 })
     compare(() => pistolScene(), { stride: 6 })
@@ -321,7 +323,7 @@ describe('the tumble, pinned', () => {
       return out
     }
     const now = {
-      brawl: Object.values(trace(brawlScene(), art, { tumble: true })).map(digest),
+      brawl: Object.values(trace(brawlScene(), art, { tumble: true, events: 'bare' })).map(digest),
       rocket: Object.values(run(rocketScene().scene).frames).map(digest),
     }
     if (process.env.DEATH_TUMBLE_GOLDEN) writeFileSync(ON_GOLDEN, JSON.stringify(now, null, 1) + '\n')

@@ -13,7 +13,7 @@ import { spawnNpc } from '../game/populate'
 import { spawnPlayer } from '../game/player'
 import { spawnHive, spawnRaid, membersOf } from '../game/systems/groups'
 import { arm, runTicks, walledRoom, worldFromRows } from '../game/testkit'
-import type { InputCmd } from '../game/types'
+import type { InputCmd, SimEvent } from '../game/types'
 import type { World } from '../game/world'
 import type { AnimStateName } from './animState'
 import { WEAPONS } from '../game/data/items'
@@ -21,7 +21,10 @@ import { createArt, type ArtRegistry, type CharSet, type DirPose, type HeldWeapo
 import { EntityViews } from './sprites'
 
 const DIRS = ['s', 'se', 'e', 'ne', 'n'] as const
-const tex = (label: string): Texture => new Texture({ label })
+/** A labelled stand-in frame; `px` gives it a real size (a CHAR_PX canvas),
+ * for tests that measure where the drawn body reaches. */
+const tex = (label: string, px?: number): Texture =>
+  px ? new Texture({ label, source: new TextureSource({ width: px, height: px }) }) : new Texture({ label })
 
 /** Frames per state a fake pack draws for one kind (absent = not drawn). */
 export type FakeClips = Partial<Record<AnimStateName, number>>
@@ -29,11 +32,11 @@ export type FakeClips = Partial<Record<AnimStateName, number>>
 /** A pose per direction: legacy idle + step, an 8-frame walk clip, plus the
  * states in `clips` at the given frame counts — every frame its own texture,
  * labelled `<name>.<dir>.<state>.<n>`. */
-export const fakeSet = (name: string, clips: FakeClips = {}): CharSet => {
+export const fakeSet = (name: string, clips: FakeClips = {}, px?: number): CharSet => {
   const set: CharSet = {}
   for (const d of DIRS) {
-    const clip = (state: string, n: number): Texture[] => Array.from({ length: n }, (_, k) => tex(`${name}.${d}.${state}.${k}`))
-    const pose: DirPose = { idle: tex(`${name}.${d}.idle`), step: tex(`${name}.${d}.step`), clips: { walk: clip('walk', 8) } }
+    const clip = (state: string, n: number): Texture[] => Array.from({ length: n }, (_, k) => tex(`${name}.${d}.${state}.${k}`, px))
+    const pose: DirPose = { idle: tex(`${name}.${d}.idle`, px), step: tex(`${name}.${d}.step`, px), clips: { walk: clip('walk', 8) } }
     for (const [s, n] of Object.entries(clips) as [AnimStateName, number][]) pose.clips![s] = clip(s, n)
     set[d] = pose
   }
@@ -54,9 +57,11 @@ export const fakeArt = (
    * to draw a kind with the hover locomotion. */
   kinds: Record<string, string> = {},
   weapons?: Record<string, HeldWeaponArt>,
+  /** Frame size of every set; omitted = the fake frames' own small size. */
+  px?: number,
 ): ArtRegistry => {
   const chars: Record<string, CharSet> = {}
-  for (const k of new Set([...KINDS, ...Object.keys(clips)])) chars[k] = fakeSet(k, clips[k])
+  for (const k of new Set([...KINDS, ...Object.keys(clips)])) chars[k] = fakeSet(k, clips[k], px)
   return createArt(fakeRenderer, { chars, charKinds: kinds, weapons }, {}, tpf, true)
 }
 
@@ -124,25 +129,42 @@ export interface TraceOpts {
   frozen?: (tick: number) => boolean
   /** What the views are handed as the event log: the log main.ts keeps
    * (default), only the rendered tick's own events (`view.events` on a host),
-   * or none at all. */
-  events?: 'log' | 'lastTick' | 'none'
+   * none at all, or the log as a build from before deaths carried the killing
+   * blow kept it (`bare`). */
+  events?: 'log' | 'lastTick' | 'none' | 'bare'
   /** A kill throws the body (displayBody.ts). Default off: the topple. */
   tumble?: boolean
+  /** A thrown body that hits a wall hard slams (#173). Default off: it stops. */
+  slam?: boolean
   /** Called after every update, with the views (tests reading ghosts). */
   inspect?: (views: EntityViews, tick: number) => void
   /** The skid feature (EntityViews `skid`); omitted = the renderer's default. */
   skid?: boolean
-  /** The double take (EntityViews `alert`); omitted = the renderer's default. */
+  /** The double take (EntityViews `alert`). Default off. */
   alert?: boolean
   /** Render alphas, one frame each, per rendered tick (a display faster than
    * the sim draws one tick several times); the last is recorded. Default [0.5]. */
   alphas?: readonly number[]
 }
 
+/** An event as it was written before issue 179: a death says only where. */
+export const withoutBlow = (ev: SimEvent): SimEvent => {
+  if (ev.type !== 'death') return ev
+  const bare = { ...ev }
+  delete bare.dir
+  delete bare.force
+  return bare
+}
+
 /** Run the scene and record each focus entity's sprite on every rendered tick.
  * The event log is fed after every tick, the way main.ts feeds it. */
 export const trace = (scene: Scene, art: ArtRegistry, opts: TraceOpts = {}): Record<number, Frame[]> => {
-  const views = new EntityViews(art, { tumble: opts.tumble, skid: opts.skid, alert: opts.alert })
+  const views = new EntityViews(art, {
+    tumble: opts.tumble ?? false,
+    slam: opts.slam ?? false,
+    ...(opts.skid === undefined ? {} : { skid: opts.skid }),
+    alert: opts.alert ?? false,
+  })
   views.setLevel(scene.w.level)
   const log = createEventLog()
   const stride = opts.stride ?? 1
@@ -151,7 +173,7 @@ export const trace = (scene: Scene, art: ArtRegistry, opts: TraceOpts = {}): Rec
   for (let i = 0; i < scene.n; i++) {
     scene.before(i)
     runTicks(scene.w, scene.inputsAt?.(i) ?? scene.inputs ?? new Map(), 1)
-    log.afterTick(scene.w.tick, scene.w.events)
+    log.afterTick(scene.w.tick, opts.events === 'bare' ? scene.w.events.map(withoutBlow) : scene.w.events)
     if ((i + 1) % stride !== 0 || opts.frozen?.(scene.w.tick)) continue
     const events =
       opts.events === 'none' ? [] : opts.events === 'lastTick' ? [{ tick: scene.w.tick, events: scene.w.events }] : log.entries

@@ -20,6 +20,7 @@
 // shows something plausible and wrong is worse than none — so it turns red and
 // names the tick and the field.
 
+import { asRecorded } from '../debug/asRecorded'
 import { type StateLinkCheck, type StateLinkPayload } from '../debug/stateLink'
 import { compareWorlds } from '../debug/worldCompare'
 import { APP_VERSION } from './version'
@@ -93,7 +94,7 @@ export const startStateReplay = (
     // difference in the last bits of a double is not information, and saying
     // anything about it trains the viewer to ignore the message that matters.
     const played = serializeWorld(getWorld())
-    const difference = compareWorlds(payload.world, played)
+    const difference = compareWorlds(payload.world, { ...played, events: asRecorded(payload.world.events, played.events) })
     const check: StateLinkCheck = difference
       ? {
           ok: false,

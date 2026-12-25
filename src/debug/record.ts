@@ -12,6 +12,7 @@ import { deserializeWorld, serializeWorld, type WorldJson } from '../game/serial
 import { setupFloor } from '../game/systems/missions'
 import type { InputCmd, SimEvent } from '../game/types'
 import { createWorld, replaceWorldInPlace, tickWorld, type World } from '../game/world'
+import { asRecorded } from './asRecorded'
 import { serializeEntity } from './verbs'
 
 /** A player's genesis state — enough to respawn it identically on replay. */
@@ -104,7 +105,7 @@ export const replay = (rec: Recording): ReplayResult => {
   const eventMismatches: ReplayResult['eventMismatches'] = []
   for (const frame of rec.ticks) {
     tickWorld(w, new Map(frame.inputs.map(([slot, cmd]) => [slot, cloneCmd(cmd)])))
-    const actual = cloneEvents(w.events)
+    const actual = asRecorded(frame.events, cloneEvents(w.events))
     if (!eq(actual, frame.events)) eventMismatches.push({ tick: frame.tick, expected: frame.events, actual })
   }
   const finalStateMatch = eq(w.entities.map(serializeEntity), rec.finalState)

@@ -1,5 +1,6 @@
 import { Container, Graphics, Matrix, Sprite, type Texture } from 'pixi.js'
-import type { Entity, Fx } from '../game/entity'
+import type { AttackState, Entity, Fx } from '../game/entity'
+import { attackPattern, blowReach, shownAttack } from '../game/systems/attackPhases'
 import { ROLL_TICKS } from '../game/systems/roll'
 import { SIM_DT } from '../game/types'
 import { isSolidTile, type Level } from '../game/levelgen/level'
@@ -9,6 +10,7 @@ import { burnPulse, charFootPx, cycleFrame, depthKey, entityMoving, facingDir, t
 import {
   animFrame,
   effectiveClips,
+  hurtStart,
   MEASURED_STATES,
   onceEnd,
   resolveClip,
@@ -41,6 +43,7 @@ import { CrashView, wreckScale } from './droneCrashView'
 import { burstBlocks, dustBlocks, FAN, squashMatrix, type Block } from './slamFx'
 import { ellipseSupport, extentOf, holdClear, hullSupport, placeLying, scaledSupport, type Lie, type Support } from './keepClear'
 import { drawSkidDust, skidDust } from './skidDust'
+import { drawLane, kickDust, windupLane } from './windupFx'
 import {
   ARCHETYPE_SCALE,
   CHAR_PX,
@@ -156,8 +159,11 @@ interface View {
   lastFist?: { dir: Dir; fist: FistBox }
   /** What a death tumble needs from the last sighting (tumble on only). */
   last?: { x: number; y: number; vx: number; vy: number; maxHp: number; tumbles: boolean }
-  /** The dust a skid kicked up, while it is in the air (skidDust.ts). */
+  /** The dust a skid or a committed blow kicked up, while it is in the air
+   * (skidDust.ts, windupFx.ts). */
   dust?: Graphics
+  /** The lane a wind-up marks on the floor (windupFx.ts). */
+  lane?: Graphics
 }
 
 /** A projectile at its latest sighting, kept a while after it vanished: the
@@ -171,6 +177,9 @@ interface SeenRound {
   ownerId: number
   damage: number
 }
+
+/** Depth of a mark painted on the floor: under every standing thing. */
+const FLOOR_MARK_Z = -1
 
 /** Ticks a vanished round stays in memory. */
 const ROUND_MEMORY_TICKS = 30
@@ -391,7 +400,7 @@ export class EntityViews {
   refresh(): void {
     for (const view of this.views.values()) {
       this.hideWeapon(view)
-      this.dropDust(view)
+      this.dropFx(view)
       this.root.removeChild(view.sprite)
       view.sprite.destroy()
     }
@@ -555,7 +564,7 @@ export class EntityViews {
       if (!view || view.archetype !== artKey) {
         if (view) {
           this.hideWeapon(view)
-          this.dropDust(view)
+          this.dropFx(view)
           this.root.removeChild(view.sprite)
           view.sprite.destroy()
         }
@@ -610,6 +619,8 @@ export class EntityViews {
       // keeps its dedicated branch below.
       const style = locomotionFor(this.art.artKind(artKey))
       const skid = this.skid && character ? view.anim.skid : undefined
+      const attack = character ? shownAttack(e) : undefined
+      const blow = character ? view.anim.blow : undefined
       const motion: MotionPose =
         character && !rolling
           ? composeMotion({
@@ -625,6 +636,7 @@ export class EntityViews {
               style,
               drawn: drawsState(charSet, facing, anim.state),
               skid,
+              ...(attack ? { end: attack.until, blow: true, hitAt: hurtStart(e.status?.hitFlashUntil) } : {}),
             })
           : IDENTITY_POSE
 
@@ -720,12 +732,16 @@ export class EntityViews {
 
       // The skid's dust, kicked forward from where the feet stopped: in front of
       // the body, or behind it when the run went up-screen (away from us).
-      const puffs = skid ? skidDust(skid, e.id, t, style) : []
-      if (puffs.length > 0 && skid) {
+      // A committed blow throws its dust the other way, back off the hind feet.
+      const kick = blow ? { puffs: kickDust(blow, e.id, t), y: blow.y, behind: blow.dirY >= 0 } : undefined
+      const slide = skid ? { puffs: skidDust(skid, e.id, t, style), y: skid.y, behind: skid.dirY < 0 } : undefined
+      const dust = kick?.puffs.length ? kick : slide
+      if (dust?.puffs.length) {
         view.dust ??= this.root.addChild(new Graphics())
-        drawSkidDust(view.dust, puffs)
-        view.dust.zIndex = depthKey(e.kind, skid.y) + (skid.dirY < 0 ? -0.01 : 0.01)
-      } else this.dropDust(view)
+        drawSkidDust(view.dust, dust.puffs)
+        view.dust.zIndex = depthKey(e.kind, dust.y) + (dust.behind ? -0.01 : 0.01)
+      } else this.drop(view, 'dust')
+      this.updateLane(view, e, attack, entities, t)
 
       // --- Layer 3: the held weapon — a hand-anchored sprite that swings on
       // attack (melee) or recoils (ranged) and re-tints from its mods. Rolling
@@ -747,7 +763,7 @@ export class EntityViews {
       if (!view.seen) {
         this.views.delete(id)
         this.hideWeapon(view) // a corpse drops its weapon; the ghost is body-only
-        this.dropDust(view)
+        this.dropFx(view)
         if (continuous && this.art.isCharacterSprite(view.archetype)) {
           this.toGhost(view, id, tick, entities, eventLog) // died this tick — the sprite lives on briefly
         } else {
@@ -968,12 +984,34 @@ export class EntityViews {
     for (const [id, r] of this.rounds) if (tick - r.tick > ROUND_MEMORY_TICKS || r.tick > tick) this.rounds.delete(id)
   }
 
-  /** Drop a view's skid dust. Idempotent. */
-  private dropDust(view: View): void {
-    if (!view.dust) return
-    this.root.removeChild(view.dust)
-    view.dust.destroy()
-    view.dust = undefined
+  /** Mark the lane of a blow that is winding up, on the floor under everything
+   * that stands, as far as the first wall or shut door. */
+  private updateLane(view: View, e: Entity, attack: AttackState | undefined, entities: readonly Entity[], t: number): void {
+    const p = attackPattern(e)
+    const blow = view.anim.blow
+    if (!p || !blow || attack?.phase !== 'windup') {
+      this.drop(view, 'lane')
+      return
+    }
+    const shut = (tx: number, ty: number): boolean =>
+      entities.some((d) => d.door?.open === false && Math.floor(d.pos.x) === tx && Math.floor(d.pos.y) === ty)
+    view.lane ??= this.root.addChild(new Graphics())
+    view.lane.zIndex = FLOOR_MARK_Z
+    drawLane(view.lane, windupLane(blow, e.facing, blowReach(e, p), p.lane, t, (tx, ty) => this.solid(tx, ty) || shut(tx, ty)))
+  }
+
+  /** Drop a view's effect graphics. Idempotent. */
+  private dropFx(view: View): void {
+    this.drop(view, 'dust')
+    this.drop(view, 'lane')
+  }
+
+  private drop(view: View, k: 'dust' | 'lane'): void {
+    const g = view[k]
+    if (!g) return
+    this.root.removeChild(g)
+    g.destroy()
+    view[k] = undefined
   }
 
   /** Drop a view's weapon/cap/glow sprites (bare fists, non-characters, rolling,

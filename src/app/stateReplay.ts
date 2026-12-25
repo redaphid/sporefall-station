@@ -27,6 +27,7 @@ import { APP_VERSION } from './version'
 import { serializeWorld } from '../game/serialize'
 import { SIM_RATE, type InputCmd } from '../game/types'
 import { tickWorld, type World } from '../game/world'
+import { markHudBox } from '../ui/hudRoom'
 
 export interface StateReplay {
   /** True while recorded frames remain. main.ts drives `step()` instead of
@@ -35,23 +36,57 @@ export interface StateReplay {
   step(): void
 }
 
+// WHERE IT SITS: a caption in the lower left, the only room clear of everything
+// on a 740x360 phone (e2e/hud-room.mjs measures it). It starts below the feet of
+// a player in mid-screen, which is also below the tallest player HUD, and short
+// texts end above the toasts. Under the top-centre column it would land on his
+// head once a boss bar is up; centred below him it would hide him at the foot of
+// a map, where the camera stops and he walks down the screen. Its right edge
+// stops an arrow's width short of him, because the off-screen arrows pull in to
+// dodge a marked box and must not end up on top of him.
+//
+// No z-index: the death and pause screens cover it, as they do the player HUD.
 const BASE_STYLE =
-  'position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:60;' +
-  'font:600 13px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;padding:7px 13px;' +
-  'border-radius:6px;pointer-events:none;white-space:pre;text-align:center;' +
-  'box-shadow:0 2px 10px rgba(0,0,0,.45);transition:opacity .4s ease'
+  'position:absolute;left:calc(var(--sf-safe-left, 0px) + 12px);top:max(calc(50% + 27px), calc(100% - 260px));' +
+  'width:max-content;max-width:min(420px, calc(50% - 64px - var(--sf-safe-left, 0px)));' +
+  'max-height:min(calc(50% - 39px), 248px);box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;' +
+  'font:600 12px/1.25 system-ui;font-variant-numeric:tabular-nums;padding:4px 9px;border-radius:6px;' +
+  'pointer-events:none;box-shadow:0 2px 10px rgba(0,0,0,.45);transition:opacity .4s ease'
+
+/** A note is cut with an ellipsis after three lines; the console has it whole. */
+const NOTE_STYLE = 'display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden'
+
+/** How long the green banner stays: a glance for the headline alone, and time to
+ * read a sentence when the sender wrote one. Then it fades. */
+const LIVE_MS = 2200
+const LIVE_NOTE_MS = 4600
+const FADE_MS = 800
 
 const banner = (mount: HTMLElement): HTMLDivElement => {
   const el = document.createElement('div')
   el.dataset['role'] = 'state-replay-banner'
+  markHudBox(el)
   el.setAttribute('style', BASE_STYLE)
   mount.appendChild(el)
   return el
 }
 
-const show = (el: HTMLDivElement, text: string, bg: string, fg = '#fff'): void => {
-  el.textContent = text
+/** `details` go under the headline in `css`, one row per line of text. */
+const show = (el: HTMLDivElement, headline: string, bg: string, fg = '#fff', details = '', css = ''): void => {
   el.setAttribute('style', `${BASE_STYLE};background:${bg};color:${fg};opacity:1`)
+  el.textContent = headline
+  if (!details) return
+  const block = document.createElement('div')
+  block.style.cssText = `font-weight:500;white-space:pre-line;${css}`
+  block.textContent = details
+  el.append('\n', block)
+}
+
+/** The sender's note, on one line and in quotes, or nothing. An uploaded payload
+ * is anybody's JSON, so it may not even be a string. */
+const quoted = (note: unknown): string => {
+  const words = typeof note === 'string' ? note.replace(/\s+/g, ' ').trim() : ''
+  return words && `"${words}"`
 }
 
 /**
@@ -69,6 +104,8 @@ export const startStateReplay = (
   const frames = payload.rewind?.frames ?? []
   const total = frames.length
   const el = banner(mount)
+  const note = quoted(payload.meta.note)
+  const live = (headline: string): void => show(el, headline, 'rgba(20,120,60,.92)', '#fff', note, NOTE_STYLE)
   let i = 0
   // The first replayed tick whose per-tick signature disagreed with the
   // sender's. Those signatures (`StateFrame.sig` = [rng cursor, entity count])
@@ -126,9 +163,10 @@ export const startStateReplay = (
     }
 
     if (check.ok) {
-      show(el, `▶ LIVE — you have control${payload.meta.note ? `\n"${payload.meta.note}"` : ''}`, 'rgba(20,120,60,.92)')
-      setTimeout(() => (el.style.opacity = '0'), 2200)
-      setTimeout(() => el.remove(), 3000)
+      live('▶ LIVE — you have control')
+      const stay = note ? LIVE_NOTE_MS : LIVE_MS
+      setTimeout(() => (el.style.opacity = '0'), stay)
+      setTimeout(() => el.remove(), stay + FADE_MS)
     } else {
       // Deliberately persistent and red: this link does NOT reproduce what the
       // sender saw, and silently continuing would waste the viewer's time.
@@ -153,13 +191,15 @@ export const startStateReplay = (
           : ''
       show(
         el,
-        `⚠ REPLAY DIVERGED — this link does not reproduce the sender's state\n` +
-          `${divergedAtTick !== undefined ? `first drifted at tick ${divergedAtTick}\n` : ''}` +
+        `⚠ REPLAY DIVERGED — this link does not reproduce the sender's state`,
+        'rgba(160,30,30,.95)',
+        '#fff',
+        `${divergedAtTick !== undefined ? `first drifted at tick ${divergedAtTick}\n` : ''}` +
           `first difference: ${difference!.path}\n` +
           `expected ${difference!.expected} · got ${difference!.actual}\n` +
           scale +
           skew,
-        'rgba(160,30,30,.95)',
+        'font-size:11px;margin-top:2px',
       )
       console.error(`sporefall: ${check.reason}`)
     }
@@ -189,8 +229,7 @@ export const startStateReplay = (
     // nothing to play — but the verdict is still published, so a check that
     // waits on `__stateReplay` passes or fails rather than hanging.
     finish()
-    if (el.textContent?.startsWith('▶ LIVE'))
-      show(el, `▶ LIVE — captured frame${payload.meta.note ? `\n"${payload.meta.note}"` : ''}`, 'rgba(20,120,60,.92)')
+    if (el.textContent?.startsWith('▶ LIVE')) live('▶ LIVE — captured frame')
   } else {
     show(el, `⏵ REPLAY  0/${total} ticks  ·  ${(total / SIM_RATE).toFixed(1)}s to live`, 'rgba(30,30,40,.88)', '#ffd479')
   }

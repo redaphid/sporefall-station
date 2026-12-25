@@ -1,1 +1,1 @@
-export default 'Co-op: bodies fall the same way on every phone'
+export default 'Co-op: bodies fall alike on every phone'

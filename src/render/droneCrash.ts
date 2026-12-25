@@ -67,8 +67,6 @@ export const CRASH = {
   shadow: { high: { scale: 1.7, alpha: 0.2 }, low: { scale: 1, alpha: 0.5 } },
 } as const
 
-export type CrashThrow = Throw
-
 export interface CrashTrack extends BodyTrack {
   /** Tick (since the hit) it hits the floor. */
   readonly crash: number
@@ -78,7 +76,7 @@ export interface CrashTrack extends BodyTrack {
 export const isCrash = (b: BodyTrack): b is CrashTrack => 'crash' in b
 
 /** A crash the `death` event tells: any force will do. */
-export const crashFromBlow = (id: number, d: DeathReport & { force: number }): CrashThrow => {
+export const crashFromBlow = (id: number, d: DeathReport & { force: number }): Throw => {
   const shoved = d.force > 0
   const a = shoved ? (d.dir! / BLOW_DIRS) * Math.PI * 2 : 0
   const x = onDeathGrid(d.x)
@@ -95,7 +93,7 @@ export const crashFromBlow = (id: number, d: DeathReport & { force: number }): C
 }
 
 /** The crash of a drone nobody saw hit: straight down where it was. */
-export const crashInPlace = (id: number, x: number, y: number): CrashThrow => ({
+export const crashInPlace = (id: number, x: number, y: number): Throw => ({
   x,
   y,
   dirX: 0,
@@ -122,7 +120,7 @@ const spiralAt = (k: number, from: number, side: number): Vec => {
 }
 
 /** Fly the crash at whole ticks until the wreck lies still. */
-export const simulateCrash = (th: CrashThrow, solid: IsSolid, onWall: OnWall = stopAtWall): CrashTrack => {
+export const simulateCrash = (th: Throw, solid: IsSolid, onWall: OnWall = stopAtWall): CrashTrack => {
   const side = th.dirX > 0.2 ? 1 : th.dirX < -0.2 ? -1 : unit(th.seed, 1) < 0.5 ? -1 : 1
   const from = th.dirX === 0 && th.dirY === 0 ? unit(th.seed, 2) * Math.PI * 2 : Math.atan2(th.dirY, th.dirX)
   const speed = lerp(CRASH.drift.min, CRASH.drift.max, th.force)

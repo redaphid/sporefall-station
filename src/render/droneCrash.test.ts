@@ -3,13 +3,13 @@
 // sweeps up.
 
 import { describe, expect, it } from 'vitest'
-import { poseAt, type IsSolid, type OnWall } from './displayBody'
-import { CRASH, crashEnd, crashFx, crashFromBlow, simulateCrash, wreckAlpha, type CrashThrow } from './droneCrash'
+import { poseAt, type IsSolid, type OnWall, type Throw } from './displayBody'
+import { CRASH, crashEnd, crashFx, crashFromBlow, simulateCrash, wreckAlpha } from './droneCrash'
 
 const open: IsSolid = () => false
 /** Solid from column 11 east: the drone at x 9.5 has a tile and a half. */
 const eastWall: IsSolid = (tx) => tx >= 11
-const shot = (over: Partial<CrashThrow> = {}): CrashThrow => ({ x: 9.5, y: 5.5, dirX: 1, dirY: 0, force: 1, seed: 7, source: 'blow', ...over })
+const shot = (over: Partial<Throw> = {}): Throw => ({ x: 9.5, y: 5.5, dirX: 1, dirY: 0, force: 1, seed: 7, source: 'blow', ...over })
 
 const upsideDown = (rot: number): number => Math.abs(Math.cos(rot) + 1)
 

@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { facingDir } from './anim'
-import { HOLSTER_TICKS, holsterPose, stowShift, TWIRL_TICKS, turned, UNHOLSTER_TICKS, unholsterPose, type StowPose } from './holster'
+import { HOLSTER_TICKS, holsterPose, stowShift, tuckIn, TWIRL_TICKS, turned, UNHOLSTER_TICKS, unholsterPose, type StowPose } from './holster'
 import { heldPose, RING } from './weaponPose'
 
 const FACINGS = RING.map((name, i) => {
@@ -65,6 +65,31 @@ describe('put away', () => {
         expect([x + sx, y + sy]).toEqual([grip, 0.5])
       }
     }
+  })
+})
+
+describe('the slide behind the hip', () => {
+  const last = holsterPose(FACINGS[0].low, false, HOLSTER_TICKS - 1)!
+
+  it('from the side it ends in the middle of the body, from anywhere else behind the near leg, not between the two', () => {
+    for (const at of [-14, -9.5, -4, 4, 9.5, 14]) {
+      expect(at - tuckIn('e', at)).toBe(0)
+      for (const dir of ['s', 'se', 'ne', 'n'] as const) expect(at - tuckIn(dir, at)).toBe(3 * Math.sign(at))
+    }
+  })
+
+  it('a barrel already behind the leg goes straight down', () => {
+    for (const at of [-3, -1, 0, 2, 3]) expect(tuckIn('s', at)).toBe(0)
+  })
+
+  it('moves by whole art pixels at either art size, and twice as many of them on the finer one', () => {
+    for (let t = TWIRL_TICKS; t < HOLSTER_TICKS; t++) {
+      const pose = holsterPose(FACINGS[2].low, false, t)!
+      for (const at of [7, 9.5, 12]) for (const v of stowShift(pose, tuckIn('s', at), 2)) expect(Number.isInteger(v)).toBe(true)
+    }
+    const [home] = stowShift({ ...last, tuck: 0 })
+    expect(stowShift(last, 6, 1)[0] - home).toBe(-6)
+    expect(stowShift(last, 6, 2)[0] - home).toBe(-12)
   })
 })
 

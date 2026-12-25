@@ -43,7 +43,7 @@ import { CrashView, wreckScale } from './droneCrashView'
 import { burstBlocks, dustBlocks, FAN, squashMatrix, type Block } from './slamFx'
 import { ellipseSupport, extentOf, holdClear, hullSupport, placeLying, scaledSupport, type Lie, type Support } from './keepClear'
 import { drawSkidDust, skidDust } from './skidDust'
-import { stowShift, turned } from './holster'
+import { stowShift, tuckIn, turned } from './holster'
 import { drawnFacing, drewAt, holstered, observeClear, stowPose, type ClearMemory } from './roomClear'
 import { ThreatField, type Sight } from './threats'
 import { drawLane, kickDust, windupLane } from './windupFx'
@@ -889,7 +889,7 @@ export class EntityViews {
     // Between hand and hip the drawing turns by quarters about its grip pixel.
     const muzzleX = (clip.muzzle[0] - clip.grip[0]) / res
     const muzzle = turned(pose.mirror ? -muzzleX : muzzleX, (clip.muzzle[1] - clip.grip[1]) / res, stow?.turns ?? 0)
-    const [gx, gy] = stow ? stowShift(stow, (lx + muzzle[0]) / unit) : [0, 0]
+    const [gx, gy] = stow ? stowShift(stow, tuckIn(dir, lx + muzzle[0]), 1 / unit) : [0, 0]
     const ox = snap(c * sx * lx - s * sy * ly) + kx + gx * unit
     const oy = snap(s * sx * lx + c * sy * ly) + ky + gy * unit
     weapon.position.set(body.position.x + ox, body.position.y + oy)

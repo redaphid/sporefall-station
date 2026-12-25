@@ -11,6 +11,7 @@
 // When and why is roomClear.ts's business. A pack that draws its own holster or
 // draw clip (#180) replaces this file's poses, not that clock.
 
+import type { Dir5 } from './theme'
 import type { HeldPose } from './weaponPose'
 
 /** Ticks of twirl (at most: a shorter way round waits at the bottom) and of the
@@ -53,17 +54,22 @@ const pointing = (hand: HeldPose, flip: boolean, sector: number, tuck: number): 
 export const turned = (x: number, y: number, turns: number): readonly [number, number] =>
   turns === 1 ? [-y, x] : turns === 2 ? [-x, -y] : turns === 3 ? [y, -x] : [x, y]
 
-/** Art pixels the weapon sinks as it slides into the holster. */
-const TUCK_DROP = 3
+/** Body pixels from the middle of the body to the middle of the near leg, seen
+ * from anywhere but the side, and how far the weapon sinks on its way there. */
+const LEG = 3
+const TUCK_DROP = 1
+
+/** How far a barrel hanging `at` body pixels from the middle has to come in to
+ * end up behind a leg. Behind the body's middle it would show between the two. */
+export const tuckIn = (dir: Dir5, at: number): number => at - (dir === 'e' ? 0 : Math.max(-LEG, Math.min(LEG, at)))
 
 /** How far the drawing moves, in art pixels, so the grip PIXEL stays where the
- * fist is (a quarter turn is about the pixel's corner), plus the slide to the
- * hip. `out` is how far the barrel hangs from the body's middle: the slide takes
- * it all the way in, so the body covers it from any side. */
-export const stowShift = ({ mirror, turns, tuck }: StowPose, out = 0): readonly [number, number] => {
+ * fist is (a quarter turn is about the pixel's corner), plus the slide `inward`
+ * (tuckIn) to the hip. `res`: art pixels per body pixel. */
+export const stowShift = ({ mirror, turns, tuck }: StowPose, inward = 0, res = 1): readonly [number, number] => {
   const cx = mirror ? -0.5 : 0.5
   const [x, y] = turned(cx, 0.5, turns)
-  return [cx - x - Math.round(tuck * out), 0.5 - y + Math.round(tuck * TUCK_DROP)]
+  return [cx - x - Math.round(tuck * inward * res), 0.5 - y + Math.round(tuck * TUCK_DROP * res)]
 }
 
 /** The weapon `t` ticks into being put away, or undefined once it is gone.

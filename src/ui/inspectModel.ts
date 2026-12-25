@@ -61,6 +61,9 @@ export interface InfoCardCtx {
   self?: Entity
 }
 
+/** The type line under the title, for the kinds whose sim name is engine talk. */
+export const KIND_LABEL: Record<string, string> = { npc: 'NPC', interactable: 'Object' }
+
 /** What the frame knows that a card needs. */
 export const cardCtx = (view: Pick<RenderView, 'self' | 'missionTargetId' | 'hostile'>): InfoCardCtx => ({
   selfId: view.self?.id,
@@ -160,10 +163,10 @@ const comesForPlayers = (archetype: string, hostile: boolean): boolean =>
 const naturePhrase = (archetype: string, hostile: boolean): string | undefined => {
   const def = NPCS[archetype]
   if (!def) return undefined
-  if (def.behavior === 'mender') return 'Never fights — heals its own'
-  if (def.dormant) return 'Lies dormant until disturbed'
+  if (def.behavior === 'mender') return 'Heals, never fights'
+  if (def.dormant) return 'Dormant till disturbed'
   if (def.behavior === 'predator') return 'Preys on the wounded'
-  if (comesForPlayers(archetype, hostile)) return def.behavior === 'hive' ? 'Attacks if you come close' : 'Attacks on sight'
+  if (comesForPlayers(archetype, hostile)) return def.behavior === 'hive' ? 'Attacks up close' : 'Attacks on sight'
   if (def.wakeOn?.includes('power-cut')) return 'Inert — hostile after a power cut'
   if (def.hostility !== 'never') return 'Attacks troublemakers'
   return def.retaliates ? 'Peaceful — hits back' : 'Peaceful'
@@ -224,7 +227,7 @@ const propPhrase = (obj: (typeof OBJECTS)[string], used: boolean): string => {
   const cutsPower = obj.hackable ? (used ? 'The power is already cut' : "Use cuts this wing's power") : undefined
   if (cutsPower) return obj.explode ? `${cutsPower}. Explosive if broken` : cutsPower
   if (obj.explode) return 'Explosive — keep your distance'
-  if (obj.id === 'sporeNode') return 'Kill it and any hatch it has overgrown opens'
+  if (obj.id === 'sporeNode') return 'Kill it to open any hatch it grew over'
   if (obj.loot) return `Smash it for ${obj.loot.map((id) => (id === 'cash' ? 'scrip' : `a ${itemName(id).toLowerCase()}`)).join(' or ')}`
   return obj.flammable ? 'Flammable' : 'Nothing inside. It can be smashed'
 }

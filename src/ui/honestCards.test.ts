@@ -56,7 +56,7 @@ const useIt = (w: World, p: Entity, e: Entity): void => {
 
 /** The four that will not simply walk up to you, and how their cards own up to it. */
 const NEVER = /never fights/i
-const WAITS = /dormant until disturbed|if you come close/i
+const WAITS = /dormant till disturbed|up close/i
 
 describe('a creature card says whether it will come for you', () => {
   const quietVisit = (archetype: string, hostile: boolean, dist: number): { card: InfoCard; came: boolean } => {
@@ -208,7 +208,7 @@ describe('on real floors, Use does what the card says', () => {
     const hatch = w.entities.find((e) => e.door?.nodeId !== undefined)!
     const node = w.byId.get(hatch.door!.nodeId!)!
     expect(cardOf(w, node, p).title).toBe('Spore Node')
-    expect(cardOf(w, node, p).tagline).toBe('Kill it and any hatch it has overgrown opens')
+    expect(cardOf(w, node, p).tagline).toBe('Kill it to open any hatch it grew over')
     expect(cardOf(w, hatch, p).tagline).toMatch(/^Overgrown\. Kill its Spore Node,/)
     expect(hatch.door!.open).toBe(false)
     destroyObject(w, node, p.id)

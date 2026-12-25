@@ -1,1 +1,1 @@
-export default 'Creature and object cards now tell the truth'
+export default 'Tap a creature: a real portrait, and the truth'

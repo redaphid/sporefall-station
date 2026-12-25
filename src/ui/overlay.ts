@@ -44,7 +44,7 @@ import {
   type Rect,
 } from './annotationLayout'
 import { projectToScreen, screenToWorld, type CameraState } from './locatorModel'
-import { buildInfoCard, cardCtx, type InfoCard } from './inspectModel'
+import { buildInfoCard, cardCtx, KIND_LABEL, type InfoCard } from './inspectModel'
 import { createPressTracker, LONG_PRESS_MS } from './pressModel'
 import { isUiChrome, markUiChrome } from './chrome'
 import { toStage } from './orientation'
@@ -289,7 +289,7 @@ export const createOverlay = (mount: HTMLElement, cameraSource?: CameraSource, o
     titleBox.appendChild(title)
     if (mode === 'card') {
       const sub = document.createElement('div')
-      sub.textContent = c.kind
+      sub.textContent = KIND_LABEL[c.kind] ?? c.kind
       sub.style.cssText = 'font:600 11px system-ui;opacity:.6;text-transform:capitalize'
       titleBox.appendChild(sub)
     }

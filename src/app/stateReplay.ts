@@ -125,10 +125,11 @@ export const startStateReplay = (
   const finish = (): void => {
     // Compare the world we actually PLAYED against the frame that was captured.
     //
-    // TOLERANT, not bit-exact — and only here. `Math.sin`/`cos`/`atan2`/`hypot`
-    // are not required to be correctly rounded, so a link captured on a phone
-    // and opened on a laptop can land a fraction of an ULP away on some
-    // positions. Refusing to show the bug over that is the worse failure.
+    // TOLERANT, not bit-exact — and only here. The sim used to call
+    // `Math.sin`/`cos`/`atan2`, which engines round their own way, so a link
+    // captured before simTrig.ts replaced them can land a fraction of an ULP
+    // away on some positions, on any device. Refusing to show the bug over that
+    // is the worse failure.
     // Everything that could make the world BEHAVE differently — the PRNG
     // cursors, the entity set, ids, tick, seed, floor and every integer
     // quantity — is still compared exactly; see `worldCompare.ts`.

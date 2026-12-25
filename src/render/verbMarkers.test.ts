@@ -12,7 +12,15 @@ import { setupFloor } from '../game/systems/missions'
 import { addStatus, applyStatus, isImmobilized } from '../game/systems/statusFx'
 import { runTicks } from '../game/testkit'
 import { createWorld, type World } from '../game/world'
-import { verbMarks } from './verbMarkers'
+import { createMinds } from './minds'
+import { verbMarks as marksFor, type VerbMark } from './verbMarkers'
+
+/** The marks on a host's own bodies at `tick`. */
+const verbMarks = (entities: readonly Entity[], tick: number): VerbMark[] => {
+  const minds = createMinds()
+  minds.update({ tick, floor: 1, events: [], entities: [...entities] })
+  return marksFor(entities, minds)
+}
 
 const stage = (seed = 7): World => {
   const w = createWorld(seed, 1)

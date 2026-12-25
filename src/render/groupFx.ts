@@ -8,6 +8,7 @@ import { Container, Graphics, Text } from 'pixi.js'
 import type { RenderView } from '../app/session'
 import { TILE_PX } from './art'
 import { createGroupFxTracker, type GroupFxUi } from './groupFxModel'
+import type { Minds } from './minds'
 
 const CHARGE_RED = 0xff3b2f
 const CHARGE_AMBER = 0xffb02e
@@ -29,8 +30,8 @@ export class GroupFxLayer {
   /** The current model output (also handy for inspection from the console). */
   last: GroupFxUi = { charges: [], blasts: [], beams: [], retreaters: [], medics: [] }
 
-  update(view: Pick<RenderView, 'tick' | 'events' | 'entities'>, elapsed: number): void {
-    const ui = this.tracker.update(view)
+  update(view: Pick<RenderView, 'tick' | 'events' | 'entities'>, elapsed: number, minds: Minds): void {
+    const ui = this.tracker.update(view, minds)
     this.last = ui
     const g = this.g
     g.clear()

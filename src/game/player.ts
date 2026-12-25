@@ -1,6 +1,7 @@
 import { WEAPONS } from './data/items'
 import { makeEntity, SPAWN_GRACE_TICKS, type Entity, type Loadout } from './entity'
 import { addEntity, type World } from './world'
+import { cos, sin } from './simTrig'
 
 // ---- Player defaults ------------------------------------------------------
 // There is no class system: every player IS this. HP/speed/loadout/special are
@@ -22,8 +23,8 @@ const GRENADE_FUSE_TICKS = 24
 export const throwGrenade = (w: World, self: Entity): boolean => {
   const e = makeEntity('projectile', 'grenade', self.pos.x, self.pos.y, 0.15)
   e.facing = self.facing
-  e.vel.x = Math.cos(self.facing) * 7
-  e.vel.y = Math.sin(self.facing) * 7
+  e.vel.x = cos(self.facing) * 7
+  e.vel.y = sin(self.facing) * 7
   e.projectile = {
     ownerId: self.id,
     damage: 0,

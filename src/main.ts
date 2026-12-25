@@ -595,7 +595,7 @@ const boot = async (): Promise<void> => {
   if (sharingHost) {
     const host = sharingHost
     const netHost = session instanceof NetHostSession
-    const { StateRing, shareState } = await import('./app/stateShare')
+    const { StateRing, shareState } = await arrives(import('./app/stateShare'))
     let ring = new StateRing(host.world)
     // ORDER MATTERS, and getting it wrong is exactly the bug this feature is
     // built to catch. `onTickInputs` fires BEFORE `tickWorld`, so it can only
@@ -1003,16 +1003,24 @@ const createFrameErrorBanner = (mount: HTMLElement): ((text: string | null) => v
   }
 }
 
+/** Every run loads one more script after the menu, where no loading line is up
+ * to offer a retry. One that never answers becomes a boot error. */
+const arrives = <T>(part: Promise<T>): Promise<T> =>
+  Promise.race([
+    part,
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Part of it never arrived.')), 20_000)),
+  ])
+
 /** A blocking, visible boot error (e.g. an unknown `?scenario=`). No run is
  * started behind it, so there is nothing to fall back to by accident. */
-const showBootError = (mount: HTMLElement, text: string): void => {
+const showBootError = (mount: HTMLElement, text: string, onRetry?: () => void): void => {
   loading.done()
   const el = document.createElement('div')
   el.dataset.role = 'boot-error'
   el.setAttribute('role', 'alert')
   el.style.cssText =
     'position:absolute;inset:0;z-index:70;display:flex;flex-direction:column;align-items:center;' +
-    'justify-content:center;gap:14px;padding:24px;box-sizing:border-box;background:#0b0b12;color:#fff;' +
+    'pointer-events:auto;justify-content:center;gap:14px;padding:24px;box-sizing:border-box;background:#0b0b12;color:#fff;' +
     'font:500 15px/1.45 system-ui;text-align:center'
   const msg = document.createElement('div')
   msg.style.maxWidth = '640px'
@@ -1021,7 +1029,18 @@ const showBootError = (mount: HTMLElement, text: string): void => {
   home.href = '/'
   home.textContent = 'Go to the main menu'
   home.style.cssText = 'color:#8fd;font-weight:700;font-size:16px;padding:10px 16px'
-  el.append(msg, home)
+  el.append(msg)
+  if (onRetry) {
+    const retry = document.createElement('button')
+    retry.dataset.role = 'boot-retry'
+    retry.textContent = 'Try again'
+    retry.style.cssText =
+      'min-height:48px;padding:10px 18px;border-radius:10px;border:2px solid #ffffff2e;background:#ffffff10;' +
+      'color:#eee;font:600 15px system-ui;cursor:pointer;touch-action:manipulation;pointer-events:auto'
+    retry.onclick = onRetry
+    el.append(retry)
+  }
+  el.append(home)
   mount.appendChild(el)
 }
 
@@ -1483,7 +1502,13 @@ const runLoop = (
 }
 
 void boot().catch((err: unknown) => {
-  // A boot that dies under the loading line would leave it up for good.
-  if (loading.showing) showBootError(document.getElementById('ui')!, `The game could not start. ${frameErrorMessage(err)}`)
+  // The run never started, so there is only a blank page behind this.
+  const why = frameErrorMessage(err)
+  // A part of the game that would not import: a deploy removed it, or the
+  // browser kept the page the host answered in its place.
+  const script = /imported module|module script/i.test(why) ? `${location.origin}${import.meta.env.BASE_URL}assets/` : ''
+  showBootError(document.getElementById('ui')!, `The game could not start. ${why}`, () =>
+    (window as unknown as { __bootRetry(script: string): void }).__bootRetry(script),
+  )
   throw err
 })

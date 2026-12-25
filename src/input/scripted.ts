@@ -211,6 +211,19 @@ export const SCRIPTS: Record<string, ScriptStep[]> = {
   // Control for stop-drop-and-roll: never roll — the same burn runs all 240 ticks.
   stopDropControl: [{ ticks: 240 }],
 
+  // Fire on a wet body (#147, e2e/feature-steam.mjs): two single incendiary
+  // rounds at a soaked target. The first only dries it, the second lights it.
+  steamThenBurn: [
+    { ticks: 30 },
+    { ticks: 1, attack: true },
+    { ticks: 59 }, // the whole puff, and a beat to wonder why nothing burns
+    { ticks: 1, attack: true },
+    { ticks: 59 },
+  ],
+
+  // The tide coming in over burning bodies: just watch.
+  steamTide: [{ ticks: 200 }],
+
   // Animation-state showcase (feat/sprite-animation): cycle a character through
   // every animation state against the `anim-stage` inline world (player on the
   // lane at x6, one guard mutant at x12, a slow bullet inbound from the west that

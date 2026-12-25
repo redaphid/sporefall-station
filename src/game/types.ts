@@ -163,9 +163,14 @@ export type SimEvent =
   | { type: 'roll'; x: number; y: number; entityId: EntityId }
   /** An enemy committed to a blow and is winding up (systems/attackPhases.ts). */
   | { type: 'windup'; entityId: EntityId; x: number; y: number }
-  /** Stop-drop-and-roll: a roll start smothered `entityId`'s burning status.
-   * `remainingTicks` is the burn left AFTER the douse — 0 = fully extinguished. */
+  /** `entityId`'s burning status was smothered, by the start of a roll or by
+   * water (which always puts it right out). `remainingTicks` is the burn left
+   * AFTER the douse — 0 = fully extinguished. */
   | { type: 'burnDoused'; x: number; y: number; entityId: EntityId; remainingTicks: number }
+  /** Fire landed on a wet body: it boiled the water off instead of lighting it, so
+   * `entityId` is now dry and the next flame will catch. At most one per body per
+   * STEAM_GAP_TICKS (statusFx.ts). */
+  | { type: 'steam'; x: number; y: number; entityId: EntityId }
   /** An NPC's AI adopted a new goal worth noting (aggro/flee/alert/search/…) —
    * `prev` is the goal it left, `targetId` who/what the new goal concerns. */
   | { type: 'aiGoal'; entityId: EntityId; goal: string; prev: string; targetId?: EntityId }

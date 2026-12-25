@@ -495,7 +495,8 @@ export interface Entity {
   status?: { stun: number; sleep: number; hitFlashUntil: number; cloakUntil: number }
   /** Active status/element effects, keyed by kind ('burning', ...). */
   fx?: Fx
-  /** Anti-chain-lock trackers for immobilize statuses, keyed by kind. Absent until
+  /** Anti-chain-lock trackers for immobilize statuses, keyed by kind (plus `steam`,
+   * which only spaces out the hiss of fire meeting water). Absent until
    * an immobilize lands; pruned when its chain cools (statusFx.ts). Never immobilizes
    * on its own — pure bookkeeping that a single stunGun can't perma-lock the player. */
   lockout?: Record<string, LockoutEntry>

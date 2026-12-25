@@ -226,6 +226,34 @@ describe('other company on one spot', () => {
     for (const e of fallen) expect(e.pos).toEqual({ x: 5, y: 5 })
   })
 
+  it('two at ease stay as they were laid out; rousing either one parts them', () => {
+    for (const roused of [undefined, 0, 1]) {
+      const w = worldFromRows(walledRoom(20, 12), { seed: 1 })
+      const two = [spawnNpc(w, 'pod', 8.5, 5.5), spawnNpc(w, 'pod', 8.5, 5.5)]
+      still(w)
+      expect(apart(two[0]!, two[1]!)).toBe(0)
+      if (roused === undefined) continue
+      two[roused]!.ai!.mode = 'aggro'
+      movementSystem(w, new Map())
+      expect(apart(two[0]!, two[1]!), `pod ${roused}`).toBeGreaterThan(0)
+    }
+  })
+
+  it('a crowd that was after you when it was stacked comes at you as a crowd, not as one', () => {
+    const w = worldFromRows(walledRoom(30, 14), { seed: 1 })
+    const p = spawnPlayer(w, 0, 24.5, 7.5)
+    p.health = { hp: 9000, max: 9000, iframes: 0 }
+    const crew = Array.from({ length: 4 }, () => {
+      const n = spawnNpc(w, 'mutant', 4.5, 7.5)
+      n.ai!.mode = 'aggro'
+      n.ai!.targetId = p.id
+      n.ai!.lastKnownTargetPos = { x: p.pos.x, y: p.pos.y }
+      return n
+    })
+    for (let t = 0; t < 60; t++) tickWorld(w, new Map([[0, emptyInput()]]))
+    for (const a of crew) for (const b of crew) if (a.id < b.id) expect(apart(a, b)).toBeGreaterThan(0.4)
+  })
+
   it('furniture is not slid about by whoever starts the floor on top of it', () => {
     const w = worldFromRows(walledRoom(20, 12), { seed: 1 })
     const crate = addEntity(w, makeEntity('interactable', 'crate', 8.5, 5.5, 0.4))

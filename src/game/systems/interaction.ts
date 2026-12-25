@@ -318,20 +318,28 @@ const recover = (w: World, p: Entity): void => {
   ctl.abilityCooldown = SPECIAL_COOLDOWN_TICKS
 }
 
-/** What a press of Use reaches: the nearest thing in range. A machine with nothing
- * left to give comes last however near it stands, so it can't answer for the hatch
- * it has just unlocked. */
+/** Would a press on `e` come to nothing? A machine with nothing left to give, or
+ * an open door that can't shut because `p` is standing in it. */
+const noUseTo = (e: Entity, p: Entity): boolean =>
+  e.used === true ||
+  (e.door?.open === true && circleOverlapsTile(p.pos.x, p.pos.y, p.radius, Math.floor(e.pos.x), Math.floor(e.pos.y)))
+
+/** What a press of Use reaches: the nearest thing in range. One that can't answer
+ * comes last however near it stands: a spent generator must not speak for the hatch
+ * it has just unlocked, nor a doorway for the generator beyond it. */
 export const nearestInteractable = (entities: readonly Entity[], p: Entity): Entity | null => {
   let best: Entity | null = null
   let bestDist = Infinity
+  let bestIdle = true
   for (const e of entities) {
     if (!e.interact || e.dead) continue
     const dist = vlen(e.pos.x - p.pos.x, e.pos.y - p.pos.y)
     if (dist > (e.interact.range ?? INTERACT_RANGE)) continue
-    const sooner = best && !e.used !== !best.used ? !e.used : dist < bestDist
-    if (sooner) {
+    const idle = noUseTo(e, p)
+    if (idle === bestIdle ? dist < bestDist : bestIdle) {
       best = e
       bestDist = dist
+      bestIdle = idle
     }
   }
   return best

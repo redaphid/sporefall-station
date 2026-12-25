@@ -103,6 +103,56 @@ describe('a spent machine lets the door answer', () => {
   })
 })
 
+describe('a doorway lets what is beyond it answer', () => {
+  /** Seed 2585, floor 2: the generator stands in a lobby one tile long, a door at
+   * either end, so whoever comes for it does so from the threshold. */
+  const lobby = (): { w: World; p: Entity; machine: Entity; door: Entity; hatch: Entity } => {
+    const w = floor(2585, 2)
+    const door = the(w, (e) => e.door && Math.floor(e.pos.x) === 8 && Math.floor(e.pos.y) === 60)
+    door.door!.open = true
+    door.door!.locked = false
+    return { w, p: spawnPlayer(w, 0, 8.65, 60.15), machine: machineOf(w), door, hatch: hatchOf(w) }
+  }
+
+  it('Use reaches the generator over the threshold', () => {
+    const { w, p, machine, door, hatch } = lobby()
+    const far = (e: Entity): number => Math.hypot(e.pos.x - p.pos.x, e.pos.y - p.pos.y)
+    expect(far(door)).toBeLessThan(far(machine))
+    expect(press(w).some((e) => e.type === 'doorBlocked')).toBe(false)
+    expect(machine.used).toBe(true)
+    run(w, 1)
+    expect(hatch.door!.locked).toBe(false)
+  })
+
+  it('with nothing beyond it, the door still says somebody is in the way', () => {
+    const { w, p, machine, door } = lobby()
+    machine.dead = true
+    for (const e of w.entities) if (e.door && e !== door) delete e.interact
+    expect(nearestInteractable(w.entities, p)).toBe(door)
+    expect(press(w).filter((e) => e.type === 'doorBlocked')).toEqual([{ type: 'doorBlocked', entityId: door.id, byId: p.id }])
+    expect(door.door!.open).toBe(true)
+  })
+
+  it('step off the threshold and the door is a door again', () => {
+    const { w, p, machine, door } = lobby()
+    machine.used = true
+    put(p, 8.5, 61.5)
+    expect(nearestInteractable(w.entities, p)).toBe(door)
+    press(w)
+    expect(door.door!.open).toBe(false)
+  })
+
+  it('ADVERSARIAL: in a doorway beside a spent machine, whichever is nearer names itself, and a shut door is never passed over', () => {
+    const { p, machine, door } = lobby()
+    machine.used = true
+    expect(nearestInteractable([machine, door], p)).toBe(door)
+    expect(nearestInteractable([door, machine], p)).toBe(door)
+    door.door!.open = false
+    machine.used = false
+    expect(nearestInteractable([machine, door], p)).toBe(door)
+  })
+})
+
 describe('a generator that blows up takes the power with it', () => {
   const yard = (): { w: World; machine: Entity; hatch: Entity; p: Entity } => {
     const w = floor(501, 2)

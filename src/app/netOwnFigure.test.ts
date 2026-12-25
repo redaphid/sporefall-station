@@ -494,9 +494,13 @@ describe('a dodge roll', () => {
     await p.play(20)
     p.body.status = { stun: 60, sleep: 0, hitFlashUntil: 0, cloakUntil: 0 }
     p.strides()
-    await p.play(35)
+    const gaps: number[] = []
+    await p.play(35, () => gaps.push(p.gap()))
     expect(p.body.pos.x).toBe(p.ground.x)
     expect(p.gap()).toBeLessThan(0.08)
+    // From the moment they hear of it, not one step more of a roll that never was.
+    const told = gaps.indexOf(biggest(gaps))
+    expect(gaps[told + 10]).toBeLessThan(gaps[told] / 4)
     expect(p.tumbling.at(-1)).toBe(false)
     expect(biggest(p.strides())).toBeLessThan(ROLL * 1.2)
   })

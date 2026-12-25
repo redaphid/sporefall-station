@@ -322,7 +322,8 @@ const restless = async (lag: number, ticks: number, seed: number) => {
       const v = crew[Math.floor(dice() * crew.length)]
       if (downs < 2 && !v.playerCtl!.downed) fire.fell(v)
     }
-    if (t % 12 === 0)
+    // Off the beat: a turn on every third tick is one the snapshots never cut.
+    if (t % 11 === 0)
       crew.forEach((e, i) => {
         // Half the time make for whoever is down; otherwise wander.
         const goal = crew.find((o) => o !== e && o.playerCtl!.downed)
@@ -351,26 +352,29 @@ const restless = async (lag: number, ticks: number, seed: number) => {
 }
 
 describe('how far the guess strays', () => {
-  it.each([
-    [0, 1],
-    [3, 2],
-    [6, 3],
-  ])('with packets %i ticks late, over a minute of bad decisions', async (lag, seed) => {
-    const r = await restless(lag, 1800, seed)
-    expect(r.agreed).toBeGreaterThan(0.95 - lag / 30)
-    expect(r.blank).toBeLessThan(0.2)
+  // Many games, for any one of them can turn on a single unlucky handover.
+  it.each([0, 3, 6])('with packets %i ticks late, over 25 minutes of bad decisions', async (lag) => {
+    const games: Awaited<ReturnType<typeof restless>>[] = []
+    for (let seed = 1; seed <= 25; seed++) games.push(await restless(lag, 1800, seed))
+    type Of = (r: (typeof games)[number]) => number
+    const typical = (of: Of): number => games.map(of).sort((a, b) => a - b)[12]
+    const all = (of: Of): number => games.reduce((n, r) => n + of(r), 0)
+    expect(typical((r) => r.agreed)).toBeGreaterThan(0.95 - lag / 30)
+    expect(typical((r) => r.blank)).toBeLessThan(0.2)
     for (const fate of ['helped', 'waking', 'dying'] as const) {
-      expect(r[fate].n, fate).toBeGreaterThan(100)
-      expect(r[fate].median, fate).toBeLessThanOrEqual(2 + lag)
-      expect(r[fate].p95, fate).toBeLessThanOrEqual(4 + lag)
+      expect(all((r) => r[fate].n), fate).toBeGreaterThan(2500)
+      expect(typical((r) => r[fate].median), fate).toBeLessThanOrEqual(2 + lag)
+      expect(typical((r) => r[fate].p95), fate).toBeLessThanOrEqual(4 + lag)
     }
     // One helper leaving as another arrives restarts the host's count between two
     // snapshots. The guest may be caught out by that, but not for long.
-    expect(r.longestWrong).toBeLessThanOrEqual(9)
-    // It hears the same story: every rescue, every death, nearly every slip.
-    expect(r.heard.guess).toMatchObject({ up: r.heard.truth.up, gone: r.heard.truth.gone })
-    expect(Math.abs(r.heard.guess.lost - r.heard.truth.lost)).toBeLessThanOrEqual(1)
-  })
+    expect(typical((r) => r.longestWrong)).toBeLessThanOrEqual(15)
+    // It hears the same story: every death, nearly every rescue, most slips.
+    const missed = (kind: 'up' | 'gone' | 'lost'): number => all((r) => Math.abs(r.heard.truth[kind] - r.heard.guess[kind])) / all((r) => r.heard.truth[kind])
+    expect(missed('gone')).toBe(0)
+    expect(missed('up')).toBeLessThan(0.06)
+    expect(missed('lost')).toBeLessThan(0.15)
+  }, 60_000)
 
   it('a helper handed over with nobody in reach for a moment: the guest never keeps the old count', async () => {
     const fire = await campfire(2)

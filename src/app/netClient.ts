@@ -311,7 +311,8 @@ export class NetClientSession implements Session {
   /** From where our avatar is to where it is drawn. */
   private readonly lag = { x: 0, y: 0 }
   /** How far the host's clock ran ahead of our newest input, at each of the last
-   * snapshots. The least of them is a letter that came straight through. */
+   * snapshots. The least of them is a letter that came straight through. A host
+   * with a new clock needs no word here: the old ones are soon forgotten. */
   private readonly delays: number[] = []
   /** Predicted stair hysteresis for our own avatar (host twin: Entity.stairLock,
    * both driven by stairs.ts `stairStep`). */
@@ -686,7 +687,6 @@ export class NetClientSession implements Session {
         // snapshot of the new run would look older than the last one of the old
         // run and be rejected as a replay — a permanently frozen screen.
         this.lastSnapTick = -1
-        this.delays.length = 0
         this.onLevelChange?.(this.level)
         this.setPhase('starting')
         break
@@ -704,7 +704,6 @@ export class NetClientSession implements Session {
         // of GameStart and never reaches that line, and the failure mode this
         // averts is a client frozen on a dead screen for the rest of the run.
         this.lastSnapTick = -1
-        this.delays.length = 0
         this.setPhase('playing')
         break
       }

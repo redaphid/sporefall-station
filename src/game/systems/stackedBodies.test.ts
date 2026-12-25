@@ -294,7 +294,7 @@ describe('the same way every time', () => {
 
 describe('on a friend\'s phone', () => {
   /** How a guest standing still sees itself moved when a lump turns up `gap` off. */
-  const shoved = async (place: { rows: string[]; x: number; y: number }, gap: number): Promise<{ jump: number; off: number; hops: number }> => {
+  const shoved = async (place: { rows: string[]; x: number; y: number }, gap: number): Promise<{ jump: number; off: number; back: number }> => {
     const rig = await coopRig({ makeWorld: () => worldFromRows(place.rows, { seed: 1, hostile: false }) })
     await rig.play({ frames: 20 })
     const w = rig.hostSession.world
@@ -305,11 +305,14 @@ describe('on a friend\'s phone', () => {
     const lump = addEntity(w, makeEntity('npc', 'mutant', place.x + 0.8 * gap, place.y + 0.6 * gap))
     lump.health = { hp: 10, max: 10, iframes: 0 }
     let last: { x: number; y: number } | undefined
-    const seen = { jump: 0, off: 0, hops: 0 }
+    let away = 0
+    const seen = { jump: 0, off: 0, back: 0 }
     rig.guest.readers.push(({ self }) => {
       const step = last ? Math.hypot(self!.pos.x - last.x, self!.pos.y - last.y) : 0
-      if (step > 0) seen.hops++
       seen.jump = Math.max(seen.jump, step)
+      const from = Math.hypot(self!.pos.x - place.x, self!.pos.y - place.y)
+      away = Math.max(away, from)
+      seen.back = Math.max(seen.back, away - from)
       last = { ...self!.pos }
       seen.off = Math.max(seen.off, Math.hypot(self!.pos.x - friend.pos.x, self!.pos.y - friend.pos.y))
     })
@@ -324,7 +327,8 @@ describe('on a friend\'s phone', () => {
       const near = await shoved(place, 1e-3)
       expect(exact.jump).toBeLessThanOrEqual(near.jump + 0.01)
       expect(exact.off).toBeLessThanOrEqual(near.off + 0.01)
-      expect(exact.hops).toBeLessThanOrEqual(1)
+      expect(exact.back).toBeLessThanOrEqual(near.back + 0.01)
+      expect(exact.back).toBeLessThan(0.05)
     })
   }
 })

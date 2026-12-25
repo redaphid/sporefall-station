@@ -80,7 +80,7 @@ const step = async () => {
   await sleep(8)
 }
 
-// The street behind the bunkhouse, with everyone sent home. The host stands
+// The causeway behind the bunkhouse, with everyone sent home. The host stands
 // across it, out of the way.
 await host.evaluate(() => {
   const { verb } = window.sporefall

@@ -12,9 +12,9 @@
 // interpolates progress by tick. Purely presentational — never touches the sim.
 
 import type { RenderView } from '../app/session'
-import type { Entity } from '../game/entity'
-import { nearestInteractable, PICK_TICKS_BY_LEVEL, pickTicks } from '../game/systems/interaction'
+import { PICK_TICKS_BY_LEVEL, pickTicks } from '../game/systems/interaction'
 import { SIM_RATE } from '../game/types'
+import { useIntent } from '../ui/useHintModel'
 
 export interface PickRing {
   doorId: number
@@ -115,15 +115,12 @@ export const createPickTracker = (): PickTracker => {
   }
 
   const promptFor = (view: RenderView): PickPrompt | undefined => {
-    const self = view.self
-    if (!self) return undefined
-    const target: Entity | null = nearestInteractable(view.entities, self)
-    if (!target?.door || target.door.open || !target.door.locked) return undefined
-    // A biolock or an overgrown hatch can't be picked: a press is refused, and
-    // the seal hint toast (ui/sealHintModel) says what opens it instead.
-    const { overgrown, sealKind } = target.door
-    if (overgrown || sealKind === 'keycard' || sealKind === 'power') return undefined
-    return { doorId: target.id, x: target.pos.x, y: target.pos.y, text: promptText(target.door.lockLevel) }
+    // Only where a press really starts a pick: a sealed hatch refuses it, and
+    // the Use tag says what it wants instead.
+    const use = useIntent(view)
+    if (!use?.picks || use.target.door!.open) return undefined
+    const { id, pos, door } = use.target
+    return { doorId: id, x: pos.x, y: pos.y, text: promptText(door!.lockLevel) }
   }
 
   return {

@@ -216,6 +216,7 @@ export class NetClientSession implements Session {
   private self?: Entity
   /** Where the newest snapshot put us, which prediction then moves on from. */
   private selfAtSnap?: { x: number; y: number }
+  private readonly atSnap = (id: number): { x: number; y: number } | undefined => (id === this.selfId ? this.selfAtSnap : this.targets.get(id))
   private queue!: SendQueue
   /** Packet loss can desynchronise the framing while the transport link stays
    * UP, so nothing would ever fire peerDisconnected. The reader detects that
@@ -1054,7 +1055,7 @@ export class NetClientSession implements Session {
       mode: this.state.mode,
       revivesLeft: this.state.revivesLeft,
       simTick: this.hostTickEstimate(),
-      snapshot: { tick: this.lastSnapTick, at: (id) => (id === this.selfId ? this.selfAtSnap : this.targets.get(id)) },
+      snapshot: { tick: this.lastSnapTick, at: this.atSnap },
       ...(this.state.modifier ? { modifier: modifierView(this.state.modifier, this.hostTickEstimate()) } : {}),
       self: this.self,
     }

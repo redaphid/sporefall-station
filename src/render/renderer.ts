@@ -54,7 +54,7 @@ import { hudBoxes, looseBoxes } from '../ui/hudRoom'
 import type { Box } from '../ui/locatorModel'
 import type { UseTag } from '../ui/useHintModel'
 import { UseTagLayer } from './useTagLayer'
-import { isIndoorLevel } from './indoorSkin'
+import { indoorArtKey, isIndoorLevel } from './indoorSkin'
 
 /** World-space label style for the lockpick prompt/toast (small, outlined). */
 const pickTextStyle = (fill: number): TextStyleOptions => ({
@@ -436,7 +436,11 @@ export const createRenderer = async (
     out.getContext('2d')!.drawImage(canvas, -crop.x, -crop.y)
     return out
   }
-  const entityThumb = (artKey: string): string | undefined => {
+  /** A card shows a thing as this floor draws it: a hatch on the station decks,
+   * a wooden door outside. */
+  let indoor = false
+  const entityThumb = (plainKey: string): string | undefined => {
+    const artKey = indoorArtKey(plainKey, indoor)
     if (thumbs.has(artKey)) return thumbs.get(artKey)
     let url: string | undefined
     try {
@@ -555,7 +559,8 @@ export const createRenderer = async (
       currentLevel = level
       entities.setLevel(level)
       tilemap.build(level, art)
-      entities.setIndoor(isIndoorLevel(level))
+      indoor = isIndoorLevel(level)
+      entities.setIndoor(indoor)
       tilemap.root.tint = floorTintFor(level, themeFloorTint)
       darkWing = null
       tideLayer.clear()

@@ -120,8 +120,6 @@ export const createScreens = (
   // The gun + mods readout, shared with the pause overlay's copy in main.ts.
   const loadout = createLoadoutPanel(weaponThumb)
   overlay.querySelector<HTMLElement>('#loadoutHost')!.appendChild(loadout.el)
-  for (const el of [headline, overlay.querySelector<HTMLElement>('#stats')!, loadout.el, overlay.querySelector<HTMLElement>('#btnRow')!])
-    markHudBox(el, 'run-over')
 
   const newseedBtn = overlay.querySelector<HTMLButtonElement>('#newseed')!
   if (onNewSeed) {
@@ -183,6 +181,8 @@ export const createScreens = (
   }
   installGamepadMenuNav(() => [restartBtn, newseedBtn, mainMenuBtn])
   const stats = overlay.querySelector<HTMLElement>('#stats')!
+  for (const el of [headline, stats, loadout.el, overlay.querySelector<HTMLElement>('#btnRow')!])
+    markHudBox(el, 'run-over')
 
   let bannerTimer: ReturnType<typeof setTimeout> | undefined
   const showBanner = (text: string): void => {
@@ -413,12 +413,6 @@ export const createScreens = (
       // Restart affordance: up at game-over AND the moment the local player is
       // downed/dead, so they can bail the level without waiting out the bleed-out.
       const affordance = restartAffordance(view)
-      if (affordance.visible) {
-        // The strip may wrap, so it is measured.
-        const strip = modStrip.offsetHeight
-        const top = strip ? `${modStrip.offsetTop + strip + 6}px` : RUN_OVER_TOP
-        if (overlay.style.getPropertyValue('--sf-run-over-top') !== top) overlay.style.setProperty('--sf-run-over-top', top)
-      }
       if (affordance.reason !== shownReason) {
         shownReason = affordance.reason
         toast.style.setProperty('--sf-toast-bottom', affordance.reason ? TOAST_BOTTOM_RUN_OVER : TOAST_BOTTOM)
@@ -438,6 +432,12 @@ export const createScreens = (
           overlay.style.display = 'none'
           quitGroup.disarmAll()
         }
+      }
+      if (affordance.visible) {
+        // The strip may wrap, so it is measured.
+        const strip = modStrip.offsetHeight
+        const top = strip ? `${modStrip.offsetTop + strip + 6}px` : RUN_OVER_TOP
+        if (overlay.style.getPropertyValue('--sf-run-over-top') !== top) overlay.style.setProperty('--sf-run-over-top', top)
       }
     },
   }

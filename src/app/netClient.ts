@@ -738,7 +738,7 @@ export class NetClientSession implements Session {
     this.level = generateLevel(this.seed, floor)
     this.entities.clear()
     this.targets.clear()
-    this.self = undefined
+    if (!this.self?.dead) this.self = undefined // the dead stay dead: only a new run brings them back
     this.revealedBoss = undefined // ids are recycled: the next boss announces itself
     this.stairLock = false
     this.ackedLock = false
@@ -838,6 +838,10 @@ export class NetClientSession implements Session {
         this.targets.delete(id)
       }
     }
+    // Every living player is in every snapshot (netHost.sendSnapshots, pass 1),
+    // and the host takes the dead out of the world. So a snapshot without us is
+    // the only word we get. Without it we walked on as a ghost.
+    if (this.self && !seen.has(this.self.id)) this.self.dead = true
   }
 
   /** Rewind to the authoritative position and replay unacked inputs. */
@@ -877,7 +881,7 @@ export class NetClientSession implements Session {
   private stepSelf(cmd: InputCmd): void {
     const self = this.self
     // A drafting player stands still on the host; predicting a walk would rubber-band.
-    if (!self || self.playerCtl?.downed || self.playerCtl?.draft) return
+    if (!self || self.dead || self.playerCtl?.downed || self.playerCtl?.draft) return
     if (isMovementLocked(self) && !isRolling(self, this.tickCount)) return
     const len = Math.hypot(cmd.moveX, cmd.moveY)
     if (len < 0.01) return

@@ -3,6 +3,7 @@ import type { RenderView } from '../app/session'
 import { cameraRect, onViewerStorey } from '../game/stairs'
 import { MODS } from '../game/data/mods'
 import { themeDisplayName } from '../render/themeState'
+import { downedText } from './downedModel'
 import { bossBar, bossRevealName, latchBossId, playerOutOfFight } from './bossModel'
 import { arrowAnchor, locatorMarkers, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
 import { markUiChrome } from './chrome'
@@ -420,12 +421,6 @@ export const createScreens = (
         mount.style.setProperty('--sf-run-over', affordance.reason ? '1' : '0')
         if (affordance.reason) {
           headline.textContent = RESTART_HEADLINE[affordance.reason]
-          stats.textContent =
-            affordance.reason === 'gameOver'
-              ? `Made it to floor ${view.floor} · ${view.self?.playerCtl?.cash ?? 0} scrip collected`
-              : onRestart
-                ? 'Restart the run now, or wait for a revive.'
-                : 'Waiting on your team…'
           // Freeze the fallen player's gun + mods into the panel as it opens.
           loadout.update(buildLoadout(view.self))
           overlay.style.display = 'flex'
@@ -436,6 +431,11 @@ export const createScreens = (
         }
       }
       if (affordance.visible) {
+        // Every frame: the clock runs, and teammates come, go down and get up.
+        // Only a host or a solo player (who can restart) has the seconds.
+        const next = view.gameOver ? undefined : downedText(view, !!onRestart)
+        const line = next ?? `Made it to floor ${view.floor} · ${view.self?.playerCtl?.cash ?? 0} scrip collected`
+        if (stats.textContent !== line) stats.textContent = line
         // The strip may wrap, so it is measured.
         const strip = modStrip.offsetHeight
         const top = strip ? `${modStrip.offsetTop + strip + 6}px` : RUN_OVER_TOP

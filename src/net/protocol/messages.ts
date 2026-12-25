@@ -10,6 +10,8 @@ import { ATTACK_PHASES, attackPattern, phaseAt } from '../../game/systems/attack
 import { isAiming } from '../../game/aiming'
 import type { FloorModifier } from '../../game/floorModifiers'
 import { onDeathGrid } from '../../game/systems/deathBlow'
+import { INTERACT_RANGE } from '../../game/systems/interaction'
+import { objectInteract } from '../../game/systems/objects'
 import type { InputCmd, SimEvent } from '../../game/types'
 import { emptyInput } from '../../game/types'
 import { ByteReader, ByteWriter } from '../framing/codec'
@@ -582,11 +584,18 @@ export const toWireEntity = (e: Entity, tick: number): WireEntity => {
   return we
 }
 
+/** What Use reaches on a thing that just came off the wire. The host gives every
+ * door and every usable object the same reach, so the archetype says it all. */
+const interactOf = (archetype: string): Entity['interact'] =>
+  archetype === 'door' ? { verb: 'open', range: INTERACT_RANGE } : objectInteract(archetype)
+
 /** Materialize/refresh a render-side entity from the wire (client side). */
 export const applyWireEntity = (target: Entity | undefined, we: WireEntity, tick: number): Entity => {
   const e = target ?? makeEntity(kindOf(we.archetype), we.archetype, we.x, we.y, we.archetype === 'door' ? 0.5 : 0.35)
   e.id = we.id
   e.facing = we.facing
+  const interact = target ? undefined : interactOf(we.archetype)
+  if (interact) e.interact = interact
   if (we.archetype === 'door') {
     e.door = {
       open: (we.flags & SnapFlags.DoorOpen) !== 0,

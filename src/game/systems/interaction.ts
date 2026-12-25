@@ -146,7 +146,7 @@ const autoPickup = (w: World, p: Entity): void => {
  * entombed by a closing door. The door itself has no `health`, so it never counts
  * as its own occupant. Iterates in array order, so the choice is deterministic.
  */
-const doorwayOccupant = (w: World, d: Entity): Entity | undefined => {
+export const doorwayOccupant = (w: Pick<World, 'entities'>, d: Entity): Entity | undefined => {
   const tx = Math.floor(d.pos.x)
   const ty = Math.floor(d.pos.y)
   for (const e of w.entities) {

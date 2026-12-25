@@ -56,17 +56,15 @@ const isManifest = (value: unknown): value is OtaManifest =>
  *
  * CHECKS CONTENT-TYPE, NOT JUST STATUS — the same guard as `fetchState` in
  * src/app/stateShare.ts and `parseVersionPayload` in src/app/webUpdate.ts, and
- * for the same reason. wrangler.jsonc sets
- * `not_found_handling: "single-page-application"`, so an asset that is not in
+ * for the same reason. Behind a host with an SPA fallback, an asset that is not in
  * dist/ comes back as **200 + the game's index.html**: `res.ok` is true and
  * `res.json()` then detonates on `<!doctype`. A status check alone proves
  * nothing at all here.
  */
 export const readManifest = async (res: Response): Promise<ManifestRead> => {
-  // The only benign miss. Note this is NOT the common way a manifest goes
-  // missing on this Worker — the SPA fallback above means a missing asset is
-  // normally a 200 of HTML, caught below. This branch covers a plain asset
-  // store (`not_found_handling` changed, or a bare `wrangler dev`).
+  // The only benign miss, and how a missing manifest looks on this Worker
+  // (`not_found_handling: "none"`). It cannot be told apart from an origin that
+  // has never published, so a deploy that lost the file reads as `absent`.
   if (res.status === 404 || res.status === 410) return { kind: 'absent' }
 
   if (!res.ok) return { kind: 'fault', reason: `/ota/version.json answered ${res.status}` }

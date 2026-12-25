@@ -208,14 +208,14 @@ describe('the crowd: more than one body in a single tick', () => {
     expect(ring.map(hurt)).toEqual(ring.map(() => 5))
   })
 
-  it('cold shards are armed exactly as they were, with nobody marked as struck', () => {
+  it('cold shards leave him too: every one is born having already met the body it burst on', () => {
     const w = lane()
-    body(w, 3.8)
+    const first = body(w, 3.8)
     round(w, 3, LANE, 14, 0, { split: { count: 3, damage: 5, speed: 14, ttl: 6 } })
     const shards = (): Entity[] => w.entities.filter((e) => e.projectile && e.radius === 0.12)
     for (let t = 0; t < 4 && shards().length === 0; t++) projectileSystem(w)
     expect(shards()).toHaveLength(3)
-    for (const s of shards()) expect(s.projectile).not.toHaveProperty('hitIds')
+    for (const s of shards()) expect(s.projectile!.hitIds).toEqual([first.id])
   })
 
   it('a squad mate standing in the way is stepped past, the player behind him is not', () => {

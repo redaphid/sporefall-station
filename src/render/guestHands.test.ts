@@ -47,7 +47,7 @@ const screen = () => {
 }
 const starts = (film: Map<number, Seen>[], id: number): number[] => [...new Set(film.flatMap((f) => f.get(id)?.attackStart ?? []))]
 
-const fight = async (frames: number, opts: CoopRigOptions = {}) => {
+const fight = async (frames: number, opts: CoopRigOptions = {}, before?: (bodies: Entity[]) => void) => {
   const rig = await coopRig({ makeWorld: company, hostInput: gunner, guestInput: () => gunner, ...opts })
   const { world } = rig.hostSession
   const bodies = world.entities.filter((e) => e.combat)
@@ -59,7 +59,7 @@ const fight = async (frames: number, opts: CoopRigOptions = {}) => {
   const [host, guest] = [screen(), screen()]
   rig.host.readers.push(host.draw)
   rig.guest.readers.push(guest.draw)
-  await rig.play({ frames })
+  await rig.play({ frames, before: () => before?.(bodies) })
   return { host: host.film, guest: guest.film, bodies, rig }
 }
 
@@ -83,6 +83,26 @@ describe('hands, on both phones', () => {
       expect(g, e.archetype).toBeGreaterThanOrEqual(Math.floor(h / 2))
       expect(g, e.archetype).toBeLessThanOrEqual(h + 1)
     }
+  })
+
+  it('a gunman who has you in his sights, and waits, has the gun up on both; at ease, down on both', async () => {
+    const pose = async (mode: 'aggro' | 'idle'): Promise<(string | null | undefined)[]> => {
+      const { host, guest, bodies } = await fight(300, { hostInput: undefined, guestInput: undefined }, (bodies) => {
+        const gunman = bodies.find((e) => e.archetype === 'drowner')!
+        const you = bodies.find((e) => e.playerCtl)!
+        if (gunman.combat!.cooldown < 1e6) gunman.combat!.cooldown = 1e9 // he never does pull the trigger
+        teleport(gunman, 11.5, 3.5)
+        gunman.facing = Math.PI
+        Object.assign(gunman.ai!, { mode, targetId: you.id, lastKnownTargetPos: { ...you.pos } })
+      })
+      const { id } = bodies.find((e) => e.archetype === 'drowner')!
+      expect(starts(host, id)).toEqual([])
+      return [host, guest].map((film) => film.at(-1)!.get(id)?.weapon)
+    }
+    const [up, down] = [await pose('aggro'), await pose('idle')]
+    expect(up[0]).not.toBe(down[0])
+    expect(up[1]).toBe(up[0])
+    expect(down[1]).toBe(down[0])
   })
 
   it('a slow link delays a swing; it does not play it twice or stretch it', async () => {

@@ -65,6 +65,17 @@ describe('the desk', () => {
     expect(desk.news(1, 2, crowd)).toBeUndefined()
   })
 
+  it('numbers its pages as a snapshot does, past the 255th run too', () => {
+    const desk = createRosterDesk()
+    const roster = createRoster()
+    const news = desk.news(258, 1, [npc(10, 'mutant', 'scatterFunnel')])!
+    expect(news.epoch).toBe(2)
+    roster.hear(over(news))
+    const m = mirror(npc(10, 'mutant'))
+    roster.dress(m, 2, 1, false)
+    expect(m.combat?.weapon).toBe('scatterFunnel')
+  })
+
   it('ADVERSARIAL: walks past furniture, the unarmed and the unheard-of', () => {
     const desk = createRosterDesk()
     const crate = makeEntity('interactable', 'crate', 0, 0, 0.4)

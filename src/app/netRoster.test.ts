@@ -11,7 +11,11 @@ import { nextFloor, setupFloor } from '../game/systems/missions'
 import { arm, walledRoom, worldFromRows } from '../game/testkit'
 import { createWorld, type World } from '../game/world'
 import { emptyInput, type InputCmd } from '../game/types'
+import { encodeJson } from '../net/framing/codec'
+import type { RosterLine } from '../net/protocol/roster'
+import { MsgType } from '../net/types'
 import { coopRig, type CoopRig, type CoopRigOptions } from './earshotTestkit'
+import { netGuest, wire } from './netGuestTestkit'
 
 const immortal = (e: Entity): void => void (e.health!.hp = e.health!.max = 1e6)
 
@@ -182,6 +186,38 @@ describe('who is who and who holds what, on a guest', () => {
       expect(armed(rig)).toBeGreaterThan(5)
       expect(wrong(rig)).toEqual([])
     }
+  })
+
+  it('a list that comes after the bodies dresses them at once, before the next snapshot', async () => {
+    const g = await netGuest()
+    g.startRun(0)
+    g.snap(wire(10, 'mutant'))
+    const hands = (): string | undefined => g.session.peekView().entities.find((e) => e.id === 10)?.combat?.weapon
+    expect(hands()).toBe(NPCS.mutant.weapon)
+    g.deliver(encodeJson(MsgType.Roster, { epoch: 0, floor: 1, bodies: [[10, 'scatterFunnel']] satisfies RosterLine[] }))
+    expect(hands()).toBe('scatterFunnel')
+  })
+
+  it('a host whose phone died starts at run 0 again: its old list is nobody\'s', async () => {
+    const g = await netGuest()
+    g.startRun(0)
+    g.snap(wire(10, 'mutant'))
+    g.deliver(encodeJson(MsgType.Roster, { epoch: 0, floor: 1, bodies: [[10, 'scatterFunnel']] satisfies RosterLine[] }))
+    g.deliver(encodeJson(MsgType.GameStart, { epoch: 0, seed: 2, players: [], floor: 1 }))
+    g.deliver(encodeJson(MsgType.Go, { startTick: 0, entityIds: { 1: 7 } }))
+    g.snap(wire(10, 'brute'))
+    expect(g.session.peekView().entities.find((e) => e.id === 10)?.combat?.weapon).toBe(NPCS.brute.weapon)
+  })
+
+  it('a friend who has to ask twice is told twice', async () => {
+    const rig = await rigOf()
+    await rig.play({ frames: 30 })
+    const sent = countRosters(rig)
+    const inside = rig.guestSession as unknown as { queue: { queueReliable: (m: Uint8Array) => void }; helloBytes: Uint8Array }
+    inside.queue.queueReliable(inside.helloBytes)
+    await rig.play({ frames: 30 })
+    expect(sent()).toBe(1)
+    expect(wrong(rig)).toEqual([])
   })
 
   it('leaves the guest\'s own hands as its own inventory has them, on every frame of a swap', async () => {

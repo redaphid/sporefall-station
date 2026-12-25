@@ -3,8 +3,8 @@
 // down each of four lanes:
 //   1. a brute in armour (0.35 physical)  -> +1
 //   2. a bare crewman                     -> +3
-//   3. a crewman frozen solid             -> +16, the frost crack
-//   4. three crewmen in a line            -> +3 +3 +4, one swell
+//   3. a crewman frozen solid             -> +17, the frost crack
+//   4. three crewmen in a line            -> +9 between them, one swell
 // The bar is sampled every frame, so the run also asserts what an eye would see:
 // four flashes, in that order of brightness, never two starts inside half a second.
 //

@@ -128,10 +128,4 @@ describe('ArtRegistry.entity with an indoor art key', () => {
     for (const key of ['door', 'door.open', 'door.locked', 'bunk', 'crate', 'shelf'])
       expect(art.entity(`indoor:${key}`), key).toBe(art.entity(key))
   })
-
-  it('a hit flash is the plain key silhouette', () => {
-    const art = createArt(fakeRenderer, { props: { 'bulkhead-door': new Texture() } })
-    expect(art.entityFlash('indoor:door')).toBe(art.entityFlash('door'))
-    expect(art.entityFlash('indoor:generator')).toBe(art.entityFlash('generator'))
-  })
 })

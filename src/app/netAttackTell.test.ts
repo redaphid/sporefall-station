@@ -52,7 +52,10 @@ const slowLink = (lag: number): { host: Transport; client: Transport; connect: (
     },
     tick: () => {
       now++
-      for (const m of wire.splice(0)) (m.at <= now ? m.run() : wire.push(m))
+      for (const m of wire.splice(0)) {
+        if (m.at <= now) m.run()
+        else wire.push(m)
+      }
     },
   }
 }

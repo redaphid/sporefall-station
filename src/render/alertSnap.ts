@@ -168,6 +168,9 @@ export const SHOUT = {
   packRadius: 2.5,
   /** Most marks up at once. */
   max: 3,
+  /** Tiles from the viewer within which a body can speak: about a phone's width.
+   * One waking three rooms away must not use up a mark. */
+  reach: 14,
 } as const
 
 /** Top of the head as a fraction of the character canvas, by art kind: the
@@ -189,25 +192,29 @@ export interface Startled {
 }
 
 export interface Shouts {
-  /** The startled bodies that wear a "!" at `tick`. */
-  update(startled: readonly Startled[], tick: number, players: readonly { x: number; y: number }[]): Startled[]
+  /** The startled bodies that wear a "!" at `tick`, for a viewer standing at
+   * `you` (undefined: watching from nowhere, everybody is near). */
+  update(startled: readonly Startled[], tick: number, you: { x: number; y: number } | undefined): Startled[]
 }
 
-/** Thins a crowd's marks: the body nearest a player speaks for those around it.
+/** Thins a crowd's marks: the body nearest the viewer speaks for those around it.
  * Decided once per notice, so a mark never flickers as the crowd moves. */
 export const createShouts = (): Shouts => {
   const loud = new Map<EntityId, { at: number; speaks: boolean }>()
   const up = (s: Startled, tick: number): boolean => tick >= s.at + SHOUT.delay && tick < s.at + SHOUT.delay + SHOUT.ticks
   return {
-    update(startled, tick, players) {
+    update(startled, tick, you) {
       const here = new Set(startled.map((s) => s.id))
       for (const id of loud.keys()) if (!here.has(id)) loud.delete(id)
-      const near = (s: Startled): number => Math.min(...players.map((p) => Math.hypot(p.x - s.x, p.y - s.y)), Infinity)
+      const far = (s: Startled): number => (you === undefined ? 0 : Math.hypot(you.x - s.x, you.y - s.y))
       const live = startled.filter((s) => up(s, tick))
       const speaking = live.filter((s) => loud.get(s.id)?.at === s.at && loud.get(s.id)!.speaks)
       const fresh = live.filter((s) => loud.get(s.id)?.at !== s.at)
-      for (const s of fresh.sort((a, b) => a.at - b.at || near(a) - near(b) || a.id - b.id)) {
-        const speaks = speaking.length < SHOUT.max && !speaking.some((o) => Math.hypot(o.x - s.x, o.y - s.y) < SHOUT.packRadius)
+      for (const s of fresh.sort((a, b) => a.at - b.at || far(a) - far(b) || a.id - b.id)) {
+        const speaks =
+          speaking.length < SHOUT.max &&
+          far(s) <= SHOUT.reach &&
+          !speaking.some((o) => Math.hypot(o.x - s.x, o.y - s.y) < SHOUT.packRadius)
         loud.set(s.id, { at: s.at, speaks })
         if (speaks) speaking.push(s)
       }

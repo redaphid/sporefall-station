@@ -365,7 +365,7 @@ describe('twice in a row', () => {
 })
 
 describe('one yell per pack', () => {
-  const you = [{ x: 0, y: 0 }]
+  const you = { x: 0, y: 0 }
   const at = (id: number, x: number, y: number, t = 100): Startled => ({ id, at: t, x, y, head: { x, y: y - 1.5 } })
   const ids = (s: readonly Startled[]): number[] => s.map((x) => x.id).sort((a, b) => a - b)
 
@@ -377,7 +377,7 @@ describe('one yell per pack', () => {
   })
 
   it('ten all round the room: SHOUT.max of them, the nearest', () => {
-    const ring = Array.from({ length: 10 }, (_, i) => at(i + 1, 5 * (10 - i), 0))
+    const ring = Array.from({ length: 10 }, (_, i) => at(i + 1, 3 * (10 - i), 0))
     expect(ids(createShouts().update(ring, 101, you))).toEqual([8, 9, 10])
   })
 
@@ -388,6 +388,14 @@ describe('one yell per pack', () => {
     expect(ids(s.update([at(1, 4, 0), at(2, 4, 0), at(3, 4.5, 0, 103)], 104, you))).toEqual([1, 2])
   })
 
+  it('a commotion three rooms away takes nobody\'s turn, and is not heard late if it runs this way', () => {
+    const s = createShouts()
+    const away = [at(1, 40, 0), at(2, 45, 0), at(3, 50, 0), at(4, 55, 0)]
+    expect(s.update(away, 101, you)).toEqual([])
+    expect(ids(s.update([...away, at(5, 9, 0, 104)], 105, you))).toEqual([5])
+    expect(ids(s.update([at(1, 4, 0), at(5, 9, 0, 104)], 107, you))).toEqual([5])
+  })
+
   it('a dead yeller falls silent, and its neighbour does not pop up late in its place', () => {
     const s = createShouts()
     s.update([at(1, 3, 0), at(2, 3.5, 0)], 101, you)
@@ -396,8 +404,8 @@ describe('one yell per pack', () => {
 
   it('ADVERSARIAL: nobody to be surprised by, nobody surprised, one body on another', () => {
     const s = createShouts()
-    expect(s.update([], 5, [])).toEqual([])
-    expect(ids(s.update([at(9, 1, 1), at(4, 1, 1)], 101, []))).toEqual([4])
+    expect(s.update([], 5, undefined)).toEqual([])
+    expect(ids(s.update([at(9, 1, 1), at(4, 1, 1)], 101, undefined))).toEqual([4])
   })
 
   it('ten sleepers and one shot, for real: all ten jump, no more than SHOUT.max yell', () => {
@@ -405,7 +413,7 @@ describe('one yell per pack', () => {
     const { startled, at: noticed } = watch(scene)
     const now = startled.get(noticed + 2)!
     expect(now.length).toBe(10)
-    const yells = createShouts().update(now, noticed + 2, [scene.w.entities.find((e) => e.playerCtl)!.pos])
+    const yells = createShouts().update(now, noticed + 2, scene.w.entities.find((e) => e.playerCtl)!.pos)
     expect(yells.length).toBeGreaterThanOrEqual(1)
     expect(yells.length).toBeLessThanOrEqual(SHOUT.max)
   })

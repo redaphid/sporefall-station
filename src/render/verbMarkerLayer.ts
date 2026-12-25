@@ -33,7 +33,15 @@ export class VerbMarkerLayer {
     this.g.clear()
   }
 
-  update(entities: readonly Entity[], alpha: number, tick: number, startled: readonly Startled[] = []): void {
+  /** `startled` are the bodies that just noticed somebody; `you` is where the
+   * viewer stands, who sees the nearest of them marked. */
+  update(
+    entities: readonly Entity[],
+    alpha: number,
+    tick: number,
+    startled: readonly Startled[] = [],
+    you?: { x: number; y: number },
+  ): void {
     const g = this.g
     g.clear()
     const byId = new Map<number, Entity>()
@@ -54,8 +62,7 @@ export class VerbMarkerLayer {
       const cy = (y - HEAD_RISE) * TILE_PX
       this.draw(m.verb, cx, cy, tick)
     }
-    const players = entities.filter((e) => e.playerCtl && !e.dead).map((e) => e.pos)
-    for (const s of this.shouts.update(startled, tick, players)) {
+    for (const s of this.shouts.update(startled, tick, you)) {
       if (count.has(s.id)) continue // already wearing a verb
       const { scale, alpha: fade } = shoutPop(s.at, tick + alpha)
       this.bang(s.head.x * TILE_PX, (s.head.y - 0.1) * TILE_PX, 1.6 * scale, NOTICED, fade)

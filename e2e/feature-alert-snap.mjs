@@ -25,9 +25,7 @@ import { BASE, OUT, record } from './lib.mjs'
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const base = JSON.parse(readFileSync(join(__dirname, '../src/game/__fixtures__/combat-stage.json'), 'utf8'))
 const YOU = { x: 32.5, y: 32.5 }
-/** The tick of the shot: a moment to look round in the video, none to waste in
- * the stepped pass. */
-const SHOT = { video: 60, steps: 10 }
+const SHOT = 50
 const ONLY = process.env.ALERT_ONLY
 const CAST = (process.env.ALERT_CAST ?? 'mutant,warden,lurker,sporeling,brute,pod,gloamhound,drowner').split(',')
 const [VW, VH, DPR, ZOOM] = (process.env.ALERT_VIEW ?? '1280x720x1x2').split('x').map(Number)
@@ -54,7 +52,7 @@ const ring = (kinds, radius) =>
   })
 const asleep = (kinds) => ring(kinds, 4.5).map((c) => ({ ...c, patch: { facing: c.a, ai: { dormant: true, wakeOn: ['noise'] } } }))
 const beat = (kinds) =>
-  ring(kinds, 7.5).map((c) => ({
+  ring(kinds, 9).map((c) => ({
     ...c,
     patch: { ai: { behavior: 'patrol', sightRange: 6, params: { waypoints: [{ x: YOU.x, y: YOU.y }, { x: c.x, y: c.y }] } } },
   }))
@@ -81,14 +79,14 @@ const readState = () => ({
 const shoot = (page) => page.keyboard.press('Space')
 
 const scenes = [
-  { name: 'alert-snap-asleep', cast: asleep(CAST), shot: true, n: SHOT.steps + 24 },
-  { name: 'alert-snap-beat', cast: beat(CAST), shot: false, n: 45 },
+  { name: 'alert-snap-asleep', cast: asleep(CAST), shot: true, from: SHOT - 2, to: SHOT + 22 },
+  { name: 'alert-snap-beat', cast: beat(CAST), shot: false, from: 30, to: 62 },
 ]
 
 let ok = true
 if (ONLY !== 'steps') {
   for (const s of scenes) {
-    const stills = [{ tick: SHOT.video, label: 'before', act: s.shot ? shoot : undefined }, { tick: 180, label: 'after' }]
+    const stills = [{ tick: SHOT, label: 'before', act: s.shot ? shoot : undefined }, { tick: 180, label: 'after' }]
     const expect = (end) => [end.bodies.length > 0 && end.bodies.some((b) => !b.awake) && 'somebody slept through it'].filter(Boolean)
     ok = (await record({ name: s.name, params, ignoreConsole, beforeTicks: load(s.cast), stills, readState, expect })) && ok
   }
@@ -123,17 +121,18 @@ if (ONLY !== 'video') {
     await page.waitForTimeout(100)
     await load(s.cast)(page)
     const steps = []
-    for (let t = 1; t <= s.n; t++) {
-      if (s.shot && t === SHOT.steps) await shoot(page)
+    for (let t = 1; t <= s.to; t++) {
+      if (s.shot && t === SHOT) await shoot(page)
       // To just past the tick, then half a tick on: the middle of its picture.
       await page.evaluate(() => {
         const t0 = window.__world.tick
         for (let i = 0; i < 60 && window.__world.tick === t0; i++) window.__advance(1)
         window.__advance(15)
       })
+      if (t < s.from) continue // the camera is still finding the player
       const at = await page.evaluate(readState)
       steps.push(at)
-      await page.screenshot({ path: join(dir, `t${String(t).padStart(3, '0')}.png`) })
+      await page.screenshot({ path: join(dir, `t${String(at.tick).padStart(3, '0')}.png`) })
     }
     writeFileSync(join(dir, 'steps.json'), JSON.stringify({ you: YOU, zoom: ZOOM * DPR, width: VW * DPR, height: VH * DPR, steps }))
     await page.close()

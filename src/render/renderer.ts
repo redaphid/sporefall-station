@@ -605,7 +605,7 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
       if (!frozen) {
         entities.update(shown, alpha, view.tick, view.floor, view.eventLog ?? [{ tick: view.tick, events: view.events }])
         playerMarkers.update(shown, view.self?.id, alpha, view.tick)
-        verbMarkers.update(shown, alpha, view.tick, entities.startled())
+        verbMarkers.update(shown, alpha, view.tick, entities.startled(), view.self?.pos)
         statusFx.update(shown, alpha, view.tick)
         bullets.update(shown, alpha, view.tick)
         effects.update(view.tick, alpha)

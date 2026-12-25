@@ -121,10 +121,11 @@ const bar = () => {
   const el = document.querySelector('[data-role="boss-bar"]')
   return !!el && el.style.display !== 'none' && el.getBoundingClientRect().width > 0
 }
-/** Mean brightness of the middle of the last frame: the same floor, seen by both. */
+/** How dark it got: the middle of the darkest frame of the last second, since the
+ * brood bites, and a bite washes the whole screen red. */
 const light = (who) => {
-  const raw = execFileSync('ffmpeg', ['-loglevel', 'error', '-i', join(shots, `${who}-${String(film - 1).padStart(5, '0')}.png`), '-vf', 'crop=400:200:120:200,scale=1:1:flags=area,format=gray', '-f', 'rawvideo', '-'])
-  return raw[0]
+  const at = (n) => execFileSync('ffmpeg', ['-loglevel', 'error', '-i', join(shots, `${who}-${String(n).padStart(5, '0')}.png`), '-vf', 'crop=400:200:120:200,scale=1:1:flags=area,format=gray', '-f', 'rawvideo', '-'])[0]
+  return Math.min(...Array.from({ length: FPS }, (_, i) => at(film - 1 - i)))
 }
 const bars = [await host.evaluate(bar), await guest.evaluate(bar)]
 const lights = [light('host'), light('guest')]

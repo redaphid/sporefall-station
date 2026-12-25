@@ -40,14 +40,15 @@ It reports these numbers from the guest:
   the WebSocket.
 - Jitter: the p95 minus the p50 of the gaps between snapshot arrivals. The
   host sends one every 100 ms.
-- Corrections per minute: snapshots that moved the guest's predicted avatar by
-  0.5 tiles or more (`NetClientSession.predictionCorrections`), which is
-  visible rubber-banding.
+- Corrections per minute: how often the guest's guess at their own avatar came
+  out 0.5 tiles or more from where the host had it
+  (`NetClientSession.predictionCorrections`). The avatar slides back over the
+  next steps; it only jumps past `SNAP_DIST`.
 - Taps lost: attack taps the guest made minus rising attack edges the host ran.
 
-Rolls are left out by default (`NETLAB_SCRIPT=war` puts them back). The
-client does not predict a roll, so every roll snaps on any link, clean ones
-included, and drowns out the network's share.
+Rolls are left out by default (`NETLAB_SCRIPT=war` puts them back). The guest
+guesses its own roll, but a roll runs at nearly three times a walk, so a tick's
+doubt about when the host heard it counts for three and drowns out the rest.
 
 Other knobs: `NETLAB_PATHS=relay` or `p2p`, `NETLAB_VERBOSE=1` for page logs.
 

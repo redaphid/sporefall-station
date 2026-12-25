@@ -12,6 +12,9 @@ export type PeerId = string
  * through the gate, and then the older peer quietly renders every new object
  * as another copy of the player. Nothing errors; the game just lies.
  *
+ * 16 — snapshots carry the phase of an NPC's committed blow (wind-up, live,
+ *     spent) in the two door flag bits, which no NPC used. An old peer would
+ *     ignore them: the brute would stand still, then hit with no warning.
  * 15 — the lore weapons: every weapon id was renamed (pistol -> rivetDriver,
  *     wrench -> pressureLance, ...; scripts/rename-weapon-ids.py) and the
  *     `pickup.<id>` archetypes appended. An old peer would send and expect ids
@@ -55,7 +58,7 @@ export type PeerId = string
  *     registered rather than only the enemies.
  * 1 — initial.
  */
-export const PROTOCOL_VERSION = 15
+export const PROTOCOL_VERSION = 16
 
 /** GATT service/characteristic UUIDs (BLE transport). */
 export const BLE_SERVICE_UUID = '5f47a3c0-9b1e-4a52-8f6d-2c3e4b5a6d70'

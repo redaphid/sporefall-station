@@ -35,6 +35,8 @@ export type AnimStateName =
   | 'alert'
   | 'aim'
   | 'aimwalk'
+  | 'windup'
+  | 'recover'
 
 /** A condition a loop state needs, read off AnimInputs. */
 export type LoopCondition = 'moving' | 'aiming'
@@ -45,7 +47,8 @@ export type LoopCondition = 'moving' | 'aiming'
  *   n (the fixed gameplay-feel window), so it looks as it always did; a pack
  *   that draws a longer clip plays all of it. The effects timed against n (the
  *   weapon swing, lunge, flinch, death topple) keep n: see STATE_TICKS.
- * - `'sim'`: the sim's own window, passed in as `AnimInputs.simEnds` (roll);
+ * - `'sim'`: the sim's own window, passed in as `AnimInputs.simEnds` (roll,
+ *   windup, recover);
  * - `'clip'`: exactly the pose's own drawn clip, `frames × tpf`. Such a state is
  *   DRAWN-ONLY: with no frames of its own it never activates, and the character
  *   shows whatever it would have shown without it. */
@@ -120,6 +123,10 @@ export const ANIM_STATE_DEFS = {
   // so the legs cycle aimwalk whichever way the body travels: strafe, backpedal.
   aim: { play: 'loop', tpf: 12, while: { aiming: true, moving: false }, borrows: [], drawnOnly: true, cadenceOf: 'idle', stowsWeapon: true },
   aimwalk: { play: 'loop', tpf: 6, while: { aiming: true, moving: true }, borrows: [], drawnOnly: true, cadenceOf: 'walk', stowsWeapon: true },
+  // A committed blow (game/systems/attackPhases.ts): the tell before it and the
+  // spent stand after it. The live blow between them is `attack`.
+  windup: { play: 'once', tpf: 4, window: 'sim', borrows: ['idle'] },
+  recover: { play: 'once', tpf: 6, window: 'sim', borrows: ['idle'] },
 } as const satisfies Record<AnimStateName, AnimStateDef>
 
 export const ANIM_STATES = Object.keys(ANIM_STATE_DEFS) as readonly AnimStateName[]
@@ -137,13 +144,18 @@ export const ANIM_STATES = Object.keys(ANIM_STATE_DEFS) as readonly AnimStateNam
  * There attack on top would cut into the clip, show the held weapon, then jump
  * back into the draw; draw on top plays the clip whole and only hides the
  * attack pose (the shot still flies). Walk beats alert and fidget: a body on the
- * move never stops to look surprised, and a step cancels a scratch. */
+ * move never stops to look surprised, and a step cancels a scratch. A wind-up
+ * beats the flinch: it is the player's only warning, and steady fire would
+ * otherwise hide it. `recover` sits under `attack` so the blow finishes its lunge
+ * before the body sags. */
 export const ANIM_PRIORITY: readonly AnimStateName[] = [
   'death',
   'roll',
+  'windup',
   'hurt',
   'draw',
   'attack',
+  'recover',
   'aimwalk',
   'aim',
   'walk',
@@ -201,7 +213,8 @@ export interface AnimInputs {
   aiming?: boolean
   /** Tick each one-shot started, as observed. Absent = not started. */
   starts?: Partial<Record<AnimStateName, number>>
-  /** End tick of each `'sim'`-window state (roll: `playerCtl.roll.untilTick`). */
+  /** End tick of each `'sim'`-window state (roll: `playerCtl.roll.untilTick`;
+   * windup, recover: the committed blow's `until`). */
   simEnds?: Partial<Record<AnimStateName, number>>
   /** Length in ticks of the pose's OWN clip for each MEASURED_STATES entry
    * (frames × tpf): a clip-sized window reads it, a drawn-only state needs it

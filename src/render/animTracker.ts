@@ -10,6 +10,8 @@
  *           least DRAW_REARM_TICKS not engaged — a flicker does not re-draw;
  * - hurt:   `status.hitFlashUntil` (the sim stamps the hit tick + 3);
  * - roll:   `playerCtl.roll` (the sim's own window);
+ * - windup, recover: the committed blow's own window (attackPhases.shownAttack),
+ *           which also starts `attack` for a body that has one (observeBlow);
  * - fidget: the body has been still and calm since `stillSince`, and the
  *           entity's hashed fidget grid has an onset (animState.fidgetStart);
  * - alert:  a sim event said it noticed a player (alertSnap.noticesIn), and it
@@ -39,7 +41,8 @@
 import type { TickEvents } from '../app/eventLog'
 import { isAiming } from '../game/aiming'
 import { DRAW_REARM_TICKS } from '../game/data/npcs'
-import type { Entity } from '../game/entity'
+import type { AttackState, Entity } from '../game/entity'
+import { shownAttack } from '../game/systems/attackPhases'
 import { ROLL_TICKS } from '../game/systems/roll'
 import { SIM_DT, type EntityId, type SimEvent } from '../game/types'
 import { entityMoving } from './anim'
@@ -50,6 +53,7 @@ import {
   fidgetStart,
   hurtStart,
   resolveAnimState,
+  STATE_TICKS,
   type AnimStateName,
   type ResolvedAnim,
 } from './animState'
@@ -88,7 +92,64 @@ export interface AnimMemory {
   skid?: Skid
   /** The last double take (alertSnap.ts), kept so the next can wait its turn. */
   snap?: Snap
+  /** The committed blow playing, or the last one while its dust settles. */
+  blow?: Blow
 }
+
+/** A committed blow as observed: the spot it was wound up on, and when. */
+export interface Blow {
+  phase: AttackState['phase'] | 'over'
+  /** Tick the wind-up began, and the tick it gives way. */
+  since: number
+  until: number
+  /** Where the feet were planted (tiles), and the line it is aimed down. */
+  x: number
+  y: number
+  dirX: number
+  dirY: number
+  /** Tick the body sprang, once it has, or the tick the wind-up was broken. */
+  launchedAt?: number
+  brokenAt?: number
+}
+
+/** A wind-up that ends this close to its due tick was not broken: a client
+ * reads the phase off snapshots three ticks apart. */
+const BLOW_SLACK = 3
+
+/**
+ * Follow a body's committed blow. It names its own ticks, so it starts the
+ * `attack` one-shot itself (a client sees no cooldown rise at all): the swing
+ * begins when the wind-up gives way on time. A wind-up that gives way EARLY was
+ * broken, and a stagger must not look like a swing.
+ */
+export const observeBlow = (mem: AnimMemory, e: Entity, tick: number): AttackState | undefined => {
+  const a = shownAttack(e)
+  const was = mem.blow
+  if (!a) {
+    if (was && (tick < was.since || tick >= was.until + BLOW_LIFE)) mem.blow = undefined
+    else if (was) {
+      if (was.phase === 'windup') was.brokenAt = tick
+      was.phase = 'over'
+    }
+    return undefined
+  }
+  if (a.phase === 'windup') {
+    if (was?.phase !== 'windup' || was.since !== a.since) {
+      mem.blow = { ...a, x: e.pos.x, y: e.pos.y, dirX: Math.cos(e.facing), dirY: Math.sin(e.facing) }
+    }
+    return a
+  }
+  if (was?.phase === 'windup' && a.since >= was.until - BLOW_SLACK) {
+    was.launchedAt = a.since
+    mem.attackStart = Math.min(tick, a.since + 1) // the first tick it is on screen
+  } else if (was?.phase === 'windup') was.brokenAt = a.since
+  else if (a.phase === 'active' && !was) mem.attackStart = a.since // first seen mid-blow
+  if (was) was.phase = a.phase
+  return a
+}
+
+/** Ticks a blow is remembered past its wind-up: its launch dust (windupFx.ts). */
+const BLOW_LIFE = 16
 
 export interface Skid extends SkidMotion {
   x: number
@@ -181,13 +242,13 @@ export const observeSkid = (mem: AnimMemory, e: Entity, tick: number, state: Ani
 }
 
 /** Start a double take on a fresh notice, unless the body had one moments ago or
- * cannot react (stunned, asleep, frozen, downed), and cut one short if it stops
- * being able to. A body thrown somewhere is drawn there, not where it froze. */
+ * cannot react (stunned, asleep, frozen, downed, committed to a blow), and cut one
+ * short if it stops being able to. A body thrown somewhere is drawn there, not where it froze. */
 export const observeSnap = (mem: AnimMemory, e: Entity, tick: number, noticedAt: number | undefined): void => {
   if (mem.snap !== undefined && tick < mem.snap.at) mem.snap = undefined // rewound
   const thrown = (): boolean => mem.seen !== undefined && wasThrown(mem.seen, e, tick)
   if (mem.snap?.held !== undefined && thrown()) delete mem.snap.held
-  if (still(e)) {
+  if (still(e) || shownAttack(e) !== undefined) {
     if (mem.snap !== undefined) mem.snap.cutAt ??= tick
     return
   }
@@ -280,8 +341,9 @@ export const trackAnim = (
     if (!((mem.eventStarts?.[s] ?? -Infinity) >= at)) (mem.eventStarts ??= {})[s] = at
   }
 
+  const blow = observeBlow(mem, e, tick)
   const cd = e.combat?.cooldown
-  if (cd !== undefined && mem.prevCooldown !== undefined && cd > mem.prevCooldown) mem.attackStart = tick
+  if (!blow && cd !== undefined && mem.prevCooldown !== undefined && cd > mem.prevCooldown) mem.attackStart = tick
   mem.prevCooldown = cd
 
   const engaged = isEngaged(e)
@@ -296,9 +358,17 @@ export const trackAnim = (
   const rolling = roll !== undefined && tick < roll.untilTick
   const calm = isCalm(e)
   const starts: Partial<Record<AnimStateName, number>> = {
-    attack: mem.attackStart,
+    // A blow still live when the lunge has played (a late snapshot) holds its end.
+    attack:
+      blow?.phase === 'active' && mem.attackStart !== undefined
+        ? Math.max(mem.attackStart, tick - STATE_TICKS.attack + 1)
+        : mem.attackStart,
     draw: mem.drawStart,
-    hurt: hurtStart(e.status?.hitFlashUntil),
+    // A body committed to a blow does not flinch out of its pose (motion.ts
+    // rocks a spent one under each hit instead).
+    hurt: blow ? undefined : hurtStart(e.status?.hitFlashUntil),
+    windup: blow?.phase === 'windup' ? blow.since : undefined,
+    recover: blow?.phase === 'recover' ? blow.since : undefined,
     roll: rolling ? roll.untilTick - ROLL_TICKS : undefined,
     fidget: calm ? fidgetStart(e.id, tick, mem.stillSince, clipTicks.fidget ?? 0) : undefined,
     alert: mem.snap?.cutAt === undefined ? mem.snap?.at : undefined,
@@ -315,7 +385,11 @@ export const trackAnim = (
     moving: entityMoving(e, SIM_DT) && !snapHolds(mem.snap, tick),
     aiming: isAiming(e, tick),
     starts,
-    simEnds: { roll: rolling ? roll.untilTick : undefined },
+    // A phase holds for as long as the sim says it is on, late snapshot or not.
+    simEnds: {
+      roll: rolling ? roll.untilTick : undefined,
+      ...(blow ? { windup: Math.max(blow.until, tick + 1), recover: Math.max(blow.until, tick + 1) } : {}),
+    },
     clipTicks,
   })
 

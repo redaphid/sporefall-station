@@ -438,6 +438,35 @@ describe('something better to do cuts it short', () => {
     }
   }
 
+  it('a brute that looks up with you in reach: all wind-up and no double take, for exactly as long as ever', () => {
+    const { windup } = NPCS.brute.attack!
+    const horns = fakeArt({ brute: { windup: 3, attack: 2, recover: 1 } })
+    let atOnce = 0
+    let onTheRun = 0
+    for (const gap of [1.3, 1.8, 2.3, 2.8, 3.3, 3.8]) {
+      for (const stride of [1, 2, 3, 7]) {
+        const scene = (): Scene => nightWatch(['brute'], (_w, [b]) => teleport(b, 24.5 - gap, 12.5))
+        const on = watch(scene(), { ...ON, stride }, horns)
+        const off = watch(scene(), { ...OFF, stride }, horns)
+        const tell = off.frames.filter((f) => shown(f).startsWith('windup')).map((f) => f.tick)
+        const why = `${gap} tiles off, ${stride} ticks a frame`
+        expect(on.frames.filter((f) => shown(f).startsWith('windup')).map((f) => f.tick), why).toEqual(tell)
+        if (stride === 1) expect(tell, why).toEqual(Array.from({ length: windup }, (_, i) => tell[0] + i))
+        const settled = tell[0] <= WOKEN + stride - 1 ? 0 : tell[0] + SNAP.cutTicks
+        const from = (fs: Frame[]): Frame[] => fs.filter((f) => f.tick >= settled)
+        expect(from(on.frames), why).toEqual(from(off.frames))
+        for (const [t, marks] of on.startled) {
+          const up = marks.filter((s) => t < s.at + SHOUT.delay + SHOUT.ticks)
+          if (t >= tell[0]) expect(up, `${why}, tick ${t}`).toEqual([])
+        }
+        if (settled === 0) atOnce++
+        else onTheRun++
+      }
+    }
+    expect(atOnce).toBeGreaterThan(3)
+    expect(onTheRun).toBeGreaterThan(3)
+  })
+
   it('only walking, idling and fidgeting rank with it: a blow, or anything like one, always wins', () => {
     expect(ANIM_PRIORITY.slice(ANIM_PRIORITY.indexOf('alert') - 1)).toEqual(['walk', 'alert', 'fidget', 'idle'])
   })

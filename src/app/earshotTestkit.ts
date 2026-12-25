@@ -8,7 +8,7 @@
 import { emptyInput, SIM_DT, type InputCmd, type SimEvent } from '../game/types'
 import type { World } from '../game/world'
 import type { InputSource } from '../input/input'
-import { MsgType, type Transport, type TransportEvent } from '../net/types'
+import type { Transport, TransportEvent } from '../net/types'
 import { createEventLog, type EventLog } from './eventLog'
 import { NetClientSession } from './netClient'
 import { NetHostSession } from './netHost'
@@ -160,21 +160,15 @@ export const coopRig = async (opts: CoopRigOptions = {}) => {
   const { stamp, made: sent } = createStamper()
   /** Events to add to the host's next tick, for the ones play rarely makes. */
   const extra: SimEvent[] = []
-  const inside = hostSession as unknown as {
-    broadcastJson(type: number, payload: unknown): void
-    expireGhosts(): void
-  }
-  const broadcast = inside.broadcastJson.bind(hostSession)
-  inside.broadcastJson = (type, payload) => {
-    if (type === MsgType.Events) stamp((payload as { events: SimEvent[] }).events)
-    broadcast(type, payload)
-  }
-  // `world.events` is wiped at the top of a tick, so a staged event has to join
-  // the list after the sim ran and before the host sends it.
+  // `world.events` is wiped at the top of a tick, and the wire gets copies of
+  // some of them, so an event is staged and stamped on the host's own list,
+  // after the sim ran and before the host sends it.
+  const inside = hostSession as unknown as { expireGhosts(): void }
   const expire = inside.expireGhosts.bind(hostSession)
   inside.expireGhosts = () => {
     expire()
     hostSession.world.events.push(...extra.splice(0))
+    stamp(hostSession.world.events)
   }
 
   const deliver = async (packets = Infinity): Promise<void> => {

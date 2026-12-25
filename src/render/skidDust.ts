@@ -84,7 +84,7 @@ export const skidDust = (skid: Skid, id: number, t: number, style: LocomotionSty
 }
 
 /** Draw a pixel disc: one rect per row, so the puff stays on the pixel grid. */
-const disc = (g: Graphics, cx: number, cy: number, r: number, color: number, alpha: number): void => {
+export const disc = (g: Graphics, cx: number, cy: number, r: number, color: number, alpha: number): void => {
   for (let dy = -r; dy <= r; dy++) {
     const w = Math.floor(Math.sqrt(r * r - dy * dy) + 0.35)
     g.rect(cx - w, cy + dy, w * 2 + 1, 1)

@@ -4,6 +4,8 @@ import { playerSpawnPoint } from '../game/spawnPlacement'
 import { populateWorld } from '../game/populate'
 import { setupFloor } from '../game/systems/missions'
 import { lockdownView } from '../game/systems/alarm'
+import { blackoutInForce } from '../game/systems/complexDirector'
+import { revealInForce } from '../game/systems/mireclaw'
 import { createWorld, stationAlerted, tickWorld, type RunMode, type World } from '../game/world'
 import type { Entity } from '../game/entity'
 import { modifierView } from '../game/floorModifiers'
@@ -199,6 +201,17 @@ export class NetHostSession implements Session {
       mode: this.world.mode,
       floor: this.world.floor,
     }
+  }
+
+  /** One peer into the run already going: the floor, its body, and what was said
+   * before it came and still holds. Events are told once, as they happen; a
+   * guest that missed `bossReveal` would fight the Alpha with no health bar. */
+  private letIn(p: PeerState, entityId: number): void {
+    const go: GoMsg = { startTick: this.world.tick, entityIds: { [p.slot]: entityId } }
+    p.queue.queueReliable(encodeJson(MsgType.GameStart, this.gameStartMsg()))
+    p.queue.queueReliable(encodeJson(MsgType.Go, go))
+    const events = [revealInForce(this.world), blackoutInForce(this.world)].filter((ev) => ev !== undefined)
+    if (events.length > 0) p.queue.queueReliable(encodeJson(MsgType.Events, { tick: this.world.tick, events }))
   }
 
   private freshWorld(): World {
@@ -618,10 +631,7 @@ export class NetHostSession implements Session {
         this.peersBySlot.set(p.slot, p)
         if (parked.status) parked.status.stun = 0
         p.queue.queueReliable(encodeJson(MsgType.Welcome, { slot: p.slot, token: p.token }))
-        p.queue.queueReliable(encodeJson(MsgType.GameStart, this.gameStartMsg()))
-        p.queue.queueReliable(
-          encodeJson(MsgType.Go, { startTick: this.world.tick, entityIds: { [p.slot]: ghost.entityId } }),
-        )
+        this.letIn(p, ghost.entityId)
         this.onLobbyChange?.(this.lobbyPlayers())
         this.broadcastJson(MsgType.LobbyState, { players: this.lobbyPlayers() })
         return
@@ -659,8 +669,7 @@ export class NetHostSession implements Session {
         p.entityId = avatar.id
         this.peersBySlot.set(slot, p)
         p.queue.queueReliable(encodeJson(MsgType.Welcome, { slot, token: p.token }))
-        p.queue.queueReliable(encodeJson(MsgType.GameStart, this.gameStartMsg()))
-        p.queue.queueReliable(encodeJson(MsgType.Go, { startTick: this.world.tick, entityIds: { [slot]: avatar.id } }))
+        this.letIn(p, avatar.id)
         this.onLobbyChange?.(this.lobbyPlayers())
         this.broadcastJson(MsgType.LobbyState, { players: this.lobbyPlayers() })
         return
@@ -718,10 +727,7 @@ export class NetHostSession implements Session {
     // Pre-start lobby peers have no avatar yet; `beginGame` will send them the
     // GameStart/Go. A peer WITH an entityId is in the run and needs both, or it
     // sits on "Surfacing the colony…" watching snapshots it can't join.
-    if (this.started && p.entityId !== undefined) {
-      p.queue.queueReliable(encodeJson(MsgType.GameStart, this.gameStartMsg()))
-      p.queue.queueReliable(encodeJson(MsgType.Go, { startTick: this.world.tick, entityIds: { [p.slot]: p.entityId } }))
-    }
+    if (this.started && p.entityId !== undefined) this.letIn(p, p.entityId)
     // Whatever else got lost, assume the inventory push did too. It is sent only
     // on CHANGE (`lastInvSig`), so without this the re-admitted client would
     // show an empty hotbar until its loadout happened to change — and a client

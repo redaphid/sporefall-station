@@ -13,7 +13,7 @@ import { BulletLayer } from './bullets'
 import { blastTint } from './bulletVisuals'
 import { DistortionPool, packPrims, specsForEvents, sustainedSpecs, type UvProjector } from './distortion'
 import { resolveAnimTpfs, resolvePalette, resolveThemeId, type ThemeChain } from './theme'
-import { loadSpriteTextures, loadThemeChain, listThemes } from './themeLoader'
+import { loadSpriteTextures, loadThemeChain, listThemes, type ArtProgress } from './themeLoader'
 import { setActiveThemeChain } from './themeState'
 import { Camera } from './camera'
 import { DARK_ALPHA, floorTintFor, updateDarkWing, type DarkWing } from './complexLook'
@@ -110,8 +110,14 @@ const DEFAULT_BACKGROUND = 0x0b0b12
  *   #ui in the browser's hit test, so chrome mounted on #app is unreachable by
  *   touch on phones — the touch layer's full-screen stick zones (also on #ui)
  *   swallow every tap first. Defaults to `mount` for canvas-only harnesses.
+ * @param onArtProgress Files loaded of the total, for the boot line. Only the
+ *   first load reports: a theme change keeps the old art up until it is ready.
  */
-export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElement = mount): Promise<GameRenderer> => {
+export const createRenderer = async (
+  mount: HTMLElement,
+  chromeMount: HTMLElement = mount,
+  onArtProgress?: ArtProgress,
+): Promise<GameRenderer> => {
   const app = new Application()
   await app.init({
     resizeTo: mount,
@@ -134,11 +140,11 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
   const themeParam = new URLSearchParams(location.search).get('theme')
   let chain: ThemeChain = await loadThemeChain(resolveThemeId(themeParam, loadSettings().theme))
   setActiveThemeChain(chain)
-  const buildArt = async (c: ThemeChain): Promise<ArtRegistry> => {
+  const buildArt = async (c: ThemeChain, onProgress?: ArtProgress): Promise<ArtRegistry> => {
     const p = resolvePalette(c)
     return createArt(
       app.renderer,
-      await loadSpriteTextures(app.renderer, c),
+      await loadSpriteTextures(app.renderer, c, onProgress),
       { tiles: p.tiles, entities: p.entities },
       resolveAnimTpfs(c),
       flagOn(loadSettings().flags, 'newEnemyArt'),
@@ -146,7 +152,7 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
   }
   // Facade over the swappable registry so the tilemap/entity/effect layers keep
   // a stable reference across runtime theme changes.
-  let inner: ArtRegistry = await buildArt(chain)
+  let inner: ArtRegistry = await buildArt(chain, onArtProgress)
   const art: ArtRegistry = {
     tile: (id, v, tx, ty, skin) => inner.tile(id, v, tx, ty, skin),
     tileOverlayPool: (id, skin) => inner.tileOverlayPool(id, skin),

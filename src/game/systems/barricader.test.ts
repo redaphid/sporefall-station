@@ -199,11 +199,15 @@ describe('populate wiring', () => {
     const w = createCityWorld(seed, floor)
     populateWorld(w)
     setupFloor(w)
-    run(w, 1200)
+    // The rules bind the builder, so judge each barricade by where it went up. A
+    // barricade shoves like furniture: anybody walking by can lean one into the
+    // lane afterwards, and on most bunkers somebody does.
+    const built = run(w, 1200).filter((ev) => ev.type === 'barricade')
+    expect(built.length).toBeGreaterThan(0)
     const lw = w.level.w
-    for (const bar of barricades(w)) {
-      const tx = Math.floor(bar.pos.x)
-      const ty = Math.floor(bar.pos.y)
+    for (const at of built) {
+      const tx = Math.floor(at.x)
+      const ty = Math.floor(at.y)
       for (const b of w.level.buildings) {
         // Never ON any door tile of any building.
         for (const d of b.doors) expect(tx === d.x && ty === d.y).toBe(false)

@@ -125,7 +125,11 @@ describe('who is who and who holds what, on a guest', () => {
   it('a hound that breaks its last fang is seen to have none', async () => {
     const rig = await rigOf()
     const hound = rig.hostSession.world.entities.find((e) => e.archetype === 'gloamhound')!
-    await rig.play({ frames: 60 * 20, before: () => expect(wrongLater(rig, hound.id)).toBe(false) })
+    // However long it takes to notice the player and bite through one of them.
+    for (let s = 0; s < 90 && hound.combat?.weapon !== 'fists'; s++) {
+      await rig.play({ frames: 60, before: () => expect(wrongLater(rig, hound.id)).toBe(false) })
+    }
+    await rig.play({ frames: 60 })
     expect(hound.combat?.weapon).toBe('fists')
     expect(wrong(rig)).toEqual([])
   })

@@ -125,6 +125,31 @@ const FRAGMENT = /* glsl */ `
     vec2 uv = clamp(vUv + disp / asp, vec2(0.001), vec2(0.999));
     vec3 col = texture2D(uScene, uv).rgb;
 
+    // KALEIDOSCOPIC BLOOM (fractal_kaleidoscope.frag: kaleidoscopeCoords
+    // fold + complexMul iteration): mirror-fold the angle, iterate a short
+    // complex-square fractal, tint on the theme ramp, window by age. It goes in
+    // BEFORE the echo: added after it, each frame's bloom landed on top of the
+    // last one's, and the pattern burned out to a plain white ball.
+    if (uFractals > 0.5 && bloomW > 0.003) {
+      float lq = length(bloomLocal);
+      float ang2 = atan(bloomLocal.y, bloomLocal.x);
+      float seg = 6.28318 / (5.0 + floor(bloomSeed * 4.0));
+      ang2 = abs(mod(ang2, seg) - seg * 0.5);
+      vec2 z = vec2(cos(ang2), sin(ang2)) * lq * (1.1 + bloomAge * 2.2);
+      float v = 0.0;
+      for (int j = 0; j < 3; j++) {
+        z = vec2(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y)
+          + vec2(sin(bloomSeed * 6.28 + bloomAge * 2.4), cos(bloomSeed * 4.0 + bloomAge * 1.7));
+        z += 0.3 * vec2(sin(z.y), cos(z.x));
+      v += 1.0 / (length(z) + 0.5);
+      }
+      v *= 0.3333;
+      float env = sin(min(bloomAge, 1.0) * 3.14159) * bloomEnv;
+      float fall = 1.0 - min(lq, 1.0);
+      vec3 tint = mix(uPalMid, uPalHot, clamp(v * 0.9, 0.0, 1.0));
+      col += tint * v * v * env * fall * bloomW * 1.6;
+    }
+
     // FEEDBACK ECHO — paper-cranes' getLastFrameColor(prevFrame) pattern:
     // a decayed, luminance-gated max() with the previous composite frame.
     // Bright energy (deep-stack rounds, blooms) leaves fading trails; static
@@ -153,28 +178,6 @@ const FRAGMENT = /* glsl */ `
     }
 
     if (uFractals > 0.5) {
-      // KALEIDOSCOPIC BLOOM (fractal_kaleidoscope.frag: kaleidoscopeCoords
-      // fold + complexMul iteration): mirror-fold the angle, iterate a short
-      // complex-square fractal, tint on the theme ramp, window by age.
-      if (bloomW > 0.003) {
-        float lq = length(bloomLocal);
-        float ang2 = atan(bloomLocal.y, bloomLocal.x);
-        float seg = 6.28318 / (5.0 + floor(bloomSeed * 4.0));
-        ang2 = abs(mod(ang2, seg) - seg * 0.5);
-        vec2 z = vec2(cos(ang2), sin(ang2)) * lq * (1.1 + bloomAge * 2.2);
-        float v = 0.0;
-        for (int j = 0; j < 3; j++) {
-          z = vec2(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y)
-            + vec2(sin(bloomSeed * 6.28 + bloomAge * 2.4), cos(bloomSeed * 4.0 + bloomAge * 1.7));
-          z += 0.3 * vec2(sin(z.y), cos(z.x));
-        v += 1.0 / (length(z) + 0.5);
-        }
-        v *= 0.3333;
-        float env = sin(min(bloomAge, 1.0) * 3.14159) * bloomEnv;
-        float fall = 1.0 - min(lq, 1.0);
-        vec3 tint = mix(uPalMid, uPalHot, clamp(v * 0.9, 0.0, 1.0));
-        col += tint * v * v * env * fall * bloomW * 1.6;
-      }
       // EXIT-PORTAL IDLE (kali/1.frag kaliset: p = abs(p)/dot(p,p) fold):
       // a faint fractal glimmer breathing inside the portal ring.
       if (uPortal.w > 0.5) {

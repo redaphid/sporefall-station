@@ -298,6 +298,11 @@ export class NetClientSession implements Session {
   /** Our OWN player's authoritative inventory, streamed by the host on change. */
   private localInv?: InventoryMsg
   private eventsOut: SimEvent[] = []
+  /** The boss this floor's `bossReveal` announced, and its max hp. Snapshots
+   * carry only an hp fraction, so this is what turns it into a health bar. Kept
+   * here and not on the entity: a boss that leaves our interest radius drops out
+   * of the snapshots, and comes back as a brand-new entity. */
+  private revealedBoss?: { id: number; maxHp: number }
   private state: StateMsg = {
     floor: 1,
     missionText: 'Connecting…',
@@ -631,6 +636,7 @@ export class NetClientSession implements Session {
         // (before the frame loop was made crash-proof) ended that phone's rendering
         // for the whole session. Unbound until Go says otherwise.
         this.selfId = -1
+        this.revealedBoss = undefined
         this.localInv = undefined // fresh run: wait for the host's authoritative inventory
         // "Play again" rebuilds the host's world from scratch (netHost.restart →
         // createWorld), so its tick counter goes back to 0. Re-baseline, or every
@@ -662,6 +668,7 @@ export class NetClientSession implements Session {
         for (const e of ev.events as SimEvent[]) {
           this.eventsOut.push(e)
           if (e.type === 'floorChange') this.changeFloor(e.floor)
+          else if (e.type === 'bossReveal') this.revealedBoss = { id: e.entityId, maxHp: e.maxHp }
         }
         break
       }
@@ -714,6 +721,7 @@ export class NetClientSession implements Session {
     this.entities.clear()
     this.targets.clear()
     this.self = undefined
+    this.revealedBoss = undefined // ids are recycled: the next boss announces itself
     this.stairLock = false
     this.ackedLock = false
     this.onLevelChange?.(this.level)
@@ -765,6 +773,14 @@ export class NetClientSession implements Session {
         e.prevPos.x = we.x
         e.prevPos.y = we.y
         this.entities.set(we.id, e)
+      }
+      // Only the revealed boss gets health: every other body stays without it, as
+      // the wire has no max hp for them. The floor of 1 is because the host never
+      // sends the dead, while a boss on its last hp rounds to a 0 byte.
+      const revealed = this.revealedBoss
+      if (revealed?.id === we.id && we.archetype === 'boss' && revealed.maxHp > 0) {
+        const hp = Math.max(1, Math.round(we.hpPct * revealed.maxHp))
+        e.health = { hp, max: revealed.maxHp, iframes: 0 }
       }
       // Bind by id AND by "is actually a player". The id reset above closes the
       // known hole; this closes the CLASS of them — every consumer of `self`

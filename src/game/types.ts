@@ -215,6 +215,10 @@ export type SimEvent =
   | { type: 'dissolve'; entityId: EntityId; x: number; y: number }
   /** A medic (`byId`) patched `entityId` for `amount` hp. */
   | { type: 'heal'; entityId: EntityId; byId: EntityId; amount: number }
+  /** Player `entityId`'s lifesteal put `amount` hp on their bar this tick: hp
+   * really gained, summed over the tick's rounds, never a clamped or zero heal
+   * and never regen or a revive. */
+  | { type: 'lifesteal'; entityId: EntityId; amount: number }
   /** A siege gun lobbed a shell from x,y that comes down at tx,ty in `ticks`. */
   | { type: 'lob'; entityId: EntityId; x: number; y: number; tx: number; ty: number; ticks: number }
   /** A sapper planted a charge on door `doorId` (at x,y) that blows in `fuse` ticks. */

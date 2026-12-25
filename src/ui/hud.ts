@@ -1,6 +1,7 @@
 import { SPECIAL_NAME } from '../game/player'
 import { CONSUMABLES, WEAPONS } from '../game/data/items'
 import type { RenderView } from '../app/session'
+import { createHealFlash } from './healFlash'
 import { hotbarSlots, modBadge } from './hotbarModel'
 import { buildSequence } from './sequenceModel'
 import { createSequenceStrip } from './sequenceStrip'
@@ -31,6 +32,7 @@ export const createHud = (mount: HTMLElement, onModSwap?: (a: number, b: number)
   `
   mount.appendChild(root)
   const hpBar = root.querySelector<HTMLElement>('#hp')!
+  const healFlash = createHealFlash(hpBar.parentElement!, hpBar)
   const info = root.querySelector<HTMLElement>('#info')!
   const hotbar = root.querySelector<HTMLElement>('#hotbar')!
   // The sequence strip is the one interactive piece of the HUD (the root stays
@@ -51,6 +53,7 @@ export const createHud = (mount: HTMLElement, onModSwap?: (a: number, b: number)
         hpBar.style.width = `${hp * 100}%`
         hpBar.style.background = hp > 0.35 ? 'linear-gradient(#7fd17f,#4a9a4a)' : 'linear-gradient(#d17f7f,#9a4a4a)'
       }
+      healFlash.update(view)
       const weaponId = self.combat?.weapon ?? 'fists'
       const weapon = WEAPONS[weaponId]?.name ?? '—'
       // The permanent weapon has no hotbar slot any more (hotbarSlots hides

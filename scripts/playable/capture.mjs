@@ -67,7 +67,15 @@ for (const p of wanted) {
       set: (s) => {
         session = s
         const orig = s.tick.bind(s)
-        s.tick = (...a) => (s.world.tick >= hold ? undefined : orig(...a))
+        // One tick a frame: a slow machine catches up with several, and the
+        // renderer sees only the last one's events, so hits and blood go missing.
+        let spent = false
+        s.tick = (...a) => {
+          if (spent || s.world.tick >= hold) return undefined
+          spent = true
+          requestAnimationFrame(() => (spent = false))
+          return orig(...a)
+        }
       },
     })
   }, tick)

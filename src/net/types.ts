@@ -12,6 +12,9 @@ export type PeerId = string
  * through the gate, and then the older peer quietly renders every new object
  * as another copy of the player. Nothing errors; the game just lies.
  *
+ * 18 — no wire change, but the few city floors that came out with fewer than
+ *     three buildings are built up to three. Layout is regenerated locally, as
+ *     in 6: an old peer would walk an empty field where its host has rooms.
  * 17 — a reliable Roster (23) tells a client whose body is whose and what each
  *     carries, and snapshots gain a sparse trailer naming who has just struck
  *     or fired. An old peer reads message 23 as a framing desync.
@@ -61,7 +64,7 @@ export type PeerId = string
  *     registered rather than only the enemies.
  * 1 — initial.
  */
-export const PROTOCOL_VERSION = 17
+export const PROTOCOL_VERSION = 18
 
 /** GATT service/characteristic UUIDs (BLE transport). */
 export const BLE_SERVICE_UUID = '5f47a3c0-9b1e-4a52-8f6d-2c3e4b5a6d70'

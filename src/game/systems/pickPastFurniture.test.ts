@@ -154,7 +154,7 @@ describe('what still ends a pick', () => {
 
   it('being hit', () => {
     const s = begun()
-    applyDamage(s.w, s.p, 5)
+    applyDamage(s.w, s.p, 5, s.p.pos.x - 1, s.p.pos.y, 0, 999)
     expect(s.p.playerCtl!.channel).toBeUndefined()
   })
 

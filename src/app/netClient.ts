@@ -298,6 +298,8 @@ export class NetClientSession implements Session {
   /** Our OWN player's authoritative inventory, streamed by the host on change. */
   private localInv?: InventoryMsg
   private eventsOut: SimEvent[] = []
+  /** The tick whose event batch renderView has already handed out. */
+  private eventsTick = -1
   /** The boss this floor's `bossReveal` announced, and its max hp. Snapshots
    * carry only an hp fraction, so this is what turns it into a health bar. Kept
    * here and not on the entity: a boss that leaves our interest radius drops out
@@ -967,8 +969,15 @@ export class NetClientSession implements Session {
   }
 
   renderView(): RenderView {
-    const events = this.eventsOut
-    this.eventsOut = []
+    // One batch per tick, as on a host. Frames outrun ticks, and every consumer
+    // of `events` (toasts, sparks, sound) reads a tick's events once, so a batch
+    // handed to a second frame of the same tick was never seen by any of them.
+    let events: SimEvent[] = []
+    if (this.tickCount !== this.eventsTick) {
+      this.eventsTick = this.tickCount
+      events = this.eventsOut
+      this.eventsOut = []
+    }
     const hud = this.state.huds[this.slot]
     // `playerCtl` is CHECKED, not asserted: rendering must never be the thing
     // that throws. It is the last frame of the session if it does.

@@ -1,5 +1,5 @@
 import { WEAPONS } from './data/items'
-import { NPCS } from './data/npcs'
+import { npcHp, NPCS } from './data/npcs'
 import { makeEntity, type Entity, type ItemStack, type Loadout, type WeaponMod } from './entity'
 import { bunkerLaneKeys, isFloorTile, isSolidTile, isWallTile, STOREY_SIZE, themeNamed, Tile, tileAt, type Building, type Corridor, type RoomType } from './levelgen/level'
 import { groupProps, planRoom, PROP_PLACEMENT, ROOM_LAYOUT, type FreeTile, type Placement } from './levelgen/furnish'
@@ -1118,8 +1118,7 @@ export const spawnNpc = (w: World, archetype: string, x: number, y: number, wrng
   const def = NPCS[archetype]
   const e = makeEntity('npc', archetype, x, y)
   e.speed = def.speed
-  // Difficulty ramp: +15% hp per floor past the first
-  const hp = Math.round(def.hp * (1 + 0.15 * (w.floor - 1)))
+  const hp = npcHp(archetype, w.floor)!
   e.health = { hp, max: hp, iframes: 0 }
   // Varied loadout when populated with a weapon stream; direct callers (tests,
   // scenarios) with no `wrng` keep the archetype's signature weapon for stability.

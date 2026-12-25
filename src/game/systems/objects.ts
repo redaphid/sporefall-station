@@ -21,6 +21,13 @@ export const resistsDamage = (e: Entity, amount: number): boolean => {
   return t !== undefined && amount < t
 }
 
+/** What a press of Use reaches on an object of this kind, if it answers one. The
+ * wire carries no `interact`, so a guest's copy asks this too (net/protocol). */
+export const objectInteract = (archetype: string): Entity['interact'] => {
+  const def = OBJECTS[archetype]
+  return def?.use || def?.hackable ? { verb: 'use', range: INTERACT_RANGE } : undefined
+}
+
 /** Spawn a world object with hp and (if usable) an interact verb from its data. */
 export const spawnObject = (w: World, archetype: string, x: number, y: number): Entity => {
   const def = OBJECTS[archetype]
@@ -28,7 +35,8 @@ export const spawnObject = (w: World, archetype: string, x: number, y: number): 
   if (def) {
     e.health = { hp: def.hp, max: def.hp, iframes: 0 }
     if (def.flammable) e.flammable = true
-    if (def.use || def.hackable) e.interact = { verb: 'use', range: INTERACT_RANGE }
+    const interact = objectInteract(archetype)
+    if (interact) e.interact = interact
   }
   return addEntity(w, e)
 }

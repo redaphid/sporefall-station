@@ -5,7 +5,7 @@
 // mid-effect snapshot restores with nothing to fix up. Mirrors brain's `fx`.
 
 import { resistMult, type Entity, type Fx } from '../entity'
-import type { EntityId } from '../types'
+import type { EntityId, SimEvent } from '../types'
 import type { World } from '../world'
 import { shock } from './interactions'
 
@@ -82,6 +82,23 @@ const applyImmobilize = (w: World, e: Entity, kind: string, durationTicks: numbe
   lockout[kind] = { tier, guardUntil: endTick + IMMOBILIZE_IMMUNE_TICKS, chainUntil: endTick + IMMOBILIZE_CHAIN_TICKS }
 }
 
+/** Shortest gap between two hisses from one body. Without it, a body standing
+ * where a flooded cell is also on fire is soaked by the tide and dried by the fire
+ * on EVERY tick, which would push 30 events a second down a BLE link. At half a
+ * second it reads as water boiling off for as long as the two keep meeting. */
+export const STEAM_GAP_TICKS = 15
+
+/** Fire and water met on `e`: push the event that says so, unless this body
+ * already hissed within the gap. The clock is a `lockout` entry only because that
+ * is where per-body tick guards live and get pruned. It blocks no status. */
+const hiss = (w: World, e: Entity, ev: SimEvent): void => {
+  const lockout = (e.lockout ??= {})
+  if (w.tick < (lockout.steam?.guardUntil ?? 0)) return
+  const until = w.tick + STEAM_GAP_TICKS
+  lockout.steam = { tier: 1, guardUntil: until, chainUntil: until }
+  w.events.push(ev)
+}
+
 /** Attach `kind` to `e`, expiring `durationTicks` from now. Non-immobilize effects
  * refresh an existing entry; immobilize kinds route through the anti-chain-lock rules
  * (`applyImmobilize`). Dead entities gain nothing; non-positive durations no-op. */
@@ -90,9 +107,16 @@ export const addStatus = (w: World, e: Entity, kind: string, durationTicks: numb
   if (!(durationTicks > 0)) return
   if (IMMOBILIZE_STATUSES.has(kind)) return applyImmobilize(w, e, kind, durationTicks, source)
   // Water and fire cancel: a wet body can't catch (the flame just dries it), and
-  // soaking a burning body puts it out.
-  if (kind === 'burning' && isWet(e)) return removeStatus(e, 'wet')
-  if (kind === 'wet') removeStatus(e, 'burning')
+  // soaking a burning body puts it out. Both say so with a puff of steam, or the
+  // fire that did nothing looks like a bug (#147).
+  if (kind === 'burning' && isWet(e)) {
+    removeStatus(e, 'wet')
+    return hiss(w, e, { type: 'steam', x: e.pos.x, y: e.pos.y, entityId: e.id })
+  }
+  if (kind === 'wet' && hasStatus(e, 'burning')) {
+    removeStatus(e, 'burning')
+    hiss(w, e, { type: 'burnDoused', x: e.pos.x, y: e.pos.y, entityId: e.id, remainingTicks: 0 })
+  }
   if (kind === 'burning') panic(w, e, source)
   const fx: Fx = (e.fx ??= {})
   // A refresh continues the same status, so it keeps what its damage has prepaid.

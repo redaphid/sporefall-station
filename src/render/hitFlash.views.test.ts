@@ -266,6 +266,42 @@ describe('the flash never stops the body', () => {
   })
 })
 
+describe('a brute hit while it is committed to a blow', () => {
+  it.each([
+    ['on borrowed frames', {}],
+    ['with a drawn tell', { windup: 5, recover: 3 }],
+  ])('%s, it flashes in the very shape it was in, wind-up to spent, in every heading', (drawn, clips) => {
+    const art = () => createArt(canvasless().renderer, { chars: { brute: fakeSet('brute', clips) } }, {}, {}, true)
+    for (const facing of HEADINGS) {
+      const [lucky, unlucky] = [new EntityViews(art()), new EntityViews(art())]
+      const [a, b] = [body('brute', facing), body('brute', facing)]
+      const seen = new Set<string>()
+      for (let tick = 100; tick < 154; tick++) {
+        const attackShown: Entity['attackShown'] =
+          tick < 122
+            ? { phase: 'windup', since: 100, until: 122 }
+            : tick < 128
+              ? { phase: 'active', since: 122, until: 128 }
+              : { phase: 'recover', since: 128, until: 154 }
+        for (const e of [a, b]) e.attackShown = attackShown
+        // One round every four ticks, all the way through.
+        if (tick % 4 === 0) struck(b, tick)
+        lucky.update([a], 0, tick)
+        unlucky.update([b], 0, tick)
+        const [was, is] = [lucky, unlucky].map((v) => v.root.children.find((c): c is Sprite => c instanceof Sprite)!)
+        const why = `heading ${facing.toFixed(2)}, tick ${tick}, ${attackShown.phase}`
+        const lit = tick % 4 < 3
+        expect(label(is), why).toBe(`${lit ? 'white:' : ''}${label(was)}`)
+        expect([is.rotation, is.scale.x, is.scale.y, is.position.y], why).toEqual([was.rotation, was.scale.x, was.scale.y, was.position.y])
+        // Planted, it does not give ground; only the spent body rocks.
+        if (attackShown.phase !== 'recover') expect(is.position.x, why).toBe(was.position.x)
+        seen.add(label(was).split('.')[2])
+      }
+      expect(seen.has('windup'), 'the tell is on screen').toBe(drawn === 'with a drawn tell')
+    }
+  })
+})
+
 describe('the flash wins, and then it lets go', () => {
   const colours: [string, (e: Entity) => void][] = [
     ['burning', (e) => (e.fx = { burning: { until: 999 } })],

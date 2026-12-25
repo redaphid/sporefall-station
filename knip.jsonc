@@ -55,7 +55,6 @@
     // and server.ts (MCP, :7811) are dual-mode — importable AND self-starting
     // when run directly.
     "tools/debug-hub/hub.ts",
-    "tools/debug-cli/cli.ts",
     "tools/mcp-debug/server.ts",
     "tools/debug-harness/host.ts",
     // Same class: the live-play observation recorder, run as

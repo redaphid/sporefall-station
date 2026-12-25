@@ -95,7 +95,7 @@
     },
     "law": {
       "to": "wardens",
-      "why": "'The law' means the warden faction; 'watch' is already an identifier (debug-cli)."
+      "why": "'The law' means the warden faction; 'watch' is already an identifier."
     },
     "lawful": {
       "to": "watchful",

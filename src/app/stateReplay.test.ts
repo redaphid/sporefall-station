@@ -242,7 +242,8 @@ describe('the banner is a caption anyone can read', () => {
       for (const child of el.querySelectorAll<HTMLElement>('*')) expect(child.style.pointerEvents, name).not.toBe('auto')
       // The run-over screen says it is up with this (screens.ts); its veil has no
       // z-index, and the pause screen sits at 60.
-      for (const prop of ['top', 'maxWidth', 'maxHeight'] as const) expect(el.style[prop], `${name} ${prop}`).toContain('var(--sf-run-over, 0)')
+      const css = el.getAttribute('style')! // as written: happy-dom drops a nested calc from `top`
+      for (const prop of ['top', 'max-width', 'max-height']) expect(css, name).toMatch(new RegExp(`;${prop}:[^;]*var\\(--sf-run-over, 0\\)`))
       expect(Number(el.style.zIndex), name).toBe(1)
     }
   })

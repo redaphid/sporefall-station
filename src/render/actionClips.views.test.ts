@@ -100,7 +100,7 @@ describe('a drawn clip shorter than the fixed window holds its last frame to the
 })
 
 describe('a drawn hurt plays its whole clip under the fixed hit flash', () => {
-  it('6 frames at tpf 3 (18 ticks): the flash keeps its 3 ticks, then hurt.1 .. hurt.5 to the clip end', () => {
+  it('6 frames at tpf 3 (18 ticks): hurt.0 in white for the 3 ticks of the flash, then hurt.1 .. hurt.5 to the clip end', () => {
     // Hurt starts as the renderer derives them (hurtStart of hitFlashUntil),
     // read off the same sim run without rendering.
     const sim = brawlScene()
@@ -118,9 +118,9 @@ describe('a drawn hurt plays its whole clip under the fixed hit flash', () => {
     for (const s0 of whole) {
       // The hit lands during tick s0 + 1, so the first frame to see it is s0 + 1.
       const seen = frames.filter((f) => f.tick > s0 && f.tick < s0 + 18)
-      expect(seen.map((f) => (f.tex === 'EMPTY' ? 'flash' : shown(f)))).toEqual(
+      expect(seen.map((f) => `${f.tex.startsWith('white:') ? 'white ' : ''}${shown(f)}`)).toEqual(
         clip('hurt', 6, 3)
-          .map((l, k) => (k < HURT_FLASH_TICKS ? 'flash' : l))
+          .map((l, k) => (k < HURT_FLASH_TICKS ? `white ${l}` : l))
           .slice(1),
       )
       expect(shown(frames.find((f) => f.tick === s0 + 18)!)).not.toMatch(/^hurt/)

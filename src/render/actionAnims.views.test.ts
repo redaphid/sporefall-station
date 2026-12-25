@@ -28,6 +28,13 @@
 // regenerated the digests for that and nothing else: with the weapon field
 // blanked, the old (aim) and new (weapon v2) renderers give identical digests
 // in every window. The draw test passes fakeWeapons() so the stow is measured.
+//
+// The hit flash (fix/hit-flash-1225) changed WHICH frame an undrawn hurt shows:
+// the body's own, white while it flashes, where a procedural silhouette and then
+// the idle frame used to stand in. So the digest records only THAT a body is
+// hurt on those ticks; where it is, how it leans and how big it is stay pinned.
+// The digests of windows with a hit in them were regenerated from the renderer
+// at dfdcfcf9 over this test kit; the others did not move.
 
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -138,7 +145,11 @@ const GOLDEN = join(process.cwd(), 'src', 'render', '__fixtures__', 'action-anim
  * still says WHERE a divergence starts. */
 const digest = (t: Frame[][]): string[][] =>
   t.map((all) => {
-    const frames = all.map((f) => (f.aiming ? { ...f, weapon: f.weapon === null ? null : 'held' } : f))
+    const frames = all.map((f) => ({
+      ...f,
+      ...(f.aiming ? { weapon: f.weapon === null ? null : 'held' } : {}),
+      ...(f.hurt ? { tex: 'hurt' } : {}),
+    }))
     const out: string[] = []
     for (let i = 0; i < frames.length; i += 50) {
       const w = frames.slice(i, i + 50)

@@ -32,6 +32,7 @@ export type AnimStateName =
   | 'death'
   | 'draw'
   | 'fidget'
+  | 'alert'
   | 'aim'
   | 'aimwalk'
   | 'windup'
@@ -114,6 +115,9 @@ export const ANIM_STATE_DEFS = {
   draw: { play: 'once', tpf: 2, window: 'clip', borrows: [], stowsWeapon: true },
   // An occasional idle variant (scratch, shift weight) on a still, calm body.
   fidget: { play: 'once', tpf: 3, window: 'clip', borrows: [] },
+  // It noticed you: held still on its idle frame, or its own drawn clip. The
+  // stretch, crouch and "!" on top are alertSnap.ts.
+  alert: { play: 'once', tpf: 2, window: { clipAtLeast: 14 }, borrows: ['idle'] },
   // A body holding a ranged weapon ready (animTracker.ts isAiming): standing,
   // and walking. Facing is the aim (`entity.facing`), never the move heading,
   // so the legs cycle aimwalk whichever way the body travels: strafe, backpedal.
@@ -139,10 +143,11 @@ export const ANIM_STATES = Object.keys(ANIM_STATE_DEFS) as readonly AnimStateNam
  * on its engage tick, and a theme whose `anim.draw` tpf outlasts the wind-up.
  * There attack on top would cut into the clip, show the held weapon, then jump
  * back into the draw; draw on top plays the clip whole and only hides the
- * attack pose (the shot still flies). Walk beats fidget so a step cancels a
- * scratch. A wind-up beats the flinch: it is the player's only warning, and
- * steady fire would otherwise hide it. `recover` sits under `attack` so the blow
- * finishes its lunge before the body sags. */
+ * attack pose (the shot still flies). Walk beats alert and fidget: a body on the
+ * move never stops to look surprised, and a step cancels a scratch. A wind-up
+ * beats the flinch: it is the player's only warning, and steady fire would
+ * otherwise hide it. `recover` sits under `attack` so the blow finishes its lunge
+ * before the body sags. */
 export const ANIM_PRIORITY: readonly AnimStateName[] = [
   'death',
   'roll',
@@ -154,6 +159,7 @@ export const ANIM_PRIORITY: readonly AnimStateName[] = [
   'aimwalk',
   'aim',
   'walk',
+  'alert',
   'fidget',
   'idle',
 ]
@@ -221,6 +227,9 @@ export interface ResolvedAnim {
   /** Tick the state began — one-shot clips index from here. Loop states use 0
    * (their cycle is a function of absolute tick + entity phase, not onset). */
   start: number
+  /** A hurt the pack does not draw: the state whose frames the body goes on
+   * showing. The flinch shakes it, it does not stand it up mid-stride. */
+  under?: ResolvedAnim
 }
 
 /** End tick (exclusive) of a one-shot that started at `start`, or undefined

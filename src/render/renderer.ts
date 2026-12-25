@@ -22,6 +22,7 @@ import { EffectsLayer } from './effects'
 import { darknessRuns, easeTide, lowTileRuns, TIDE_COLOR } from './modifierLook'
 import { GroupFxLayer } from './groupFx'
 import { ActivityFxLayer } from './activityFx'
+import { TellsLayer } from './tellsLayer'
 import { VerbMarkerLayer } from './verbMarkerLayer'
 import { createMinds } from './minds'
 import { createHaptics } from './haptics'
@@ -41,6 +42,7 @@ import {
 } from './juice'
 import { createPickTracker } from './pickModel'
 import { PlayerMarkerLayer } from './playerMarkerLayer'
+import { ReviveRingLayer } from './reviveRingLayer'
 import { createSettingsPanel } from './settingsPanel'
 import { Sound } from './sound'
 import { EntityViews } from './sprites'
@@ -48,6 +50,10 @@ import { DEATH_TUMBLE, WALL_SLAM } from './displayBody'
 import { StatusFxLayer } from './statusShaders'
 import { SteamLayer } from './steamPuff'
 import { TilemapView } from './tilemap'
+import { hudBoxes, looseBoxes } from '../ui/hudRoom'
+import type { Box } from '../ui/locatorModel'
+import type { UseTag } from '../ui/useHintModel'
+import { UseTagLayer } from './useTagLayer'
 import { isIndoorLevel } from './indoorSkin'
 
 /** World-space label style for the lockpick prompt/toast (small, outlined). */
@@ -88,6 +94,9 @@ export interface GameRenderer {
    * (computed by input/aim.padAimReticles). Pass [] to clear. Presentation
    * only — the sim never sees them. */
   setReticles(reticles: readonly { x: number; y: number }[]): void
+  /** The Use tag to draw this frame (ui/useHintModel.ts), and the name of the
+   * button that does it, if this player's hands have one. Undefined to clear. */
+  setUseTag(tag: UseTag | undefined, key?: string): void
   /** The settings panel, for the start menu's Settings entry: `open` shows the
    * panel with CONTROLLER NAVIGATION armed (a pad-only player's way in);
    * `close`/`isOpen` let the menu keep exactly one gamepad navigator live at a
@@ -148,6 +157,9 @@ export const createRenderer = async (
   // Facade over the swappable registry so the tilemap/entity/effect layers keep
   // a stable reference across runtime theme changes.
   let inner: ArtRegistry = await buildArt(chain, onArtProgress)
+  // The first white copy is the slow one, while the driver readies its blend: spend
+  // that behind the loading screen and not on the first hit.
+  inner.whites.of(Texture.WHITE)
   const art: ArtRegistry = {
     tile: (id, v, tx, ty, skin) => inner.tile(id, v, tx, ty, skin),
     tileOverlayPool: (id, skin) => inner.tileOverlayPool(id, skin),
@@ -157,7 +169,9 @@ export const createRenderer = async (
     wallCap: (id, skin) => inner.wallCap(id, skin),
     groundSeam: (s) => inner.groundSeam(s),
     entity: (a) => inner.entity(a),
-    entityFlash: (a, d) => inner.entityFlash(a, d),
+    get whites() {
+      return inner.whites
+    },
     isCharacterSprite: (a) => inner.isCharacterSprite(a),
     characterSet: (a) => inner.characterSet(a),
     artKind: (a) => inner.artKind(a),
@@ -175,7 +189,14 @@ export const createRenderer = async (
   }
   const world = new Container()
   const tilemap = new TilemapView()
-  const entities = new EntityViews(art, { tumble: DEATH_TUMBLE, slam: WALL_SLAM, skid: flagOn(loadSettings().flags, 'skidStop'), roomClear: flagOn(loadSettings().flags, 'skidStop') })
+  const { flags } = loadSettings()
+  const entities = new EntityViews(art, {
+    tumble: DEATH_TUMBLE,
+    slam: WALL_SLAM,
+    skid: flagOn(flags, 'skidStop'),
+    roomClear: flagOn(flags, 'skidStop'),
+    alert: flagOn(flags, 'alertSnap'),
+  })
   const bullets = new BulletLayer(art)
   // Per-character status-effect shaders (lightning/fire/frost/poison/wet),
   // modulated by uniforms derived from the applying weapon + its mods. A batched
@@ -201,6 +222,9 @@ export const createRenderer = async (
   // eye for spore blindness, over the head, above every sprite.
   const verbMarkers = new VerbMarkerLayer()
   effects.root.addChild(verbMarkers.root)
+  // A settler off to report you, a raid breaking, a hound calling its pack.
+  const tells = new TellsLayer()
+  effects.root.addChild(tells.root)
   // Twin-stick aim reticles: a small pooled overlay INSIDE the world container
   // so the camera transform (and shake) applies for free. Fed per frame via
   // setReticles; pool grows to the largest simultaneous count and hides spares.
@@ -216,6 +240,8 @@ export const createRenderer = async (
   const pickToastText = new Text({ text: '', style: pickTextStyle(0xff8a7a) })
   pickToastText.anchor.set(0.5, 1)
   pickLayer.addChild(pickRingG, pickText, pickToastText)
+  const reviveRings = new ReviveRingLayer()
+  pickLayer.addChild(reviveRings.root)
   const pickTracker = createPickTracker()
   const drawPickUi = (view: RenderView): void => {
     const ui = pickTracker.update(view)
@@ -314,7 +340,11 @@ export const createRenderer = async (
     scale: fxScale,
   })
   const distortion = new DistortionPool()
-  app.stage.addChild(pipeline.view)
+  const useTags = new UseTagLayer()
+  let useTag: UseTag | undefined
+  let useKey: string | undefined
+  const hudNow = (): Box[] => [...hudBoxes(chromeMount), ...looseBoxes(chromeMount)]
+  app.stage.addChild(pipeline.view, useTags.root)
   // Read-only pipeline introspection for e2e/perf harnesses: proves the
   // composite path is genuinely live (vs silently fallen back) in a real
   // browser. Tiny, side-effect-free, and present in every build like __world.
@@ -440,6 +470,7 @@ export const createRenderer = async (
   const setTheme = async (id: string): Promise<void> => {
     chain = await loadThemeChain(id)
     setActiveThemeChain(chain)
+    const { whites } = inner
     inner = await buildArt(chain)
     applyThemePalette(chain)
     thumbs.clear() // thumbnails must re-extract from the swapped registry
@@ -448,6 +479,7 @@ export const createRenderer = async (
     // layer re-pulls textures from the swapped registry on the next frame.
     if (currentLevel) tilemap.build(currentLevel, art)
     entities.refresh()
+    whites.clear()
     bullets.refresh()
     playerMarkers.refresh()
     verbMarkers.refresh()
@@ -466,6 +498,7 @@ export const createRenderer = async (
       const prevArt = flagOn(settings.flags, 'newEnemyArt')
       settings = s
       entities.setSkid(flagOn(s.flags, 'skidStop'))
+      entities.setAlert(flagOn(s.flags, 'alertSnap'))
       entities.setRoomClear(flagOn(s.flags, 'skidStop'))
       if (s.theme !== prevTheme) void setTheme(s.theme)
       // Creature-art switch: same full asset re-bake as a theme swap, because
@@ -514,6 +547,10 @@ export const createRenderer = async (
     setReticles(reticles): void {
       reticleList = reticles
     },
+    setUseTag(tag, key): void {
+      useTag = tag
+      useKey = key
+    },
     setLevel(level: Level): void {
       currentLevel = level
       entities.setLevel(level)
@@ -552,6 +589,8 @@ export const createRenderer = async (
       const bounds = currentLevel ? storeyBounds(currentLevel, view.self?.pos.x ?? camera.x) : undefined
       const fx = settings.effectsQuality
       const juicing = fx !== 'off'
+      /** This frame shows a hit heavy enough to stop on. */
+      let contact = false
       // Event-driven juice: sparks/gibs, camera shake, hitstop, element tint, and
       // haptics. Draw runs every frame; new events come only with a new tick.
       if (view.tick !== lastEventTick) {
@@ -604,7 +643,9 @@ export const createRenderer = async (
           }
         }
         camera.shake(burst(shakes, ticks))
-        hitstop = addHitstop(hitstop, burst(stops, ticks))
+        const stop = burst(stops, ticks)
+        contact = Math.floor(stop) > 0
+        hitstop = addHitstop(hitstop, stop)
         // `until` is the host's tick; a guest's own count runs on across runs.
         darkWing = updateDarkWing(darkWing, view.events, view.simTick ?? view.tick)
         darkLayer.clear()
@@ -623,8 +664,10 @@ export const createRenderer = async (
       }
 
       // Hitstop: hold the actors still for a few frames on a weighty impact for a
-      // sense of weight; the shake keeps jittering (dt=0 freezes its decay).
-      const frozen = hitstop > 0
+      // sense of weight; the shake keeps jittering (dt=0 freezes its decay). The
+      // frame that shows the impact is drawn first, and it is the one held: a
+      // flash lasts three ticks, and a blast's hold can outlast it.
+      const frozen = hitstop > 0 && !contact
       minds.update(view) // before the freeze can skip a frame's events
       if (frozen) hitstop = tickHitstop(hitstop)
       camera.update(frozen ? 0 : dt)
@@ -632,7 +675,7 @@ export const createRenderer = async (
         entities.setSight({ view: viewRect, brownout: view.modifier?.kind === 'brownout' })
         entities.update(shown, alpha, view.tick, view.floor, view.eventLog ?? [{ tick: view.tick, events: view.events }])
         playerMarkers.update(shown, view.self?.id, alpha, view.tick)
-        verbMarkers.update(shown, alpha, view.tick, minds)
+        verbMarkers.update(shown, alpha, view.tick, minds, entities.startled(), view.self?.pos)
         statusFx.update(shown, alpha, view.tick)
         bullets.update(shown, alpha, view.tick)
         effects.update(view.tick, alpha)
@@ -640,11 +683,16 @@ export const createRenderer = async (
       }
       // Outside the hitstop freeze: the tracker must see every tick's events.
       groupFx.update(view, elapsed, minds)
+      tells.update(view, alpha)
       activityFx.update(shown, view.tick)
       drawReticles()
       drawPickUi(view)
+      if (reviveRings.update(view, alpha, onStorey)) sound.revived()
       if (bounds) camera.apply(world, app.screen.width, app.screen.height, bounds.w, bounds.h, bounds.x0, bounds.y0)
       else camera.apply(world, app.screen.width, app.screen.height, levelW, levelH)
+      // After the camera, whose edges it keeps to. One sign to a door: the lock's
+      // own words come first.
+      useTags.update(pickText.visible || pickToastText.visible ? undefined : useTag, useKey, world, app.screen, hudNow)
       camera.viewRect(app.screen.width, app.screen.height, viewRect)
       tilemap.cull(viewRect.x, viewRect.y, viewRect.w, viewRect.h, slot)
       tideLayer.alpha = easeTide(tideLayer.alpha, !!view.modifier?.flooded, dt)

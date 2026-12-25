@@ -22,6 +22,7 @@ import {
 } from './animState'
 import { eventStarts, isWeaponUp, trackAnim, type AnimMemory } from './animTracker'
 import type { TickEvents } from '../app/eventLog'
+import { headHeight, noticesIn, snapLag, type Startled } from './alertSnap'
 import { composeMotion, IDENTITY_POSE, locomotionFor, MOTION, toppleSide, type MotionPose } from './motion'
 import {
   deriveThrow,
@@ -136,6 +137,8 @@ interface View {
   archetype: string
   seen: boolean
   flashing: boolean
+  /** The pack's own frame on the sprite, under the white of a hit flash. */
+  frame?: Texture
   /** Key of the texture currently shown (state/dir/frame), to skip redundant writes. */
   texKey: string
   /** Render-derived one-shot starts (attack, draw, fidget …): animTracker.ts. */
@@ -147,6 +150,8 @@ interface View {
   flip: boolean
   footX: number
   footY: number
+  /** Tiles from where the sim had it to where it was drawn (alertSnap.ts snapLag). */
+  lag: { x: number; y: number }
   /** Held-weapon sprite (melee/ranged), pinned to the hand and swung on attack.
    * Absent for bare fists / non-characters. A separate sibling sprite (not a
    * child of the body) so it keeps its own grip anchor and mirror-free rotation. */
@@ -159,9 +164,6 @@ interface View {
   weaponAccent?: Sprite
   /** Generated mod attachments over the weapon, in MOD_LAYER_ORDER. */
   weaponMods?: Sprite[]
-  /** Last measured fist per drawn facing, held through a hit-flash frame (whose
-   * white silhouette carries no measurement). */
-  lastFist?: { dir: Dir; fist: FistBox }
   /** What a death tumble needs from the last sighting (tumble on only). */
   last?: { x: number; y: number; vx: number; vy: number; maxHp: number; tumbles: boolean }
   /** The dust a skid or a committed blow kicked up, while it is in the air
@@ -298,6 +300,11 @@ const pickCharTexture = (
     const clips = effectiveClips<Texture>({ idle: pose.idle, step: pose.step }, pose.clips)
     const rc = resolveClip(clips, anim.state)
     if (rc) {
+      // A body that freezes does it on the idle frame it was showing.
+      if (anim.state === 'alert' && rc.source === 'idle') {
+        const frame = animFrame('idle', clips.idle!.length, anim.start, 0, art.animTpf('idle'), id)
+        return { texture: clips.idle![frame], key: `idle:idle:${dir}:${frame}` }
+      }
       const frame = animFrame(anim.state, rc.frames.length, tick, anim.start, art.animTpf(anim.state), id)
       return { texture: rc.frames[frame], key: `${anim.state}:${rc.source}:${dir}:${frame}` }
     }
@@ -305,8 +312,9 @@ const pickCharTexture = (
   return { texture: art.entity(artKey), key: `flat:${artKey}` }
 }
 
-/** Pick which texture a view should show this frame, folding in hit-flash,
- * fire flicker, directional facing, and the animation state machine. */
+/** Pick which texture a view should show this frame, folding in fire flicker,
+ * directional facing, and the animation state machine. A hit flash is the white
+ * copy of whatever this picks. */
 const pickTexture = (
   art: ArtRegistry,
   e: Entity,
@@ -314,18 +322,8 @@ const pickTexture = (
   look: number,
   artKey: string,
   tick: number,
-  flashing: boolean,
   anim: ResolvedAnim,
 ): { texture: Texture; key: string; flip: boolean } => {
-  if (flashing) {
-    // Characters keep their facing (and mirror) through the flash so the
-    // silhouette matches the pose it interrupts.
-    if (art.isCharacterSprite(artKey)) {
-      const { dir, flip } = facingDir(look)
-      return { texture: art.entityFlash(artKey, dir), key: 'flash', flip }
-    }
-    return { texture: art.entityFlash(artKey), key: 'flash', flip: false }
-  }
   if (e.kind === 'fire') {
     const flames = art.flameFrames()
     if (flames.length > 0) {
@@ -369,6 +367,8 @@ export class EntityViews {
    * renderer drew before skids existed, exactly (the action-anims golden trace
    * pins it). */
   private skid: boolean
+  /** The double take on noticing a player (alertSnap.ts). Off = as before it. */
+  private alert: boolean
 
   /** Holster the weapon and turn through the facings when nothing threatens
    * (roomClear.ts). Off = weapon always in the hand, facings snap. */
@@ -381,18 +381,40 @@ export class EntityViews {
    * a wall hard slams, crumples and slumps (#173); off, it stops at the wall. */
   constructor(
     private art: ArtRegistry,
-    opts: { tumble?: boolean; slam?: boolean; skid?: boolean; roomClear?: boolean } = {},
+    opts: { tumble?: boolean; slam?: boolean; skid?: boolean; alert?: boolean; roomClear?: boolean } = {},
   ) {
     this.root.sortableChildren = true
     this.tumble = opts.tumble ?? false
     this.slam = opts.slam ?? false
     this.skid = opts.skid ?? true
+    this.alert = opts.alert ?? false
     this.roomClear = opts.roomClear ?? false
   }
 
   /** Switch the skid on or off live (the `skidStop` feature flag). */
   setSkid(on: boolean): void {
     this.skid = on
+  }
+
+  /** Switch the double take on or off live (the `alertSnap` feature flag). */
+  setAlert(on: boolean): void {
+    this.alert = on
+  }
+
+  /** Every living body that has done a double take, and where its mark goes. One
+   * winding up a blow has the more urgent warning to give, and wears no mark. */
+  startled(): Startled[] {
+    const out: Startled[] = []
+    for (const [id, v] of this.views) {
+      const { snap, seen, blow } = v.anim
+      if (!this.alert || snap === undefined || seen === undefined || blow?.phase === 'windup') continue
+      // The mark is pushed up by the stretch and does not duck with the crouch.
+      const size = Math.max(ARCHETYPE_SCALE[v.archetype] ?? 1, v.sprite.scale.y)
+      const tall = headHeight(this.art.artKind(v.archetype)) * CHAR_PX * size
+      const head = { x: v.sprite.position.x / TILE_PX, y: (v.sprite.position.y - tall) / TILE_PX }
+      out.push({ id, at: snap.at, x: seen.x, y: seen.y, head })
+    }
+    return out
   }
 
   setRoomClear(on: boolean): void {
@@ -515,9 +537,14 @@ export class EntityViews {
   ): { start: number; body: BodyTrack } | undefined {
     const last = view.last!
     const hovers = locomotionFor(this.art.artKind(view.archetype)) === 'hover'
-    const fly = (th: Throw): BodyTrack => simulateBody(th, this.solid, stopAtWall, { slam: this.slam })
+    // A body killed while its display trailed the sim falls from where it was seen.
+    const seen = (th: Throw): Throw => {
+      const [x, y] = [th.x + view.lag.x, th.y + view.lag.y]
+      return this.solid(Math.floor(x), Math.floor(y)) ? th : { ...th, x, y }
+    }
+    const fly = (th: Throw): BodyTrack => simulateBody(seen(th), this.solid, stopAtWall, { slam: this.slam })
     if (death && tellsBlow(death)) {
-      if (hovers) return { start: death.tick, body: simulateCrash(crashFromBlow(id, death), this.solid) }
+      if (hovers) return { start: death.tick, body: simulateCrash(seen(crashFromBlow(id, death)), this.solid) }
       const told = throwFromBlow(id, death)
       return told && { start: death.tick, body: fly(told) }
     }
@@ -552,7 +579,7 @@ export class EntityViews {
       projectiles,
       hostiles,
     })
-    if (hovers) return { start: at.tick, body: simulateCrash(th ?? crashInPlace(id, at.x, at.y), this.solid) }
+    if (hovers) return { start: at.tick, body: simulateCrash(seen(th ?? crashInPlace(id, at.x, at.y)), this.solid) }
     return th && { start: at.tick, body: fly(th) }
   }
 
@@ -564,11 +591,13 @@ export class EntityViews {
    * however many ticks this frame ran or a hitstop skipped. */
   update(entities: readonly Entity[], alpha: number, tick: number, floor = 0, eventLog: readonly TickEvents[] = []): void {
     for (const view of this.views.values()) view.seen = false
+    this.art.whites.sweep()
     const t = tick + alpha // continuous view-time for smooth procedural juice
     // Ticks not yet read: everything since the last update on this floor; on
     // the first update, a floor change or a rewind, this tick's alone.
     const since = this.prevFloor === floor && this.prevTick >= 0 && tick >= this.prevTick ? this.prevTick : tick - 1
     const fromEvents = eventStarts(eventLog, since, tick)
+    const noticed = this.alert ? noticesIn(eventLog, since, tick, entities) : undefined
 
     const cut = !sceneContinuous(this.prevTick, this.prevFloor, tick, floor)
     if (this.roomClear) this.threats.observe(entities, tick, cut ? -1 : this.prevTick, eventLog, this.level, this.sight)
@@ -612,6 +641,7 @@ export class EntityViews {
           flip: false,
           footX: 0,
           footY: 0,
+          lag: { x: 0, y: 0 },
         }
         this.views.set(e.id, view)
       }
@@ -629,7 +659,7 @@ export class EntityViews {
       // Death never appears here — corpses are swept the same tick and
       // continue as ghosts (toGhost).
       const anim: ResolvedAnim = character
-        ? trackAnim(view.anim, e, tick, clipTicksFor(this.art, charSet, facing), fromEvents.get(e.id))
+        ? trackAnim(view.anim, e, tick, clipTicksFor(this.art, charSet, facing), fromEvents.get(e.id), noticed?.get(e.id))
         : { state: moving ? 'walk' : 'idle', start: 0 }
 
       view.clear =
@@ -639,10 +669,13 @@ export class EntityViews {
 
       const flashing = e.status !== undefined && e.status.hitFlashUntil > tick
       view.flashing = flashing
-      const { texture, key, flip } = pickTexture(this.art, e, look, artKey, tick, flashing, anim)
-      if (key !== view.texKey || flashing) {
-        view.sprite.texture = texture
-        view.texKey = key
+      const shown = anim.under ?? anim
+      const { texture, key, flip } = pickTexture(this.art, e, look, artKey, tick, shown)
+      const texKey = flashing ? `white:${key}` : key
+      if (texKey !== view.texKey || flashing) {
+        view.frame = texture
+        view.sprite.texture = flashing ? this.art.whites.of(texture) : texture
+        view.texKey = texKey
       }
 
       // --- Layer 2: procedural motion offsets (lean/bob/lunge/flinch/squash),
@@ -650,6 +683,7 @@ export class EntityViews {
       // keeps its dedicated branch below.
       const style = locomotionFor(this.art.artKind(artKey))
       const skid = this.skid && character ? view.anim.skid : undefined
+      const snap = this.alert ? view.anim.snap : undefined
       const attack = character ? shownAttack(e) : undefined
       const blow = character ? view.anim.blow : undefined
       const motion: MotionPose =
@@ -667,6 +701,7 @@ export class EntityViews {
               style,
               drawn: drawsState(charSet, facing, anim.state),
               skid,
+              snap,
               ...(attack ? { end: attack.until, blow: true, hitAt: hurtStart(e.status?.hitFlashUntil) } : {}),
             })
           : IDENTITY_POSE
@@ -701,10 +736,12 @@ export class EntityViews {
       // every reachability guarantee are untouched.
       const mountX = e.mount === 'wall' ? -Math.cos(e.facing) * WALL_MOUNT_NUDGE * TILE_PX : 0
       const mountY = e.mount === 'wall' ? -Math.sin(e.facing) * WALL_MOUNT_NUDGE * TILE_PX : 0
-      view.sprite.position.set(footX + motion.dx + mountX, footY + motion.dy + mountY)
+      const lag = snapLag(snap, x, y, t)
+      view.sprite.position.set(footX + motion.dx + mountX + lag.x * TILE_PX, footY + motion.dy + mountY + lag.y * TILE_PX)
       view.facing = e.facing
-      view.footX = footX
-      view.footY = footY
+      view.footX = footX + lag.x * TILE_PX
+      view.footY = footY + lag.y * TILE_PX
+      view.lag = lag
       if (this.tumble) {
         view.last = {
           x: e.pos.x,
@@ -778,7 +815,7 @@ export class EntityViews {
       // attack (melee) or recoils (ranged) and re-tints from its mods. Rolling
       // is a whole-body tumble, so the weapon is stowed for its duration, and
       // a state whose clip draws the weapon (draw, aim, aimwalk) stows it too.
-      if (character && !rolling && !stowsWeapon(anim.state)) this.updateWeapon(view, e, look, anim, t, tick)
+      if (character && !rolling && !stowsWeapon(shown.state)) this.updateWeapon(view, e, look, shown, t, tick)
       else this.hideWeapon(view)
     }
 
@@ -854,16 +891,16 @@ export class EntityViews {
       this.root.addChild(view.weapon)
     }
     const weapon = view.weapon
-    weapon.texture = frame
+    // A hit lights up the whole figure, gun and all: the body's own hand, and the
+    // weapon's accent, are lost in the same white.
+    weapon.texture = view.flashing ? this.art.whites.of(frame) : frame
     const res = frame.source.resolution || 1
     weapon.anchor.set(clip.grip[0] / frame.source.pixelWidth, clip.grip[1] / frame.source.pixelHeight)
 
-    // The fist: measured on this body frame, else the last one measured for this
-    // facing (a hit-flash frame), else the per-facing rig.
+    // The fist: measured on this body frame, else the per-facing rig.
     const body = view.sprite
-    let fist = this.art.fistOf(body.texture)
-    if (fist) view.lastFist = { dir, fist }
-    else if (view.lastFist?.dir === dir && body.texture !== undefined) fist = view.lastFist.fist
+    const bodyFrame = view.frame ?? body.texture
+    const fist = this.art.fistOf(bodyFrame)
     const hand = handInFrame(fist, dir, {
       width: body.texture.orig.width,
       height: body.texture.orig.height,
@@ -900,19 +937,19 @@ export class EntityViews {
     // A pack that draws the essence accent as its own layer gets that layer
     // coloured instead of the whole sprite tinted (a tint muddies pixel art).
     const accented = (clip.glow?.length ?? 0) > 0
-    weapon.tint = accented ? 0xffffff : skin.tint
+    weapon.tint = accented || view.flashing ? 0xffffff : skin.tint
     weapon.alpha = body.alpha
     weapon.zIndex = body.zIndex + (pose.behind ? Z_BEHIND : Z_FRONT)
 
     // The hand closes over the grip: the body's own fist pixels, drawn again
     // above the weapon with the body's exact transform.
-    if (pose.cap && fist) {
+    if (pose.cap && fist && !view.flashing) {
       if (!view.weaponCap) {
         view.weaponCap = new Sprite()
         this.root.addChild(view.weaponCap)
       }
       const cap = view.weaponCap
-      cap.texture = this.art.fistCap(body.texture, fist)
+      cap.texture = this.art.fistCap(bodyFrame, fist)
       cap.anchor.copyFrom(body.anchor)
       cap.position.copyFrom(body.position)
       cap.scale.copyFrom(body.scale)
@@ -957,7 +994,7 @@ export class EntityViews {
     attacking: boolean,
   ): void {
     const place = (sp: Sprite, tex: Texture, z: number): void => {
-      sp.texture = tex
+      sp.texture = view.flashing ? this.art.whites.of(tex) : tex
       sp.anchor.copyFrom(weapon.anchor)
       sp.position.copyFrom(weapon.position)
       sp.scale.copyFrom(weapon.scale)
@@ -980,7 +1017,7 @@ export class EntityViews {
       const frames = clip.mods![id]
       place(pool[i], frames[cycleFrame(tick, frames.length, WEAPON_IDLE_TPF)], 0.0001 * (i + 1))
     })
-    if (accent !== undefined && clip.glow && clip.glow.length > 0) {
+    if (accent !== undefined && !view.flashing && clip.glow && clip.glow.length > 0) {
       if (!view.weaponAccent) {
         view.weaponAccent = new Sprite()
         this.root.addChild(view.weaponAccent)

@@ -41,6 +41,7 @@
 import type { AnimStateName } from './animState'
 import { STATE_TICKS } from './animState'
 import { walkBob } from './anim'
+import { SNAP, snapStretch, type Snap } from './alertSnap'
 
 /** Which way a body topples when it dies: +1 clockwise, fixed per entity. */
 export const toppleSide = (id: number): 1 | -1 => (id % 2 === 0 ? 1 : -1)
@@ -186,6 +187,8 @@ export interface MotionInput {
    * Omitted = no skid term at all, so a caller with the feature off keeps its
    * motion exactly. */
   skid?: SkidMotion
+  /** The double take this body is in (alertSnap.ts). Omitted = no such term. */
+  snap?: Snap
   /** `attack` is the live part of a committed blow: a full spring out of the
    * wind-up that settles into the `recover` sag, instead of the light lunge. */
   blow?: boolean
@@ -313,6 +316,10 @@ export const composeMotion = (m: MotionInput): MotionPose => {
       }
       break
     }
+    case 'alert':
+      // Frozen, except what floats or pulses: a drone that stops dead fell.
+      if (!m.drawn && !legged) applyLocomotion(p, style, m, false)
+      break
     case 'windup': {
       blowWindup(p, m)
       break
@@ -388,6 +395,14 @@ export const composeMotion = (m: MotionInput): MotionPose => {
       p.sy *= 1 - MOTION.landSquash.amount * q
       p.sx *= 1 + MOTION.landSquash.amount * q
     }
+  }
+
+  // The double take, over whatever the body is doing. A drawn alert clip draws
+  // its own.
+  if (m.snap !== undefined && m.state !== 'roll' && m.state !== 'death' && !(m.state === 'alert' && m.drawn)) {
+    const k = snapStretch(m.snap, m.t)
+    p.sy *= 1 + k
+    p.sx *= 1 - k * SNAP.widen
   }
 
   // Skid to a stop: lean back against the run around the planted feet, braced.

@@ -7,7 +7,7 @@ import { applyCornerCuts } from './corners'
 import { carveHallways } from './corridors'
 import { biomeForFloor, floorSetting } from './floors'
 import { isWallTile, Tile, TileGrid, themeForFloor, type Building, type Level, type Theme } from './level'
-import { BORDER, cutLotsVaried } from './lots'
+import { BORDER, cutLotsVaried, type Seg } from './lots'
 import { assignRoomTypes } from './roomTypes'
 import { splitRooms, type Rect } from './rooms'
 import { addStoreys } from './storeys'
@@ -86,6 +86,11 @@ export const generateCityLevel = (seed: number, floor: number, theme: Theme = th
   return level
 }
 
+/** The smallest footprint that holds a building: walls round a five-tile room. */
+const MIN_FOOTPRINT = 7
+/** Every district has at least this many: one to break into, two to look in. */
+const MIN_BUILDINGS = 3
+
 /**
  * A city district. Density, footprints, role palette and
  * set-pieces (courtyards, vaults, setbacks) all vary by theme so consecutive
@@ -106,8 +111,16 @@ const buildThemedCity = (
   // Bunkers thicken with depth — the fortress floors are the deep ones.
   const bunkerChance = Math.min(0.5, theme.bunkerChance + 0.03 * (floor - 1))
   // Causeway variety: boulevards / standard causeways / alleys, per gap.
-  const colSegs = cutLotsVaried(rng.fork('cols'), w, theme.minLots, theme.maxLots)
-  const rowSegs = cutLotsVaried(rng.fork('rows'), h, theme.minLots, theme.maxLots)
+  // Five lots behind wide boulevards can all come out too narrow to build on;
+  // the theme's fewest lots never do, so such an axis is cut again.
+  const cutAxis = (name: string, total: number): Seg[] => {
+    const segs = cutLotsVaried(rng.fork(name), total, theme.minLots, theme.maxLots)
+    return segs.some((s) => s.size - 2 >= MIN_FOOTPRINT)
+      ? segs
+      : cutLotsVaried(rng.fork(`${name}:wider`), total, theme.minLots, theme.minLots)
+  }
+  const colSegs = cutAxis('cols', w)
+  const rowSegs = cutAxis('rows', h)
   const lots: Rect[] = []
   for (const rs of rowSegs) {
     for (const cs of colSegs) {
@@ -118,13 +131,20 @@ const buildThemedCity = (
 
   const buildings: Building[] = []
   const brng = rng.fork('buildings')
-  for (const lot of lots) {
+  const plots = lots.map((lot) => {
     const lrng = brng.fork(`${lot.x}:${lot.y}`)
     const inset: Rect = { x: lot.x + 1, y: lot.y + 1, w: lot.w - 2, h: lot.h - 2 }
-    if (inset.w < 7 || inset.h < 7 || !lrng.chance(buildChance)) {
+    const fits = inset.w >= MIN_FOOTPRINT && inset.h >= MIN_FOOTPRINT
+    return { lrng, inset, fits, roll: fits ? lrng.next() : Infinity }
+  })
+  // The lots that came closest are built on whatever they rolled, so no district
+  // is an empty field with its mission already over.
+  const closest = plots.map((p) => p.roll).sort((a, b) => a - b)[MIN_BUILDINGS - 1]
+  for (const { lrng, inset, fits, roll } of plots) {
+    if (!fits || (roll >= buildChance && roll > closest)) {
       grid.fillRect(inset.x, inset.y, inset.w, inset.h, theme.yard)
       // Some empty lots become plazas: a paved ring round the district's heart.
-      if (inset.w >= 7 && inset.h >= 7 && lrng.chance(PLAZA_CHANCE)) {
+      if (fits && lrng.chance(PLAZA_CHANCE)) {
         grid.fillRect(inset.x, inset.y, inset.w, inset.h, Tile.Boardwalk)
         grid.fillRect(inset.x + 2, inset.y + 2, inset.w - 4, inset.h - 4, theme.plazaHeart)
         plazas.push(inset)

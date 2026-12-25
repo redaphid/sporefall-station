@@ -218,6 +218,9 @@ export class NetClientSession implements Session {
   private targets = new Map<number, { x: number; y: number; px: number; py: number; t: number; pt: number }>()
   private selfId = -1
   private self?: Entity
+  /** Where the newest snapshot put us, which prediction then moves on from. */
+  private selfAtSnap?: { x: number; y: number }
+  private readonly atSnap = (id: number): { x: number; y: number } | undefined => (id === this.selfId ? this.selfAtSnap : this.targets.get(id))
   private queue!: SendQueue
   /** Packet loss can desynchronise the framing while the transport link stays
    * UP, so nothing would ever fire peerDisconnected. The reader detects that
@@ -632,6 +635,7 @@ export class NetClientSession implements Session {
         // resets the monotonic HUD clamp in the `State` handler, so a new run's
         // floor 1 is not held up at the old run's floor 5.
         this.state.floor = this.floor
+        this.state.alarm = 0 // a run starts calm; a late join hears otherwise within half a second
         // Fresh run (initial start OR a host "play again" after game-over): drop
         // the previous run's entities so nothing stale lingers before snapshots.
         this.entities.clear()
@@ -847,6 +851,7 @@ export class NetClientSession implements Session {
   /** Rewind to the authoritative position and replay unacked inputs. */
   private reconcile(we: { x: number; y: number }): void {
     const self = this.self!
+    this.selfAtSnap = { x: we.x, y: we.y }
     for (const p of this.pendingInputs) if (p.seq <= this.lastAckedSeq) this.ackedLock = p.lock
     this.pendingInputs = this.pendingInputs.filter((p) => p.seq > this.lastAckedSeq)
     const px = self.pos.x
@@ -1077,9 +1082,13 @@ export class NetClientSession implements Session {
       gameOver: this.state.gameOver,
       alert: this.state.alert,
       lockdown: this.state.lockdown,
+      // The state message trails a floor change by up to half a second, and every
+      // floor starts calm: the last floor's alarm says nothing about this one.
+      alarm: this.state.floor === this.floor ? this.state.alarm : 0,
       mode: this.state.mode,
       revivesLeft: this.state.revivesLeft,
       simTick: this.hostTickEstimate(),
+      snapshot: { tick: this.lastSnapTick, at: this.atSnap },
       ...(this.state.modifier ? { modifier: modifierView(this.state.modifier, this.hostTickEstimate()) } : {}),
       self: this.self,
     }

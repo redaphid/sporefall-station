@@ -79,6 +79,43 @@ describe('a replay that reconverges', () => {
   })
 })
 
+describe('a link from before deaths carried the killing blow', () => {
+  /** Captured on the very tick a rivet drops the mutant in front of the player. */
+  const onTheKill = (): StateLinkPayload => {
+    const w = createWorld(0xdead, 1)
+    const sp = w.level.spawn
+    spawnPlayer(w, 0, sp.x, sp.y)
+    const m = spawnNpc(w, 'mutant', sp.x + 0.6, sp.y)
+    m.health!.hp = 1
+    const swing: Map<number, InputCmd> = new Map([[0, { ...emptyInput(), aimX: 1, attack: true }]])
+    const ring = new StateRing(w, 20)
+    for (let i = 0; i < 60 && !w.events.some((e) => e.type === 'death'); i++) {
+      tickWorld(w, swing)
+      ring.observe(w, swing)
+    }
+    return JSON.parse(JSON.stringify(captureState(w, {}, ring.rewind()))) as StateLinkPayload
+  }
+
+  it('still plays and hands over control, its bare death read as it was written', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const payload = onTheKill()
+    const death = payload.world.events.find((e) => e.type === 'death')!
+    expect(death).toHaveProperty('force')
+    expect(runReplay(payload).check).toMatchObject({ ok: true })
+    delete (death as { dir?: number }).dir
+    delete (death as { force?: number }).force
+    expect(runReplay(payload).check).toMatchObject({ ok: true })
+  })
+
+  it('a new link whose blow points elsewhere is refused, naming the field', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const payload = onTheKill()
+    const death = payload.world.events.find((e) => e.type === 'death') as { force?: number }
+    death.force = 99
+    expect(runReplay(payload).check).toMatchObject({ ok: false, difference: { path: expect.stringMatching(/^events\[\d+\]\.force$/) } })
+  })
+})
+
 describe('a replay that genuinely diverges', () => {
   it('refuses, and names the tick, the field, both values and the magnitude', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {})

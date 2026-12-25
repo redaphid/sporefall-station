@@ -33,6 +33,7 @@
 import { deserializeWorld, serializeWorld, type WorldJson } from '../game/serialize'
 import type { InputCmd } from '../game/types'
 import { tickWorld, type World } from '../game/world'
+import { asRecorded } from './asRecorded'
 
 /** Envelope schema version. Independent of `WorldJson.v`: this wrapper can gain
  * fields without touching the sim's snapshot format, and vice versa. */
@@ -201,7 +202,8 @@ export const verifyStateLink = (p: StateLinkPayload): StateLinkCheck => {
   let divergedAtTick: number | undefined
   try {
     const r = replayRewindChecked(p.rewind)
-    replayed = serializeWorld(r.world)
+    const w = serializeWorld(r.world)
+    replayed = { ...w, events: asRecorded(p.world.events, w.events) }
     divergedAtTick = r.divergedAtTick
   } catch (e) {
     return { ok: false, reason: `rewind failed to replay: ${String(e)}`, rewindTicks }

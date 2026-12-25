@@ -7,13 +7,13 @@
  *
  * Two pure halves, no pixi:
  *
- * - `deriveThrow` reads which way and how hard from what the renderer already
- *   sees. The death and hit events carry the TARGET's position only, so the
- *   direction comes from, in order: an explosion that tick (away from its
- *   centre), a projectile the renderer saw heading at the body (its velocity),
- *   the nearest hostile (away from it), the body's last velocity, and last
- *   "backwards from where it faced". Force is the killing tick's damage over
- *   max hp.
+ * - The `death` event says which way and how hard the kill shoved the body
+ *   (blowThrow.ts). For an event from before it did, `deriveThrow` works both
+ *   out from what the renderer saw. The direction comes from, in order: an
+ *   explosion that tick (away from its centre), a projectile seen heading at the
+ *   body (its velocity), the nearest hostile (away from it), the body's last
+ *   velocity, and last "backwards from where it faced". Force is the killing
+ *   tick's damage over max hp.
  * - `simulateBody` integrates the throw once, at whole sim ticks, into a track;
  *   `poseAt` reads the track at tick + interpolation fraction. A phone that draws
  *   at 60 fps and one that drops to 8 ticks a frame read the same track at the
@@ -84,7 +84,7 @@ export interface Vec {
 /** A solid-tile test in whole tile coordinates (out of bounds is solid). */
 export type IsSolid = (tx: number, ty: number) => boolean
 
-export type ThrowSource = 'explosion' | 'projectile' | 'hostile' | 'velocity' | 'facing'
+export type ThrowSource = 'blow' | 'explosion' | 'projectile' | 'hostile' | 'velocity' | 'facing'
 
 export interface Throw {
   /** Death position, tiles. */
@@ -177,7 +177,7 @@ const projectileLine = (p: DeathFacts['projectiles'][number], x: number, y: numb
 
 /** Force from the killing blow's share of max hp, or undefined below the
  * threshold (a plink: the old topple). */
-const forceOf = (blow: number, maxHp: number): number | undefined => {
+export const forceOf = (blow: number, maxHp: number): number | undefined => {
   const share = maxHp > 0 ? blow / maxHp : 0
   if (share < TUMBLE.threshold) return undefined
   return clamp01(0.25 + (0.75 * (share - TUMBLE.threshold)) / (1 - TUMBLE.threshold))

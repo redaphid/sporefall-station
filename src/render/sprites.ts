@@ -196,6 +196,16 @@ interface Ghost {
   floor?: Graphics
 }
 
+/** The body's last logged death up to `tick`, if the log has one. */
+const deathOf = (eventLog: readonly TickEvents[], id: number, tick: number): { tick: number; x: number; y: number } | undefined => {
+  let death: { tick: number; x: number; y: number } | undefined
+  for (const { tick: t, events } of eventLog) {
+    if (t > tick) continue
+    for (const ev of events) if (ev.type === 'death' && ev.entityId === id) death = { tick: t, x: ev.x, y: ev.y }
+  }
+  return death
+}
+
 /** The thrown body's floor shadow: a dark blob that stays on the floor while
  * the hop lifts the sprite, so a hop up or down the screen reads as a hop. */
 const SHADOW = { alpha: 0.35, rx: 7, ry: 3 } as const
@@ -323,6 +333,7 @@ export class EntityViews {
   private readonly tumble: boolean
   private readonly slam: boolean
   private solid: IsSolid = () => false
+  private level?: Level
   private rounds = new Map<number, SeenRound>()
 
   /** Skid to a stop (animTracker.observeSkid): the lean and the dust (the held
@@ -349,8 +360,12 @@ export class EntityViews {
     this.skid = on
   }
 
-  /** The level a thrown body must stay out of the walls of. */
+  /** The level a thrown body must stay out of the walls of. Another level
+   * object is another world (a floor change, a loaded save, a replay seek),
+   * even on the same floor at a later tick: the next update is a scene cut. */
   setLevel(level: Level): void {
+    if (level !== this.level) this.prevTick = -1
+    this.level = level
     this.solid = (tx, ty) => isSolidTile(level, tx, ty)
   }
 
@@ -388,12 +403,11 @@ export class EntityViews {
 
   /**
    * Convert a vanished character view into a death ghost. Corpses are swept
-   * from the snapshot the SAME tick they die, and the one-tick `death` event
-   * is unreliable render-side (a slow frame can run 2+ sim ticks and the event
-   * list is cleared each tick) — so death is DERIVED from observed change:
-   * a character that was here last frame and is gone now, while tick/floor
-   * advanced continuously, died. Floor changes / restarts (floor switch, tick
-   * jump or regression) destroy views normally — no ghost burst on a new level.
+   * from the snapshot the SAME tick they die, so death is DERIVED from observed
+   * change: a character that was here last frame and is gone now, in the same
+   * world, died. The event log says on which tick, when it has the event. Scene
+   * cuts (floor switch, loaded world, tick regression) destroy views normally:
+   * no ghost burst on a new level.
    */
   private toGhost(view: View, id: number, tick: number, entities: readonly Entity[], eventLog: readonly TickEvents[]): void {
     // Reset any mid-roll anchor/rotation so the fall pivots on the feet.
@@ -401,7 +415,14 @@ export class EntityViews {
     view.sprite.position.set(view.footX, view.footY)
     view.sprite.rotation = 0
     view.sprite.scale.set(view.flip ? -1 : 1, 1)
-    const thrown = this.tumble && view.last?.tumbles ? this.throwBody(view, id, tick, entities, eventLog) : undefined
+    const death = deathOf(eventLog, id, tick)
+    const thrown = this.tumble && view.last?.tumbles ? this.throwBody(view, id, death, tick, entities, eventLog) : undefined
+    // The death plays from the tick it happened on. After a frame so long that
+    // it would be over, or nearly, it starts later: a thrown body is seen
+    // lying, a topple from a third of the way through, never gone.
+    const start = thrown
+      ? Math.max(thrown.start, tick - thrown.body.settle)
+      : Math.max(death?.tick ?? tick, tick - STATE_TICKS.death / 3)
     let shadow: Graphics | undefined
     if (thrown) {
       shadow = new Graphics().ellipse(0, 0, SHADOW.rx, SHADOW.ry).fill({ color: 0x000000 })
@@ -415,7 +436,7 @@ export class EntityViews {
     this.ghosts.push({
       sprite: view.sprite,
       artKey: view.archetype,
-      start: thrown?.start ?? tick,
+      start,
       facing: view.facing,
       flip: view.flip,
       id,
@@ -435,16 +456,12 @@ export class EntityViews {
   private throwBody(
     view: View,
     id: number,
+    death: { tick: number; x: number; y: number } | undefined,
     tick: number,
     entities: readonly Entity[],
     eventLog: readonly TickEvents[],
   ): { start: number; body: BodyTrack } | undefined {
     const last = view.last!
-    let death: { tick: number; x: number; y: number } | undefined
-    for (const { tick: t, events } of eventLog) {
-      if (t > tick) continue
-      for (const ev of events) if (ev.type === 'death' && ev.entityId === id) death = { tick: t, x: ev.x, y: ev.y }
-    }
     // No death event (a client whose events lag its snapshots): the last
     // sighting, now.
     const at = death ?? { tick, x: last.x, y: last.y }
@@ -686,8 +703,8 @@ export class EntityViews {
       else this.hideWeapon(view)
     }
 
-    // Scene continuity: same floor, tick moving forward by a frame-plausible
-    // step. A floor switch or restart (tick regression / big jump) is a scene
+    // Scene continuity: same world, same floor, tick moving forward, however
+    // slow the frame. A floor switch, a restart or a loaded world is a scene
     // CUT — vanished views are dropped, never ghosted, and ghosts cleared.
     const continuous = sceneContinuous(this.prevTick, this.prevFloor, tick, floor)
     if (!continuous && this.prevFloor !== -1) this.clearGhosts()

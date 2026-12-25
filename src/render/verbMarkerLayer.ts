@@ -8,6 +8,7 @@ import { Container, Graphics } from 'pixi.js'
 import type { Entity } from '../game/entity'
 import { createShouts, shoutPop, type Startled } from './alertSnap'
 import { TILE_PX } from './art'
+import type { Minds } from './minds'
 import { verbMarks, type Verb } from './verbMarkers'
 
 const PANIC = 0xff5a1f
@@ -39,6 +40,7 @@ export class VerbMarkerLayer {
     entities: readonly Entity[],
     alpha: number,
     tick: number,
+    minds: Minds,
     startled: readonly Startled[] = [],
     you?: { x: number; y: number },
   ): void {
@@ -46,7 +48,7 @@ export class VerbMarkerLayer {
     g.clear()
     const byId = new Map<number, Entity>()
     for (const e of entities) byId.set(e.id, e)
-    const marks = verbMarks(entities, tick)
+    const marks = verbMarks(entities, minds)
     // Two marks on one body sit side by side.
     const count = new Map<number, number>()
     for (const m of marks) count.set(m.id, (count.get(m.id) ?? 0) + 1)

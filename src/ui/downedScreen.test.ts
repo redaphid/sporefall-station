@@ -63,6 +63,17 @@ describe('the run-over screen keeps out of the HUD above and the toast below', (
     expect(toast().style.getPropertyValue('--sf-toast-bottom')).toBe(inPlay)
   })
 
+  it.each(DOWN)('%s: the screen says it is up, for what must step aside, and takes it back', (state) => {
+    const screens = createScreens(mount)
+    const up = (): string => mount.style.getPropertyValue('--sf-run-over') || '0'
+    screens.update(view('up'))
+    expect(up()).toBe('0')
+    screens.update(view(state))
+    expect(up()).toBe('1')
+    screens.update(view('up'))
+    expect(up()).toBe('0')
+  })
+
   it.each(DOWN)('%s: the screen starts below the mission chip, and below the strip when there is one', (state) => {
     vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(62)
     try {

@@ -10,6 +10,7 @@ import type { Entity } from '../entity'
 import { SIM_DT } from '../types'
 import type { World } from '../world'
 import { vlen } from '../simMath'
+import { atan2, cos, sin } from '../simTrig'
 
 /** Directions in a full turn: 0 is east, clockwise on screen (y grows down). */
 export const BLOW_DIRS = 64
@@ -50,12 +51,11 @@ export interface BlowSource {
   blast?: number
 }
 
-/** The heading of a vector, or undefined when it has none. The cast to a whole
- * step hides the last-bit differences `Math.atan2` may have between engines. */
+/** The heading of a vector as a whole step, or undefined when it has none. */
 const heading = (x: number, y: number): number | undefined => {
   const len = vlen(x, y)
   if (!(len > 1e-6) || len === Infinity) return undefined
-  return Math.round((Math.atan2(y, x) / (Math.PI * 2)) * BLOW_DIRS) & (BLOW_DIRS - 1)
+  return Math.round((atan2(y, x) / (Math.PI * 2)) * BLOW_DIRS) & (BLOW_DIRS - 1)
 }
 
 /** Everything the shooter's volley would have put into the body: a shotgun
@@ -104,7 +104,7 @@ export const deathBlow = (
   // follow the attacker's swing, else fall back from where the body faced.
   const lost = (): number => {
     const a = source.blast === undefined && swing !== undefined ? swing : body.facing + Math.PI
-    return heading(Math.cos(a), Math.sin(a)) ?? 0
+    return heading(cos(a), sin(a)) ?? 0
   }
   return { dir: along ?? away ?? lost(), force }
 }

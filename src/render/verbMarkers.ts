@@ -6,8 +6,7 @@
 // is holding the target. Pure: the layer only draws what this returns.
 
 import type { Entity } from '../game/entity'
-import { sporeBlinded } from '../game/systems/goals'
-import { panicAt } from '../game/systems/statusFx'
+import type { Minds } from './minds'
 
 export type Verb = 'panic' | 'blind'
 
@@ -16,14 +15,14 @@ export interface VerbMark {
   verb: Verb
 }
 
-/** Which verb marks each living NPC wears at `tick`, in entity order. An NPC
- * can wear both (burning and choking); panic comes first. */
-export const verbMarks = (entities: readonly Entity[], tick: number): VerbMark[] => {
+/** Which verb marks each living NPC wears, in entity order. An NPC can wear both
+ * (burning and choking); panic comes first. */
+export const verbMarks = (entities: readonly Entity[], minds: Pick<Minds, 'scared' | 'blind'>): VerbMark[] => {
   const out: VerbMark[] = []
   for (const e of entities) {
-    if (e.dead || !e.ai || e.playerCtl) continue
-    if (panicAt(e, tick)) out.push({ id: e.id, verb: 'panic' })
-    if (sporeBlinded(e)) out.push({ id: e.id, verb: 'blind' })
+    if (e.dead || e.kind !== 'npc' || e.playerCtl) continue
+    if (minds.scared(e)) out.push({ id: e.id, verb: 'panic' })
+    if (minds.blind(e)) out.push({ id: e.id, verb: 'blind' })
   }
   return out
 }

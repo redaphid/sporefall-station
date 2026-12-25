@@ -31,6 +31,7 @@ import { ANIM_PRIORITY } from './animState'
 import { fakeArt, KINDS, shown, tank, teleport, trace, type Frame, type Scene, type TraceOpts } from './animTestkit'
 import { trackAnim, type AnimMemory } from './animTracker'
 import { CHAR_PX, TILE_PX } from './art'
+import { createMinds } from './minds'
 import { EntityViews } from './sprites'
 import { VerbMarkerLayer } from './verbMarkerLayer'
 
@@ -708,7 +709,9 @@ describe('one yell per pack', () => {
     const { w, crew } = nightWatch()
     const drawn = (startled: Startled[]): { x: number; y: number; width: number; height: number } => {
       const layer = new VerbMarkerLayer()
-      layer.update(w.entities, 0, 20, startled)
+      const minds = createMinds()
+      minds.update({ tick: 20, floor: 1, events: [], entities: w.entities })
+      layer.update(w.entities, 0, 20, minds, startled)
       return layer.root.getLocalBounds().rectangle
     }
     const [e] = crew
@@ -722,6 +725,26 @@ describe('one yell per pack', () => {
     const panic = drawn([])
     expect(panic.height).toBeGreaterThan(0)
     expect(drawn([s])).toEqual(panic)
+  })
+
+  it('on a friend\'s phone, which is sent no minds, a body in a panic still gets no second mark', () => {
+    const { w, crew } = nightWatch()
+    const [e] = crew
+    applyStatus(w, e, 'burning', 60)
+    const seen = w.entities.map((x) => ({ ...x, ai: undefined }))
+    const drawn = (bolts: boolean, startled: Startled[]): { x: number; y: number; width: number; height: number } => {
+      const minds = createMinds()
+      const events: SimEvent[] = bolts ? [{ type: 'aiGoal', entityId: e.id, goal: 'flee', prev: 'idle' }] : []
+      minds.update({ tick: 20, floor: 1, events, entities: seen })
+      const layer = new VerbMarkerLayer()
+      layer.update(seen, 0, 20, minds, startled)
+      return layer.root.getLocalBounds().rectangle
+    }
+    const s = at(e.id, e.pos.x, e.pos.y, 10)
+    const panic = drawn(true, [])
+    expect(panic.height).toBeGreaterThan(0)
+    expect(drawn(true, [s])).toEqual(panic)
+    expect(drawn(false, [s]).height).toBeGreaterThan(panic.height)
   })
 
   it('the mark pops past full size, settles, and is gone', () => {

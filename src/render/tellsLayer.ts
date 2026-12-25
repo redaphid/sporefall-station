@@ -14,6 +14,7 @@ import type { RenderView } from '../app/session'
 import type { Entity } from '../game/entity'
 import { TILE_PX } from './art'
 import { createGroupBeatsTracker, GLARE_TICKS, HOWL_TICKS, ROUT_TICKS, type GroupBeatsUi } from './groupBeatsModel'
+import { houndEyes } from './houndEyes'
 import { createSnitchTracker, POP_TICKS, TIP_TICKS, type SnitchUi } from './snitchModel'
 
 const INK = 0x0a1412
@@ -32,6 +33,8 @@ const TIP_HOP = 9
 /** Tiles. Further off is another storey, laid out beside this one in world space
  * (STOREY_STRIDE), and an arrow to it would point at a wall. */
 const CHEVRON_REACH = 40
+/** The eyes at this size sit inside a hound's own brow. */
+const GLARE_SIZE = 0.67
 /** Ticks a sign takes to shrink away. */
 const LEAVE = 6
 
@@ -186,14 +189,13 @@ export class TellsLayer {
         }
       }
     }
-    // A pack closes in shoulder to shoulder, so its mark is small enough to read
-    // as a pack of eyes when it does; two that would land on each other are one.
-    const lit: Px[] = []
+    if (ui.glares.length === 0) return
+    const bodies = [...byId.values()]
+      .filter((e) => (e.kind === 'npc' || e.kind === 'player') && !e.dead)
+      .map((e) => ({ id: e.id, archetype: e.archetype, facing: e.facing, ...spot(e, alpha) }))
     for (const { id, age } of ui.glares) {
-      const at = spot(byId.get(id)!, alpha)
-      if (lit.some((o) => Math.abs(o.x - at.x) < 15 && Math.abs(o.y - at.y) < 9)) continue
-      lit.push(at)
-      this.glare({ x: at.x, y: at.y - 36 }, sizeAt(age + alpha, GLARE_TICKS))
+      const eyes = houndEyes(bodies.find((b) => b.id === id)!, bodies)
+      if (eyes) this.glare(eyes, GLARE_SIZE * sizeAt(age + alpha, GLARE_TICKS))
     }
   }
 

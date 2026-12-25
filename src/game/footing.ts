@@ -8,13 +8,14 @@ import type { World } from './world'
 
 /**
  * The last look round before the doors open: nobody starts a floor standing in
- * the furniture.
+ * the furniture, or in somebody else.
  *
  * The crew is placed before the rooms are furnished and before the doors are
  * hung, so about one body in nine used to begin inside a crate, a cabinet or a
  * shut door, and the ones told to hold their post stayed there. Here each of
  * them steps to the nearest clear tile of the SAME room, so a guard still guards
- * what it was given.
+ * what it was given. Where two were dealt one spot, the
+ * floor's quarry keeps it before a guard, and a guard before anyone passing.
  *
  * It draws no dice and moves no furniture. Every stream before and after it is
  * where it was, and a body that already had room does not move.
@@ -90,7 +91,8 @@ const clearTile = (
   return undefined
 }
 
-/** Walk everyone out of the furniture and the doorways. Returns how many moved. */
+/** Walk everyone out of the furniture, the doorways and each other. Returns how
+ * many moved. */
 export const clearFootings = (w: World): number => {
   const lw = w.level.w
   const keyOf = (e: Entity): number => Math.floor(e.pos.y) * lw + Math.floor(e.pos.x)
@@ -107,20 +109,26 @@ export const clearFootings = (w: World): number => {
     if (e.door || e.kind === 'interactable' || e.ai) taken.add(keyOf(e))
   }
   let moved = 0
-  for (const e of w.entities) {
-    if (!e.ai || e.dead) continue
-    const thing = inTheWay.get(keyOf(e))
-    if (!thing || vlen(e.pos.x - thing.pos.x, e.pos.y - thing.pos.y) >= INSIDE) continue
+  const standing = new Map<number, Entity>()
+  const within = (e: Entity, other: Entity | undefined): boolean =>
+    other !== undefined && vlen(e.pos.x - other.pos.x, e.pos.y - other.pos.y) < INSIDE
+  const claim = (e: Entity): number => (e.id === w.mission.targetEntityId ? 0 : e.ai?.guard ? 1 : 2)
+  for (const e of w.entities.filter((e) => e.ai && !e.dead).sort((a, b) => claim(a) - claim(b) || a.id - b.id)) {
+    if (!within(e, inTheWay.get(keyOf(e))) && !within(e, standing.get(keyOf(e)))) {
+      standing.set(keyOf(e), e)
+      continue
+    }
     const to = clearTile(w, e, isDoor, taken)
     if (!to) continue
     // Its post, and the first point of its round, are wherever it was put.
     const { x, y } = e.pos
-    for (const at of [e.ai.home, ...(e.ai.params?.waypoints ?? [])]) {
+    for (const at of [e.ai!.home, ...(e.ai!.params?.waypoints ?? [])]) {
       if (at.x === x && at.y === y) Object.assign(at, to)
     }
     Object.assign(e.pos, to)
     Object.assign(e.prevPos, to)
     taken.add(keyOf(e))
+    standing.set(keyOf(e), e)
     moved++
   }
   return moved

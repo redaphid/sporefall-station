@@ -58,7 +58,23 @@ describe('real floors', () => {
     expect(left / all).toBeLessThan(0.001)
   })
 
-  it('no two share a tile because of it, nobody is in a wall, on the stairs, or nearer the airlock than the berth', () => {
+  it('hardly anyone starts inside anyone else, and never the one the floor is about', () => {
+    let left = 0
+    for (const { seed, floor } of FLOORS) {
+      const w = floorOf(seed, floor)
+      const all = crowd(w)
+      for (const [i, a] of all.entries()) {
+        for (const b of all.slice(i + 1)) {
+          if (gap(a, b) >= 0.5) continue
+          left++
+          expect([a.id, b.id], `seed ${seed} floor ${floor}`).not.toContain(w.mission.targetEntityId)
+        }
+      }
+    }
+    expect(left).toBeLessThan(20)
+  })
+
+  it('nobody is in a wall, on the stairs, or nearer the airlock than the berth', () => {
     for (const { seed, floor } of FLOORS) {
       const w = floorOf(seed, floor)
       const stairs = stairReservedKeys(w.level)
@@ -128,6 +144,27 @@ describe('one room at a time', () => {
     const three = [0, 1, 2].map(() => spawnNpc(w, 'mutant', 5.5, 5.5))
     expect(clearFootings(w)).toBe(3)
     expect(new Set(three.map((e) => `${e.pos.x},${e.pos.y}`)).size).toBe(3)
+  })
+
+  it('two dealt one spot are given one each; the quarry keeps it, then a guard, then whoever came first', () => {
+    const deal = (dress: (w: World, a: Entity, b: Entity) => void): boolean[] => {
+      const w = twoRooms()
+      const [a, b] = [spawnNpc(w, 'mutant', 5.5, 5.5), spawnNpc(w, 'boss', 5.5, 5.5)]
+      dress(w, a, b)
+      expect(clearFootings(w)).toBe(1)
+      expect(gap(a, b)).toBe(1)
+      return [a, b].map((e) => e.pos.x === 5.5 && e.pos.y === 5.5)
+    }
+    expect(deal(() => {})).toEqual([true, false])
+    expect(deal((_, __, b) => { b.ai!.guard = true })).toEqual([false, true])
+    expect(deal((w, a, b) => { a.ai!.guard = true; w.mission.targetEntityId = b.id })).toEqual([false, true])
+  })
+
+  it('a pair walking abreast is left abreast', () => {
+    const w = twoRooms()
+    const two = [spawnNpc(w, 'warden', 5.5, 5.5), spawnNpc(w, 'warden', 6.3, 5.5)]
+    expect(clearFootings(w)).toBe(0)
+    expect(gap(two[0]!, two[1]!)).toBeCloseTo(0.8)
   })
 
   it('it does not step through the wall, or the door, to find room', () => {

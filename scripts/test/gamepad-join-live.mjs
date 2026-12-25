@@ -75,7 +75,7 @@ const newPage = async (initial = {}) => {
     }
     navigator.getGamepads = () => window.__pads
   }, initial)
-  await page.goto(`${BASE}/?mode=solo&seed=7&e2e`, { waitUntil: 'networkidle' })
+  await page.goto(`${BASE}/?mode=solo&draft=off&seed=7&e2e`, { waitUntil: 'networkidle' })
   await page.waitForFunction(() => window.__world?.tick > 5)
   return page
 }

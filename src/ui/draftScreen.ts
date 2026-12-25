@@ -58,7 +58,8 @@ export const localDraft = (
     const ctl = e.playerCtl
     if (!ctl || e.dead || !localIds.has(ctl.playerId)) continue
     const hand = ctl.draft
-    if (!hand || (e === self && hand.until === answeredUntil)) {
+    // A downed player needs the YOU'RE DOWN screen, not cards over the top of it.
+    if (!hand || ctl.downed || (e === self && hand.until === answeredUntil)) {
       out.inPlay = true
       continue
     }
@@ -68,6 +69,38 @@ export const localDraft = (
     out.seats.push({ playerId: ctl.playerId, cursor: hand.cursor })
   }
   return out
+}
+
+/** How long a tap may hide the hand it answered. Longer than a net client's
+ * wait for the next 2 Hz state message, far shorter than the hand's own 20 s. */
+export const ANSWER_HIDE_TICKS = 60
+
+/** Which hand the local player has just tapped an answer to. */
+export interface AnsweredHand {
+  mark(until: number, runEpoch: number, tick: number): void
+  /** The answered hand's deadline while it should stay hidden, else -1. */
+  until(runEpoch: number, tick: number): number
+}
+
+/**
+ * Hide a hand from the tap until the sim closes it, but never for good. The
+ * player stands frozen while a hand is open, so an open hand nobody can see is
+ * a soft-lock. Two things could cause one: every run's opening hand shares one
+ * deadline, so "hide the hand due at tick 600" also matched the NEXT run's; and
+ * a tap whose command was dropped left its hand open. So an answer counts only
+ * for the run it was given in, and lapses after `ANSWER_HIDE_TICKS`.
+ */
+export const createAnsweredHand = (): AnsweredHand => {
+  let last: { until: number; runEpoch: number; tick: number } | undefined
+  return {
+    mark(until, runEpoch, tick) {
+      last = { until, runEpoch, tick }
+    },
+    until(runEpoch, tick) {
+      if (!last || last.runEpoch !== runEpoch || tick < last.tick || tick >= last.tick + ANSWER_HIDE_TICKS) return -1
+      return last.until
+    },
+  }
 }
 
 export const FLOOR_TITLE = 'FLOOR CLEARED — take one mod for your weapon'
@@ -90,10 +123,16 @@ export interface DraftScreen {
   readonly layout: DraftLayout
 }
 
+/** Below this stage height (every phone in landscape) the full-size cards do not fit. */
+const SHORT_STAGE_PX = 480
+
 const ROOT_STYLE: Record<DraftLayout, string> = {
+  // z 73: over the mission chip (72) and banners (70), which would otherwise be
+  // painted across the cards on a phone. The pause button and gear sit above it.
+  // `safe` keeps the title reachable if the cards outgrow the screen.
   full:
-    'position:absolute;inset:0;align-items:center;justify-content:center;' +
-    'background:rgba(6,8,14,.82);z-index:60;backdrop-filter:blur(2px);overflow-y:auto;pointer-events:auto',
+    'position:absolute;inset:0;align-items:safe center;justify-content:center;' +
+    'background:rgba(6,8,14,.82);z-index:73;backdrop-filter:blur(2px);overflow-y:auto;pointer-events:auto',
   // Bottom edge only, no dim or blur, and clicks pass through except on cards.
   strip:
     'position:absolute;left:0;right:0;bottom:0;top:auto;align-items:flex-end;justify-content:center;' +
@@ -110,6 +149,7 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
 
   let shownKey = ''
   let layout: DraftLayout = 'full'
+  let compact = false
   let panelEl: HTMLDivElement | null = null
   let titleEl: HTMLDivElement | null = null
   let hintEl: HTMLDivElement | null = null
@@ -199,25 +239,38 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
   const applyLayout = (next: DraftLayout): void => {
     layout = next
     const strip = next === 'strip'
+    const small = strip || compact
     root.style.cssText = ROOT_STYLE[next] + ';display:flex'
     if (panelEl)
       panelEl.style.cssText =
-        'display:flex;flex-direction:column;align-items:center;' + (strip ? 'gap:6px;padding:6px 8px' : 'gap:14px;padding:20px 16px')
-    if (titleEl) titleEl.style.display = strip ? 'none' : ''
+        'display:flex;flex-direction:column;align-items:center;' + (strip ? 'gap:6px;padding:6px 8px' : compact ? 'gap:9px;padding:8px' : 'gap:14px;padding:20px 16px')
+    if (titleEl) {
+      titleEl.style.display = strip ? 'none' : ''
+      titleEl.style.fontSize = compact ? '18px' : '22px'
+    }
     if (hintEl) hintEl.style.display = strip ? 'none' : ''
     const row = root.querySelector<HTMLDivElement>('.draft-row')
-    if (row) row.style.cssText = `display:flex;gap:${strip ? 8 : 18}px;flex-wrap:${strip ? 'nowrap' : 'wrap'};justify-content:center`
+    if (row) row.style.cssText = `display:flex;gap:${strip ? 8 : compact ? 12 : 18}px;flex-wrap:${small ? 'nowrap' : 'wrap'};justify-content:center`
     for (const card of cardEls) {
-      card.style.width = strip ? '112px' : '190px'
-      card.style.minHeight = strip ? '0' : '240px'
-      card.style.gap = strip ? '4px' : '12px'
-      card.style.padding = strip ? '6px 6px' : '18px 14px'
+      card.style.width = strip ? '112px' : compact ? '172px' : '190px'
+      card.style.minHeight = small ? '0' : '240px'
+      card.style.gap = strip ? '4px' : compact ? '6px' : '12px'
+      card.style.padding = strip ? '6px 6px' : compact ? '8px 10px' : '18px 14px'
       card.style.opacity = card.dataset.inert ? '0.6' : strip ? '0.92' : '1'
       const icon = card.children[1] as HTMLElement | undefined
-      if (icon) icon.style.fontSize = strip ? '28px' : '56px'
+      if (icon) icon.style.fontSize = strip ? '28px' : compact ? '40px' : '56px'
       const blurb = card.querySelector<HTMLElement>('.draft-blurb')
       if (blurb) blurb.style.display = strip ? 'none' : ''
     }
+  }
+
+  /** Re-read the stage height; true when the cards must change size. `clientHeight`
+   * is in stage units (orientation.ts), so a phone held upright counts as short too. */
+  const measureCompact = (): boolean => {
+    const short = root.clientHeight > 0 && root.clientHeight < SHORT_STAGE_PX
+    if (short === compact) return false
+    compact = short
+    return true
   }
 
   const screen: DraftScreen = {
@@ -245,6 +298,7 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
         shownKey = key
         applyLayout(next)
       } else if (next !== layout) applyLayout(next)
+      if (next === 'full' && measureCompact()) applyLayout(next)
       cardEls.forEach((card, i) => {
         const here = seats.filter((s) => s.cursor === i)
         const lead = here[0]

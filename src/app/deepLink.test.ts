@@ -78,6 +78,10 @@ describe('opensOnDraft', () => {
   it('a plain or seeded run opens on a card pick', () => {
     expect(opensOnDraft(link(''))).toBe(true)
     expect(opensOnDraft(link('mode=solo&seed=18'))).toBe(true)
+    expect(opensOnDraft(link('seed=18&draft=on'))).toBe(true)
+  })
+  it('draft=off skips it, for a harness that drives a plain run', () => {
+    expect(opensOnDraft(link('mode=solo&seed=18&draft=off'))).toBe(false)
   })
   it.each(['scenario=armed', 'state=abc', 'world=castle-siege', 'script=modGrab'])('%s starts from the state it names', (qs) => {
     expect(opensOnDraft(link(qs))).toBe(false)

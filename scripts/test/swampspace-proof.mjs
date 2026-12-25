@@ -12,7 +12,7 @@ const page = await browser.newPage({ viewport: { width: 960, height: 640 } })
 page.on('console', (m) => {
   if (m.type() === 'warning' && `${m.text()}`.includes('[theme]')) console.log('  ', m.text())
 })
-await page.goto(`${BASE}/?mode=solo&e2e&seed=424242&zoom=2&theme=swampspace`, {
+await page.goto(`${BASE}/?mode=solo&draft=off&e2e&seed=424242&zoom=2&theme=swampspace`, {
   waitUntil: 'networkidle',
 })
 const tick = () => page.evaluate(() => window.__world?.tick ?? 0)

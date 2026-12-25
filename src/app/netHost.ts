@@ -63,6 +63,8 @@ interface PeerState extends InputState {
   reader: StreamReader
   /** Signature of the last inventory we shipped this peer — send only on change. */
   lastInvSig: string
+  /** The hand of cards this peer was last shown: which one, and the card lit. */
+  lastHand: string
   /** What this peer knows of who is who and who holds what. */
   roster: ReturnType<typeof createRosterDesk>
   entityId?: number
@@ -271,7 +273,8 @@ export class NetHostSession implements Session {
     }
     this.watchBlows()
     if (this.world.tick % SNAPSHOT_INTERVAL_TICKS === 0) this.sendSnapshots()
-    if (this.world.tick % STATE_INTERVAL_TICKS === 0) this.sendState()
+    if (this.world.tick % STATE_INTERVAL_TICKS === 0) this.broadcastJson(MsgType.State, this.stateMsg())
+    this.sendHands()
     this.sendInventories()
   }
 
@@ -377,7 +380,20 @@ export class NetHostSession implements Session {
     this.strikers.clear()
   }
 
-  private sendState(): void {
+  /** A player choosing a card by stick watches the highlight, and half a second
+   * is too long to wonder whether the push took. Tell the peer whose hand
+   * changed at once. */
+  private sendHands(): void {
+    for (const p of this.peers.values()) {
+      const hand = p.entityId === undefined ? undefined : this.world.byId.get(p.entityId)?.playerCtl?.draft
+      const now = hand ? `${hand.until}:${hand.cursor}` : ''
+      if (now === p.lastHand) continue
+      p.lastHand = now
+      p.queue.queueReliable(encodeJson(MsgType.State, this.stateMsg()))
+    }
+  }
+
+  private stateMsg(): StateMsg {
     const huds: StateMsg['huds'] = {}
     for (const e of this.world.entities) {
       if (!e.playerCtl) continue
@@ -390,7 +406,7 @@ export class NetHostSession implements Session {
         ...(e.playerCtl.draft ? { draft: e.playerCtl.draft } : {}),
       }
     }
-    const state: StateMsg = {
+    return {
       floor: this.world.floor,
       missionText: this.world.mission.description,
       missionComplete: this.world.mission.complete,
@@ -404,7 +420,6 @@ export class NetHostSession implements Session {
       ...(this.world.modifier ? { modifier: { ...this.world.modifier } } : {}),
       huds,
     }
-    this.broadcastJson(MsgType.State, state)
   }
 
   peekView(): RenderView {
@@ -446,6 +461,7 @@ export class NetHostSession implements Session {
         onDesync: () => this.streamDesyncs++,
       }),
       lastInvSig: '',
+      lastHand: '',
       roster: createRosterDesk(),
       lastHeardAt: this.now(),
       rttMs: null,

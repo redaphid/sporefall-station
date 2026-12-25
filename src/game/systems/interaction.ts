@@ -35,7 +35,7 @@ export const PICK_TICKS_BY_LEVEL: readonly number[] = [60, 60, 105, 150]
 export const pickTicks = (lockLevel: number): number =>
   PICK_TICKS_BY_LEVEL[Math.max(1, Math.min(PICK_TICKS_BY_LEVEL.length - 1, Math.floor(lockLevel)))]
 
-const REVIVE_TICKS = 90 // 3s of teammate proximity
+export const REVIVE_TICKS = 90 // 3s of teammate proximity
 /** Fraction of max HP a revived player comes back with — a low, exposed start. */
 const REVIVE_HP_FRACTION = 0.3
 

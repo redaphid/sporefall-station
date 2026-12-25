@@ -214,6 +214,9 @@ export class NetClientSession implements Session {
   private targets = new Map<number, { x: number; y: number; px: number; py: number; t: number; pt: number }>()
   private selfId = -1
   private self?: Entity
+  /** Where the newest snapshot put us, which prediction then moves on from. */
+  private selfAtSnap?: { x: number; y: number }
+  private readonly atSnap = (id: number): { x: number; y: number } | undefined => (id === this.selfId ? this.selfAtSnap : this.targets.get(id))
   private queue!: SendQueue
   /** Packet loss can desynchronise the framing while the transport link stays
    * UP, so nothing would ever fire peerDisconnected. The reader detects that
@@ -818,6 +821,7 @@ export class NetClientSession implements Session {
   /** Rewind to the authoritative position and replay unacked inputs. */
   private reconcile(we: { x: number; y: number }): void {
     const self = this.self!
+    this.selfAtSnap = { x: we.x, y: we.y }
     for (const p of this.pendingInputs) if (p.seq <= this.lastAckedSeq) this.ackedLock = p.lock
     this.pendingInputs = this.pendingInputs.filter((p) => p.seq > this.lastAckedSeq)
     const px = self.pos.x
@@ -1051,6 +1055,7 @@ export class NetClientSession implements Session {
       mode: this.state.mode,
       revivesLeft: this.state.revivesLeft,
       simTick: this.hostTickEstimate(),
+      snapshot: { tick: this.lastSnapTick, at: this.atSnap },
       ...(this.state.modifier ? { modifier: modifierView(this.state.modifier, this.hostTickEstimate()) } : {}),
       self: this.self,
     }

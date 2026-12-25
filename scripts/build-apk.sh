@@ -55,7 +55,7 @@ fi
 # 3) common install locations (Linux, the bundled SDK JDK, Android Studio, mac)
 if [ -z "$JDK" ]; then
   for c in \
-    "${ANDROID_HOME:-}/jdk-21" "$HOME/android/jdk-21" \
+    "${ANDROID_HOME:-}/jdk-21" $(ls -d "$HOME"/android/jdk-* 2>/dev/null | sort -rV) \
     /usr/lib/jvm/*21* /usr/lib/jvm/*-21-* \
     "$HOME/Library/Android/sdk/jdk-21" \
     "/Applications/Android Studio.app/Contents/jbr/Contents/Home"; do

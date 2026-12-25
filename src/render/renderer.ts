@@ -20,6 +20,7 @@ import { EffectsLayer } from './effects'
 import { darknessRuns, easeTide, lowTileRuns, TIDE_COLOR } from './modifierLook'
 import { GroupFxLayer } from './groupFx'
 import { ActivityFxLayer } from './activityFx'
+import { TellsLayer } from './tellsLayer'
 import { VerbMarkerLayer } from './verbMarkerLayer'
 import { createHaptics } from './haptics'
 import { nativeHapticDriver } from './hapticsDriver'
@@ -185,6 +186,9 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
   // eye for spore blindness, over the head, above every sprite.
   const verbMarkers = new VerbMarkerLayer()
   effects.root.addChild(verbMarkers.root)
+  // A settler off to report you, a raid breaking, a hound calling its pack.
+  const tells = new TellsLayer()
+  effects.root.addChild(tells.root)
   // Twin-stick aim reticles: a small pooled overlay INSIDE the world container
   // so the camera transform (and shake) applies for free. Fed per frame via
   // setReticles; pool grows to the largest simultaneous count and hides spares.
@@ -604,6 +608,7 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
       }
       // Outside the hitstop freeze: the tracker must see every tick's events.
       groupFx.update(view, elapsed)
+      tells.update(view, alpha)
       activityFx.update(shown, view.tick)
       drawReticles()
       drawPickUi(view)

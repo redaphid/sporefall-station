@@ -502,11 +502,11 @@ describe('caught with the gun at the hip', () => {
 
   it('the gun is in the hand and both are white, on the tick of the hit', () => {
     const { at, e, go, armed, tick } = offGuard()
-    expect(armed).toHaveLength(2)
+    const gun = armed.find((l) => l.startsWith('rivetDriver'))!
     expect(spritesOf(at).map(label)).toEqual(['player.e.idle'])
     struck(e, tick())
     go()
-    expect(spritesOf(at).map(label)).toEqual(armed.map((l) => `white:${l}`))
+    expect(spritesOf(at).map(label)).toEqual(['white:player.e.idle', `white:${gun}`])
     go(HURT_FLASH_TICKS + 2)
     expect(spritesOf(at).map(label)).toEqual(armed)
   })

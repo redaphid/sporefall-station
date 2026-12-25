@@ -30,10 +30,13 @@ import { facingSector, type HeldPose } from './weaponPose'
  * is also what stops a threat at the edge of the view from making it flicker. */
 export const CALM_TICKS = 60
 
-/** Ticks a guest must have walked one way, or stood, before a facing that
- * disagrees with it is read as an aim. A guest's facings and positions come by
- * different roads, and for a moment after a change they disagree by themselves. */
+/** Ticks a guest must see a body face away from where it goes before it reads
+ * that as an aim. A guest's facings and positions come by different roads, and
+ * for a moment after any change they disagree by themselves. */
 export const GUEST_TRUST_TICKS = 12
+/** Tiles a tick below which a guest's body is settling onto its last known spot
+ * (it overshoots and eases back when a walk ends), not walking. */
+const GUEST_WALK = 0.03
 
 /** States that are nobody's fight: they neither raise the alarm nor, for the
  * first three, need the body square to its facing. Any other state does both,
@@ -56,9 +59,10 @@ export interface ClearMemory {
   /** Is the weapon put away (or on its way), and since when? */
   away: boolean
   since: number
-  /** The way it has been walking (radians; undefined: standing), and since when. */
-  heading?: number
-  steady: number
+  /** A guest's: since when it has faced away from where it goes, and the facing
+   * it stood at before that. */
+  off?: number
+  stood: number
 }
 
 const ringOf = (facing: number): number => {
@@ -66,24 +70,31 @@ const ringOf = (facing: number): number => {
   return facingSector(dir, flip)
 }
 
-const apart = (a: number, b: number): number => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
-
 /** Pointing a stick or a mouse somewhere other than where the feet go: over 60
  * degrees off the walk (weaponPose's own line), or turning while standing. */
 const aims = (mem: ClearMemory, e: Entity, moved: boolean, sector: number, tick: number): boolean => {
   if (e.playerCtl?.roll !== undefined && tick < e.playerCtl.roll.untilTick) return false // the roll steers, not the stick
-  const guest = e.aimShown !== undefined // only a mirrored body carries it
-  if (guest && tick - mem.steady < GUEST_TRUST_TICKS) return false
-  const pushing = !guest && (e.intent.x !== 0 || e.intent.y !== 0)
-  const walk = pushing ? Math.atan2(e.intent.y, e.intent.x) : guest ? mem.heading : undefined
-  if (walk !== undefined) return Math.cos(walk - e.facing) < 0.5
-  return !moved && sector !== mem.sector
+  const across = (x: number, y: number): boolean => Math.cos(Math.atan2(y, x) - e.facing) < 0.5
+  if (e.aimShown === undefined) {
+    const { x, y } = e.intent
+    return x !== 0 || y !== 0 ? across(x, y) : !moved && sector !== mem.sector
+  }
+  // A mirrored body (only those carry `aimShown`) has no intent to read.
+  const dx = e.pos.x - e.prevPos.x
+  const dy = e.pos.y - e.prevPos.y
+  const walks = Math.hypot(dx, dy) > GUEST_WALK
+  if (walks ? !across(dx, dy) : sector === mem.stood) mem.off = undefined
+  else mem.off ??= tick
+  if (walks) mem.stood = sector
+  if (mem.off === undefined || tick - mem.off < GUEST_TRUST_TICKS) return false
+  mem.stood = sector
+  return true
 }
 
 /** A body first seen, or seen again across a scene cut: weapon out, clock at 0. */
 const fresh = (e: Entity, tick: number): ClearMemory => {
   const sector = ringOf(e.facing)
-  return { tick, x: e.pos.x, y: e.pos.y, dx: 0, dy: 0, sector, alarm: tick, turn: facingAt(sector), away: false, since: -Infinity, steady: tick }
+  return { tick, x: e.pos.x, y: e.pos.y, dx: 0, dy: 0, sector, alarm: tick, turn: facingAt(sector), away: false, since: -Infinity, stood: sector }
 }
 
 /** Bring a player's memory up to `tick`. */
@@ -95,28 +106,16 @@ export const observeClear = (
   threats: ThreatField,
 ): ClearMemory => {
   const mem = was !== undefined && tick >= was.tick ? was : fresh(e, tick)
+  if (tick === mem.tick) return mem // a second frame of the same tick
   const sector = ringOf(e.facing)
   const dx = e.pos.x - e.prevPos.x
   const dy = e.pos.y - e.prevPos.y
-  const moving = Math.hypot(dx, dy) > 1e-4
   const now = { x: e.pos.x, y: e.pos.y, dx, dy }
   const ticks = tick - mem.tick
 
-  const way = moving ? Math.atan2(dy, dx) : undefined
-  if (way === undefined ? mem.heading !== undefined : mem.heading === undefined || apart(way, mem.heading) > Math.PI / 4) {
-    mem.heading = way
-    mem.steady = tick
-  }
-
-  // Its own doing: the weapon is in the hand at once, however the draw goes. An
-  // aim is also looked for on a second frame of the same tick, since a guest's
-  // snapshots land between ticks.
+  // Its own doing: the weapon is in the hand at once, no draw.
   const moved = Math.hypot(now.x - mem.x, now.y - mem.y) > 1e-4
   const held = aims(mem, e, moved, sector, tick) || isMovementLocked(e) || e.playerCtl?.downed !== undefined
-  if (ticks === 0) {
-    if (held) alarm(mem, tick, sector)
-    return mem
-  }
   const busy = !UNARMED.has(anim.state)
   // A state already seen starting raised its alarm then; it only stops the
   // weapon from going away under it.

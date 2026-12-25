@@ -1,3 +1,5 @@
+import { npcHp } from '../game/data/npcs'
+import { OBJECTS } from '../game/data/objects'
 import type { Entity } from '../game/entity'
 import { isLowTile, modifierView, tideFlooded, WADE_SPEED } from '../game/floorModifiers'
 import { generateLevel } from '../game/levelgen/generate'
@@ -29,6 +31,7 @@ import {
   type PongMsg,
   type StateMsg,
   type WelcomeMsg,
+  type WireEntity,
   type WireSnapshot,
 } from '../net/protocol/messages'
 import { isKnownMsgType, MsgType, PROTOCOL_VERSION, type DropReason, type LinkPath, type Transport } from '../net/types'
@@ -743,6 +746,14 @@ export class NetClientSession implements Session {
     this.roster.dress(e, this.snapEpoch, this.floor, e.id === this.selfId)
   }
 
+  /** What this body's hp is counted out of, or 0 when that is not ours to know.
+   * A player's own copy keeps its count in applyWireEntity. */
+  private fullHp({ id, archetype }: WireEntity): number {
+    const revealed = this.revealedBoss
+    if (archetype === 'boss') return revealed?.id === id ? revealed.maxHp : 0
+    return npcHp(archetype, this.floor) ?? OBJECTS[archetype]?.hp ?? 0
+  }
+
   private applySnapshot(snap: WireSnapshot): void {
     // Snapshots are the host SIMULATING, which means the run has started. If we
     // are still sitting in the lobby, our GameStart/Go was lost and no one will
@@ -791,14 +802,12 @@ export class NetClientSession implements Session {
         e.prevPos.y = we.y
         this.entities.set(we.id, e)
       }
-      // Only the revealed boss gets health: every other body stays without it, as
-      // the wire has no max hp for them. The floor of 1 is because the host never
-      // sends the dead, while a boss on its last hp rounds to a 0 byte.
-      const revealed = this.revealedBoss
-      if (revealed?.id === we.id && we.archetype === 'boss' && revealed.maxHp > 0) {
-        const hp = Math.max(1, Math.round(we.hpPct * revealed.maxHp))
-        e.health = { hp, max: revealed.maxHp, iframes: 0 }
-      }
+      // The wire says how hurt a body is and never out of what: its archetype
+      // knows, or for a boss its entrance does, and until then it has no health
+      // here at all. The floor of 1 is because the host never sends the dead,
+      // while a body on its last hp can round to a 0 byte.
+      const max = this.fullHp(we)
+      if (max > 0) e.health = { hp: Math.max(1, Math.round(we.hpPct * max)), max, iframes: 0 }
       // Bind by id AND by "is actually a player". The id reset above closes the
       // known hole; this closes the CLASS of them — every consumer of `self`
       // (renderView's HUD merge, stepSelf, reconcile) assumes a playerCtl, so a

@@ -10,6 +10,8 @@ import { ATTACK_PHASES, attackPattern, phaseAt } from '../../game/systems/attack
 import { isAiming } from '../../game/aiming'
 import type { FloorModifier } from '../../game/floorModifiers'
 import { onDeathGrid } from '../../game/systems/deathBlow'
+import { INTERACT_RANGE } from '../../game/systems/interaction'
+import { objectInteract } from '../../game/systems/objects'
 import type { InputCmd, SimEvent } from '../../game/types'
 import { emptyInput } from '../../game/types'
 import { ByteReader, ByteWriter, decodeJson, encodeJson } from '../framing/codec'
@@ -555,6 +557,43 @@ const ATTACK_BITS = [SnapFlags.DoorOpen, SnapFlags.DoorLocked] as const
  * stands against its wall (`Entity.mount`). A bundle that does not know this
  * reads the bit on doors and NPCs only, and draws the piece a little way out. */
 const MOUNT_BIT = SnapFlags.DoorOpen
+/** And this one that it has already given what it had (`Entity.used`). */
+const USED_BIT = SnapFlags.DoorLocked
+
+/** A door neither falls down nor rolls, so on one those two bits say what seals
+ * it (SEALS index + 1, low bit first; 0 = nothing but its lock). A bundle that
+ * does not know this reads them on players only. Which keycard a biolock wants
+ * is not said: a floor has one, and any card a guest holds is that one. */
+const SEAL_BITS = [SnapFlags.Downed, SnapFlags.Rolling] as const
+const SEALS = ['keycard', 'power', 'overgrown'] as const
+
+const sealFlags = ({ overgrown, sealKind }: NonNullable<Entity['door']>): number => {
+  const seal = overgrown ? 'overgrown' : sealKind
+  const code = SEALS.findIndex((s) => s === seal) + 1
+  return (code & 1 ? SEAL_BITS[0] : 0) | (code & 2 ? SEAL_BITS[1] : 0)
+}
+
+const readSeal = (flags: number): Pick<NonNullable<Entity['door']>, 'sealKind' | 'overgrown'> => {
+  const seal = SEALS[((flags & SEAL_BITS[0] ? 1 : 0) | (flags & SEAL_BITS[1] ? 2 : 0)) - 1]
+  if (!seal) return {}
+  return seal === 'overgrown' ? { overgrown: true } : { sealKind: seal }
+}
+
+/** The hp byte, as a fraction. A door has no health and sends its LOCK LEVEL,
+ * for the inspect card's pick time; a pickup has none and sends how many it is,
+ * where a full byte says no number: too many to fit, or a host that never knew
+ * to count. */
+const hpByte = (e: Entity): number => {
+  if (e.door) return (e.door.lockLevel & 0xff) / 255
+  if (e.pickup) return Math.min(e.pickup.qty, 255) / 255
+  return e.health ? Math.max(0, e.health.hp) / e.health.max : 1
+}
+
+/** What lies there, by its own name: `pickup.grenade`, `mod.shock`. */
+const pickupOf = (we: WireEntity): NonNullable<Entity['pickup']> => {
+  const qty = Math.round(we.hpPct * 255)
+  return { itemId: we.archetype.replace(/^(pickup|mod)\./, ''), qty: qty === 255 ? 1 : qty }
+}
 
 const attackFlags = (e: Entity): number => {
   const code = e.ai?.attack ? ATTACK_PHASES.indexOf(e.ai.attack.phase) + 1 : 0
@@ -585,17 +624,17 @@ export const toWireEntity = (e: Entity, tick: number): WireEntity => {
   if (isRolling(e, tick)) flags |= SnapFlags.Rolling
   if (e.door?.open) flags |= SnapFlags.DoorOpen
   if (e.door?.locked) flags |= SnapFlags.DoorLocked
+  if (e.door) flags |= sealFlags(e.door)
   if (e.kind === 'npc') flags |= attackFlags(e)
   if (e.kind === 'interactable' && e.mount === 'wall') flags |= MOUNT_BIT
+  if (e.kind === 'interactable' && e.used) flags |= USED_BIT
   const we: WireEntity = {
     id: e.id,
     archetype: e.archetype,
     x: e.pos.x,
     y: e.pos.y,
     facing: e.facing,
-    // Doors have no health, so their hp byte carries the LOCK LEVEL instead —
-    // the client needs it for the inspect card's pick-time row.
-    hpPct: e.door ? (e.door.lockLevel & 0xff) / 255 : e.health ? Math.max(0, e.health.hp) / e.health.max : 1,
+    hpPct: hpByte(e),
     flags,
   }
   // Modded bullets carry their build so clients compose the same look.
@@ -608,16 +647,24 @@ export const toWireEntity = (e: Entity, tick: number): WireEntity => {
   return we
 }
 
+/** What Use reaches on a thing that just came off the wire. The host gives every
+ * door and every usable object the same reach, so the archetype says it all. */
+const interactOf = (archetype: string): Entity['interact'] =>
+  archetype === 'door' ? { verb: 'open', range: INTERACT_RANGE } : objectInteract(archetype)
+
 /** Materialize/refresh a render-side entity from the wire (client side). */
 export const applyWireEntity = (target: Entity | undefined, we: WireEntity, tick: number): Entity => {
   const e = target ?? makeEntity(kindOf(we.archetype), we.archetype, we.x, we.y, we.archetype === 'door' ? 0.5 : 0.35)
   e.id = we.id
   e.facing = we.facing
+  const interact = target ? undefined : interactOf(we.archetype)
+  if (interact) e.interact = interact
   if (we.archetype === 'door') {
     e.door = {
       open: (we.flags & SnapFlags.DoorOpen) !== 0,
       locked: (we.flags & SnapFlags.DoorLocked) !== 0,
       lockLevel: Math.round(we.hpPct * 255), // doors ride lockLevel in the hp byte
+      ...readSeal(we.flags),
     }
   }
   if (we.archetype === 'projectile' && we.mods && we.mods.length > 0) {
@@ -639,6 +686,8 @@ export const applyWireEntity = (target: Entity | undefined, we: WireEntity, tick
   if (e.kind === 'npc') applyAttackFlags(e, we.flags, tick)
   if (e.kind === 'interactable' && (we.flags & MOUNT_BIT) !== 0) e.mount = 'wall'
   else delete e.mount
+  if (e.kind === 'interactable') e.used = (we.flags & USED_BIT) !== 0
+  if (e.kind === 'pickup') e.pickup = pickupOf(we)
   if ((we.flags & SnapFlags.HitFlash) !== 0) {
     e.status ??= { stun: 0, sleep: 0, hitFlashUntil: 0, cloakUntil: 0 }
     e.status.hitFlashUntil = tick + 2

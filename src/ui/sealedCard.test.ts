@@ -71,6 +71,15 @@ describe('the card on a door says what Use will really do', () => {
     expect(buildInfoCard(d, { self: p }).tagline).toBe('Walk on through')
   })
 
+  it('a hatch that wants the power cut is not talked round by a keycard', () => {
+    const { w, p } = quietFloor(7, 3)
+    const d = w.entities.find((e) => e.door?.sealKind === 'power')!
+    p.loadout!.inventory.push({ itemId: 'keycard', qty: 1 })
+    const { card, came } = press(w, p, d)
+    expect(card.tagline).toMatch(/^Sealed\. Hack the generator/)
+    expect(came).toContainEqual({ type: 'sealDenied', entityId: d.id, byId: p.id, sealKind: 'power' })
+  })
+
   it('names the state, not a lock level nobody can pick', () => {
     const { w } = quietFloor(4, 3)
     const d = w.entities.find((e) => e.door?.overgrown)!

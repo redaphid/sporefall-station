@@ -434,3 +434,10 @@ export const NPCS: Record<string, NpcDef> = {
     resist: { physical: 0.7, burning: 1.6, spore: 0, poisoned: 0 },
   },
 }
+
+/** Full hp of one of these on this floor: +15% per floor past the first. The
+ * wire says how hurt a body is and never out of what, so a guest asks this too. */
+export const npcHp = (archetype: string, floor: number): number | undefined => {
+  const def = NPCS[archetype]
+  return def && Math.round(def.hp * (1 + 0.15 * (floor - 1)))
+}

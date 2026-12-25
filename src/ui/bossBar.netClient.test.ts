@@ -9,6 +9,7 @@
 // on the guest's screen.
 
 import { beforeEach, describe, expect, it } from 'vitest'
+import { NPCS } from '../game/data/npcs'
 import { netGuest, SELF, wire, type NetGuest } from '../app/netGuestTestkit'
 import type { SimEvent } from '../game/types'
 import { createScreens } from './screens'
@@ -108,12 +109,13 @@ describe('the boss health bar on a co-op guest', () => {
     expect(g.session.renderView().entities.find((e) => e.id === BOSS)!.health).toBeUndefined()
   })
 
-  it('gives health to the revealed boss alone', () => {
+  it('gives health to the revealed boss, and never to one still in hiding', () => {
     g.events(reveal())
     g.snap(wire(BOSS, 'boss'), wire(43, 'mutant', 0.5), wire(44, 'boss', 0.5), wire(45, 'door', 0.5))
     frame()
-    const withHealth = g.session.renderView().entities.filter((e) => e.health).map((e) => e.id)
-    expect(withHealth).toEqual([SELF, BOSS])
+    const { entities } = g.session.renderView()
+    expect(entities.filter((e) => e.health).map((e) => e.id)).toEqual([SELF, BOSS, 43])
+    expect(entities.find((e) => e.id === 43)!.health, 'half of what a mutant has').toMatchObject({ hp: NPCS.mutant.hp / 2, max: NPCS.mutant.hp })
   })
 
   it('ignores a reveal that names something other than a boss', () => {

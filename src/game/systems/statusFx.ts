@@ -49,8 +49,11 @@ export const IMMOBILIZE_CHAIN_TICKS = 90
 
 /** Diminished grant for the `tier`-th lock of a hot chain: full at tier 1, then
  * halved each tier (45 → 22 → 11 → …), flooring to 0 (a no-op lock) once tiny. */
-const diminishedGrant = (baseTicks: number, tier: number): number =>
-  tier <= 1 ? baseTicks : Math.floor(baseTicks / 2 ** (tier - 1))
+const diminishedGrant = (baseTicks: number, tier: number): number => {
+  let grant = baseTicks
+  for (let t = 1; t < tier && grant > 0; t++) grant = Math.floor(grant / 2)
+  return grant
+}
 
 /** Control effects share ONE guard: a body is under at most one of them at a
  * time and gets the immunity gap after each, whatever the kind. Otherwise a

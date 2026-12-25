@@ -454,6 +454,16 @@ export const SCRIPTS: Record<string, ScriptStep[]> = {
     { ticks: 26 }, // aftermath beat on the on-hit effect
   ],
 
+  // Tattle tells (the snitch, the rout, the rage): one short burst east from a
+  // standstill, then hands off and watch what it set in motion. Pairs with the
+  // stages of scripts/test/tattle-tells-world.mts.
+  tattle: [
+    { ticks: 30 }, // establish the cast
+    { ticks: 1, x: 1 }, // aim east
+    { ticks: 34, attack: true }, // the shots somebody saw
+    { ticks: 195 }, // the run, the report, the rout, the howl
+  ],
+
   // The lifesteal flash (e2e/feature-lifesteal-flash.mjs): four lanes, three tiles
   // apart, one round down each. Turn east, fire once, watch the bar settle, walk
   // down to the next. Each stop is shorter than the 75 still ticks that start

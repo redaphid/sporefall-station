@@ -2,6 +2,7 @@ import { generateLevel } from '../game/levelgen/generate'
 import { levelChecksum, type Level } from '../game/levelgen/level'
 import type { World } from '../game/world'
 import { normalizeArchetype } from '../net/protocol/messages'
+import { missionText } from './missionText'
 import type { RenderView } from './session'
 
 /**
@@ -347,8 +348,8 @@ export const diffHostClient = (
     if (view.missionComplete !== world.mission.complete) {
       add('mission', `client missionComplete=${view.missionComplete}, host=${world.mission.complete}`)
     }
-    if (view.missionText !== world.mission.description) {
-      add('mission', `client mission text "${view.missionText}" vs host "${world.mission.description}"`)
+    if (view.missionText !== missionText(world.mission)) {
+      add('mission', `client mission text "${view.missionText}" vs host "${missionText(world.mission)}"`)
     }
   }
 

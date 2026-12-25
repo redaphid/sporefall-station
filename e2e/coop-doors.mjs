@@ -158,6 +158,16 @@ for (const [who, page] of both) {
   await roll(0.8)
   await page.keyboard.up(key)
   said.push(await page.evaluate(() => { const t = document.querySelector('[data-role="toast"]'); return t && t.style.opacity === '1' ? t.textContent : null }))
+  // The longest thing a hatch can say, on this very phone.
+  const [left, right, wide] = await page.evaluate(() => {
+    const t = document.querySelector('[data-role="toast"]')
+    const said = t.textContent
+    t.textContent = 'Sealed. A teammate has the essence lab keycard, or blast it with your Grenade special'
+    const { left, right } = t.getBoundingClientRect()
+    t.textContent = said
+    return [left, right, innerWidth]
+  })
+  if (left < 0 || right > wide) errors.push(`${who}: a long line runs off the screen, ${left}..${right} of ${wide}`)
   console.log(`[doors] ${who} walks up to it (frame ${film - 1})`)
   await roll(0.4)
   await host.evaluate(([i, x, y]) => {

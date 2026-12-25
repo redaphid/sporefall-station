@@ -9,6 +9,7 @@ import { revealInForce } from '../game/systems/mireclaw'
 import { createWorld, stationAlerted, tickWorld, type RunMode, type World } from '../game/world'
 import type { Entity } from '../game/entity'
 import { modifierView } from '../game/floorModifiers'
+import { sealKeys } from '../game/sealKeys'
 import type { InputCmd } from '../game/types'
 import type { InputSource } from '../input/input'
 import { SendQueue, type Join } from '../net/channel/sendQueue'
@@ -40,6 +41,7 @@ import {
   type Transport,
 } from '../net/types'
 import { createRosterDesk } from '../net/protocol/roster'
+import { missionText } from './missionText'
 import type { RenderView, Session } from './session'
 import { foldInputRecord, newInputState, takeTickInput, type InputState } from './inputGate'
 import { linkHealth, type LinkStatus } from './linkHealth'
@@ -431,7 +433,8 @@ export class NetHostSession implements Session {
     }
     return {
       floor: this.world.floor,
-      missionText: this.world.mission.description,
+      missionText: missionText(this.world.mission),
+      sealKeys: sealKeys(this.world.entities),
       missionComplete: this.world.mission.complete,
       missionTargetId: this.world.mission.targetEntityId,
       gameOver: this.world.gameOver,
@@ -458,7 +461,8 @@ export class NetHostSession implements Session {
       level: this.world.level,
       floor: this.world.floor,
       hostile: this.world.hostile,
-      missionText: this.world.mission.description,
+      missionText: missionText(this.world.mission),
+      sealKeys: sealKeys(this.world.entities),
       missionComplete: this.world.mission.complete,
       missionTargetId: this.world.mission.targetEntityId,
       gameOver: this.world.gameOver,

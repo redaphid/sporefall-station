@@ -55,6 +55,7 @@ import {
 import { emptyInput, SIM_DT, SIM_RATE, type InputCmd } from './game/types'
 import { padAimReticles, pointerAim, type Aim, type ReticleAnchor } from './input/aim'
 import { anyPadActive, createGamepadCoop } from './input/gamepadCoop'
+import { withSharedPads } from './input/sharedPads'
 import {
   anyPadProducing,
   detectTouchCaps,
@@ -327,6 +328,16 @@ const boot = async (): Promise<void> => {
   // A net session's menu opens over a sim it cannot stop. While it is up, the
   // local player stands still rather than acting on presses meant for the menu.
   const menuGate = { open: false }
+  // Solo and couch play hand the pads to the session, one player each. A shared
+  // game has one player per phone, so there they join this phone's own input.
+  const shared = mode !== 'solo'
+  const coop = createGamepadCoop(undefined, shared)
+  if (shared)
+    input = withSharedPads(input, coop, () => {
+      const view = session?.peekView()
+      if (!view || view.gameOver || view.self?.dead) return // as Escape, in runLoop
+      menuGate.open = !menuGate.open
+    })
   const ungated = input
   input = {
     sample: () => {
@@ -334,7 +345,6 @@ const boot = async (): Promise<void> => {
       return menuGate.open ? emptyInput() : cmd
     },
   }
-  const coop = createGamepadCoop()
 
   const session = await createSession(mode, {
     seed,
@@ -1211,8 +1221,8 @@ const runLoop = (
   // Pause overlay carries the shared gun+mods panel and the Resume / New Seed /
   // Run-it-back / Main menu / Share-state actions. Solo can toggle pause with
   // Escape (app-layer flip of session.isPaused — never touches the sim); the
-  // pad's Start also pauses (hostSession.ts), and the ⏸ button below is the
-  // touch equivalent.
+  // pad's Start also pauses (hostSession.ts, or sharedPads.ts in a net session),
+  // and the ⏸ button below is the touch equivalent.
   //
   // A net session cannot stop a sim other players share, so its menu opens over
   // the live game (menuGate holds the local player still) and offers only

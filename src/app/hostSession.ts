@@ -10,6 +10,7 @@ import { createWorld, stationAlerted, tickWorld, type RunMode, type World } from
 import type { InputCmd } from '../game/types'
 import type { InputSource } from '../input/input'
 import type { CoopSample } from '../input/gamepadCoop'
+import { mergeCmd } from '../input/mergeCmd'
 import type { RenderView, Session } from './session'
 
 /** Local co-op provider: one sample() of every joined pad's player input. */
@@ -22,63 +23,6 @@ export interface CoopSource {
 // extra pads land is `playerSpawnPoint` (game/spawnPlacement.ts) — the fixed
 // `slot * 1.5` offset this used to apply landed 26.3% of local co-op players
 // inside a solid tile, entombed for the rest of the run.
-
-/** Clamp an aim vector to unit magnitude, preserving its angle. Out-of-spec pads
- * (Stadia reads up to ~1.11 on diagonals) would otherwise over-scale the reticle
- * and any magnitude-driven consumer; the sim's facing is angle-only so this is a
- * no-op there. A zero/near-zero vector passes through untouched. */
-const clampAim = (x: number, y: number): { x: number; y: number } => {
-  const mag = Math.hypot(x, y)
-  return mag > 1 ? { x: x / mag, y: y / mag } : { x, y }
-}
-
-/**
- * Merge two commands that drive the SAME player entity (the primary human). The
- * ONLY call site folds a pad's command (`b`) onto the local keyboard/touch
- * command (`a`) for slot 0 — so `a` is always the keyboard/touch source and `b`
- * is always the pad, and this runs ONLY when a pad IS present/joined on slot 0.
- *
- * Move: by move magnitude (the larger wins), so WASD and the stick both drive.
- *
- * Aim: once a PAD is on slot 0, the PAD OWNS AIM OUTRIGHT — the desktop mouse
- * never moves the gun. `b` already carries a deadzoned aim (gamepadCoop.toCmd →
- * selectAim): a deflected stick is its aim; a CENTRED stick is (0,0), which the
- * sim reads as "hold the last facing" (movement.ts gates on |aim| > 0.01). So
- * releasing the stick HOLDS the last aim instead of snapping to the stale cursor.
- * The keyboard/mouse aim (`a`) is dropped entirely here.
- *
- * Why: the desktop mouse-aim provider (keyboard.ts + main.ts) emits a CONSTANT
- * unit vector toward wherever the cursor last sat — magnitude ~1 forever, even
- * when the player is on the pad and never touching the mouse. Letting it into the
- * merge at all made the gun track BOTH the mouse and the stick — "it should only
- * track the gamepad if one is detected". A pad on slot 0 means one is detected.
- *
- * The no-pad desktop mouse+keyboard path and the phone/touch path never reach
- * here (no pad on slot 0 → `mergeCmd` is not called), so both are unchanged.
- * Different players occupy different slots and never merge here, so this cannot
- * cross-contaminate one player's aim with another's.
- */
-const mergeCmd = (a: InputCmd, b: InputCmd): InputCmd => {
-  const useBMove = Math.hypot(b.moveX, b.moveY) > Math.hypot(a.moveX, a.moveY)
-  const aim = clampAim(b.aimX, b.aimY)
-  return {
-    seq: a.seq,
-    moveX: useBMove ? b.moveX : a.moveX,
-    moveY: useBMove ? b.moveY : a.moveY,
-    aimX: aim.x,
-    aimY: aim.y,
-    attack: a.attack || b.attack,
-    interact: a.interact || b.interact,
-    special: a.special || b.special,
-    hotbar: b.hotbar >= 0 ? b.hotbar : a.hotbar,
-    throwItem: a.throwItem || b.throwItem,
-    roll: a.roll || b.roll,
-    // Optional: only present when one side asked for a reorder, so a merge of
-    // two ordinary commands stays exactly the shape it always was.
-    ...((b.modSwap ?? a.modSwap) !== undefined ? { modSwap: b.modSwap ?? a.modSwap } : {}),
-    ...((b.draftPick ?? a.draftPick) !== undefined ? { draftPick: b.draftPick ?? a.draftPick } : {}),
-  }
-}
 
 /**
  * Authoritative sim driver. Solo play is a HostSession with no remote peers;

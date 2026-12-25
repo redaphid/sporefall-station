@@ -3,6 +3,7 @@ import type { ItemStack } from '../game/entity'
 import { emptyInput, type InputCmd } from '../game/types'
 import { hotbarSlots } from '../ui/hotbarModel'
 import { selectAim } from './aim'
+import { mergePads } from './mergeCmd'
 import { assignPads } from './padAssign'
 import { initialJoinIntent, stepJoinIntent, type JoinIntentState } from './padJoin'
 import { padProfile, type PadKind } from './padProfile'
@@ -100,7 +101,12 @@ const BOOL_FIELDS = [
 ] as const
 type BoolField = (typeof BOOL_FIELDS)[number]
 
-export const createGamepadCoop = (getPads: GetPads = () => navigator.getGamepads?.() ?? []) => {
+export const createGamepadCoop = (
+  getPads: GetPads = () => navigator.getGamepads?.() ?? [],
+  /** A shared game: this phone has one player, and the seats beside them belong
+   * to other phones. Every pad here plays that player, whatever their number. */
+  onePlayer = false,
+) => {
   let assignments = new Map<number, number>()
   const last = new Map<number, PadState>()
   /** Per-unjoined-pad stick-join tracker (neutral proof + sustain). */
@@ -118,6 +124,9 @@ export const createGamepadCoop = (getPads: GetPads = () => navigator.getGamepads
   // slot; empty until the first update, so an early press is a harmless no-op.
   const hotbarBySlot = new Map<number, { inv: ItemStack[]; activeSlot: number }>()
   let debugPads: CoopDebugPad[] = []
+  /** This phone's own player number in a shared game. */
+  let ownSlot = 0
+  const playerOf = (slot: number): number => (onePlayer ? ownSlot : slot)
   let seq = 0
 
   const rose = (padIndex: number, now: PadState, field: keyof PadState): boolean => {
@@ -222,17 +231,20 @@ export const createGamepadCoop = (getPads: GetPads = () => navigator.getGamepads
 
     const inputs = new Map<number, InputCmd>()
     const pauses: number[] = []
-    for (const [padIndex, slot] of assignments) {
+    for (const [padIndex, assigned] of assignments) {
+      const slot = playerOf(assigned)
       const s =
         capturing || joinedNow.has(padIndex) ? idle : maskSuppressed(padIndex, states.get(padIndex) ?? idle)
-      inputs.set(slot, toCmd(padIndex, slot, s))
+      const cmd = toCmd(padIndex, slot, s)
+      const beside = inputs.get(slot)
+      inputs.set(slot, beside ? mergePads(beside, cmd) : cmd)
       if (rose(padIndex, s, 'pause')) pauses.push(slot)
     }
 
     debugPads = live.map((p) => ({
       padIndex: p.index,
       id: p.id,
-      slot: assignments.has(p.index) ? assignments.get(p.index)! : null,
+      slot: assignments.has(p.index) ? playerOf(assignments.get(p.index)!) : null,
       state: states.get(p.index) ?? idle,
       mapping: p.mapping,
       kind: padProfile(p).kind,
@@ -261,6 +273,7 @@ export const createGamepadCoop = (getPads: GetPads = () => navigator.getGamepads
    * per frame (like touch.update); one-frame staleness is harmless. */
   const update = (view: RenderView): void => {
     hotbarBySlot.clear()
+    ownSlot = view.self?.playerCtl?.playerId ?? ownSlot
     for (const e of view.entities) {
       const ctl = e.playerCtl
       if (!ctl) continue

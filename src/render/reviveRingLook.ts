@@ -40,6 +40,50 @@ export interface SignAt {
 }
 export const OVER_THE_HEAD: SignAt = { y: -RING_R - 13, scale: 1 }
 export const INSIDE: SignAt = { y: 0, scale: 1.7 }
+const UNDER_THE_FEET: SignAt = { y: RING_R + 13, scale: 1 }
+
+/** The part of the picture somebody else fills: their body and their marker. */
+export interface Body {
+  left: number
+  right: number
+  top: number
+  bottom: number
+}
+/** A player whose feet are this far from the downed one's, px. */
+export const bodyAt = (dx: number, dy: number): Body => ({ left: dx - 9, right: dx + 9, top: FEET_BELOW_MIDDLE + dy - 48, bottom: FEET_BELOW_MIDDLE + dy + 7 })
+
+const inside = (b: Body, x: number, y: number, pad = 0): boolean => x > b.left - pad && x < b.right + pad && y > b.top - pad && y < b.bottom + pad
+
+/** Over the ring, unless somebody is standing there. */
+export const signClearOf = (bodies: readonly Body[]): SignAt => (bodies.some((b) => inside(b, 0, OVER_THE_HEAD.y, 10)) ? UNDER_THE_FEET : OVER_THE_HEAD)
+
+/** How much of a band shows through the player it passes behind. */
+const BEHIND = 0.25
+const SLICES = 180
+
+/** Dim every band where it crosses a body, as if it ran round behind them. The
+ * layer itself has to stay on top (worldLayers.ts), so this is what keeps it
+ * off the helper's face. */
+export const passBehind = (marks: readonly Mark[], bodies: readonly Body[]): Mark[] => {
+  const near = bodies.filter((b) => b.left < RING_R * 2 && b.right > -RING_R * 2 && b.top < RING_R * 2 && b.bottom > -RING_R * 2)
+  if (near.length === 0) return [...marks]
+  return marks.flatMap((m) => {
+    if (m.kind !== 'arc') return [m]
+    const n = Math.max(1, Math.ceil((m.to - m.from) * SLICES))
+    const at = (i: number): number => m.from + ((m.to - m.from) * i) / n
+    const hidden = (i: number): boolean => {
+      const a = at(i + 0.5) * Math.PI * 2
+      return near.some((b) => inside(b, (m.x ?? 0) + Math.sin(a) * m.r, (m.y ?? 0) - Math.cos(a) * m.r))
+    }
+    const runs: Mark[] = []
+    for (let i = 0, start = 0; i < n; i++) {
+      if (i + 1 < n && hidden(i + 1) === hidden(i)) continue
+      runs.push({ ...m, from: at(start), to: at(i + 1), alpha: m.alpha * (hidden(i) ? BEHIND : 1) })
+      start = i + 1
+    }
+    return runs
+  })
+}
 
 const arc = (r: number, from: number, to: number, width: number, color: number, alpha: number): Mark => ({ kind: 'arc', r, from, to, width, color, alpha })
 /** The dark groove every ring runs in, so none depends on the floor behind it. */

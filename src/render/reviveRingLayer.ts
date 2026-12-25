@@ -5,10 +5,11 @@
 
 import { Container, Graphics } from 'pixi.js'
 import type { RenderView } from '../app/session'
+import type { Entity } from '../game/entity'
 import { charFootPx } from './anim'
 import { TILE_PX } from './art'
 import { BEAT_TICKS, createReviveTracker, type ReviveBeat } from './reviveRing'
-import { FEET_BELOW_MIDDLE, beatMarks, ringMarks, type Mark } from './reviveRingLook'
+import { FEET_BELOW_MIDDLE, beatMarks, bodyAt, passBehind, ringMarks, signClearOf, type Mark } from './reviveRingLook'
 
 const paint = (g: Graphics, cx: number, cy: number, marks: readonly Mark[]): void => {
   for (const m of marks) {
@@ -43,12 +44,12 @@ export class ReviveRingLayer {
     const { rings, beats } = this.tracker.update(view)
     const t = view.tick + alpha
     this.g.clear()
+    const at = ({ pos, prevPos }: Entity): readonly [number, number] => [(prevPos.x + (pos.x - prevPos.x) * alpha) * TILE_PX, charFootPx(prevPos.y + (pos.y - prevPos.y) * alpha, TILE_PX)]
     for (const ring of rings) {
-      const { pos, prevPos } = ring.body
-      if (!onStorey(pos.x)) continue
-      const x = prevPos.x + (pos.x - prevPos.x) * alpha
-      const y = prevPos.y + (pos.y - prevPos.y) * alpha
-      paint(this.g, x * TILE_PX, charFootPx(y, TILE_PX) - FEET_BELOW_MIDDLE, ringMarks(ring, t))
+      if (!onStorey(ring.body.pos.x)) continue
+      const [x, foot] = at(ring.body)
+      const bodies = view.entities.filter((e) => e.playerCtl && !e.dead && e !== ring.body).map(at).map(([ox, of]) => bodyAt(ox - x, of - foot))
+      paint(this.g, x, foot - FEET_BELOW_MIDDLE, passBehind(ringMarks(ring, t, signClearOf(bodies)), bodies))
     }
     let cheer = false
     for (const beat of beats) {

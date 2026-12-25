@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { TILE_PX } from './art'
 import { GROUND_SQUASH, markerStyle } from './playerMarkers'
-import { FEET_BELOW_MIDDLE, PIPS, beatMarks, ringMarks, type Mark } from './reviveRingLook'
+import { FEET_BELOW_MIDDLE, PIPS, beatMarks, bodyAt, passBehind, ringMarks, signClearOf, type Mark } from './reviveRingLook'
 import type { Fate } from './reviveRing'
 
 const FATES: readonly Fate[] = ['helped', 'waking', 'dying']
@@ -103,6 +103,36 @@ describe('what is inside the ring stays visible', () => {
   it.each(FATES)('and a %s ring keeps to its own tile and a half, so two friends down side by side read as two', (fate) => {
     const round = TICKS.flatMap((t) => ringMarks({ fate, amount: 0.5 }, t)).filter((m) => m.kind === 'arc')
     expect(Math.max(...round.map((m) => m.r + m.width / 2))).toBeLessThan(TILE_PX * 1.5)
+  })
+})
+
+describe('whoever is helping stands about where the ring is', () => {
+  /** Everywhere a helper can stand: all round, from toe to toe out to arm's length. */
+  const SPOTS = [0.4, 0.7, 0.9, 1, 1.29].flatMap((d) => Array.from({ length: 16 }, (_, i) => [Math.sin((i / 8) * Math.PI) * d * TILE_PX, Math.cos((i / 8) * Math.PI) * d * TILE_PX] as const))
+
+  it('and is never painted over: not their face, not the marker at their feet', () => {
+    for (const [dx, dy] of SPOTS) {
+      const bodies = [bodyAt(dx, dy)]
+      const marks = passBehind(ringMarks({ fate: 'helped', amount: 0.9 }, 5, signClearOf(bodies)), bodies)
+      const loud = marks.filter((m) => m.alpha > 0.3)
+      const feet = FEET_BELOW_MIDDLE + dy
+      const gaps = loud.flatMap((m) => [feet - 40, feet - 30, feet - 15, feet].map((y) => span(m, dx, y)[0]))
+      expect(Math.min(...gaps), `helper at ${dx.toFixed(0)},${dy.toFixed(0)}`).toBeGreaterThan(0)
+    }
+  })
+
+  it('and the band still measures the same, from the top to where it had got to', () => {
+    for (const [dx, dy] of SPOTS) {
+      const arcs = passBehind(ringMarks({ fate: 'helped', amount: 0.6 }, 0), [bodyAt(dx, dy)]).filter((m) => m.kind === 'arc' && m.width === 6)
+      const length = arcs.reduce((n, m) => n + (m.kind === 'arc' ? m.to - m.from : 0), 0)
+      expect(length).toBeCloseTo(0.6)
+    }
+  })
+
+  it('and nobody near means nothing changes', () => {
+    const marks = ringMarks({ fate: 'dying', amount: 0.6 }, 0)
+    expect(passBehind(marks, [])).toEqual(marks)
+    expect(passBehind(marks, [bodyAt(TILE_PX * 4, 0)])).toEqual(marks)
   })
 })
 

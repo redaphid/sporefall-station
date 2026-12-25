@@ -20,8 +20,9 @@
 import type { RenderView } from '../app/session'
 import { cameraRect, onViewerStorey, storeyBadge } from '../game/stairs'
 import { missionObjectives, missionChipText, resolveLink, type Objective, type ObjectiveLink } from './missionModel'
-import { pointMarker, type CameraState } from './locatorModel'
+import { arrowAnchor, pointMarker, type CameraState } from './locatorModel'
 import { markUiChrome } from './chrome'
+import { hudBoxes, markHudBox, TOP_COLUMN_WIDTH } from './hudRoom'
 import type { CameraSource } from './screens'
 
 export interface MissionPanel {
@@ -64,12 +65,14 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
     // --sf-safe-top: stage-space safe area (ui/orientation.ts) — follows the
     // rotation when the landscape-always fallback turns the stage.
     'position:absolute;top:calc(var(--sf-safe-top, 0px) + var(--sf-boss-drop, 0px) + 34px);left:50%;transform:translateX(-50%);' +
-    'display:flex;flex-direction:column;align-items:center;gap:6px;z-index:72;pointer-events:none;max-width:min(78vw,340px)'
+    'display:flex;flex-direction:column;align-items:center;gap:6px;z-index:72;pointer-events:none;' +
+    `max-width:${TOP_COLUMN_WIDTH}`
   mount.appendChild(root)
 
   const chip = document.createElement('button')
   chip.dataset.missionChip = ''
   markUiChrome(chip) // press-exempt UI chrome (chrome.ts) — never a game press
+  markHudBox(chip)
   // Quiet chrome: smaller, dimmer — a reference card, not a headline over the world.
   chip.style.cssText =
     'pointer-events:auto;appearance:none;border:1px solid rgba(255,255,255,.12);border-radius:999px;' +
@@ -201,9 +204,12 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
     }
     if (m && !m.onScreen) {
       edge.style.display = 'flex'
-      edge.style.transform = `translate(${Math.round(m.sx)}px, ${Math.round(m.sy)}px) translate(-50%,-50%)`
       edgeArrow.style.transform = `rotate(${m.angle}rad)`
       edgeLabel.textContent = `${badge ? `${badge} ` : ''}${isExit ? `LAUNCH BAY · ${m.dist}m` : `🎯 ${m.dist}m`}`
+      // Placed last: the label sets the size, and the size decides where it fits.
+      const half = { w: edge.offsetWidth / 2, h: edge.offsetHeight / 2 }
+      const at = arrowAnchor(m.angle, cam!.screenW, cam!.screenH, half, hudBoxes(mount))
+      edge.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px) translate(-50%,-50%)`
     } else {
       edge.style.display = 'none'
     }

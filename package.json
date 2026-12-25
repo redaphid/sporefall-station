@@ -59,6 +59,7 @@
     "e2e:state": "node e2e/state-link-roundtrip.mjs",
     "e2e:share": "bash e2e/run-share-button.sh",
     "test:e2e:start-menu": "bash e2e/run-start-menu-fit.sh",
+    "test:e2e:hud-room": "bash e2e/run-hud-room.sh",
     "test:e2e:deep-link": "bash e2e/run-deep-link-wins.sh",
     "test:e2e:group-scenarios": "bash e2e/run-group-scenarios.sh",
     "e2e:seq-mods": "bash e2e/run-sequenced-mods.sh"

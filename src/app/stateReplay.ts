@@ -45,16 +45,22 @@ export interface StateReplay {
 // stops an arrow's width short of him, because the off-screen arrows pull in to
 // dodge a marked box and must not end up on top of him.
 //
-// No z-index: the death and pause screens cover it, as they do the player HUD.
+// ON THE RUN-OVER SCREEN (down, dead, game over; screens.ts sets --sf-run-over to
+// 1) the title, loadout and buttons hold the middle and more, so it goes to the top
+// of the left column, narrower, over the player HUD that screen has greyed out.
+// z-index 1 is above that screen's veil and below everything else: pause covers it.
+const RUN_OVER = 'var(--sf-run-over, 0)'
 const BASE_STYLE =
-  'position:absolute;left:calc(var(--sf-safe-left, 0px) + 12px);top:max(calc(50% + 27px), calc(100% - 260px));' +
-  'width:max-content;max-width:min(420px, calc(50% - 64px - var(--sf-safe-left, 0px)));' +
-  'max-height:min(calc(50% - 39px), 248px);box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;' +
+  'position:absolute;z-index:1;left:calc(var(--sf-safe-left, 0px) + 12px);' +
+  `top:calc((1 - ${RUN_OVER}) * max(50% + 27px, 100% - 260px) + ${RUN_OVER} * (var(--sf-safe-top, 0px) + 10px));` +
+  `width:max-content;max-width:min(420px, 50% - 64px - ${RUN_OVER} * 126px - var(--sf-safe-left, 0px));` +
+  `max-height:calc(min(50% - 39px, 248px) + ${RUN_OVER} * 100px);box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;` +
   'font:600 12px/1.25 system-ui;font-variant-numeric:tabular-nums;padding:4px 9px;border-radius:6px;' +
   'pointer-events:none;box-shadow:0 2px 10px rgba(0,0,0,.45);transition:opacity .4s ease'
 
-/** A note is cut with an ellipsis after three lines; the console has it whole. */
-const NOTE_STYLE = 'display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden'
+/** A note is cut with an ellipsis after three lines, six in the narrow column; the
+ * console has it whole. */
+const NOTE_STYLE = `display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:calc(3 + 3 * ${RUN_OVER});overflow:hidden`
 
 /** How long the green banner stays: a glance for the headline alone, and time to
  * read a sentence when the sender wrote one. Then it fades. */

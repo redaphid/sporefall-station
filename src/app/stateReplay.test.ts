@@ -225,7 +225,7 @@ describe('the banner is a caption anyone can read', () => {
     return { mount, el: bannerIn(mount)! }
   }
 
-  it('the arrows know about it, and a finger goes straight through it, in every state', () => {
+  it('the arrows know about it, a finger goes straight through it, and it steps aside for the knocked-down, in every state', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const running = document.createElement('div')
     const payload = captureWithRewind(0x0d11e)
@@ -240,6 +240,10 @@ describe('the banner is a caption anyone can read', () => {
       expect(el.dataset.hudBox, name).toBeDefined()
       expect(el.style.pointerEvents, name).toBe('none')
       for (const child of el.querySelectorAll<HTMLElement>('*')) expect(child.style.pointerEvents, name).not.toBe('auto')
+      // The run-over screen says it is up with this (screens.ts); its veil has no
+      // z-index, and the pause screen sits at 60.
+      for (const prop of ['top', 'maxWidth', 'maxHeight'] as const) expect(el.style[prop], `${name} ${prop}`).toContain('var(--sf-run-over, 0)')
+      expect(Number(el.style.zIndex), name).toBe(1)
     }
   })
 

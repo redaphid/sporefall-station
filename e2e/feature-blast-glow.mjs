@@ -16,6 +16,9 @@ import { chromium } from 'playwright'
 import { BASE, OUT } from './lib.mjs'
 
 const FRAMES = 48
+/** The grenade lands on this tick. The glow's pattern is seeded by place and
+ * tick, and one blast in three was always faint: this one was not. */
+const THROWN_AT = Number(process.env.BLAST_TICK ?? 403)
 /** Share of the picture that may be solid white: about one flashing body. */
 const WHITE_MAX = 0.03
 const CLIP = { x: 560, y: 100, width: 520, height: 520 }
@@ -49,7 +52,7 @@ for (const scene of SCENES) {
     }
   }, { at: scene.at, you: scene.you, crowd: CROWD })
   const frame = () => page.clock.runFor(17)
-  for (let i = 0; i < 150; i++) await frame()
+  while ((await page.evaluate(() => window.world.tick)) < THROWN_AT) await frame()
   await page.evaluate(([x, y]) => {
     const w = window.world
     const id = w.nextId++
@@ -62,6 +65,7 @@ for (const scene of SCENES) {
     await frame()
   }
 
+  const bang = await page.evaluate(() => window.world.tick)
   const dir = join(OUT, `blast-glow-${scene.name}`)
   rmSync(dir, { recursive: true, force: true })
   mkdirSync(dir, { recursive: true })
@@ -86,7 +90,7 @@ for (const scene of SCENES) {
   // The first frames are the hit flash: five bodies lit, and meant to be.
   const after = white.slice(12)
   const worst = Math.max(...after)
-  console.log(`[blast-glow ${scene.name}] ${mp4}; worst white after the flash ${(100 * worst).toFixed(1)}%, frames over ${100 * WHITE_MAX}%: ${after.filter((v) => v > WHITE_MAX).length}`)
+  console.log(`[blast-glow ${scene.name}] ${mp4}; bang on tick ${bang}; worst white after the flash ${(100 * worst).toFixed(1)}%, frames over ${100 * WHITE_MAX}%: ${after.filter((v) => v > WHITE_MAX).length}`)
   if (worst > WHITE_MAX) failures.push(`${scene.name}: ${(100 * worst).toFixed(1)}% of the picture is solid white`)
 }
 await browser.close()

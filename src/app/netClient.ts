@@ -677,6 +677,9 @@ export class NetClientSession implements Session {
       case MsgType.Events: {
         const ev = decodeJson<EventsMsg>(msg)
         for (const e of ev.events as SimEvent[]) {
+          // The host names the Alpha again whenever it lets us (back) in. If we
+          // saw it make its entrance, it does not make another.
+          if (e.type === 'bossReveal' && e.entityId === this.revealedBoss?.id) continue
           this.eventsOut.push(e)
           if (e.type === 'floorChange') this.changeFloor(e.floor)
           else if (e.type === 'bossReveal') this.revealedBoss = { id: e.entityId, maxHp: e.maxHp }

@@ -10,6 +10,7 @@
 // the world RNG. No Date/Math.random.
 
 import { BODY_RADIUS, type Entity } from '../entity'
+import type { SimEvent } from '../types'
 import type { World } from '../world'
 import { MIRECLAW_ENRAGE_FRAC, MIRECLAW_RETREAT_FRAC } from './behaviors'
 import { fireAt } from './fire'
@@ -106,6 +107,21 @@ const witness = (w: World, boss: Entity): Entity | undefined => {
   return undefined
 }
 
+const revealOf = (boss: Entity): SimEvent => ({
+  type: 'bossReveal',
+  entityId: boss.id,
+  x: boss.pos.x,
+  y: boss.pos.y,
+  maxHp: boss.health!.max,
+})
+
+/** The entrance again, for whoever was not there: undefined before it, and once
+ * the Alpha is dead (the dead are swept as their tick ends). */
+export const revealInForce = (w: World): SimEvent | undefined => {
+  const boss = w.mission.bossRevealed ? w.entities.find((e) => e.archetype === 'boss' && e.health) : undefined
+  return boss && revealOf(boss)
+}
+
 /**
  * The ENTRANCE. The first time a live player lays eyes on the Alpha, announce
  * it: one latched `bossReveal` event carrying its id and max HP, which the UI
@@ -119,7 +135,7 @@ const maybeReveal = (w: World, boss: Entity): boolean => {
   if (w.mission.bossRevealed) return true
   if (!witness(w, boss)) return false
   w.mission.bossRevealed = true
-  w.events.push({ type: 'bossReveal', entityId: boss.id, x: boss.pos.x, y: boss.pos.y, maxHp: boss.health!.max })
+  w.events.push(revealOf(boss))
   return true
 }
 

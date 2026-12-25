@@ -11,10 +11,17 @@ const bell = (wing: string): SimEvent => ({ type: 'powerCut', wing, byId: 1 })
 const events = (tick: number, ...evs: SimEvent[]): Uint8Array => encodeJson(MsgType.Events, { tick, events: evs })
 
 describe('joinEvents: two ticks in one envelope', () => {
-  it('keeps the order they were made in, under the newest tick', () => {
+  it('keeps the order they were made in', () => {
     const joined = joinEvents(events(7, bell('a'), bell('b')), events(9, bell('c'), bell('d')))!
     expect(joined[0]).toBe(MsgType.Events)
-    expect(decodeJson<EventsMsg>(joined)).toEqual({ tick: 9, events: [bell('a'), bell('b'), bell('c'), bell('d')] })
+    expect(decodeJson<EventsMsg>(joined)).toEqual({ tick: 7, events: [bell('a'), bell('b'), bell('c'), bell('d')] })
+  })
+
+  it('is dated by the first tick inside, however many join, so no event looks newer than it is', () => {
+    const joined = [7, 9, 10, 40].map((t) => events(t, bell(`tick ${t}`))).reduce((a, b) => joinEvents(a, b)!)
+    const { tick, events: inside } = decodeJson<EventsMsg>(joined)
+    expect(inside).toHaveLength(4)
+    expect(tick).toBe(7)
   })
 
   it('carries every event as it would have gone alone', () => {

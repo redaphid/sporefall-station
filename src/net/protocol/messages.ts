@@ -678,9 +678,10 @@ export interface GoMsg {
   /** slot → entity id of that player's avatar */
   entityIds: Record<number, number>
 }
-/** Events in the order the host made them, `tick` being the newest one's. Ticks
- * that waited on a slow link share a message (joinEvents), so it is not every
- * event's own tick; a guest dates events by when it hears them. */
+/** Events in the order the host made them. Ticks that waited on a slow link share
+ * a message (joinEvents), and `tick` is the FIRST of them: an event may be newer
+ * than it says, never older, so old news cannot pass for new. The guest reads no
+ * tick here today; it dates events by when it hears them. */
 export interface EventsMsg {
   tick: number
   events: unknown[]
@@ -690,9 +691,10 @@ export interface EventsMsg {
  * to be sent. A tick that changes floor starts afresh. */
 export const joinEvents = (waiting: Uint8Array, next: Uint8Array): Uint8Array | null => {
   if (waiting[0] !== MsgType.Events || next[0] !== MsgType.Events) return null
-  const { tick, events } = decodeJson<EventsMsg>(next)
+  const { events } = decodeJson<EventsMsg>(next)
   if ((events as SimEvent[]).some((ev) => ev.type === 'floorChange')) return null
-  return encodeJson(MsgType.Events, { tick, events: [...decodeJson<EventsMsg>(waiting).events, ...events] })
+  const first = decodeJson<EventsMsg>(waiting)
+  return encodeJson(MsgType.Events, { tick: first.tick, events: [...first.events, ...events] })
 }
 
 /** One tick's events as the host sends them. JSON as they are, but a death's

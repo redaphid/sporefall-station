@@ -99,7 +99,7 @@ describe('ticks that waited together on a slow link', () => {
 
   it('are kept and shown exactly as if each had come alone', async () => {
     const joined = apart.reduce((a, b) => joinEvents(a, b)!)
-    expect(decodeJson<EventsMsg>(joined).tick).toBe(55)
+    expect(decodeJson<EventsMsg>(joined).tick).toBe(40)
     const alone = await kept(apart)
     expect(alone.heard).toEqual(ticks.flatMap(([, events]) => events))
     expect(await kept([joined])).toEqual(alone)
@@ -108,7 +108,7 @@ describe('ticks that waited together on a slow link', () => {
   it('and the tick on the envelope dates none of them', async () => {
     const alone = await kept(apart)
     const events = ticks.flatMap(([, evs]) => evs)
-    for (const tick of [0, 40, -7, 1e12, null as unknown as number]) expect(await kept([envelope(tick, ...events)])).toEqual(alone)
+    for (const tick of [0, 55, -7, 1e12, null as unknown as number]) expect(await kept([envelope(tick, ...events)])).toEqual(alone)
   })
 })
 

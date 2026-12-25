@@ -76,7 +76,7 @@ describe('the playable registry', () => {
     }
   })
 
-  it('lists sections in order, New today first', () => {
+  it('lists sections in order, New first', () => {
     const order = Object.keys(SECTIONS)
     const seen = PLAYABLES.map((p) => order.indexOf(p.section))
     expect([...seen].sort((a, b) => a - b)).toEqual(seen)
@@ -143,7 +143,7 @@ describe.each(PLAYABLES.map((p) => [p.id, p] as const))('playable %s', (_id, p) 
   })
 })
 
-describe('each New today scenario plays the beat its card promises', () => {
+describe('each New scenario plays the beat its card promises', () => {
   it('quickdraw: every diver that engages holds fire for its 16-tick draw', () => {
     const p = entry('quickdraw')
     const engagedAt = new Map<number, number>()

@@ -8,7 +8,7 @@
 //   node scripts/playable/capture.mjs --all
 //
 // --tick/--zoom override the entry's `shot` for a try; put the value you keep
-// into the entry. BASE_URL points at an already-served build; without it the
+// into the entry. E2E_CHROMIUM names a browser binary to use. BASE_URL points at an already-served build; without it the
 // script serves ./dist itself with `vite preview`. Also writes a 3x
 // nearest-neighbour crop of the frame centre to e2e/output/playable/<id>-zoom.png
 // for the by-eye check.
@@ -49,7 +49,7 @@ if (!base) {
 
 mkdirSync(OUT, { recursive: true })
 mkdirSync(ZOOM_OUT, { recursive: true })
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM || undefined })
 let failed = 0
 for (const p of wanted) {
   const tick = tickOverride ?? p.shot.tick
@@ -75,6 +75,8 @@ for (const p of wanted) {
   try {
     await page.waitForFunction((t) => window.__world?.tick === t, tick, { timeout: 60000 })
     await page.evaluate((z) => window.__zoom?.(z, true), zoom)
+    // The picture is the world: the HUD is unreadable at card size and covers the action.
+    await page.addStyleTag({ content: '#ui{visibility:hidden!important}#ui *{visibility:hidden!important}' })
     await page.waitForTimeout(600) // camera settles, sprites bake
     const png = await page.screenshot()
     // Encode in the page: Chromium writes webp, no image tooling needed here.

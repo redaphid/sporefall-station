@@ -32,7 +32,7 @@ If you wrote a world for a test, the owner should be able to play that same worl
 | `title` / `subtitle` | the card; subtitle one short line (60 chars max) |
 | `tests` | what mechanic or system it exercises, in player words |
 | `lookFor` | what to watch for while playing it; say so if a known issue shows (`#182`) |
-| `section` | `new` (New today), `systems`, `builds` (weapon builds), `areas` (areas & floors) |
+| `section` | `new` (New), `systems`, `builds` (weapon builds), `areas` (areas & floors) |
 | `tags` | chips: system, enemies, weapon (display names: "Rivet Driver", not `rivetDriver`) |
 | `start` | where the world comes from, below |
 | `shot` | `{ tick, zoom? }`: the sim tick of the action for the card picture |

@@ -91,6 +91,7 @@ export class HostSession implements Session {
   readonly remoteInputs = new Map<number, InputCmd>()
 
   private joined = new Set<number>()
+  private authored?: () => World
   isPaused = false
   /** Debug harness hook: sees the composed slot→command map right before it is
    * fed to `tickWorld` — the ground-truth input for record/replay. */
@@ -110,16 +111,29 @@ export class HostSession implements Session {
    * and by restart() — a fresh run from default state. */
   private buildRun(): void {
     this.runEpoch++
-    const { world, self } = startRun(this.seed, this.mode)
+    const authored = this.authored?.()
+    const { world, self } = authored
+      ? { world: authored, self: authored.entities.find((e) => e.playerCtl)! }
+      : startRun(this.seed, this.mode)
     this.world = world
     this.self = self
+  }
+
+  /** Play an authored world (a test scenario) in place of the seeded run, now and
+   * on every "Run it back". A new seed leaves it for an ordinary run. */
+  playAuthored(build: () => World): void {
+    this.authored = build
+    this.restart()
   }
 
   /** Play again from a game-over: rebuild the run in place. (Solo has no
    * transport; joined co-op pads re-press to rejoin.) A `seed` argument starts a
    * FRESH run from a new seed ("New Seed"); omitted replays the current seed. */
   restart(seed?: number): void {
-    if (seed !== undefined) this.seed = seed >>> 0
+    if (seed !== undefined) {
+      this.seed = seed >>> 0
+      this.authored = undefined
+    }
     this.joined.clear()
     this.buildRun()
     this.isPaused = false

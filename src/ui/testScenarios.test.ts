@@ -68,7 +68,7 @@ describe('the Test scenarios list', () => {
     expect(view.plays).toHaveLength(PLAYABLES.length)
   })
 
-  it('groups the cards under section headings, New today first', () => {
+  it('groups the cards under section headings, New first', () => {
     const root = mount()
     openTestScenarios(root, { go: () => {} })
     const headings = Array.from(root.querySelectorAll('h2')).map((h) => h.textContent ?? '')
@@ -84,6 +84,18 @@ describe('the Test scenarios list', () => {
     view.plays[0].click()
     view.plays[view.plays.length - 1].click()
     expect(went).toEqual([playHref(PLAYABLES[0].id), playHref(PLAYABLES[PLAYABLES.length - 1].id)])
+  })
+
+  it('offers jump chips only when there is more than one section to jump to', () => {
+    const chips = (root: HTMLElement) => root.querySelectorAll('.sf-ts__chip').length
+    const one = PLAYABLES.filter((p) => p.section === 'new').slice(0, 2)
+    const a = mount()
+    openTestScenarios(a, { go: () => {}, entries: one }).close()
+    openTestScenarios(a, { go: () => {}, entries: one })
+    expect(chips(a)).toBe(0)
+    const b = mount()
+    openTestScenarios(b, { go: () => {}, entries: [one[0], { ...one[1], section: 'systems' }] })
+    expect(chips(b)).toBe(2)
   })
 
   it('renders an empty registry as an empty page with only Back (no crash)', () => {

@@ -430,7 +430,10 @@ const boot = async (): Promise<void> => {
       inject(loadFixtureJson(worldParam))
     }
   }
-  if (play && session instanceof HostSession) injectWorld!(serializeWorld(buildPlayWorld(play.start)))
+  if (play && session instanceof HostSession) {
+    session.playAuthored(() => deserializeWorld(serializeWorld(buildPlayWorld(play.start))))
+    renderer.setLevel(session.world.level)
+  }
   // `?state=<id>` — a SHAREABLE debug state: the same exact-world injection as
   // `?world=`, but fetched from the Worker instead of read out of the bundle, so
   // a link can be sent to someone who does not have the fixture (or the repo).

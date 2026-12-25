@@ -17,7 +17,7 @@ import type { BotPlan } from '../scenes/bot'
 
 /** The list's headings, in the order the list shows them. */
 export const SECTIONS = {
-  new: 'New today',
+  new: 'New',
   systems: 'Systems',
   builds: 'Weapon builds',
   areas: 'Areas & floors',

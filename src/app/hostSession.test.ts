@@ -1,3 +1,5 @@
+import { loadFixture } from '../game/fixtures'
+import { expectWorldEqual } from '../game/testkit'
 import { describe, it, expect, beforeEach } from 'vitest'
 import { HostSession } from './hostSession'
 import { serializeWorld } from '../game/serialize'
@@ -155,5 +157,32 @@ describe('sessions spawn a ready-to-play avatar with no selection step', () => {
     const all = players(session)
     expect(all).toHaveLength(2)
     for (const p of all) expect(p.combat!.weapon).toBe('rivetDriver')
+  })
+})
+
+describe('HostSession.playAuthored (a test scenario)', () => {
+  const build = () => loadFixture('hard-hits')
+
+  it('plays the authored world, and Run it back replays it from its start', () => {
+    const s = new HostSession(1, stubInput)
+    s.playAuthored(build)
+    expectWorldEqual(s.world, build())
+    expect(s.self).toBe(players(s)[0])
+    const epoch = s.renderView().runEpoch
+    for (let i = 0; i < 40; i++) s.tick()
+    s.world.gameOver = true
+    s.restart()
+    expectWorldEqual(s.world, build())
+    expect(s.self).toBe(players(s)[0])
+    expect(s.renderView().runEpoch).toBe(epoch + 1)
+  })
+
+  it('New Seed leaves it for an ordinary run, and stays there', () => {
+    const s = new HostSession(1, stubInput)
+    s.playAuthored(build)
+    s.restart(9)
+    expectWorldEqual(s.world, new HostSession(9, stubInput).world)
+    s.restart()
+    expectWorldEqual(s.world, new HostSession(9, stubInput).world)
   })
 })

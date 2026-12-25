@@ -22,7 +22,7 @@ const CSS = `
   padding:max(10px,var(--sf-safe-top,0px)) max(12px,var(--sf-safe-right,0px))
     max(16px,var(--sf-safe-bottom,0px)) max(12px,var(--sf-safe-left,0px))}
 .sf-ts__bar{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:10px;flex-wrap:wrap;
-  padding:6px 0 8px;background:#0b0b12}
+  padding:6px 48px 8px 0;background:#0b0b12} /* right: the settings gear floats there */
 .sf-ts__title{font:800 20px system-ui;margin:0;flex:1 1 auto}
 .sf-ts__btn{box-sizing:border-box;min-height:44px;min-width:44px;padding:8px 14px;border-radius:10px;cursor:pointer;
   border:2px solid #ffffff2e;background:#ffffff10;color:#eee;font:600 15px system-ui;touch-action:manipulation}
@@ -33,8 +33,7 @@ const CSS = `
 .sf-ts__list{list-style:none;margin:0;padding:0;display:grid;gap:10px}
 .sf-ts__card{display:grid;grid-template-columns:minmax(0,46%) minmax(0,1fr);gap:10px;align-items:start;
   padding:8px;border-radius:10px;border:2px solid #ffffff22;background:#ffffff0c}
-.sf-ts__shot{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:#1b1f2a;
-  image-rendering:pixelated}
+.sf-ts__shot{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:#1b1f2a}
 .sf-ts__name{font:700 17px/1.2 system-ui;margin:0}
 .sf-ts__sub{margin:2px 0 6px;color:#ffd76a;font-size:14px}
 .sf-ts__p{margin:0 0 4px;font-size:13px;color:#ffffffc8}
@@ -139,6 +138,11 @@ export const openTestScenarios = (
       list.append(li)
     }
     inner.append(heading, list)
+  }
+  // One section needs no jump list.
+  if (chips.length < 2) {
+    jump.remove()
+    chips.length = 0
   }
 
   let closed = false

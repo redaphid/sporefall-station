@@ -14,9 +14,10 @@ import { MODS } from '../game/data/mods'
 import { BEHAVIORS, DEFAULT_BEHAVIOR } from '../game/systems/behaviors'
 import { dispositionToward, initialPlayerHate, determineRel } from '../game/systems/relationships'
 import { weaponStack } from '../game/systems/inventory'
-import { pickTicks } from '../game/systems/interaction'
+import { hasKeycard, pickTicks } from '../game/systems/interaction'
 import { SIM_RATE } from '../game/types'
 import { selfModVerdict } from './loadoutModel'
+import { sealHintText, sealOf } from './sealHintModel'
 
 export interface InfoRow {
   label: string
@@ -253,8 +254,14 @@ export const buildInfoCard = (e: Entity, ctx: InfoCardCtx = {}, nameFor: (archet
   }
 
   if (e.door) {
-    rows.push({ label: 'Door', value: e.door.open ? 'Open' : e.door.locked ? `Locked (L${e.door.lockLevel})` : 'Closed' })
-    if (!e.door.open && e.door.locked)
+    // A seal comes with a lock that nobody can pick: the card says what opens it.
+    const seal = sealOf(e)
+    const shut = seal === 'overgrown' ? 'Overgrown' : seal ? 'Sealed' : e.door.locked ? `Locked (L${e.door.lockLevel})` : 'Closed'
+    rows.push({ label: 'Door', value: e.door.open ? 'Open' : shut })
+    if (seal) {
+      const carded = seal === 'keycard' && ctx.self && hasKeycard(ctx.self, e.door.keyId)
+      card.tagline = carded ? 'Sealed. Your keycard opens it' : sealHintText(seal, nameFor, e.door.keyId)
+    } else if (!e.door.open && e.door.locked)
       rows.push({ label: 'Pick time', value: `${(pickTicks(e.door.lockLevel) / SIM_RATE).toFixed(1)}s` })
     card.tagline ??= e.door.open ? 'Walk on through' : e.door.locked ? 'Locked — Use starts the pick (stand still), or blast it open' : 'Closed — opens on use'
   }

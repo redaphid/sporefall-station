@@ -7,6 +7,7 @@ import type { Sprite } from 'pixi.js'
 import { describe, expect, it } from 'vitest'
 import { createEventLog, EVENT_LOG_TICKS, type TickEvents } from '../app/eventLog'
 import { makeEntity } from '../game/entity'
+import { STEAM_GAP_TICKS } from '../game/systems/statusFx'
 import type { SimEvent } from '../game/types'
 import { charFootPx } from './anim'
 import { ARCHETYPE_SCALE, CHAR_PX, TILE_PX } from './art'
@@ -88,12 +89,19 @@ describe('reading the event log', () => {
     expect(steamPuffs(log.entries, 100 + STEAM_TICKS)).toEqual([])
   })
 
-  it('every device picks the same cloud for a puff, and a crowd does not boil in step', () => {
+  it('every device picks the same cloud for a puff, and a crowd does not boil as twins', () => {
+    // Spawned together, so ids run on; doused by the same tide on the same tick.
     const crowd = [{ tick: 100, events: Array.from({ length: 12 }, (_, i) => steam(i)) }]
     const picks = steamPuffs(crowd, 101).map((p) => p.variant)
     expect(steamPuffs(crowd, 110).map((p) => p.variant)).toEqual(picks)
-    expect(new Set(picks).size).toBeGreaterThan(2)
     expect(picks.every((v) => v in STEAM.seeds)).toBe(true)
+    for (let i = 1; i < picks.length; i++) expect(picks[i], `body ${i}`).not.toBe(picks[i - 1])
+  })
+
+  it('a body boiling on the spot never puffs the same cloud twice running', () => {
+    const boil = Array.from({ length: 20 }, (_, i) => ({ tick: 7 + i * STEAM_GAP_TICKS, events: [steam()] }))
+    const picks = boil.map((e) => steamPuffs([e], e.tick)[0].variant)
+    for (let i = 1; i < picks.length; i++) expect(picks[i], `puff ${i}`).not.toBe(picks[i - 1])
   })
 
   it('a client that drained events on two frames of one tick shows both', () => {

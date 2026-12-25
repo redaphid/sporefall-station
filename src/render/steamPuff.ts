@@ -6,8 +6,8 @@
  *
  * The clip is a handful of variants, each a pure function of its seed and frame,
  * rasterized the first time it is needed and kept as textures. Which one a puff
- * plays comes from hash(entity, tick), never Math.random, so every device and
- * replay boils the same cloud.
+ * plays comes from the entity and the tick, never Math.random, so every device
+ * and replay boils the same cloud.
  *
  * Nothing here is remembered between frames: the layer shows whatever the
  * RenderView's event log still holds, so a slow frame that skips the event's own
@@ -18,6 +18,7 @@
 import { BufferImageSource, Container, Sprite, Texture } from 'pixi.js'
 import type { TickEvents } from '../app/eventLog'
 import type { Entity } from '../game/entity'
+import { STEAM_GAP_TICKS } from '../game/systems/statusFx'
 import { charFootPx } from './anim'
 import { ARCHETYPE_SCALE, TILE_PX } from './art'
 
@@ -165,7 +166,7 @@ export const steamFrame = (seed: number, f: number): SteamFrame => {
   return { w: W, h: H, left: -HALF_W, top: -TOP + 1, tones: px }
 }
 
-/** One puff: where the body stood (tiles), whose it is, when, and how big. */
+/** One puff: where the body stood (tiles), whose it is, and when. */
 export interface SteamPuff {
   x: number
   y: number
@@ -187,7 +188,9 @@ export const steamPuffs = (log: readonly TickEvents[], t: number, visible: (x: n
     if (!(t >= tick && t - tick < STEAM_TICKS)) continue
     for (const ev of events) {
       if ((ev.type !== 'steam' && ev.type !== 'burnDoused') || !visible(ev.x)) continue
-      const variant = Math.floor(hash(ev.entityId, tick, 0) * STEAM.seeds.length)
+      // Stepped, not hashed: ids run on through a crowd and a boiling body puffs
+      // once per gap, so neither ever shows the same cloud twice running.
+      const variant = ((ev.entityId + Math.floor(tick / STEAM_GAP_TICKS)) >>> 0) % STEAM.seeds.length
       out.push({ x: ev.x, y: ev.y, id: ev.entityId, at: tick, variant })
     }
   }

@@ -42,7 +42,7 @@ import { PlayerMarkerLayer } from './playerMarkerLayer'
 import { createSettingsPanel } from './settingsPanel'
 import { Sound } from './sound'
 import { EntityViews } from './sprites'
-import { DEATH_TUMBLE } from './displayBody'
+import { DEATH_TUMBLE, WALL_SLAM } from './displayBody'
 import { StatusFxLayer } from './statusShaders'
 import { SteamLayer } from './steamPuff'
 import { TilemapView } from './tilemap'
@@ -167,11 +167,12 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
     animTpf: (s) => inner.animTpf(s),
     heldWeapon: (id) => inner.heldWeapon(id),
     fistOf: (f) => inner.fistOf(f),
+    bodyHull: (f) => inner.bodyHull(f),
     fistCap: (f, b) => inner.fistCap(f, b),
   }
   const world = new Container()
   const tilemap = new TilemapView()
-  const entities = new EntityViews(art, { tumble: DEATH_TUMBLE, skid: flagOn(loadSettings().flags, 'skidStop') })
+  const entities = new EntityViews(art, { tumble: DEATH_TUMBLE, slam: WALL_SLAM, skid: flagOn(loadSettings().flags, 'skidStop') })
   const bullets = new BulletLayer(art)
   // Per-character status-effect shaders (lightning/fire/frost/poison/wet),
   // modulated by uniforms derived from the applying weapon + its mods. A batched

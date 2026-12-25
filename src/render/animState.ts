@@ -17,6 +17,8 @@
  * all iterate ANIM_STATES, so the frames load with no further change.
  */
 
+import { EVENT_LOG_TICKS } from '../app/eventLog'
+
 // ---------------------------------------------------------------------------
 // The state table
 
@@ -300,16 +302,18 @@ export const fidgetStart = (
 // ---------------------------------------------------------------------------
 // Death derivation — scene continuity.
 //
-// Corpses are swept from the snapshot the SAME tick they die, and the one-tick
-// `death` event is unreliable render-side (a slow frame can run 2+ sim ticks;
-// the event list is cleared every tick). So death is DERIVED from observed
-// change: a character view that vanished while the scene stayed CONTINUOUS
-// died and becomes a ghost. A floor switch or restart (floor change, tick
-// regression, or an implausibly large jump) is a scene cut — no ghosts.
+// Corpses are swept from the snapshot the SAME tick they die, so death is
+// DERIVED from observed change: a character view that vanished while the scene
+// stayed CONTINUOUS died and becomes a ghost (the event log says on which
+// tick). A floor switch, a restart or a rewind (tick regression) and a swapped
+// world (EntityViews.setLevel) are scene cuts: no ghosts. A slow frame is not
+// a cut, however many ticks it ran (#178).
 
-/** Ticks the entity layer may skip and still count as continuous: hitstop
- * freezes the layer up to HITSTOP_MAX (6) frames while the sim runs on. */
-export const MAX_TICK_SKIP = 6
+/** Ticks the entity layer may skip and still count as the same scene: as many
+ * as the event log remembers. A frame runs up to 8 and a hitstop holds the
+ * layer for up to HITSTOP_MAX (6) such frames; past the log's reach (a client
+ * back from a long stall) nobody saw what happened, so it is a cut. */
+export const MAX_TICK_SKIP = EVENT_LOG_TICKS
 
 export const sceneContinuous = (
   prevTick: number,

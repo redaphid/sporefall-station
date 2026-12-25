@@ -86,7 +86,11 @@ export interface Annotation {
 
 export type SimEvent =
   | { type: 'hit'; x: number; y: number; targetId: EntityId; amount: number }
-  | { type: 'death'; x: number; y: number; entityId: EntityId }
+  /** `dir` and `force`: the killing blow's shove (systems/deathBlow.ts). `dir`
+   * is its heading in 1/BLOW_DIRS turns, absent when nothing shoved the body;
+   * `force` is 0..100, the blow as a percentage of the body's max hp. Both are
+   * absent on events recorded before deaths carried them. */
+  | { type: 'death'; x: number; y: number; entityId: EntityId; dir?: number; force?: number }
   | { type: 'doorToggle'; entityId: EntityId; open: boolean }
   /** A close was refused because `byId`'s body is standing in the doorway — a shut
    * door's tile is solid, so closing it there would entomb them permanently. */
@@ -215,6 +219,10 @@ export type SimEvent =
   | { type: 'dissolve'; entityId: EntityId; x: number; y: number }
   /** A medic (`byId`) patched `entityId` for `amount` hp. */
   | { type: 'heal'; entityId: EntityId; byId: EntityId; amount: number }
+  /** Player `entityId`'s lifesteal put `amount` hp on their bar this tick: hp
+   * really gained, summed over the tick's rounds, never a clamped or zero heal
+   * and never regen or a revive. */
+  | { type: 'lifesteal'; entityId: EntityId; amount: number }
   /** A siege gun lobbed a shell from x,y that comes down at tx,ty in `ticks`. */
   | { type: 'lob'; entityId: EntityId; x: number; y: number; tx: number; ty: number; ticks: number }
   /** A sapper planted a charge on door `doorId` (at x,y) that blows in `fuse` ticks. */

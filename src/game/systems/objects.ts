@@ -7,6 +7,7 @@
 import { OBJECTS } from '../data/objects'
 import { makeEntity, type Entity } from '../entity'
 import { addEntity, type World } from '../world'
+import { NO_BLOW, type DeathBlow } from './deathBlow'
 import { igniteCell } from './fire'
 import { applyAreaEffect } from './itemEffects'
 
@@ -41,10 +42,10 @@ const spawnPickup = (w: World, itemId: string, x: number, y: number, qty: number
 /** Destroy an object: mark it dead FIRST (so its own blast can't re-hit it),
  * then spill loot, ignite, and blast per its data. The blast damages nearby
  * entities through applyDamage, so adjacent barrels chain-detonate. */
-export const destroyObject = (w: World, e: Entity, byId: number): void => {
+export const destroyObject = (w: World, e: Entity, byId: number, blow: DeathBlow = NO_BLOW): void => {
   const def = OBJECTS[e.archetype]
   e.dead = true
-  w.events.push({ type: 'death', x: e.pos.x, y: e.pos.y, entityId: e.id })
+  w.events.push({ type: 'death', x: e.pos.x, y: e.pos.y, entityId: e.id, ...blow })
   if (!def) return
   if (def.loot) {
     const itemId = w.rng.pick(def.loot)

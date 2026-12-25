@@ -51,6 +51,31 @@ export interface NpcDef {
    * rule the render re-plays `draw` by). Absent = 0 = attacks the tick it
    * engages. Set on every ranged-weapon archetype (pinned by drawWindup.test). */
   drawTicks?: number
+  /** Melee blows COMMIT (systems/attackPhases.ts): wind up in place with the
+   * facing locked, surge down that line while the blow is live, then stand
+   * spent. Absent = the swing lands the tick the weapon is off cooldown. */
+  attack?: AttackPattern
+}
+
+/** One archetype's committed blow. Durations are ticks (30 = 1 s). */
+export interface AttackPattern {
+  /** The tell: planted, facing locked on where the target stood. */
+  windup: number
+  /** The blow is live, one chance to land per tick. It lands at most once, and
+   * landing ends the phase. */
+  active: number
+  /** The punish window: cannot move, turn or attack. */
+  recover: number
+  /** Surge speed while the blow is live, tiles/s. */
+  lunge: number
+  /** Half-width of the lane the blow travels, tiles, measured to the target's
+   * near edge. Step further than this off the line and it misses. */
+  lane: number
+  /** Multiplies the weapon's damage: a blow you are warned about hits harder. */
+  damage: number
+  /** Hp one blow must take, after resist, to break the wind-up. Smaller hits
+   * land without interrupting it. */
+  poise: number
 }
 
 /** Ticks a body must spend out of aggro before engaging again re-draws: it
@@ -211,6 +236,7 @@ export const NPCS: Record<string, NpcDef> = {
     fleesOnDamage: false,
     behavior: 'hunter',
     resist: { physical: 0.35, burning: 1.5, poisoned: 1.0 },
+    attack: { windup: 22, active: 6, recover: 26, lunge: 8, lane: 0.6, damage: 2.5, poise: 14 },
   },
   cinder: {
     // Ash-dweller: takes only 20% from fire (resistant, NOT immune), so a

@@ -115,7 +115,7 @@ the console and in `validateManifest` unit tests.
 | `tile.<name>.cap` / `tile.<name>.cap.inner` | OPTIONAL, wall family only (`wall`, `hull`, `bulkhead`; a `pillar` wears the bulkhead pair). The lit top strip of the wall, authored as RGBA along the tile's TOP edge (transparent below), plus the matching cap-sized nub in the top-left corner. The tilemap lays the strip on every edge of a wall tile that faces open ground, rotated to that edge, and the nub in concave corners (`src/render/wallCaps.ts`), so the cap line runs continuously along runs, corners and T-junctions; bevelled corners bake it along the 45° cut too. When a theme ships these, its wall BODY art must carry no cap of its own (`scripts/assets/wall_caps.py` splits a baked cap off existing art). Both keys or neither. |
 | `tile.deck` / `tile.bulkhead` / `tile.pillar` | OPTIONAL indoor-complex SKINS, not tiles of their own (`src/render/indoorSkin.ts`). On a floor with `level.complex` (floors 3+) a `Floor` tile draws as `deck`, an interior `Wall` as `bulkhead`, and a lone `Wall` with open ground on all four sides as `pillar` (falling back to `bulkhead`). A skin the pack doesn't ship draws the plain tile's art exactly as before. `deck` may be macro-sliced (`macroTiles.deck`) and take `.accent`/`.overlay` pools like any surface. |
 | `char.<name>.<dir>-<frame>` | directional billboard character, LEGACY two-frame form. `<name>` ∈ `player warden mutant civilian scientist acolyte robot`; `<dir>` ∈ `s se e ne n`; `<frame>` ∈ `idle step`. 70 keys. See "Character art convention" below. |
-| `char.<name>.<dir>-<state>-<n>` | directional character ANIMATION-STATE frame. `<state>` ∈ `idle walk attack hurt roll death draw fidget aim aimwalk`; `<n>` ∈ `0..7`, contiguous from 0. Same `<name>`/`<dir>` sets as above. See "Animation states" below. |
+| `char.<name>.<dir>-<state>-<n>` | directional character ANIMATION-STATE frame. `<state>` ∈ `idle walk attack hurt roll death draw fidget aim aimwalk windup recover`; `<n>` ∈ `0..7`, contiguous from 0. Same `<name>`/`<dir>` sets as above. See "Animation states" below. |
 | `unit.player`, `unit.warden` | single-sprite billboard fallback (no directions) |
 | `unit.<name>.idle`, `unit.<name>.step` | single-sprite two-frame walkers, `<name>` ∈ `mutant scientist robot` |
 | `item.default` | generic ground-item sprite |
@@ -204,9 +204,13 @@ render-side start signals live in `src/render/animTracker.ts`.
 | `fidget` | one-shot, **drawn-only** | the body has been still and calm (not aggro/flee/seek, dormant, downed, stunned, asleep or frozen) for 90 ticks; then on a per-entity grid every 180–329 ticks, hashed from the entity id | its own clip: frames × tpf |
 | `aim` | loop, **drawn-only** | the body aims (below) and stands still | while it holds |
 | `aimwalk` | loop, **drawn-only** | the body aims and moves, whichever way | while it holds |
+| `windup` | one-shot | an NPC with an `attack` pattern (`src/game/data/npcs.ts`) commits to a blow | the sim's wind-up |
+| `recover` | one-shot | that blow is spent; `attack` plays first | the sim's recovery |
 
 **Priority when several conditions hold at once (highest wins):**
-`death > roll > hurt > draw > attack > aimwalk > aim > walk > fidget > idle`.
+`death > roll > windup > hurt > draw > attack > recover > aimwalk > aim > walk > fidget > idle`.
+A body committed to a blow does not enter `hurt` at all: steady fire would hide
+the wind-up, which is the player's only warning.
 One exception: an `attack` the pack does not draw does not cover drawn
 aiming. Its stand-in (a walk or idle frame plus the held weapon at the hip)
 would cut into the raised gun on every shot, so the aim frames hold and the
@@ -310,7 +314,7 @@ and **hold their last frame** until the window closes.
 
 **Cadence.** Each state has a default ticks-per-frame — `idle` 12, `walk` 6,
 `attack` 2, `hurt` 3, `roll` 3, `death` 5, `draw` 2, `fidget` 3, `aim` = `idle`'s,
-`aimwalk` = `walk`'s — overridable per state via the
+`aimwalk` = `walk`'s, `windup` 4, `recover` 6 — overridable per state via the
 manifest `anim` section (integers 1..30). Frame selection is a pure function
 of sim tick + entity id: deterministic on every device and replay.
 
@@ -335,6 +339,7 @@ flinches/topples on top, so borrowed states read correctly):
 - `hurt` → `hurt` → `idle`
 - `roll` → `roll` → `walk` frame 0 → `idle`
 - `death` → `death` → `hurt` frame 0 → `idle`
+- `windup` → `windup` → `idle`; `recover` → `recover` → `idle`
 - `draw`, `fidget`, `aim`, `aimwalk` → nothing (drawn-only; see above)
 
 Direction fallback (`se→s`, `e→s`, `ne→e→s`, `n→s`) applies BEFORE state

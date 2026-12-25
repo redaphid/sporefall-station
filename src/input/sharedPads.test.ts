@@ -169,7 +169,10 @@ describe('pads in a shared game', () => {
 
   it('on the couch nothing changes: a pad each, a player each', () => {
     const couch = createGamepadCoop(box.get)
-    for (const down of [[A], []]) for (const i of [0, 1]) (box.hold(i, down), couch.sample())
+    for (const down of [[A], []]) {
+      for (const i of [0, 1]) box.hold(i, down)
+      couch.sample()
+    }
     box.hold(1, [RIGHT])
     const { inputs } = couch.sample()
     expect([...inputs].map(([slot, cmd]) => [slot, cmd.moveX])).toEqual([[0, 0], [1, 1]])

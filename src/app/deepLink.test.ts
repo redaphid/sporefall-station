@@ -83,7 +83,7 @@ describe('opensOnDraft', () => {
   it('draft=off skips it, for a harness that drives a plain run', () => {
     expect(opensOnDraft(link('mode=solo&seed=18&draft=off'))).toBe(false)
   })
-  it.each(['scenario=armed', 'state=abc', 'world=castle-siege', 'script=modGrab'])('%s starts from the state it names', (qs) => {
+  it.each(['scenario=armed', 'state=abc', 'world=castle-siege', 'script=modGrab', 'play=hard-hits', 'mode=solo&seed=7&play=hard-hits'])('%s starts from the state it names', (qs) => {
     expect(opensOnDraft(link(qs))).toBe(false)
   })
 })

@@ -635,6 +635,7 @@ export class NetClientSession implements Session {
         // resets the monotonic HUD clamp in the `State` handler, so a new run's
         // floor 1 is not held up at the old run's floor 5.
         this.state.floor = this.floor
+        this.state.alarm = 0 // a run starts calm; a late join hears otherwise within half a second
         // Fresh run (initial start OR a host "play again" after game-over): drop
         // the previous run's entities so nothing stale lingers before snapshots.
         this.entities.clear()
@@ -1081,6 +1082,9 @@ export class NetClientSession implements Session {
       gameOver: this.state.gameOver,
       alert: this.state.alert,
       lockdown: this.state.lockdown,
+      // The state message trails a floor change by up to half a second, and every
+      // floor starts calm: the last floor's alarm says nothing about this one.
+      alarm: this.state.floor === this.floor ? this.state.alarm : 0,
       mode: this.state.mode,
       revivesLeft: this.state.revivesLeft,
       simTick: this.hostTickEstimate(),

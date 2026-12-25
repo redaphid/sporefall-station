@@ -1,0 +1,94 @@
+// Toasts for world events that used to pass in silence: a door that will not
+// shut, a wing going dark, growth dying off a hatch, a dispenser paying out.
+// Pure text for the DOM toast in screens.ts, next to sealHintModel, which says
+// why a sealed hatch refused a press.
+//
+// Everything is read off the events every peer receives, plus the entities near
+// the player, so a guest reads the same text as the host.
+
+import type { RenderView } from '../app/session'
+import { itemName } from '../game/data/items'
+import { OBJECTS } from '../game/data/objects'
+import type { Entity } from '../game/entity'
+import { INTERACT_RANGE } from '../game/systems/interaction'
+import type { SimEvent } from '../game/types'
+
+/** Fewest sim ticks between two showings of one text (3 s at 30 tps), so
+ * mashing the button on a blocked door doesn't spam. */
+export const WORLD_HINT_COOLDOWN_TICKS = 90
+
+/** A press reaches INTERACT_RANGE on the host; a guest's own position is a
+ * prediction, so allow it some drift. */
+const PRESS_RANGE = INTERACT_RANGE + 0.5
+/** How far off a hatch opening by itself is still the player's business. */
+const NEARBY = 8
+
+type HintView = Pick<RenderView, 'tick' | 'events' | 'self' | 'entities'>
+
+const within = (a: Entity, b: Entity, range: number): boolean => Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y) <= range
+
+/** The event names the body in the way, not who pressed, so everyone in reach of
+ * the door is told. */
+const blockedText = (door: Entity, blocker: Entity | undefined, self: Entity, nameOf: (archetype: string) => string): string | undefined => {
+  if (blocker?.id === self.id) return "Door blocked. You're standing in it"
+  if (!within(door, self, PRESS_RANGE)) return undefined
+  if (!blocker) return 'Door blocked. Something is standing in it'
+  return `Door blocked. ${blocker.playerCtl ? 'A teammate' : nameOf(blocker.archetype)} is standing in it`
+}
+
+/** What one event says to this player, if anything. */
+const hintText = (ev: SimEvent, view: HintView, self: Entity, nameOf: (archetype: string) => string): string | undefined => {
+  const find = (id: number): Entity | undefined => view.entities.find((e) => e.id === id)
+  switch (ev.type) {
+    case 'doorBlocked': {
+      const door = find(ev.entityId)
+      return door && blockedText(door, find(ev.byId), self, nameOf)
+    }
+    case 'powerCut':
+      // The whole party pays for this one, so the whole party is told.
+      return 'Power cut. Hatch unlocked, sleepers awake'
+    case 'sealOpen': {
+      // The hatch is usually rooms away from the node that fed it.
+      if (ev.via === 'node') return 'The growth died. Its hatch is open'
+      if (ev.via !== 'fire') return undefined // keycard and breach open in the player's face; `powerCut` covers power
+      const door = find(ev.entityId)
+      return door && within(door, self, NEARBY) ? 'Fire ate the growth. The hatch is open' : undefined
+    }
+    case 'use': {
+      if (ev.byId !== self.id) return undefined
+      const machine = find(ev.entityId)
+      const gives = machine && OBJECTS[machine.archetype]?.use
+      if (!gives) return undefined // a generator's use is its `powerCut`
+      const what = gives.gives === 'cash' ? `${gives.amount ?? 25} scrip` : itemName(gives.gives)
+      return `${nameOf(machine.archetype)}: +${what}. That was the last of it`
+    }
+    default:
+      return undefined
+  }
+}
+
+export interface WorldHint {
+  /** The toast to show this frame, or undefined. */
+  update(view: HintView): string | undefined
+}
+
+export const createWorldHint = (nameOf: (archetype: string) => string): WorldHint => {
+  let lastEventTick = -1
+  let shown: { text: string; tick: number } | undefined
+  return {
+    update(view) {
+      if (view.tick === lastEventTick) return undefined
+      lastEventTick = view.tick
+      const self = view.self
+      if (!self) return undefined
+      let text: string | undefined
+      for (const ev of view.events) text = hintText(ev, view, self, nameOf) ?? text
+      if (!text) return undefined
+      // A tick behind the last showing is a new run, which owes no cooldown.
+      const since = shown ? view.tick - shown.tick : Infinity
+      if (shown?.text === text && since >= 0 && since < WORLD_HINT_COOLDOWN_TICKS) return undefined
+      shown = { text, tick: view.tick }
+      return text
+    },
+  }
+}

@@ -97,6 +97,25 @@ describe('immobilize anti-chain-lock', () => {
     expect(lockDurations).toEqual([45, 22, 11, 5, 2, 1])
   })
 
+  it.each([STUN_GUN_BASE, FREEZE_BASE, 7, 1])('halves a %d-tick lock once per tier of the chain a save restores', (base) => {
+    for (let tier = 1; tier <= 12; tier++) {
+      const e = victim(w)
+      e.lockout = { electrified: { tier, guardUntil: w.tick, chainUntil: w.tick + 1 } }
+      addStatus(w, e, 'electrified', base)
+      expect(e.fx!.electrified?.until ?? w.tick, `tier ${tier + 1}`).toBe(w.tick + Math.floor(base / 2 ** tier))
+      expect(e.lockout.electrified.tier).toBe(tier + 1)
+    }
+  })
+
+  it('a chain older than the station itself grants nothing, and says so at once', () => {
+    for (const tier of [2000, 1e9, Number.MAX_SAFE_INTEGER - 1]) {
+      const e = victim(w)
+      e.lockout = { electrified: { tier, guardUntil: w.tick, chainUntil: w.tick + 1 } }
+      addStatus(w, e, 'electrified', STUN_GUN_BASE)
+      expect(isImmobilized(e)).toBe(false)
+    }
+  })
+
   it('a single, isolated application still immobilizes for its full first duration', () => {
     const e = victim(w) // w.tick === 0
     addStatus(w, e, 'electrified', STUN_GUN_BASE)

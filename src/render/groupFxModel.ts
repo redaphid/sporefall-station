@@ -19,6 +19,7 @@
 import type { RenderView } from '../app/session'
 import { SAPPER_BLAST_RADIUS } from '../game/systems/groups'
 import { SIM_RATE } from '../game/types'
+import type { Minds } from './minds'
 
 export interface ChargeFx {
   doorId: number
@@ -83,7 +84,8 @@ interface Charge {
 }
 
 export interface GroupFxTracker {
-  update(view: Pick<RenderView, 'tick' | 'events' | 'entities'>): GroupFxUi
+  /** `view.events`: the ones no frame has shown yet. */
+  update(view: Pick<RenderView, 'tick' | 'events' | 'entities'>, minds: Pick<Minds, 'hurt' | 'medic'>): GroupFxUi
 }
 
 export const createGroupFxTracker = (): GroupFxTracker => {
@@ -93,7 +95,7 @@ export const createGroupFxTracker = (): GroupFxTracker => {
   let lastTick = -1
 
   return {
-    update(view) {
+    update(view, minds) {
       const tick = view.tick
       if (tick !== lastTick) {
         // A rewind (state restore, restart) invalidates everything in flight.
@@ -149,9 +151,9 @@ export const createGroupFxTracker = (): GroupFxTracker => {
         ui.beams.push({ x1: from.pos.x, y1: from.pos.y, x2: to.pos.x, y2: to.pos.y, alpha: 1 - (tick - b.at) / BEAM_TICKS })
       }
       for (const e of view.entities) {
-        if (e.dead || !e.ai?.group) continue
-        if (e.ai.healing) ui.retreaters.push({ x: e.pos.x, y: e.pos.y })
-        if (e.ai.group.role === 'medic') ui.medics.push({ x: e.pos.x, y: e.pos.y })
+        if (e.dead) continue
+        if (minds.hurt(e)) ui.retreaters.push({ x: e.pos.x, y: e.pos.y })
+        if (minds.medic(e)) ui.medics.push({ x: e.pos.x, y: e.pos.y })
       }
       return ui
     },

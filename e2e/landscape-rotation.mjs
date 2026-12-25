@@ -53,7 +53,7 @@ const open = async (size) => {
   const errs = []
   page.on('pageerror', (e) => errs.push(String(e)))
   page.on('console', (m) => m.type() === 'error' && errs.push(`console: ${m.text()}`))
-  await page.goto(`${BASE}/?mode=solo&e2e=1&seed=4242`, { waitUntil: 'networkidle' })
+  await page.goto(`${BASE}/?mode=solo&draft=off&e2e=1&seed=4242`, { waitUntil: 'networkidle' })
   await page.waitForFunction(() => window.__world && window.__verb)
   return { ctx, page, errs }
 }

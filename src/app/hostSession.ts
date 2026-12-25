@@ -1,6 +1,7 @@
 import type { Entity } from '../game/entity'
 import { modifierView } from '../game/floorModifiers'
 import { spawnPlayer } from '../game/player'
+import { dealOpeningDraft, dealOpeningHand } from '../game/systems/draft'
 import { playerSpawnPoint } from '../game/spawnPlacement'
 import { startRun } from '../game/runStart'
 import { lockdownView } from '../game/systems/alarm'
@@ -103,6 +104,9 @@ export class HostSession implements Session {
     private coop?: CoopSource,
     /** Difficulty rules for the run — `casual` keeps death forgiving (kid mode). */
     private mode: RunMode = 'normal',
+    /** Open the run on a card pick (draft.ts `dealOpeningDraft`). Off for scripted,
+     * scenario and loaded-world runs, which start from the state they name. */
+    private opening = false,
   ) {
     this.buildRun()
   }
@@ -117,6 +121,7 @@ export class HostSession implements Session {
       : startRun(this.seed, this.mode)
     this.world = world
     this.self = self
+    if (this.opening && !authored) dealOpeningDraft(this.world)
   }
 
   /** Play an authored world (a test scenario) in place of the seeded run, now and
@@ -150,7 +155,8 @@ export class HostSession implements Session {
     if (this.joined.has(slot)) return
     this.joined.add(slot)
     const at = playerSpawnPoint(this.world.level, slot)
-    spawnPlayer(this.world, slot, at.x, at.y)
+    const joiner = spawnPlayer(this.world, slot, at.x, at.y)
+    if (this.opening && !this.authored) dealOpeningHand(this.world, joiner)
   }
 
   tick(): void {

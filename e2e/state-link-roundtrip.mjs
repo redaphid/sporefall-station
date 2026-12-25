@@ -84,7 +84,7 @@ const main = async () => {
   const browser = await chromium.launch()
 
   // ── A. play, then capture ────────────────────────────────────────────────
-  const a = await boot(browser, `${ORIGIN}/?mode=solo&seed=${SEED}&debug`)
+  const a = await boot(browser, `${ORIGIN}/?mode=solo&draft=off&seed=${SEED}&debug`)
   await a.page.waitForFunction(() => typeof window.sporefallShare === 'function', null, { timeout: 30000 })
   // Let the ring fill past a full rotation so the capture carries real run-up.
   await worldAtTick(a.page, 90)

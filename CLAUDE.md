@@ -185,5 +185,9 @@ screenshot.
 | `e2e/` | Playwright + ffmpeg deterministic video recorder + scenario assertions |
 | `scripts/test/` | Debug/exploratory harness scripts (not unit tests; no `test_` prefix) |
 
+Design lineage lives in `INSPO.md`: which game each mechanic was taken from, why it
+fits, and whether it shipped or was rejected and on what grounds. Read it before
+proposing a mechanic: several have already been ruled out.
+
 Prefer Context7 MCP for current library docs (Capacitor, pixi.js, playwright, MCP
 SDK) rather than relying on memory — these APIs move.

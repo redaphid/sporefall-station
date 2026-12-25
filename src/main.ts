@@ -29,6 +29,7 @@ import { applyScenario, isKnownScenario, SCENARIO_NAMES } from './game/scenarios
 import {
   DEEP_LINK_FRESHEN_MS,
   DEEP_LINK_RELOAD_GRACE_MS,
+  opensOnDraft,
   persistsRun,
   readDeepLink,
   resumesSave,
@@ -105,7 +106,7 @@ import { createMissionPanel } from './ui/missionPanel'
 import { resolveLink } from './ui/missionModel'
 import { focusCameraTarget, focusPanRate, startFocus, tickFocus, type FocusState } from './ui/focusModel'
 import { projectToScreen } from './ui/locatorModel'
-import { createDraftScreen, localDraft } from './ui/draftScreen'
+import { createAnsweredHand, createDraftScreen, localDraft } from './ui/draftScreen'
 import type { DraftLoadout } from './game/systems/draft'
 import { withDraftPicks, type DraftPickSource } from './input/draftPick'
 import { weaponStack } from './game/systems/inventory'
@@ -361,6 +362,7 @@ const boot = async (): Promise<void> => {
     coop,
     uiMount,
     renderer,
+    opening: opensOnDraft(link),
   })
   if (!session) return
   // Online play gets a link chip: round trip, or a weak/reconnecting warning.
@@ -735,6 +737,8 @@ interface SessionDeps {
   coop: ReturnType<typeof createGamepadCoop>
   uiMount: HTMLElement
   renderer: GameRenderer
+  /** Open the run on a card pick (`opensOnDraft`). */
+  opening: boolean
 }
 
 /**
@@ -773,7 +777,7 @@ const watchLinkPairs = (transport: Transport): void => {
 
 const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDeps): Promise<Session | null> => {
   if (mode === 'solo') {
-    const session = new HostSession(deps.seed, deps.input, deps.coop, 'normal')
+    const session = new HostSession(deps.seed, deps.input, deps.coop, 'normal', deps.opening)
     deps.renderer.setLevel(session.world.level)
     return session
   }
@@ -794,7 +798,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
     // Bring a host session up on `transport`. Start is only offered once this
     // succeeds, so a host that is not on the air never looks like one.
     const goLive = async (transport: Transport): Promise<NetHostSession> => {
-      const session = new NetHostSession(deps.seed, deps.name, deps.input, transport, 'normal')
+      const session = new NetHostSession(deps.seed, deps.name, deps.input, transport, 'normal', undefined, undefined, deps.opening)
       try {
         await session.start()
       } catch (err) {
@@ -1111,12 +1115,13 @@ const runLoop = (
 ): void => {
   const hud = createHud(uiMount, modSwaps ? (a, b) => modSwaps.push(a, b) : undefined)
   // A net client hears its hand closed only on the next 2 Hz state message, so
-  // after a tap the local seat is hidden until a hand with a new deadline arrives.
-  let answeredUntil = -1
+  // after a tap the local seat is hidden until then (createAnsweredHand).
+  const answered = createAnsweredHand()
   const draftScreen = createDraftScreen(uiMount, (index) => {
-    const hand = session.renderView().self?.playerCtl?.draft
+    const view = session.renderView()
+    const hand = view.self?.playerCtl?.draft
     if (!hand || !draftPicks) return
-    answeredUntil = hand.until
+    answered.mark(hand.until, view.runEpoch, view.tick)
     draftPicks.pick(index)
   })
   // Hide the OS cursor during ACTIVE play so it never obscures the view. CSS
@@ -1325,7 +1330,7 @@ const runLoop = (
   pauseBtn.dataset.role = 'pause-button'
   markUiChrome(pauseBtn)
   pauseBtn.style.cssText =
-    'position:absolute;right:52px;top:10px;z-index:70;width:34px;height:34px;border-radius:8px;' +
+    'position:absolute;right:52px;top:10px;z-index:74;width:34px;height:34px;border-radius:8px;' +
     'border:1px solid #0008;background:#222c;color:#eee;font-size:16px;cursor:pointer;pointer-events:auto;' +
     'touch-action:manipulation'
   pauseBtn.addEventListener('click', () => setPaused(true))
@@ -1444,13 +1449,16 @@ const runLoop = (
         // their own screens.
         const localIds = new Set(pads.flatMap((p) => (p.slot === null ? [] : [p.slot])))
         if (view.self?.playerCtl) localIds.add(view.self.playerCtl.playerId)
-        const draft = localDraft(view.entities, localIds, view.self, answeredUntil)
+        const draft = localDraft(view.entities, localIds, view.self, answered.until(view.runEpoch, view.tick))
+        // The menu and the run-over screen own the moment: cards over either would
+        // bury the only buttons that work (a paused sim takes no pick).
         draftScreen.update(
-          draft.offer,
+          menuOpen() || view.gameOver ? null : draft.offer,
           draft.seats,
           Math.ceil((draft.until - view.tick) / SIM_RATE),
           draft.inPlay ? 'strip' : 'full',
           draftLoadout(view),
+          draft.opening,
         )
         // Twin-stick aim reticles: one per joined pad with a deflected right stick,
         // anchored to that pad's player entity. Presentation only.

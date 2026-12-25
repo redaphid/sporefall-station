@@ -320,6 +320,36 @@ describe('a lob that lands between two frames of one tick', () => {
   })
 })
 
+describe('ten ticks of blasts that waited on the radio and landed together', () => {
+  it('are each heard once, and shake and freeze the guest no longer than they did the host', async () => {
+    const calm = (seed: number): World => worldFromRows(walledRoom(30, 20), { seed, hostile: false })
+    const { rig, host, guest } = await fight({ makeWorld: calm, hostInput: undefined, radio: 244 })
+    const shaken = (r: typeof host): number => (r.renderer.camera as unknown as { shakeMag: number }).shakeMag
+    const moved = vi.spyOn(EntityViews.prototype, 'update')
+    const frame = (dev: Device, r: typeof host) => {
+      moved.mockClear()
+      dev.frame(FRAME)
+      return { still: moved.mock.calls.length === 0, shake: shaken(r) }
+    }
+    rig.guest.frame(2 * FRAME)
+    const onHost = Array.from({ length: 60 }, (_, i) => {
+      if (i % 2 === 0 && i < 20) rig.ring({ type: 'explosion', x: 9, y: 9, radius: 2 })
+      return frame(rig.host, host)
+    })
+    await rig.deliver()
+    const onGuest = Array.from({ length: 60 }, () => frame(rig.guest, guest))
+    const still = (fs: typeof onHost): number => fs.filter((f) => f.still).length
+    const worst = (fs: typeof onHost): number => Math.max(...fs.map((f) => f.shake))
+
+    expect(rig.sent.length).toBeGreaterThanOrEqual(10)
+    expect(guest.tally(rig.sent)).toEqual(EVERY_EAR)
+    expect(still(onGuest)).toBeGreaterThan(0)
+    expect(still(onGuest)).toBeLessThanOrEqual(HITSTOP_MAX)
+    expect(still(onGuest)).toBeLessThan(still(onHost))
+    expect(worst(onGuest)).toBeLessThanOrEqual(worst(onHost))
+  })
+})
+
 describe('a slow frame is no heavier than the tick it stands for', () => {
   /** Eight blasts, one a tick, drawn `ticks` to a frame: the hardest jolt the
    * camera got from one frame, and how long the actors then stood still. */

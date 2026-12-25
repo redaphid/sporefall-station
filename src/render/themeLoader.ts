@@ -45,6 +45,37 @@ const FX_PX = Math.round(TILE_PX * 1.7)
 const PROJECTILE_PX = 12
 const GRENADE_PX = 14
 
+/** Art files in flight at once. The pack is ~1000 small files, so the wait is
+ * mostly round trips: this keeps a 50 Mbps, 60 ms link busy. */
+export const ART_FILES_AT_ONCE = 32
+
+/** `loaded` of `total` files are in; a file that failed counts, it is over. */
+export type ArtProgress = (loaded: number, total: number) => void
+
+/** Runs file loads ART_FILES_AT_ONCE at a time, in order, and counts them. */
+const fileQueue = (onProgress?: ArtProgress) => {
+  const waiting: (() => void)[] = []
+  let active = 0
+  let loaded = 0
+  let total = 0
+  const report = (): void => onProgress?.(loaded, total)
+  const run = async <T>(load: () => Promise<T>): Promise<T> => {
+    total++
+    if (active < ART_FILES_AT_ONCE) active++
+    else await new Promise<void>((go) => waiting.push(go)) // takes over a finished file's place
+    try {
+      return await load()
+    } finally {
+      const next = waiting.shift()
+      if (next) next()
+      else active--
+      loaded++
+      report()
+    }
+  }
+  return { run, report }
+}
+
 /** Bake a source PNG to a fixed-size, renderer-friendly texture. Returns
  * undefined on failure so every sprite stays optional and the procedural art
  * in art.ts fills the gap — a missing asset can never blank the screen. */
@@ -144,8 +175,17 @@ export const listThemes = async (): Promise<ThemeInfo[]> => {
 }
 
 /** Bake every sprite the chain resolves into the ArtRegistry's texture record.
- * Keys nobody maps stay undefined → procedural art. */
-export const loadSpriteTextures = async (renderer: Renderer, chain: ThemeChain): Promise<SpriteTextures> => {
+ * Keys nobody maps stay undefined → procedural art. Every file is queued before
+ * the first await, so `onProgress` knows the whole total from its first call. */
+export const loadSpriteTextures = async (
+  renderer: Renderer,
+  chain: ThemeChain,
+  onProgress?: ArtProgress,
+): Promise<SpriteTextures> => {
+  // pixi's workers load one file each and there is one per CPU core, so a phone
+  // spent its wait on round trips. createImageBitmap still decodes off-thread.
+  Assets.setPreferences({ preferWorkers: false })
+  const files = fileQueue(onProgress)
   // The active (most-specific) theme sets the texture density for the whole
   // bake; the base pack in the chain is only a fallback for missing keys.
   const artScale = chain[0]?.manifest.artScale ?? 1
@@ -158,7 +198,7 @@ export const loadSpriteTextures = async (renderer: Renderer, chain: ThemeChain):
   const one = async (key: string, size: number): Promise<Texture | undefined> => {
     const paths = resolveSpritePaths(key, chain)
     if (!paths || paths.length === 0) return undefined
-    const tex = await bake(renderer, BASE + paths[0], size, artScale)
+    const tex = await files.run(() => bake(renderer, BASE + paths[0], size, artScale))
     const a = HAND_ANCHORS[paths[0].replace(/^themes\//, '')]
     if (tex && a) {
       const g = gridOf(paths[0])
@@ -168,21 +208,21 @@ export const loadSpriteTextures = async (renderer: Renderer, chain: ThemeChain):
   }
   const many = async (key: string, size: number): Promise<Texture[]> => {
     const u = urls(key) ?? []
-    return (await Promise.all(u.map((f) => bake(renderer, f, size, artScale)))).filter((t): t is Texture => t !== undefined)
+    return (await Promise.all(u.map((f) => files.run(() => bake(renderer, f, size, artScale))))).filter((t): t is Texture => t !== undefined)
   }
 
   // Animation-state clip: frames n = 0,1,2,… must be CONTIGUOUS from 0 in the
   // manifest — the first unmapped index ends the clip (a bake failure on a
   // mapped frame also truncates there, degrading to a shorter clip).
-  const clip = async (name: string, d: string, state: AnimStateName): Promise<Texture[]> => {
-    const frames: Texture[] = []
-    for (let n = 0; n < MAX_ANIM_FRAMES; n++) {
-      const tex = await one(`char.${name}.${d}-${state}-${n}`, CHAR_CANVAS_PX)
-      if (!tex) break
-      frames.push(tex)
-    }
-    return frames
+  const frames = async (key: string, load: (frameKey: string) => Promise<Texture | undefined>): Promise<Texture[]> => {
+    const loads: Promise<Texture | undefined>[] = []
+    for (let n = 0; n < MAX_ANIM_FRAMES && resolveSpritePaths(`${key}-${n}`, chain)?.length; n++) loads.push(load(`${key}-${n}`))
+    const loaded = await Promise.all(loads)
+    const gap = loaded.indexOf(undefined)
+    return (gap < 0 ? loaded : loaded.slice(0, gap)) as Texture[]
   }
+  const clip = (name: string, d: string, state: AnimStateName): Promise<Texture[]> =>
+    frames(`char.${name}.${d}-${state}`, (k) => one(k, CHAR_CANVAS_PX))
 
   // Directional character set: 5 drawn dirs × (legacy idle/step + named-state
   // clips), west half mirrored at draw time. Kept only when at least one
@@ -190,11 +230,11 @@ export const loadSpriteTextures = async (renderer: Renderer, chain: ThemeChain):
   const charSet = async (name: string): Promise<CharSet | undefined> => {
     const poses = await Promise.all(
       DIRS5.map(async (d): Promise<[typeof d, DirPose]> => {
-        const [idle, step] = await Promise.all([
+        const [idle, step, stateClips] = await Promise.all([
           one(`char.${name}.${d}-idle`, CHAR_CANVAS_PX),
           one(`char.${name}.${d}-step`, CHAR_CANVAS_PX),
+          Promise.all(ANIM_STATES.map((s) => clip(name, d, s))),
         ])
-        const stateClips = await Promise.all(ANIM_STATES.map((s) => clip(name, d, s)))
         const clips: DirPose['clips'] = {}
         ANIM_STATES.forEach((s, i) => {
           const frames = stateClips[i]
@@ -247,17 +287,11 @@ export const loadSpriteTextures = async (renderer: Renderer, chain: ThemeChain):
   }
 
   // Held weapons: per id, per view, the idle loop and the attack one-shot.
-  const weaponClip = async (key: string): Promise<Texture[]> => {
-    const frames: Texture[] = []
-    for (let n = 0; n < MAX_ANIM_FRAMES; n++) {
-      const paths = resolveSpritePaths(`${key}-${n}`, chain)
-      if (!paths || paths.length === 0) break
-      const tex = await bakeNative(BASE + paths[0], gridOf(paths[0]))
-      if (!tex) break
-      frames.push(tex)
-    }
-    return frames
-  }
+  const weaponClip = (key: string): Promise<Texture[]> =>
+    frames(key, (k) => {
+      const path = resolveSpritePaths(k, chain)![0]
+      return files.run(() => bakeNative(BASE + path, gridOf(path)))
+    })
   const heldWeapons = async (): Promise<Record<string, HeldWeaponArt>> => {
     const out: Record<string, HeldWeaponArt> = {}
     await Promise.all(
@@ -265,20 +299,20 @@ export const loadSpriteTextures = async (renderer: Renderer, chain: ThemeChain):
         const art: HeldWeaponArt = {}
         await Promise.all(
           WEAPON_VIEWS.map(async (v) => {
-            const [idle, attack] = await Promise.all(WEAPON_STATES.map((s) => weaponClip(`weapon.${id}.${v}-${s}`)))
+            const mods: Record<string, Texture[]> = {}
+            const [[idle, attack], glow] = await Promise.all([
+              Promise.all(WEAPON_STATES.map((s) => weaponClip(`weapon.${id}.${v}-${s}`))),
+              weaponClip(`weapon.${id}.${v}-glow`),
+              ...Object.keys(MODS).map(async (m) => {
+                const layer = await weaponClip(`weapon.${id}.${v}-mod-${m}`)
+                if (layer.length > 0) mods[m] = layer
+              }),
+            ])
             if (idle.length === 0) return // a view is drawn only with its idle loop
             const pts = resolveWeaponPoints(id, v, chain)
             if (!pts) console.warn(`[theme] weapon.${id}.${v} has frames but no grip in the manifest; using its centre`)
             const w = idle[0].source.pixelWidth
             const h = idle[0].source.pixelHeight
-            const glow = await weaponClip(`weapon.${id}.${v}-glow`)
-            const mods: Record<string, Texture[]> = {}
-            await Promise.all(
-              Object.keys(MODS).map(async (m) => {
-                const layer = await weaponClip(`weapon.${id}.${v}-mod-${m}`)
-                if (layer.length > 0) mods[m] = layer
-              }),
-            )
             art[v] = {
               idle,
               attack,
@@ -295,13 +329,7 @@ export const loadSpriteTextures = async (renderer: Renderer, chain: ThemeChain):
     return out
   }
 
-  const [
-    tiles, tileAccents, tileOverlays, tileCaps, player, warden, item, prop,
-    mutant, scientist, robot, mutantStep, scientistStep, robotStep,
-    projectile, grenade,
-    flames, hit, explosion, pickup, blood,
-    charSets, items, props, weapons,
-  ] = await Promise.all([
+  const all = Promise.all([
     tilePools(''), tilePools('.accent'), tilePools('.overlay'), tileCapPairs(),
     one('unit.player', CHAR_CANVAS_PX), one('unit.warden', CHAR_CANVAS_PX),
     one('item.default', ITEM_PX), one('prop.default', TILE_PX),
@@ -318,6 +346,14 @@ export const loadSpriteTextures = async (renderer: Renderer, chain: ThemeChain):
     record(PROP_NAMES, TILE_PX, 'prop'),
     heldWeapons(),
   ])
+  files.report()
+  const [
+    tiles, tileAccents, tileOverlays, tileCaps, player, warden, item, prop,
+    mutant, scientist, robot, mutantStep, scientistStep, robotStep,
+    projectile, grenade,
+    flames, hit, explosion, pickup, blood,
+    charSets, items, props, weapons,
+  ] = await all
 
   const chars: Record<string, CharSet> = {}
   CHAR_NAMES.forEach((n, i) => {

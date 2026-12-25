@@ -17,6 +17,8 @@
  * all iterate ANIM_STATES, so the frames load with no further change.
  */
 
+import { EVENT_LOG_TICKS } from '../app/eventLog'
+
 // ---------------------------------------------------------------------------
 // The state table
 
@@ -32,6 +34,8 @@ export type AnimStateName =
   | 'fidget'
   | 'aim'
   | 'aimwalk'
+  | 'windup'
+  | 'recover'
 
 /** A condition a loop state needs, read off AnimInputs. */
 export type LoopCondition = 'moving' | 'aiming'
@@ -42,7 +46,8 @@ export type LoopCondition = 'moving' | 'aiming'
  *   n (the fixed gameplay-feel window), so it looks as it always did; a pack
  *   that draws a longer clip plays all of it. The effects timed against n (the
  *   weapon swing, lunge, flinch, death topple) keep n: see STATE_TICKS.
- * - `'sim'`: the sim's own window, passed in as `AnimInputs.simEnds` (roll);
+ * - `'sim'`: the sim's own window, passed in as `AnimInputs.simEnds` (roll,
+ *   windup, recover);
  * - `'clip'`: exactly the pose's own drawn clip, `frames × tpf`. Such a state is
  *   DRAWN-ONLY: with no frames of its own it never activates, and the character
  *   shows whatever it would have shown without it. */
@@ -114,6 +119,10 @@ export const ANIM_STATE_DEFS = {
   // so the legs cycle aimwalk whichever way the body travels: strafe, backpedal.
   aim: { play: 'loop', tpf: 12, while: { aiming: true, moving: false }, borrows: [], drawnOnly: true, cadenceOf: 'idle', stowsWeapon: true },
   aimwalk: { play: 'loop', tpf: 6, while: { aiming: true, moving: true }, borrows: [], drawnOnly: true, cadenceOf: 'walk', stowsWeapon: true },
+  // A committed blow (game/systems/attackPhases.ts): the tell before it and the
+  // spent stand after it. The live blow between them is `attack`.
+  windup: { play: 'once', tpf: 4, window: 'sim', borrows: ['idle'] },
+  recover: { play: 'once', tpf: 6, window: 'sim', borrows: ['idle'] },
 } as const satisfies Record<AnimStateName, AnimStateDef>
 
 export const ANIM_STATES = Object.keys(ANIM_STATE_DEFS) as readonly AnimStateName[]
@@ -131,13 +140,17 @@ export const ANIM_STATES = Object.keys(ANIM_STATE_DEFS) as readonly AnimStateNam
  * There attack on top would cut into the clip, show the held weapon, then jump
  * back into the draw; draw on top plays the clip whole and only hides the
  * attack pose (the shot still flies). Walk beats fidget so a step cancels a
- * scratch. */
+ * scratch. A wind-up beats the flinch: it is the player's only warning, and
+ * steady fire would otherwise hide it. `recover` sits under `attack` so the blow
+ * finishes its lunge before the body sags. */
 export const ANIM_PRIORITY: readonly AnimStateName[] = [
   'death',
   'roll',
+  'windup',
   'hurt',
   'draw',
   'attack',
+  'recover',
   'aimwalk',
   'aim',
   'walk',
@@ -194,7 +207,8 @@ export interface AnimInputs {
   aiming?: boolean
   /** Tick each one-shot started, as observed. Absent = not started. */
   starts?: Partial<Record<AnimStateName, number>>
-  /** End tick of each `'sim'`-window state (roll: `playerCtl.roll.untilTick`). */
+  /** End tick of each `'sim'`-window state (roll: `playerCtl.roll.untilTick`;
+   * windup, recover: the committed blow's `until`). */
   simEnds?: Partial<Record<AnimStateName, number>>
   /** Length in ticks of the pose's OWN clip for each MEASURED_STATES entry
    * (frames × tpf): a clip-sized window reads it, a drawn-only state needs it
@@ -297,16 +311,18 @@ export const fidgetStart = (
 // ---------------------------------------------------------------------------
 // Death derivation — scene continuity.
 //
-// Corpses are swept from the snapshot the SAME tick they die, and the one-tick
-// `death` event is unreliable render-side (a slow frame can run 2+ sim ticks;
-// the event list is cleared every tick). So death is DERIVED from observed
-// change: a character view that vanished while the scene stayed CONTINUOUS
-// died and becomes a ghost. A floor switch or restart (floor change, tick
-// regression, or an implausibly large jump) is a scene cut — no ghosts.
+// Corpses are swept from the snapshot the SAME tick they die, so death is
+// DERIVED from observed change: a character view that vanished while the scene
+// stayed CONTINUOUS died and becomes a ghost (the event log says on which
+// tick). A floor switch, a restart or a rewind (tick regression) and a swapped
+// world (EntityViews.setLevel) are scene cuts: no ghosts. A slow frame is not
+// a cut, however many ticks it ran (#178).
 
-/** Ticks the entity layer may skip and still count as continuous: hitstop
- * freezes the layer up to HITSTOP_MAX (6) frames while the sim runs on. */
-export const MAX_TICK_SKIP = 6
+/** Ticks the entity layer may skip and still count as the same scene: as many
+ * as the event log remembers. A frame runs up to 8 and a hitstop holds the
+ * layer for up to HITSTOP_MAX (6) such frames; past the log's reach (a client
+ * back from a long stall) nobody saw what happened, so it is a cut. */
+export const MAX_TICK_SKIP = EVENT_LOG_TICKS
 
 export const sceneContinuous = (
   prevTick: number,

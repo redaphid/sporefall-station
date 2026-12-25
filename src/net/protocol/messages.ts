@@ -551,6 +551,11 @@ export const decodeInput = (bytes: Uint8Array): InputRecord => {
  * first; 0 = none). A joiner sees the wind-up at no cost in bytes. */
 const ATTACK_BITS = [SnapFlags.DoorOpen, SnapFlags.DoorLocked] as const
 
+/** A furnishing opens and locks nothing, so on one the same bit says that it
+ * stands against its wall (`Entity.mount`). A bundle that does not know this
+ * reads the bit on doors and NPCs only, and draws the piece a little way out. */
+const MOUNT_BIT = SnapFlags.DoorOpen
+
 const attackFlags = (e: Entity): number => {
   const code = e.ai?.attack ? ATTACK_PHASES.indexOf(e.ai.attack.phase) + 1 : 0
   return (code & 1 ? ATTACK_BITS[0] : 0) | (code & 2 ? ATTACK_BITS[1] : 0)
@@ -581,6 +586,7 @@ export const toWireEntity = (e: Entity, tick: number): WireEntity => {
   if (e.door?.open) flags |= SnapFlags.DoorOpen
   if (e.door?.locked) flags |= SnapFlags.DoorLocked
   if (e.kind === 'npc') flags |= attackFlags(e)
+  if (e.kind === 'interactable' && e.mount === 'wall') flags |= MOUNT_BIT
   const we: WireEntity = {
     id: e.id,
     archetype: e.archetype,
@@ -631,6 +637,8 @@ export const applyWireEntity = (target: Entity | undefined, we: WireEntity, tick
   e.aimShown = we.aiming === true
   if (we.struck) e.struckShown = tick
   if (e.kind === 'npc') applyAttackFlags(e, we.flags, tick)
+  if (e.kind === 'interactable' && (we.flags & MOUNT_BIT) !== 0) e.mount = 'wall'
+  else delete e.mount
   if ((we.flags & SnapFlags.HitFlash) !== 0) {
     e.status ??= { stun: 0, sleep: 0, hitFlashUntil: 0, cloakUntil: 0 }
     e.status.hitFlashUntil = tick + 2

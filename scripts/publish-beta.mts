@@ -36,6 +36,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { BETAS_PREFIX, resolveBetaSlug } from '../src/app/betaSlug.ts'
+import { readBack } from './read-back.mjs'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const BINDING = 'BETAS'
@@ -54,14 +55,18 @@ const die = (message: string): never => {
   process.exit(1)
 }
 
-const run = (args: string[]): string => {
+const wrangler = (args: string[]) => {
   const bin = join(REPO_ROOT, 'node_modules', 'wrangler', 'bin', 'wrangler.js')
   if (!existsSync(bin)) die('wrangler is not installed — run `pnpm install` first')
-  const r = spawnSync(process.execPath, [bin, ...args], {
+  return spawnSync(process.execPath, [bin, ...args], {
     cwd: REPO_ROOT,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
   })
+}
+
+const run = (args: string[]): string => {
+  const r = wrangler(args)
   if (r.status !== 0) die(`wrangler ${args.slice(0, 3).join(' ')} failed\n${r.stdout ?? ''}${r.stderr ?? ''}`)
   return r.stdout ?? ''
 }
@@ -243,15 +248,28 @@ const main = async (): Promise<void> => {
 
   // Read the shell back OUT of KV and compare bytes. This is the only check
   // available before the route is deployed, and it is the one that proves the
-  // upload landed under the slug the URL will ask for.
-  const roundTrip = run(['kv', 'key', 'get', `b/${slug}/index.html`, '--binding', BINDING, STORE, '--text'])
-  const want = createHash('sha256').update(indexHtml.trim()).digest('hex')
-  const got = createHash('sha256').update(roundTrip.trim()).digest('hex')
-  if (want !== got) die(`KV read-back of b/${slug}/index.html did not match dist/index.html`)
+  // upload landed under the slug the URL will ask for. KV may take a while to
+  // show a write, so a miss or an old copy is asked again before it counts.
+  const sha256 = (text: string): string => createHash('sha256').update(text.trim()).digest('hex')
+  const want = sha256(indexHtml)
+  let last = 'never read'
+  const tries = await readBack(
+    () => {
+      const r = wrangler(['kv', 'key', 'get', `b/${slug}/index.html`, '--binding', BINDING, STORE, '--text'])
+      if (r.status === 0) return r.stdout
+      last = `${r.stdout ?? ''}${r.stderr ?? ''}`
+      return undefined
+    },
+    (html) => {
+      last = 'the bytes differ'
+      return sha256(html) === want
+    },
+  )
+  if (tries === undefined) die(`KV read-back of b/${slug}/index.html did not match dist/index.html\n${last}`)
 
   const url = `${opts.local ? 'http://localhost:8787' : opts.origin}${BETAS_PREFIX}${slug}/`
   console.error(`✓ ${records.length} files → KV prefix b/${slug}/ (${stale.length} stale key(s) removed)`)
-  console.error(`✓ read-back of b/${slug}/index.html matches dist/index.html`)
+  console.error(`✓ read-back of b/${slug}/index.html matches dist/index.html (try ${tries})`)
   console.log(url)
 }
 

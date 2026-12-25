@@ -11,7 +11,7 @@ import { createHealFlash as createModel } from './healFlashModel'
  * switch, or the game's own Effects: Off (which already mutes the damage wash).
  * They keep the sliver, which only says what the bar gained. */
 const wantsCalm = (): boolean =>
-  loadSettings().effectsQuality === 'off' || !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  loadSettings().effectsQuality === 'off' || matchMedia('(prefers-reduced-motion: reduce)').matches
 
 /** The light around the bar at strength `glow`: a tight gold ring that goes
  * white-hot on a big heal, and an ember halo that spreads. The ring is what makes

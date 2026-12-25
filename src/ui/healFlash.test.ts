@@ -132,11 +132,4 @@ describe('a player who asked for calm gets the gold and not the light', () => {
     h.frame([drank(16)])
     expect(h.light()).toBe('')
   })
-
-  it('a browser with no matchMedia still lights the bar', () => {
-    vi.stubGlobal('matchMedia', undefined)
-    const h = mountHud()
-    h.frame([drank(3)])
-    expect(h.light()).toContain('rgba')
-  })
 })

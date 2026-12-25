@@ -103,7 +103,7 @@ export const createHealFlash = (): {
         pulse = undefined
         return DARK
       }
-      if (!pulse || pulse.runEpoch !== runEpoch || tick < pulse.tick || tick - pulse.tick > SIM_RATE)
+      if (!pulse || pulse.runEpoch !== runEpoch || tick < pulse.tick)
         pulse = dark(tick - 1, runEpoch)
       if (stolen > 0) pulse.heals.push({ hp: stolen, until: pulse.tick + 1 + HOLD_TICKS })
       while (pulse.tick < tick) step(pulse)

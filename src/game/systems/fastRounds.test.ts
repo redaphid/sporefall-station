@@ -12,9 +12,10 @@ import { makeEntity, type Entity, type WeaponMod } from '../entity'
 import { deserializeWorld, serializeWorld } from '../serialize'
 import { spawnPlayer } from '../player'
 import { arm, expectWorldEqual, runTicks, walledRoom, worldFromRows } from '../testkit'
-import { SIM_DT } from '../types'
+import { SIM_DT, type SimEvent } from '../types'
 import { addEntity, isBlocked, tickWorld, type World } from '../world'
 import { spawnProjectile } from './combat'
+import { BLOW_DIRS } from './deathBlow'
 import { projectileSystem } from './projectiles'
 import { resolveWeapon } from './resolveWeapon'
 
@@ -394,6 +395,71 @@ describe('what a tick still means', () => {
     const shot = round(w, 3, LANE, vx, vy, { ttl: 4, bounceLeft: 3 })
     for (let t = 0; t < 5; t++) projectileSystem(w)
     expect(shot.dead).toBe(true)
+  })
+})
+
+describe("the coroner's report on a hot round", () => {
+  const COLD = 14
+  type Death = Extract<SimEvent, { type: 'death' }>
+
+  /** Fly every round in `w` until the air is clear, and collect who fell. */
+  const deaths = (w: World): Death[] => {
+    for (let t = 0; t < 30; t++) projectileSystem(w)
+    return w.events.filter((e): e is Death => e.type === 'death')
+  }
+
+  /** One round along `angle` at someone nearly dead `gap` tiles off, standing
+   * `side` tiles off its line. */
+  const report = (speed: number, angle: number, gap: number, side: number): Death => {
+    const w = lane()
+    const [c, s] = [Math.cos(angle), Math.sin(angle)]
+    const [x, y] = [20, LANE]
+    const b = body(w, x + c * gap - s * side, y + s * gap + c * side, 40)
+    b.health!.hp = 5
+    round(w, x, y, c * speed, s * speed)
+    const [d, ...more] = deaths(w)
+    expect(more).toEqual([])
+    expect(d, `speed ${speed}, ${gap} tiles off, ${side} aside`).toMatchObject({ entityId: b.id })
+    return d
+  }
+
+  it.each([0, 30, 45, 90, 135, 180, 250, 315])('fired at %i degrees, it reads the same as a cold one down the same line', (deg) => {
+    const angle = (deg * Math.PI) / 180
+    const flight = Math.round((deg / 360) * BLOW_DIRS) % BLOW_DIRS
+    // Every gap lands the kill on a different hop; every side swings the line
+    // from the round to the body a different way.
+    for (let gap = 0.9; gap <= 4.5; gap += 0.15) {
+      for (const side of [-0.4, -0.2, 0, 0.2, 0.4]) {
+        const hot = report(HOT, angle, gap, side)
+        expect(hot, `${gap} tiles off, ${side} aside`).toEqual(report(COLD, angle, gap, side))
+        expect(hot).toMatchObject({ dir: flight, force: 25 })
+      }
+    }
+  })
+
+  it('a kill off a ricochet points the way the round came back, not the way it was fired', () => {
+    const w = bulkhead()
+    const behind = body(w, BULKHEAD - 1.5, LANE, 40)
+    behind.health!.hp = 5
+    round(w, BULKHEAD - 0.6, LANE, HOT, 0, { bounceLeft: 1 })
+    projectileSystem(w)
+    expect(w.events.filter((e) => e.type === 'death')).toMatchObject([{ entityId: behind.id, dir: BLOW_DIRS / 2, force: 25 }])
+  })
+
+  it('shards leave the one they burst on with his last hit point, and take the row behind along their own flight', () => {
+    const w = lane()
+    const first = body(w, 4.2, LANE, 11)
+    const ranks = [-0.9, 0, 0.9].map((dy) => body(w, 6.2, LANE + dy, 5))
+    round(w, 3, LANE, HOT, 0, { split: { count: 3, damage: 5, speed: HOT, ttl: 6 } })
+    const fell = deaths(w)
+    expect(first.health!.hp).toBe(1)
+    expect(fell.map((d) => d.entityId).sort()).toEqual(ranks.map((r) => r.id).sort())
+    const dirOf = (e: Entity): number => fell.find((d) => d.entityId === e.id)!.dir!
+    const [left, mid, right] = ranks.map(dirOf)
+    expect(mid).toBe(0)
+    expect(right).toBeGreaterThan(0)
+    expect(right).toBeLessThan(BLOW_DIRS / 4)
+    expect(left).toBe(BLOW_DIRS - right)
   })
 })
 

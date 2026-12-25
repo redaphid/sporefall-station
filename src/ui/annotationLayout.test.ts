@@ -190,6 +190,9 @@ describe('cardAnchor — inspect card beside its entity, always fully on-screen'
     const low = { left: 200, top: 280, right: 540, bottom: 300 }
     expect(cardAnchor(300, 270, 200, 60, ...PHONE, [low]).y).toBe(280 - 6 - 60)
     expect(cardAnchor(300, 40, 200, 60, ...PHONE, [pill]).y).toBe(60 + 6)
+    const middle = { left: 200, top: 150, right: 540, bottom: 170 }
+    expect(cardAnchor(300, 140, 200, 60, ...PHONE, [middle]).y).toBe(150 - 6 - 60)
+    expect(cardAnchor(300, 180, 200, 60, ...PHONE, [middle]).y).toBe(170 + 6)
   })
 
   it('does not dodge one box into another', () => {

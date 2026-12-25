@@ -167,14 +167,17 @@ describe('what a friend`s phone says about the thing in front of them', () => {
   })
 
   it('a plain lock can be picked, and an open door is only a door', async () => {
-    const { world, friend, put } = await atTheSeal({ sealKind: 'pick' })
+    const { world, friend, avatar, play, put } = await atTheSeal({ sealKind: 'pick' })
     await put(7.65, 5.5)
     expect(createSealHint((a) => a).update(friend.peekView())).toBeUndefined()
     expect(createPickTracker().update(friend.peekView()).prompt).toBeDefined()
     expect(computeTouchLabels(friend.peekView()).use).toBe('Unlock')
     const { door } = world.entities.find((e) => e.door)!
     Object.assign(door!, { open: true, locked: false })
-    await put(7.65, 5.5)
+    // Two people on one spot shoulder each other into the doorway, so one waits here.
+    await put(3.5, 5.5)
+    Object.assign(avatar, { pos: { x: 7.65, y: 5.5 }, prevPos: { x: 7.65, y: 5.5 } })
+    await play(4)
     expect(createPickTracker().update(friend.peekView()).prompt).toBeUndefined()
     expect(computeTouchLabels(friend.peekView()).use).toBe('Close')
   })

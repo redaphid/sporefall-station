@@ -9,6 +9,7 @@ import { createPressTracker, LONG_PRESS_MS } from '../ui/pressModel'
 import { isUiChrome } from '../ui/chrome'
 import { markHudBox } from '../ui/hudRoom'
 import { toStage } from '../ui/orientation'
+import type { UseIntent } from '../ui/useHintModel'
 import { computeTouchLabels } from './touchLabels'
 
 // Re-exported from the shared, DOM-free aim module so existing importers
@@ -20,7 +21,8 @@ const STICK_RADIUS = 60 // px of thumb travel for full speed
 /** An InputSource that also refreshes its button labels from live game state and
  * can hide itself when a gamepad takes over. */
 export interface TouchInput extends InputSource {
-  update(view: RenderView): void
+  /** `use`: what the world tag says Use will do (ui/useHintModel.ts). */
+  update(view: RenderView, use?: UseIntent): void
   /** Show/hide every on-screen control. The policy (who wins between touch and
    * a gamepad, desktop vs phone) lives in stickVisibility.ts — this only
    * applies the verdict. Hiding is visual AND input-inert: the wrapper is
@@ -289,7 +291,7 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
     b.style.cssText =
       `position:absolute;right:${right}px;bottom:${bottom}px;width:${BTN}px;height:${BTN}px;border-radius:50%;` +
       'background:#ffffff10;border:1px solid #ffffff2a;color:#ffffffb8;display:flex;align-items:center;' +
-      `justify-content:center;font:600 12px system-ui;pointer-events:auto;touch-action:none;` +
+      `justify-content:center;text-align:center;font:600 12px/1.15 system-ui;pointer-events:auto;touch-action:none;` +
       'user-select:none;-webkit-user-select:none'
     b.addEventListener('pointerdown', (ev) => {
       ev.preventDefault()
@@ -390,8 +392,8 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
       // claimed here.
       controls.style.display = visible ? 'block' : 'none'
     },
-    update(view: RenderView): void {
-      const { use, useEnabled, spc, spcEnabled, throwEnabled } = computeTouchLabels(view)
+    update(view: RenderView, intent?: UseIntent): void {
+      const { use, useEnabled, spc, spcEnabled, throwEnabled } = computeTouchLabels(view, intent)
       if (use !== lastUse) {
         lastUse = use
         setLabel(useBtn, use)

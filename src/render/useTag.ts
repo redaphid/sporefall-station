@@ -1,0 +1,98 @@
+// Where the Use tag (ui/useHintModel.ts) goes on the glass, in screen px: beside
+// the thing it names, whole, and clear of the HUD. Pure geometry; useTagLayer.ts
+// paints it.
+
+import type { Box } from '../ui/locatorModel'
+
+export type Side = 'above' | 'below' | 'left' | 'right'
+
+export interface TagSpot {
+  /** Top left corner. */
+  x: number
+  y: number
+  side: Side
+}
+
+/** Clear glass kept round the tag, at the screen edge and at the HUD. */
+export const TAG_MARGIN = 6
+/** The clear glass it wants before it moves back to its usual side. */
+const AMPLE_MARGIN = 14
+
+/** One monospace character at FONT_PX (0.6 em, on every phone's font). */
+export const FONT_PX = 12
+const CHAR_W = FONT_PX * 0.61
+export const TAG_H = 20
+export const PAD_X = 7
+export const KEY_H = 14
+const KEY_PAD = 4
+export const KEY_GAP = 5
+
+export const textWidth = (text: string): number => Math.ceil(text.length * CHAR_W)
+/** The keycap: square for one letter, wider for `Button 17`. */
+export const keyWidth = (key: string): number => Math.max(KEY_H, textWidth(key) + KEY_PAD * 2)
+
+export const tagSize = (text: string, key: string | undefined): { w: number; h: number } => ({
+  w: PAD_X * 2 + textWidth(text) + (key ? keyWidth(key) + KEY_GAP - 3 : 0),
+  h: TAG_H,
+})
+
+/** The tag rides the world but is read like the HUD: full size however far the
+ * camera pulls back, and only so big when it closes in. */
+export const tagScale = (zoom: number): number => Math.min(1.5, Math.max(1, zoom))
+
+/** How far the tag stands off the middle of its thing, in tiles. */
+const STAND_OFF: Record<Side, number> = { above: 0.85, below: 0.75, left: 0.75, right: 0.75 }
+
+const clamp = (v: number, lo: number, hi: number): number => Math.min(Math.max(v, lo), Math.max(lo, hi))
+
+export const tagSpot = (q: {
+  /** Middle of the thing. */
+  at: { x: number; y: number }
+  /** Screen px a tile covers. */
+  tile: number
+  size: { w: number; h: number }
+  prefer: Side
+  /** The side it is on now, which it leaves only for ample room elsewhere. */
+  was?: Side
+  screen: { w: number; h: number }
+  taken: readonly Box[]
+}): TagSpot | undefined => {
+  const { at, tile, size, screen } = q
+  if (!(at.x >= 0 && at.y >= 0 && at.x <= screen.w && at.y <= screen.h)) return undefined
+
+  const spot = (side: Side): TagSpot => {
+    const off = STAND_OFF[side] * tile
+    if (side === 'left' || side === 'right') {
+      const x = side === 'left' ? at.x - off - size.w : at.x + off
+      return { side, x, y: clamp(at.y - size.h / 2, TAG_MARGIN, screen.h - TAG_MARGIN - size.h) }
+    }
+    const y = side === 'above' ? at.y - off - size.h : at.y + off
+    // Slide along the row to the gap over the thing, between the glass's edges
+    // and whatever stands in the row.
+    let lo = TAG_MARGIN
+    let hi = screen.w - TAG_MARGIN - size.w
+    for (const h of q.taken) {
+      if (!(h.top < y + size.h + TAG_MARGIN && h.bottom > y - TAG_MARGIN)) continue
+      if (h.right < at.x) lo = Math.max(lo, h.right + TAG_MARGIN)
+      else if (h.left > at.x) hi = Math.min(hi, h.left - TAG_MARGIN - size.w)
+    }
+    return { side, x: clamp(at.x - size.w / 2, lo, hi), y }
+  }
+  /** How much of a tag at `s`, and `margin` round it, would be lost, in square px. */
+  const lost = (s: TagSpot, margin = TAG_MARGIN): number => {
+    const [l, t, r, b] = [s.x - margin, s.y - margin, s.x + size.w + margin, s.y + size.h + margin]
+    const on = Math.max(0, Math.min(r, screen.w) - Math.max(l, 0)) * Math.max(0, Math.min(b, screen.h) - Math.max(t, 0))
+    let bad = (r - l) * (b - t) - on
+    for (const h of q.taken) bad += Math.max(0, Math.min(r, h.right) - Math.max(l, h.left)) * Math.max(0, Math.min(b, h.bottom) - Math.max(t, h.top)) || 0
+    return bad
+  }
+
+  const other: Side = q.prefer === 'below' ? 'above' : 'below'
+  const order: Side[] = [...(q.was ? [q.was] : []), q.prefer, other, 'right', 'left']
+  const spots = order.map(spot)
+  if (q.was) {
+    const home = spot(q.prefer)
+    if (lost(home, AMPLE_MARGIN) < 0.5) return home
+  }
+  return spots.find((s) => lost(s) < 0.5) ?? spots.reduce((a, b) => (lost(b) < lost(a) ? b : a))
+}

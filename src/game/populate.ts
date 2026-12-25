@@ -36,7 +36,7 @@ export const SPAWN_SAFE_RADIUS = 9
 export const LANDING_SAFE_RADIUS = 16
 
 /** The spawn berth on floor `w.floor`. */
-const safeRadius = (w: World): number => (w.floor === 1 ? LANDING_SAFE_RADIUS : SPAWN_SAFE_RADIUS)
+export const safeRadius = (w: World): number => (w.floor === 1 ? LANDING_SAFE_RADIUS : SPAWN_SAFE_RADIUS)
 
 /** A weighted arsenal every populated NPC draws from, so a floor fields a fun
  * SPREAD of weapons rather than one archetype-locked stick. Common melee/pistol

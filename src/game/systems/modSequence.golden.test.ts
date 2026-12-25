@@ -75,9 +75,12 @@ describe('sequenced casting: golden digests', () => {
   // (rivetDriver->pistol, ...) reproduces f0f577c1 and b5f38eca exactly; (2) the
   // drone wardens now keep their grapple arms instead of a rolled weapon
   // (NpcDef.bodyArmed), so the crowd around the fire path fights differently.
+  // Re-pinned when nobody started a floor inside the furniture any more (was
+  // 1d12c12d / c65ecfe4): the fire path is unchanged, a few of the crowd begin a
+  // tile over. Taking clearFootings out of setupFloor reproduces both.
   const GOLDEN: Record<number, string> = {
-    7: '1d12c12d',
-    1234: 'c65ecfe4',
+    7: '11ce24a0',
+    1234: '21b6a1f8',
   }
 
   for (const seed of [7, 1234]) {

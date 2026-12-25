@@ -115,15 +115,72 @@ describe('cutting the power', () => {
   it('says what it did, once, and the hatch it names really unlocked', () => {
     const { w, p, door } = powered()
     const hint = createWorldHint(nameOf)
-    expect(step(w, p, hint, press)).toBe('Power cut. Hatch unlocked, sleepers awake')
-    expect(step(w, p, hint)).toBeUndefined()
+    expect(w.alarm).toBe(0)
+    expect(step(w, p, hint, press)).toBe('Power cut, alarm up')
+    expect(w.alarm, 'the price of it').toBe(1)
+    expect(door.door!.locked).toBe(true)
+    expect(step(w, p, hint)).toBe('Power cut, alarm up. Hatch unlocked')
     expect(door.door!.locked).toBe(false)
+    for (let t = 0; t < 200; t++) expect(step(w, p, hint)).toBeUndefined()
+  })
+
+  it('says the same of a generator that was shot, which is as good as a hack', () => {
+    const { w, p, door } = powered()
+    stand(p, 8)
+    p.health!.max = p.health!.hp = 1e6
+    const hint = createWorldHint(nameOf)
+    const said: string[] = []
+    for (let t = 0; t < 150; t++) {
+      const text = step(w, p, hint, { attack: true, aimX: 1 })
+      if (text) said.push(text)
+    }
+    expect(said, 'one line: the hatch answers a shot in the same tick').toEqual(['Power cut, alarm up. Hatch unlocked'])
+    expect(w.alarm).toBeGreaterThan(0)
+    expect(door.door!.locked).toBe(false)
+  })
+
+  it('promises no hatch when a blast got there first', () => {
+    const { w, p, door } = powered()
+    Object.assign(door.door!, { open: true, locked: false })
+    const hint = createWorldHint(nameOf)
+    expect(step(w, p, hint, press)).toBe('Power cut, alarm up')
+    for (let t = 0; t < 30; t++) expect(step(w, p, hint)).toBeUndefined()
+  })
+
+  it('does not say that it woke the sleepers, because it does not', () => {
+    const { w, p } = powered()
+    const sleeper = spawnNpc(w, 'mutant', 1.5, 1.5)
+    sleeper.ai!.dormant = true
+    step(w, p, createWorldHint(nameOf), press)
+    for (let t = 0; t < 60; t++) step(w, p, createWorldHint(nameOf))
+    expect(sleeper.ai!.dormant).toBe(true)
   })
 
   it('tells the teammate who did not do it, who pays for it too', () => {
     const { w } = powered()
     const mate = spawnPlayer(w, 1, 2.5, 1.5)
-    expect(step(w, mate, createWorldHint(nameOf), press)).toBe('Power cut. Hatch unlocked, sleepers awake')
+    const hint = createWorldHint(nameOf)
+    expect(step(w, mate, hint, press)).toBe('Power cut, alarm up')
+    expect(step(w, mate, hint)).toBe('Power cut, alarm up. Hatch unlocked')
+  })
+})
+
+describe('the Spore Node runs out of patience', () => {
+  it('says so once, to the whole party, on the tick it bursts', () => {
+    const { w, p } = corridor()
+    const mate = spawnPlayer(w, 1, 2.5, 1.5)
+    const node = spawnObject(w, 'sporeNode', 11, 1)
+    Object.assign(w.mission, { template: 'contain', targetEntityId: node.id, complete: false, bloomTick: w.tick + 4 })
+    const [mine, theirs] = [createWorldHint(nameOf), createWorldHint(nameOf)]
+    const said: [number, string | undefined, string | undefined][] = []
+    for (let t = 0; t < 200; t++) {
+      const text = step(w, p, mine)
+      const heard = theirs.update({ tick: w.tick, events: w.events, self: mate, entities: w.entities })
+      if (text ?? heard) said.push([w.tick, text, heard])
+      if (!w.mission.bloomed) expect(said).toEqual([])
+    }
+    const line = 'The Spore Node bloomed. Spores all around it'
+    expect(said).toEqual([[w.mission.bloomTick! + 1, line, line]])
   })
 })
 

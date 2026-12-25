@@ -1,0 +1,34 @@
+// Where the card to each keycard hatch went, when it is no longer lying about for
+// anyone to find. The host knows; a friend sees no further than their own rooms,
+// so the host tells them, and both read the same words off the same door.
+//
+// The other seals have nothing to lose. Break a generator and the power is cut,
+// and growth dies with its Spore Node.
+
+import type { Entity } from './entity'
+import { hasKeycard } from './systems/interaction'
+import type { EntityId } from './types'
+
+/** `held`: a player carries it. `gone`: it went into the dark with a player who
+ * died for good, and only a blast is left. */
+export type KeyFate = 'held' | 'gone'
+
+/** By door id. A door whose card is where the station put it has no entry. */
+export type SealKeys = Readonly<Record<EntityId, KeyFate>>
+
+const fateOf = ({ door }: Entity, entities: readonly Entity[]): KeyFate | undefined => {
+  if (door?.sealKind !== 'keycard' || !door.locked || door.overgrown) return undefined
+  const { keyId } = door
+  if (entities.some((e) => !e.dead && hasKeycard(e, keyId))) return 'held'
+  return entities.some((e) => !!e.pickup && !e.dead && (keyId === undefined || e.pickup.itemId === keyId)) ? undefined : 'gone'
+}
+
+/** Undefined while every card is where the station put it, which is most of a run. */
+export const sealKeys = (entities: readonly Entity[]): SealKeys | undefined => {
+  let keys: Record<EntityId, KeyFate> | undefined
+  for (const d of entities) {
+    const fate = fateOf(d, entities)
+    if (fate) (keys ??= {})[d.id] = fate
+  }
+  return keys
+}

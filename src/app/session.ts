@@ -3,6 +3,7 @@ import type { LinkStatus } from './linkHealth'
 import type { Entity } from '../game/entity'
 import type { ModifierView } from '../game/floorModifiers'
 import type { Level } from '../game/levelgen/level'
+import type { SealKeys } from '../game/sealKeys'
 import type { Annotation, SimEvent } from '../game/types'
 import type { RunMode } from '../game/world'
 
@@ -24,6 +25,9 @@ export interface RenderView {
    * floor the station builds is, and a client's floor is always one of those. */
   hostile?: boolean
   missionText: string
+  /** Sealed hatches whose card is no longer lying about to be found, by door id.
+   * Absent when there are none, and on clients of an older host. */
+  sealKeys?: SealKeys
   missionComplete: boolean
   /** The mission's target entity id (steal item / assassinate boss) so the UI
    * can hyperlink the objective to it. Absent for `reach` missions and on

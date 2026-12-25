@@ -76,7 +76,7 @@ describe('the card on a door says what Use will really do', () => {
     const d = w.entities.find((e) => e.door?.sealKind === 'power')!
     p.loadout!.inventory.push({ itemId: 'keycard', qty: 1 })
     const { card, came } = press(w, p, d)
-    expect(card.tagline).toMatch(/^Sealed\. Hack the generator/)
+    expect(card.tagline).toMatch(/^Sealed\. Hack or shoot the generator/)
     expect(came).toContainEqual({ type: 'sealDenied', entityId: d.id, byId: p.id, sealKind: 'power' })
   })
 

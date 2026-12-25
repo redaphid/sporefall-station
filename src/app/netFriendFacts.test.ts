@@ -10,7 +10,9 @@ import { npcHp } from '../game/data/npcs'
 import { makeEntity, type Entity } from '../game/entity'
 import { spawnNpc } from '../game/populate'
 import { walledRoom, worldFromRows } from '../game/testkit'
+import { sealKeys } from '../game/sealKeys'
 import { SnapFlags } from '../game/snapshot'
+import { nextFloor } from '../game/systems/missions'
 import { spawnObject } from '../game/systems/objects'
 import { emptyInput } from '../game/types'
 import { addEntity, createWorld, type World } from '../game/world'
@@ -18,7 +20,7 @@ import { computeTouchLabels } from '../input/touchLabels'
 import { applyWireEntity } from '../net/protocol/messages'
 import type { Transport, TransportEvent } from '../net/types'
 import { createPickTracker } from '../render/pickModel'
-import { buildInfoCard } from '../ui/inspectModel'
+import { buildInfoCard, cardCtx } from '../ui/inspectModel'
 import { createSealHint } from '../ui/sealHintModel'
 import { NetClientSession } from './netClient'
 import { NetHostSession } from './netHost'
@@ -134,6 +136,11 @@ describe('what a friend`s phone says about the thing in front of them', () => {
   }, 120_000)
 
   /** One sealed door in a hall, and the friend up against it. */
+  const lay = (w: World, itemId: string): Entity => {
+    const card = makeEntity('pickup', `pickup.${itemId}`, 13.5, 2.5, 0.3)
+    card.pickup = { itemId, qty: 1 }
+    return addEntity(w, card)
+  }
   const atTheSeal = (door: Partial<NonNullable<Entity['door']>>) =>
     pair(() => {
       const w = worldFromRows(walledRoom(16, 10), { seed: 5 })
@@ -142,13 +149,16 @@ describe('what a friend`s phone says about the thing in front of them', () => {
       e.interact = { verb: 'open', range: 1.3 }
       w.level.solid[5 * w.level.w + 8] = 1
       addEntity(w, e)
+      // Its key, across the room, where the station would have left one.
+      if (e.door.sealKind === 'power') spawnObject(w, 'generator', 13, 2).wing = e.door.wing
+      if (e.door.sealKind === 'keycard') lay(w, e.door.keyId!)
       return w
     })
 
   it('a sealed hatch: what opens it, on walking up to it, and never "pick it"', async () => {
     for (const [door, words] of [
       [{ sealKind: 'keycard', keyId: 'keycard' }, 'keycard'],
-      [{ sealKind: 'power' }, 'Hack the generator'],
+      [{ sealKind: 'power' }, 'Hack or shoot the generator'],
       [{ locked: false, overgrown: true }, 'Overgrown'],
     ] as const) {
       const { world, friend, put, told } = await atTheSeal(door)
@@ -164,6 +174,64 @@ describe('what a friend`s phone says about the thing in front of them', () => {
       expect(createSealHint((a) => a).update(friend.peekView())).toBeUndefined()
       expect(computeTouchLabels(friend.peekView()).use).toBe('Open')
     }
+  })
+
+  it('a key that went somewhere: the friend hears it from the host, in the same words', async () => {
+    const CARD = { sealKind: 'keycard', keyId: 'keycard.wing2' } as const
+    const key = (w: World): Entity => w.entities.find((e) => e.pickup)!
+    for (const [door, lose, words] of [
+      [CARD, (w: World) => void (key(w).dead = true), 'Sealed, and its keycard is gone. Blast it with your Grenade special'],
+      [CARD, (w: World, h: Entity) => {
+        key(w).dead = true
+        h.loadout!.inventory.push({ itemId: CARD.keyId, qty: 1 })
+      }, 'Sealed. A teammate has the keycard, or blast it with your Grenade special'],
+    ] as const) {
+      const { world, friend, put, play, told } = await atTheSeal(door)
+      lose(world, world.entities.find((e) => e.playerCtl)!)
+      await play(16) // the host's news goes out twice a second
+      await put(7.65, 5.5)
+      expect(createSealHint((a) => a).update(friend.peekView())).toBe(words)
+      const { id } = world.entities.find((e) => e.door)!
+      const card = (v: RenderView) => buildInfoCard(v.entities.find((e) => e.id === id)!, cardCtx(v), (a) => a).tagline
+      expect(card(friend.peekView())).toBe(words)
+      // The host's own door also knows which wing's card it wants.
+      expect(card(told())!.replace('wing 2 ', '')).toBe(card(friend.peekView()))
+    }
+  })
+
+  it('the last floor`s news is not read off this floor`s doors', async () => {
+    const { world, friend, play } = await pair(() => createWorld(7, 1, 'casual', false))
+    for (const e of world.entities) if (e.ai) e.ai.dormant = true
+    const gone = (): unknown => friend.peekView().sealKeys
+    const seal = makeEntity('door', 'door', 5.5, 5.5, 0.5)
+    seal.door = { open: false, locked: true, lockLevel: 1, sealKind: 'keycard', keyId: 'keycard.wing99' }
+    addEntity(world, seal)
+    await play(16)
+    expect(gone()).toEqual({ [seal.id]: 'gone' })
+    const upstairs = friend.peekView().level
+    nextFloor(world)
+    let arrived = 0
+    for (let t = 0; t < 40; t++) {
+      await play(1)
+      const v = friend.peekView()
+      if (v.level === upstairs) continue
+      arrived++
+      expect(v.sealKeys).toEqual(sealKeys(world.entities))
+    }
+    expect(arrived, 'half a second passes before the news').toBeGreaterThan(20)
+    expect(friend.peekView().floor).toBe(2)
+  })
+
+  it('the objective stops saying "before it blooms" on both phones', async () => {
+    const { world, friend, play, told } = await pair(() => worldFromRows(walledRoom(16, 10), { seed: 5 }))
+    const node = spawnObject(world, 'sporeNode', 13, 7)
+    const say = 'Burn back the Spore Node in the essence lab before it blooms'
+    Object.assign(world.mission, { template: 'contain', targetEntityId: node.id, complete: false, bloomTick: world.tick + 40, description: say })
+    await play(20)
+    expect(friend.peekView().missionText).toBe(say)
+    await play(40)
+    expect(friend.peekView().missionText).toBe('Burn back the Spore Node in the essence lab. It has bloomed')
+    expect(friend.peekView().missionText).toBe(told().missionText)
   })
 
   it('a plain lock can be picked, and an open door is only a door', async () => {

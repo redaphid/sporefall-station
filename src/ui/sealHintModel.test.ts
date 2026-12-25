@@ -8,13 +8,16 @@ import { OBJECTS } from '../game/data/objects'
 import { makeEntity, type Entity } from '../game/entity'
 import { levelFromJson } from '../game/levelgen/levelText'
 import { spawnPlayer } from '../game/player'
+import { spawnObject } from '../game/systems/objects'
+import { sealKeys } from '../game/sealKeys'
 import { runTicks } from '../game/testkit'
 import type { InputCmd } from '../game/types'
 import { addEntity, worldFromState, type World } from '../game/world'
 import { hotbarSlots } from './hotbarModel'
 import { createSealHint, SEAL_HINT_COOLDOWN_TICKS, type SealHint } from './sealHintModel'
 
-// A corridor with a hatch at (6,1). The player starts on the tile before it.
+// A corridor with a hatch at (6,1), and what opens it at the far end. The player
+// starts on the tile before the hatch.
 const ROWS = ['##########', '#.@......#', '##########']
 const DOOR_X = 6
 
@@ -35,7 +38,16 @@ const corridor = (seal: Seal, keyId = LAB_CARD): { w: World; p: Entity; door: En
   door.interact = { verb: 'open', range: 1.3 }
   addEntity(w, door)
   const p = spawnPlayer(w, 0, 5.5, 1.5)
+  if (door.door.sealKind === 'keycard') leave(w, keyId, 8.5)
+  if (door.door.sealKind === 'power') spawnObject(w, 'generator', 8, 1).wing = 'wing1'
   return { w, p, door }
+}
+
+/** A card on the floor, where the station's builder or a careless hand left it. */
+const leave = (w: World, itemId: string, x: number): Entity => {
+  const card = makeEntity('pickup', `pickup.${itemId}`, x, 1.5, 0.3)
+  card.pickup = { itemId, qty: 1 }
+  return addEntity(w, card)
 }
 
 const nameOf = (archetype: string): string => OBJECTS[archetype]?.name ?? archetype
@@ -43,7 +55,7 @@ const nameOf = (archetype: string): string => OBJECTS[archetype]?.name ?? archet
 /** Run one tick of `cmd` and return the toast the hint shows for it. */
 const step = (w: World, p: Entity, hint: SealHint, cmd: Partial<InputCmd>, slot = 0): string | undefined => {
   runTicks(w, new Map([[slot, cmd]]), 1)
-  return hint.update({ tick: w.tick, events: w.events, self: p, entities: w.entities })
+  return hint.update({ tick: w.tick, events: w.events, self: p, entities: w.entities, sealKeys: sealKeys(w.entities) })
 }
 
 const press = { interact: true }
@@ -52,7 +64,7 @@ const idle = {}
 describe('sealed-door hint on a press', () => {
   it.each([
     [{ sealKind: 'keycard' } as const, 'Sealed. Find the essence lab keycard, or blast it with your Grenade special'],
-    [{ sealKind: 'power' } as const, 'Sealed. Hack the Generator, or blast it with your Grenade special'],
+    [{ sealKind: 'power' } as const, 'Sealed. Hack or shoot the Generator, or blast the hatch with your Grenade special'],
     [{ overgrown: true } as const, 'Overgrown. Kill its Spore Node, or blast it with your Grenade special'],
   ])('%o names what opens it', (seal, text) => {
     const { w, p } = corridor(seal)
@@ -190,5 +202,83 @@ describe('the toast and the hotbar name the same keycard', () => {
     delete door.door!.keyId
     const hint = createSealHint(nameOf)
     expect(step(w, p, hint, press)).toBe('Sealed. Find the keycard, or blast it with your Grenade special')
+  })
+})
+
+// Nobody should search a floor for a card that is in a friend's pocket.
+describe('the card is not where the hint used to send you', () => {
+  const GONE = 'Sealed, and its essence lab keycard is gone. Blast it with your Grenade special'
+  const HELD = 'Sealed. A teammate has the essence lab keycard, or blast it with your Grenade special'
+  const FIND = 'Sealed. Find the essence lab keycard, or blast it with your Grenade special'
+  const asked = (w: World, p: Entity): string | undefined => step(w, p, createSealHint(nameOf), press)
+  /** The hatch, and a teammate who got to the card first. */
+  const beaten = () => {
+    const c = corridor({ sealKind: 'keycard' })
+    const mate = spawnPlayer(c.w, 1, 1.5, 1.5)
+    mate.loadout!.inventory.push({ itemId: LAB_CARD, qty: 1 })
+    c.w.entities.find((e) => e.pickup)!.dead = true
+    return { ...c, mate }
+  }
+
+  it("a teammate has it, down or not, and the teammate's own press just opens the hatch", () => {
+    const { w, p, door, mate } = beaten()
+    expect(asked(w, p)).toBe(HELD)
+    mate.playerCtl!.downed = { bleedTicks: 900, reviveProgress: 0 }
+    expect(asked(w, p)).toBe(HELD)
+    delete mate.playerCtl!.downed
+    mate.pos.x = 5.4
+    expect(step(w, mate, createSealHint(nameOf), press, 1)).toBeUndefined()
+    expect(door.door!.open).toBe(true)
+  })
+
+  it('it went with a player who died for good, and the blast that is left does open the hatch', () => {
+    const { w, p, door, mate } = beaten()
+    mate.dead = true
+    expect(asked(w, p)).toBe(GONE)
+    expect(w.entities.some((e) => e.pickup), 'the station did not hand it back').toBe(false)
+    p.health!.max = p.health!.hp = 1e6
+    for (let t = 0; t < 120 && !door.dead && !door.door!.open; t++) runTicks(w, new Map([[0, { special: t === 0, aimX: 1 }]]), 1)
+    expect(door.dead || door.door!.open).toBe(true)
+  })
+
+  it('some other card changes nothing, in a pocket or on the floor', () => {
+    const other = keycardId('wing2', 'essence lab')
+    const { w, p } = corridor({ sealKind: 'keycard' })
+    spawnPlayer(w, 1, 1.5, 1.5).loadout!.inventory.push({ itemId: other, qty: 1 })
+    expect(asked(w, p)).toBe(FIND)
+    const lost = beaten()
+    lost.mate.dead = true
+    leave(lost.w, other, 8.5)
+    expect(asked(lost.w, lost.p)).toBe(GONE)
+  })
+
+  it('a host too old to say where it went leaves the old words standing', () => {
+    const { w, p, mate } = beaten()
+    mate.dead = true
+    runTicks(w, new Map([[0, press]]), 1)
+    expect(createSealHint(nameOf).update({ tick: w.tick, events: w.events, self: p, entities: w.entities })).toBe(FIND)
+  })
+})
+
+describe('sealKeys: the list the host sends round', () => {
+  const { w, door } = corridor({ sealKind: 'keycard' })
+  const [card] = w.entities.filter((e) => e.pickup)
+  const holder = { ...spawnPlayer(w, 1, 1.5, 1.5), loadout: { inventory: [{ itemId: LAB_CARD, qty: 1 }], activeSlot: 0 } }
+  const sealed = (over: Partial<NonNullable<Entity['door']>> = {}): Entity => ({ ...door, door: { ...door.door!, ...over } })
+
+  it.each<[string, Entity[], object | undefined]>([
+    ['the card on the floor', [sealed(), card], undefined],
+    ['the card picked up and not swept away yet', [sealed(), { ...card, dead: true }], { [door.id]: 'gone' }],
+    ['a holder', [sealed(), holder], { [door.id]: 'held' }],
+    ['a holder dead and not swept away yet', [sealed(), { ...holder, dead: true }], { [door.id]: 'gone' }],
+    ['a hatch opened with it and shut again', [sealed({ locked: false }), holder], undefined],
+    ['growth over the lock, which is the thing to deal with', [sealed({ overgrown: true })], undefined],
+    ['a power hatch, whose generator opens it even in pieces', [sealed({ sealKind: 'power', wing: 'wing1' })], undefined],
+    ['a plain lock', [sealed({ sealKind: 'pick' })], undefined],
+    ['a hatch that takes any card, with one about', [sealed({ keyId: undefined }), card], undefined],
+    ['a hatch that takes any card, with none', [sealed({ keyId: undefined })], { [door.id]: 'gone' }],
+    ['an empty floor', [], undefined],
+  ])('%s', (_what, entities, keys) => {
+    expect(sealKeys(entities)).toEqual(keys)
   })
 })

@@ -16,7 +16,7 @@ import type { Entity } from '../game/entity'
 import { spawnPlayer } from '../game/player'
 import { populateWorld, spawnNpc } from '../game/populate'
 import { nearestInteractable } from '../game/systems/interaction'
-import { setupFloor } from '../game/systems/missions'
+import { nextFloor, setupFloor } from '../game/systems/missions'
 import { destroyObject, spawnObject } from '../game/systems/objects'
 import { walledRoom, worldFromRows } from '../game/testkit'
 import { emptyInput } from '../game/types'
@@ -190,7 +190,7 @@ describe('on real floors, Use does what the card says', () => {
           if (did?.type === 'pickStart') expect(promised, say).toBe('Unlock')
           const cut = w.events.some((v) => v.type === 'powerCut')
           expect(promised === 'Cut power', say).toBe(cut)
-          expect(/cuts this wing/i.test(card.tagline!), say).toBe(cut)
+          expect(/cut this wing/i.test(card.tagline!), say).toBe(cut)
           const paid = p.playerCtl!.cash - purse
           if (paid > 0) expect(rows(card).Dispenses, say).toBe(`${paid} scrip`)
           met.add(promised ?? `refused ${e.door ? 'door' : e.archetype}`)
@@ -219,6 +219,49 @@ describe('on real floors, Use does what the card says', () => {
     expect(opened).toBeGreaterThan(1)
   })
 
+  it('a power hatch asks for its generator, and either way of dealing with that opens it', () => {
+    let met = 0
+    for (let seed = 1; seed <= 12; seed++) {
+      for (const blow of [true, false]) {
+        const { w, p } = quietFloor(seed, 3)
+        const hatch = w.entities.find((e) => e.door?.sealKind === 'power')
+        if (!hatch) continue
+        const gen = w.entities.find((e) => e.wing === hatch.door!.wing && e.archetype === 'generator')!
+        expect(cardOf(w, hatch, p).tagline).toMatch(/^Sealed\. Hack or shoot the Generator, or blast the hatch/)
+        expect(cardOf(w, gen, p).tagline).toBe("Use it or shoot it to cut this wing's power. Explosive")
+        if (blow) destroyObject(w, gen, p.id)
+        else useIt(w, p, gen)
+        wait(w, 2)
+        expect(hatch.door!.locked).toBe(false)
+        if (!blow) expect(cardOf(w, gen, p).tagline).toBe('The power is already cut. Explosive')
+        met++
+      }
+    }
+    expect(met).toBeGreaterThan(2)
+  })
+
+  it("a keycard hatch's card knows that a teammate has it, or that nobody ever will", () => {
+    let met = 0
+    for (let seed = 1; seed <= 12; seed++) {
+      const session = new HostSession(seed, { sample: emptyInput })
+      while (session.world.floor < 3) nextFloor(session.world)
+      const w = session.world
+      const card = w.entities.find((e) => e.pickup?.itemId.startsWith('keycard'))
+      if (!card) continue
+      const hatch = w.entities.find((e) => e.door?.keyId === card.pickup!.itemId)!
+      const read = (): string => buildInfoCard(hatch, cardCtx(session.renderView()), nameFor).tagline!
+      expect(read()).toMatch(/^Sealed\. Find the /)
+      const mate = spawnPlayer(w, 1, card.pos.x, card.pos.y)
+      mate.loadout!.inventory.push({ itemId: card.pickup!.itemId, qty: 1 })
+      w.entities.splice(w.entities.indexOf(card), 1)
+      expect(read()).toMatch(/^Sealed\. A teammate has the /)
+      w.entities.splice(w.entities.indexOf(mate), 1)
+      expect(read()).toMatch(/^Sealed, and its .+ is gone\. Blast it/)
+      met++
+    }
+    expect(met).toBeGreaterThan(1)
+  })
+
   it('killing the spore node opens the hatch it feeds, as its card says', () => {
     const { w, p } = quietFloor(4, 3)
     const hatch = w.entities.find((e) => e.door?.nodeId !== undefined)!
@@ -230,6 +273,41 @@ describe('on real floors, Use does what the card says', () => {
     destroyObject(w, node, p.id)
     wait(w, 1)
     expect(hatch.door!.open).toBe(true)
+  })
+
+  it('Rapid Fire and Heavy Rounds change the shove of a swing, as they say, and of no bullet', () => {
+    const attack = (itemId: string, mods: { id: string; stacks: number }[]): { hits: number; harm: number; shove: number } => {
+      const w = worldFromRows(walledRoom(14, 9))
+      const p = visitor(w, 3.5, 4.5)
+      p.loadout = { inventory: [{ itemId, qty: 999, mods }], activeSlot: 0 }
+      p.combat!.weapon = itemId
+      const e = spawnNpc(w, 'brute', 4.7, 4.5)
+      e.ai!.dormant = true
+      const full = (e.health!.hp = e.health!.max = 1e6)
+      let [hits, harm, shove] = [0, 0, 0]
+      wait(w, 1)
+      for (let t = 0; t < 90; t++) {
+        const [vel, hp] = [e.vel.x, e.health!.hp]
+        tickWorld(w, new Map([[0, { ...emptyInput(), attack: true, aimX: 1 }]]))
+        if (e.health!.hp < hp) {
+          if (!hits++) [harm, shove] = [full - e.health!.hp, e.vel.x - vel]
+          // Back on its mark: this measures the blow, not the chase.
+          Object.assign(e, { pos: { x: 4.7, y: 4.5 }, prevPos: { x: 4.7, y: 4.5 }, vel: { x: 0, y: 0 } })
+        }
+      }
+      return { hits, harm, shove }
+    }
+    for (const [id, faster, stronger, shoves] of [['rapid', true, false, 'less'], ['heavy', false, true, 'more']] as const) {
+      for (const itemId of ['rivetDriver', 'pressureLance']) {
+        const [bare, modded] = [attack(itemId, []), attack(itemId, [{ id, stacks: 1 }])]
+        const say = `${id} on ${itemId}: ${JSON.stringify([bare, modded])}`
+        expect(bare.hits, say).toBeGreaterThan(1)
+        expect(modded.hits > bare.hits, say).toBe(faster)
+        expect(modded.harm > bare.harm, say).toBe(stronger)
+        expect(Math.sign(modded.shove - bare.shove), say).toBe(itemId === 'rivetDriver' ? 0 : shoves === 'less' ? -1 : 1)
+      }
+      expect(MODS[id].blurb).toMatch(shoves === 'less' ? /^Fires faster — melee hits shove a little less\.$/ : /^Hits harder, a bit slower to fire — melee hits shove more\.$/)
+    }
   })
 
   it('a mod lying about goes by its own name, never by its key', () => {

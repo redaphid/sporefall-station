@@ -9,6 +9,7 @@ import { shownActivity } from '../../game/systems/activities'
 import { ATTACK_PHASES, attackPattern, phaseAt } from '../../game/systems/attackPhases'
 import { isAiming } from '../../game/aiming'
 import type { FloorModifier } from '../../game/floorModifiers'
+import type { SealKeys } from '../../game/sealKeys'
 import { onDeathGrid } from '../../game/systems/deathBlow'
 import { INTERACT_RANGE } from '../../game/systems/interaction'
 import { objectInteract } from '../../game/systems/objects'
@@ -807,6 +808,9 @@ export const wireEvents = (events: readonly SimEvent[]): SimEvent[] =>
 export interface StateMsg {
   floor: number
   missionText: string
+  /** Where the cards to sealed hatches went (see RenderView.sealKeys). Optional
+   * for back-compat. */
+  sealKeys?: SealKeys
   missionComplete: boolean
   /** Mission target entity id (steal item / assassinate boss) so client UIs can
    * hyperlink the objective. Optional on the wire for back-compat. */

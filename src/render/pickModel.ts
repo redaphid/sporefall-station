@@ -115,10 +115,10 @@ export const createPickTracker = (): PickTracker => {
   }
 
   const promptFor = (view: RenderView): PickPrompt | undefined => {
-    // Only where a press really starts a pick. A sealed hatch refuses it, and a
-    // guest cannot tell a seal from a lock: the Use tag speaks for both.
+    // Only where a press really starts a pick: a sealed hatch refuses it, and
+    // the Use tag says what it wants instead.
     const use = useIntent(view)
-    if (!use?.picks || use.target.door!.open || view.snapshot) return undefined
+    if (!use?.picks || use.target.door!.open) return undefined
     const { id, pos, door } = use.target
     return { doorId: id, x: pos.x, y: pos.y, text: promptText(door!.lockLevel) }
   }

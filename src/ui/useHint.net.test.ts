@@ -1,17 +1,18 @@
-// The Use hint on a guest's phone. The wire says a hatch is locked, not what
-// locked it; that a dispenser stands there, not whether it is sold out. So the
-// guest's tag is held to one rule: it may shrug, it may not promise. Real host,
+// The Use hint on a guest's phone. The wire says what sealed a hatch and whether
+// a dispenser is sold out, but where everybody stands is always a little stale. So
+// the guest's tag is held to one rule: it may shrug, it may not promise. Real host,
 // real guest, real packets; the guest reads its tag, presses, and the host's own
 // events are the judge.
 
 import { describe, expect, it } from 'vitest'
 import { coopRig, type CoopRigOptions } from '../app/earshotTestkit'
-import { netGuest, SELF, wire } from '../app/netGuestTestkit'
+import { netGuest, wire } from '../app/netGuestTestkit'
 import type { RenderView } from '../app/session'
 import { keycardId } from '../game/data/items'
+import { OBJECTS } from '../game/data/objects'
 import { makeEntity, type Entity } from '../game/entity'
 import { populateWorld, spawnNpc } from '../game/populate'
-import { setupFloor } from '../game/systems/missions'
+import { nextFloor, setupFloor } from '../game/systems/missions'
 import { spawnObject } from '../game/systems/objects'
 import { walledRoom, worldFromRows } from '../game/testkit'
 import { emptyInput, type InputCmd, type SimEvent } from '../game/types'
@@ -104,13 +105,12 @@ describe('what the guest is told, and what the host then does', () => {
   it.each<[string, (w: World) => unknown, string, Partial<Answer> | undefined, string | undefined]>([
     ['a shut door is a promise', (w) => door(w, 6, 4), 'Open', { type: 'doorToggle', open: true }, 'Close'],
     ['an open door is a promise', (w) => door(w, 6, 4, { open: true }), 'Close', { type: 'doorToggle', open: false }, 'Open'],
-    ['a plain lock might be a seal', (w) => door(w, 6, 4, LOCK), 'Try lock', { type: 'pickStart' }, undefined],
-    ['a keycard hatch looks like any lock, once', (w) => door(w, 6, 4, KEYCARD), 'Try lock', { type: 'sealDenied', sealKind: 'keycard' }, 'Needs keycard'],
-    ['a power hatch too', (w) => door(w, 6, 4, POWER), 'Try lock', { type: 'sealDenied', sealKind: 'power' }, 'Needs power cut'],
-    ['and an overgrown one', (w) => door(w, 6, 4, GROWTH), 'Try lock', { type: 'sealDenied', sealKind: 'overgrown' }, 'Overgrown'],
-    ['a dispenser may be sold out', (w) => spawnObject(w, 'vending', 6, 4), 'Try for scrip', { type: 'use' }, 'Empty'],
-    ['and this one is', (w) => (spawnObject(w, 'vending', 6, 4).used = true), 'Try for scrip', undefined, 'Try for scrip'],
-    ['a generator may be spent', (w) => (spawnObject(w, 'generator', 6, 4).wing = 'wing1'), 'Try power', { type: 'use' }, 'Already cut'],
+    ['a keycard hatch says so before anybody tries it', (w) => door(w, 6, 4, KEYCARD), 'Needs keycard', { type: 'sealDenied', sealKind: 'keycard' }, 'Needs keycard'],
+    ['a power hatch too', (w) => door(w, 6, 4, POWER), 'Needs power cut', { type: 'sealDenied', sealKind: 'power' }, 'Needs power cut'],
+    ['and an overgrown one', (w) => door(w, 6, 4, GROWTH), 'Overgrown', { type: 'sealDenied', sealKind: 'overgrown' }, 'Overgrown'],
+    ['a dispenser pays once', (w) => spawnObject(w, 'vending', 6, 4), 'Take 10 scrip', { type: 'use' }, 'Empty'],
+    ['and this one has', (w) => (spawnObject(w, 'vending', 6, 4).used = true), 'Empty', undefined, 'Empty'],
+    ['a generator cuts one wing', (w) => (spawnObject(w, 'generator', 6, 4).wing = 'wing1'), 'Cut power', { type: 'use' }, 'Already cut'],
     ['a body in the doorway can be seen from here', (w) => (door(w, 6, 4, { open: true }), sleeper(w, 6.5, 4.5)), 'Blocked', { type: 'doorBlocked' }, 'Blocked'],
     ['a body leaning on the frame cannot be judged', (w) => (door(w, 6, 4, { open: true }), sleeper(w, 5.5, 4.5)), 'Try door', undefined, undefined],
   ])('%s', async (_name, furnish, before, happened, after) => {
@@ -118,59 +118,59 @@ describe('what the guest is told, and what the host then does', () => {
     await g.stand(...NEAR)
     expect(g.tag()?.text).toBe(before)
     expect(g.button()).toBe(before)
-    expect(g.lock().prompt, 'the lock prompt never quotes a guest a price').toBeUndefined()
+    expect(g.lock().prompt, 'the lock prompt is for locks').toBeUndefined()
     const did = await g.press()
     if (happened) expect(did).toMatchObject(happened)
     await g.wait()
     if (after || happened) expect(g.tag()?.text).toBe(after)
   })
 
-  it('a pick under way has its own ring, and a lock once picked at is known for a lock', async () => {
+  it('a plain lock has its own prompt, with its price, and then its own ring', async () => {
     const g = await duo((w) => door(w, 6, 4, LOCK))
     await g.stand(...NEAR)
-    await g.press()
+    expect(g.button()).toBe('Unlock')
+    expect(g.lock().prompt?.text).toContain('Use to pick')
+    expect(g.tag(), 'one sign to a lock').toBeUndefined()
+    expect(await g.press()).toMatchObject({ type: 'pickStart' })
     expect(g.lock().ring).toBeDefined()
     expect(g.tag()).toBeUndefined()
     await g.stand(6.5, 7.5) // called away: the pick breaks
     await g.stand(...NEAR)
-    expect(g.tag()).toMatchObject({ text: 'Unlock', acts: true })
-    expect((await g.press())?.type).toBe('pickStart')
+    expect(g.lock().prompt?.text).toContain('Use to pick')
   })
 
-  it('a card in the pocket opens what it opens, and the wrong one is never called a key', async () => {
-    const right = await duo((w) => door(w, 6, 4, KEYCARD))
-    right.body().loadout!.inventory.push({ itemId: CARD, qty: 1 })
-    await right.stand(...NEAR)
-    expect(right.tag()?.text).toBe('Try lock')
-    expect(await right.press()).toMatchObject({ type: 'sealOpen' })
+  it('a card in the pocket turns the refusal into an offer, and the host keeps it', async () => {
+    const g = await duo((w) => door(w, 6, 4, KEYCARD))
+    await g.stand(...NEAR)
+    expect(g.tag()).toMatchObject({ text: 'Needs keycard', acts: false })
+    g.body().loadout!.inventory.push({ itemId: CARD, qty: 1 })
+    await g.wait()
+    expect(g.tag()).toMatchObject({ text: 'Unlock', acts: true })
+    expect(await g.press()).toMatchObject({ type: 'sealOpen' })
+  })
 
-    const wrong = await duo((w) => door(w, 6, 4, KEYCARD))
-    wrong.body().loadout!.inventory.push({ itemId: LAST_FLOORS_CARD, qty: 1 })
-    await wrong.stand(...NEAR)
-    expect(await wrong.press()).toMatchObject({ type: 'sealDenied' })
-    await wrong.wait()
-    expect(wrong.tag()?.text).toBe('Try keycard')
-    expect(wrong.intent()?.kind).toBe('maybe')
+  it('last floor`s card is not carried down, so a guest is never sold the wrong one', async () => {
+    const g = await duo((w) => door(w, 6, 4, KEYCARD))
+    g.body().loadout!.inventory.push({ itemId: LAST_FLOORS_CARD, qty: 1 })
+    nextFloor(g.w)
+    expect(g.body().loadout!.inventory.filter((s) => s.itemId.startsWith('keycard'))).toEqual([])
   })
 
   it('learns from the others: the host empties the machine, and the guest reads Empty', async () => {
     const g = await duo((w) => spawnObject(w, 'vending', 6, 4))
     await g.stand(...NEAR)
-    expect(g.tag()?.text).toBe('Try for scrip')
-    const machine = g.w.entities.find((e) => e.archetype === 'vending')!
-    machine.used = true
-    g.rig.ring({ type: 'use', entityId: machine.id, byId: g.rig.hostSession.self.id })
+    expect(g.tag()?.text).toBe('Take 10 scrip')
+    g.w.entities.find((e) => e.archetype === 'vending')!.used = true
     await g.wait()
     expect(g.tag()).toMatchObject({ text: 'Empty', acts: false })
   })
 
-  it('a friend who arrives after the machine ran dry is promised nothing', async () => {
+  it('a friend who arrives after the machine ran dry is told so', async () => {
     const g = await duo((w) => (spawnObject(w, 'vending', 6, 4).used = true), { late: true })
     await g.wait(30)
     await g.rig.join()
     await g.stand(...NEAR)
-    expect(g.tag()?.text).toBe('Try for scrip')
-    expect(g.intent()?.kind).toBe('maybe')
+    expect(g.tag()).toMatchObject({ text: 'Empty', acts: false })
   })
 })
 
@@ -231,34 +231,32 @@ describe('between two things, the guest points at the one the host will pick', (
   })
 })
 
-describe('what a guest has learned stays on the floor it learned it on', () => {
+describe('the floor changes under the tag', () => {
   it('a new floor deals the ids again, and a sealed #12 is somebody else`s door', async () => {
     const g = await netGuest()
     const hint = createUseHint()
-    // Its own body and a locked hatch, one tile apart.
-    const hatch = { ...wire(12, 'door', 2 / 255), x: 5, y: 4, flags: 0 }
-    const locked = { ...hatch, flags: toWireEntity(Object.assign(makeEntity('door', 'door', 5, 4), { door: { open: false, locked: true, lockLevel: 2 } }), 0).flags }
+    // Its own body and a hatch, one tile apart.
+    const hatch = (d: Partial<Door>) => {
+      const e = Object.assign(makeEntity('door', 'door', 5, 4), { door: { open: false, locked: true, lockLevel: 2, ...d } })
+      return { ...wire(12, 'door', 2 / 255), x: 5, y: 4, flags: toWireEntity(e, 0).flags }
+    }
     const read = (): string | undefined => {
-      let text: string | undefined
+      let label: string | undefined
       for (let i = 0; i < 12; i++) {
         g.session.tick()
-        text = hint.update(g.session.renderView()).tag?.text
+        label = hint.update(g.session.renderView()).intent?.label
       }
-      return text
+      return label
     }
-    g.snap(locked)
-    expect(read()).toBe('Try lock')
-    g.events({ type: 'sealDenied', entityId: 12, byId: SELF, sealKind: 'power' })
-    read()
-    g.session.tick()
-    expect(hint.update(g.session.renderView()).intent?.label).toBe('Needs power cut')
+    g.snap(hatch({ sealKind: 'power' }))
+    expect(read()).toBe('Needs power cut')
     g.goDown()
-    g.snap(locked)
-    expect(read()).toBe('Try lock')
+    g.snap(hatch({ sealKind: 'keycard' }))
+    expect(read()).toBe('Needs keycard')
     g.startRun(1)
-    g.snap(locked)
-    expect(read()).toBe('Try lock')
-    g.snap(hatch)
+    g.snap(hatch({}))
+    expect(read()).toBe('Unlock')
+    g.snap(hatch({ locked: false }))
     expect(read()).toBe('Open')
   })
 })
@@ -274,6 +272,8 @@ describe('a guest can reach exactly what the host can', () => {
         const there = applyWireEntity(undefined, toWireEntity(e, 0), 0)
         expect(there.interact, `${e.archetype} on seed ${seed} floor ${floor}`).toEqual(e.interact)
         if (e.interact) usable++
+        // The one thing about a machine a guest is not told, so floors keep it simple.
+        if (OBJECTS[e.archetype]?.hackable) expect(e.wing, `${e.archetype} on seed ${seed} floor ${floor}`).toBeDefined()
       }
     }
     expect(usable).toBeGreaterThan(40)

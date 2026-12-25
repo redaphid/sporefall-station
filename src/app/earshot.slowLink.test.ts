@@ -134,7 +134,7 @@ describe('a brawl over a slow radio', () => {
 
   it('does not keep the boss`s name card until the boss is gone', async () => {
     const { fight, ring, heard } = await brawl()
-    await fight(60, (s) => s % 8 === 7 && ring({ type: 'bossReveal', entityId: 1, x: 9, y: 9, maxHp: 900 }))
+    await fight(60, (s) => s % 8 === 7 && ring({ type: 'bossReveal', entityId: s, x: 9, y: 9, maxHp: 900 }))
     const cards = heard.filter((h) => h.ev.type === 'bossReveal')
     expect(cards).toHaveLength(7)
     expect(worst(cards)).toBeLessThan((SIM_RATE * 2) / 3)

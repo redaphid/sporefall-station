@@ -11,7 +11,7 @@ import { useObject } from './objects'
 import { fireAt } from './fire'
 import { vlen } from '../simMath'
 
-const INTERACT_RANGE = 1.3
+export const INTERACT_RANGE = 1.3
 /** How far a channeling picker may drift from the door before the pick drops. */
 const PICK_BREAK_RANGE = 1.6
 /** Deliberate stick input past this magnitude cancels a pick channel. */

@@ -6,10 +6,11 @@
 // tables for human-facing names; unknown/modded kinds fall back to enumerating
 // the components actually present (the schema-reflection ethos) — never blank.
 
+import type { RenderView } from '../app/session'
 import type { ActivityKind, ActivityPhase, AiState, Entity, ItemStack } from '../game/entity'
 import { NPCS } from '../game/data/npcs'
 import { OBJECTS } from '../game/data/objects'
-import { CONSUMABLES, THROWABLES, WEAPONS, itemName } from '../game/data/items'
+import { CONSUMABLES, THROWABLES, WEAPONS, itemClass, itemName } from '../game/data/items'
 import { MODS } from '../game/data/mods'
 import { BEHAVIORS, DEFAULT_BEHAVIOR } from '../game/systems/behaviors'
 import { dispositionToward, initialPlayerHate, determineRel } from '../game/systems/relationships'
@@ -51,11 +52,22 @@ export interface InfoCard {
 export interface InfoCardCtx {
   /** Local player's entity id — NPC stance ("Hostile") is toward THIS player. */
   selfId?: number
+  /** Is everyone on this station an enemy on sight (World.hostile)? Absent = yes,
+   * as on every floor the station builds; only a crafted world says no. */
+  hostile?: boolean
   /** Current mission target entity id (RenderView.missionTargetId). */
   missionTargetId?: number
   /** Local player: a mod pickup says what it would do on THIS player's weapon. */
   self?: Entity
 }
+
+/** What the frame knows that a card needs. */
+export const cardCtx = (view: Pick<RenderView, 'self' | 'missionTargetId' | 'hostile'>): InfoCardCtx => ({
+  selfId: view.self?.id,
+  self: view.self,
+  missionTargetId: view.missionTargetId,
+  hostile: view.hostile,
+})
 
 /** Title-case an archetype key like `door.wood` → `Door Wood`. */
 const pretty = (s: string): string =>
@@ -124,6 +136,7 @@ const ACTIVITY_PHRASE: Record<ActivityKind, Record<ActivityPhase, string>> = {
 /** The NPC's current activity in plain words, e.g.
  * "Patrolling · heading to waypoint 3". Exported for exhaustive testing. */
 export const aiPhrase = (ai: AiState): string => {
+  if (ai.dormant) return 'Lying dormant'
   if (ai.activity) return ACTIVITY_PHRASE[ai.activity.kind][ai.activity.phase]
   if (ai.goal === 'patrol') return `Patrolling · heading to waypoint ${(ai.patrolIndex ?? 0) + 1}`
   if (ai.goal) return GOAL_PHRASE[ai.goal] ?? pretty(ai.goal)
@@ -131,26 +144,28 @@ export const aiPhrase = (ai: AiState): string => {
   return MODE_PHRASE[ai.mode] ?? pretty(ai.mode)
 }
 
-/** Innate temperament from the NPC table, human-phrased.
+/** Will this kind come at a player who has done nothing? On a `hostile` station
+ * (World.hostile, every floor the game builds) all of them will. On a peaceful
+ * one it goes by faction, and a predator hunts players whatever its faction. */
+const comesForPlayers = (archetype: string, hostile: boolean): boolean =>
+  hostile ||
+  NPCS[archetype]?.behavior === 'predator' ||
+  determineRel(initialPlayerHate(NPCS[archetype]?.faction ?? 'neutral')) === 'Hostile'
+
+/** Innate temperament, human-phrased, as the player will meet it.
  *
- * `NpcDef.hostility` alone LIES for several archetypes, because it is not what
- * the AI actually reads (`behaviors.isHostileTarget` goes by the faction matrix
- * + disposition). The gates below restore the cases where the flat flag
- * contradicts observable behaviour, so the card matches what the player sees:
- *  - `dormant` things (pod, lurker) are INERT until tripped (`ai.ts`), so
- *    "Attacks on sight" wrongly warned the player off a stealth set-piece.
- *  - a non-dormant `power-cut` waker (the Derelict Unit) sleeps through a
- *    peaceful station and only turns hostile once the lights go out.
- *  - a `predator` (stalker) culls the WEAKEST and flees a healthy pack — it
- *    does not simply attack whatever it sees. */
-const hostilityPhrase = (archetype: string): string | undefined => {
+ * `NpcDef.hostility` is flavour that the AI never reads, so it only speaks when
+ * the station is peaceful and the creature would leave you be. Held to what each
+ * kind then does by honestCards.test.ts. */
+const naturePhrase = (archetype: string, hostile: boolean): string | undefined => {
   const def = NPCS[archetype]
   if (!def) return undefined
-  if (def.dormant) return 'Dormant — wakes if disturbed'
-  if (def.wakeOn?.includes('power-cut')) return 'Inert — hostile after a power cut'
+  if (def.behavior === 'mender') return 'Never fights — heals its own'
+  if (def.dormant) return 'Lies dormant until disturbed'
   if (def.behavior === 'predator') return 'Preys on the wounded'
-  if (def.hostility === 'always') return 'Attacks on sight'
-  if (def.hostility === 'watchful') return 'Attacks troublemakers'
+  if (comesForPlayers(archetype, hostile)) return def.behavior === 'hive' ? 'Attacks if you come close' : 'Attacks on sight'
+  if (def.wakeOn?.includes('power-cut')) return 'Inert — hostile after a power cut'
+  if (def.hostility !== 'never') return 'Attacks troublemakers'
   return def.retaliates ? 'Peaceful — hits back' : 'Peaceful'
 }
 
@@ -198,6 +213,34 @@ const areaPhrase = (t: (typeof THROWABLES)[string]): string => {
   return `Inflicts ${pretty(a.status)} where it lands`
 }
 
+/** What a keycard is for. It is cut for one hatch, and named after the room behind it. */
+const opensPhrase = (itemId: string): string => {
+  const room = itemName(itemId).replace(/ ?keycard$/i, '')
+  return room ? `Opens the sealed hatch to the ${room.charAt(0).toLowerCase()}${room.slice(1)}` : 'Opens a sealed hatch'
+}
+
+/** What a furnishing is good for, or what it will do to you. */
+const propPhrase = (obj: (typeof OBJECTS)[string], used: boolean): string => {
+  const cutsPower = obj.hackable ? (used ? 'The power is already cut' : "Use cuts this wing's power") : undefined
+  if (cutsPower) return obj.explode ? `${cutsPower}. Explosive if broken` : cutsPower
+  if (obj.explode) return 'Explosive — keep your distance'
+  if (obj.id === 'sporeNode') return 'Kill it and any hatch it has overgrown opens'
+  if (obj.loot) return `Smash it for ${obj.loot.map((id) => (id === 'cash' ? 'scrip' : `a ${itemName(id).toLowerCase()}`)).join(' or ')}`
+  return obj.flammable ? 'Flammable' : 'Nothing inside. It can be smashed'
+}
+
+/** What a press of Use does here, or nothing when it would be refused. */
+const pressPhrase = (e: Entity, self: Entity | undefined): string | undefined => {
+  if (!e.interact || e.used) return undefined
+  if (e.door) {
+    if (e.door.open) return 'Close'
+    const seal = sealOf(e)
+    if (seal && !(seal === 'keycard' && self && hasKeycard(self, e.door.keyId))) return undefined
+    return e.door.locked ? 'Unlock' : 'Open'
+  }
+  return OBJECTS[e.archetype]?.hackable ? 'Cut power' : pretty(e.interact.verb)
+}
+
 /**
  * Build the friendly info card for an entity. Only rows that apply are emitted,
  * so a plain prop shows a short card and a rich NPC a fuller one; an entity no
@@ -212,7 +255,7 @@ const areaPhrase = (t: (typeof THROWABLES)[string]): string => {
 export const buildInfoCard = (e: Entity, ctx: InfoCardCtx = {}, nameFor: (archetype: string) => string = pretty): InfoCard => {
   const rows: InfoRow[] = []
   const card: InfoCard = {
-    title: e.pickup && !MODS[e.pickup.itemId] ? itemName(e.pickup.itemId) : nameFor(e.archetype),
+    title: e.pickup ? (MODS[e.pickup.itemId]?.name ?? itemName(e.pickup.itemId)) : nameFor(e.archetype),
     kind: e.kind,
     archetype: e.archetype,
     artKey: e.door ? (e.door.open ? 'door.open' : e.door.locked ? 'door.locked' : 'door') : e.archetype,
@@ -236,14 +279,14 @@ export const buildInfoCard = (e: Entity, ctx: InfoCardCtx = {}, nameFor: (archet
     const faction = e.ai?.faction ?? def?.faction ?? 'neutral'
     rows.push({ label: 'Faction', value: FACTION_LABEL[faction] ?? pretty(faction) })
   }
-  const temper = hostilityPhrase(e.archetype)
+  const hostile = ctx.hostile ?? true
+  const temper = naturePhrase(e.archetype, hostile)
   if (e.ai) {
     card.tagline = aiPhrase(e.ai)
-    // Stance toward the local player: this NPC's stored opinion, else the
-    // faction-derived opening stance — "will it come after ME?"
-    const stance =
-      ctx.selfId !== undefined ? dispositionToward(e, ctx.selfId) : determineRel(initialPlayerHate(e.ai.faction))
-    rows.push({ label: 'Toward you', value: stance })
+    // "Will it come after ME?" If its kind would not, what this one has since
+    // come to think of the local player.
+    const opinion = ctx.selfId !== undefined ? dispositionToward(e, ctx.selfId) : determineRel(initialPlayerHate(e.ai.faction))
+    rows.push({ label: 'Toward you', value: comesForPlayers(e.archetype, hostile) ? 'Hostile' : opinion })
   }
   if (temper) rows.push({ label: 'Nature', value: temper })
   if (e.ai) {
@@ -310,6 +353,8 @@ export const buildInfoCard = (e: Entity, ctx: InfoCardCtx = {}, nameFor: (archet
         card.tagline = 'Money — grab it'
       } else if (e.pickup.itemId === 'canister') {
         card.tagline = 'The specimen canister — this is what you came for'
+      } else if (itemClass(e.pickup.itemId) === 'key') {
+        card.tagline = opensPhrase(e.pickup.itemId)
       }
     }
   }
@@ -319,9 +364,7 @@ export const buildInfoCard = (e: Entity, ctx: InfoCardCtx = {}, nameFor: (archet
   if (obj) {
     if (obj.use) rows.push({ label: 'Dispenses', value: obj.use.gives === 'cash' ? `${obj.use.amount ?? 0} scrip` : itemName(obj.use.gives) })
     if (e.used) rows.push({ label: 'State', value: 'Already used' })
-    if (obj.explode) card.tagline = 'Explosive — keep your distance'
-    else if (obj.loot) card.tagline ??= 'Might drop something if broken'
-    else if (obj.flammable) card.tagline ??= 'Flammable'
+    card.tagline ??= propPhrase(obj, e.used === true)
   }
 
   if (e.fire) {
@@ -334,7 +377,8 @@ export const buildInfoCard = (e: Entity, ctx: InfoCardCtx = {}, nameFor: (archet
     card.tagline ??= 'Incoming fire'
   }
 
-  if (e.interact) rows.push({ label: 'Interact', value: pretty(e.interact.verb) })
+  const press = pressPhrase(e, ctx.self)
+  if (press) rows.push({ label: 'Interact', value: press })
 
   // Nothing recognized this entity → reflection fallback (modded/unknown kinds
   // still get a useful card, never a blank one).

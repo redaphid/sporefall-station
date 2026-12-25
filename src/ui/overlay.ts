@@ -44,7 +44,7 @@ import {
   type Rect,
 } from './annotationLayout'
 import { projectToScreen, screenToWorld, type CameraState } from './locatorModel'
-import { buildInfoCard, type InfoCard } from './inspectModel'
+import { buildInfoCard, cardCtx, type InfoCard } from './inspectModel'
 import { createPressTracker, LONG_PRESS_MS } from './pressModel'
 import { isUiChrome, markUiChrome } from './chrome'
 import { toStage } from './orientation'
@@ -393,7 +393,7 @@ export const createOverlay = (mount: HTMLElement, cameraSource?: CameraSource, o
     }
 
     const c = e
-      ? buildInfoCard(e, { selfId: view.self?.id, missionTargetId: view.missionTargetId, self: view.self }, themeDisplayName)
+      ? buildInfoCard(e, cardCtx(view), themeDisplayName)
       : lastCard // entity despawned entirely — show its last known card as destroyed
     if (!c) {
       close()

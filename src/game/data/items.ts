@@ -300,7 +300,7 @@ export const itemName = (itemId: string): string => {
     case 'consumable':
       return CONSUMABLES[itemId].name
     case 'cash':
-      return 'Cash'
+      return 'Scrip'
     case 'key':
       return itemId === 'canister' ? 'Specimen Canister' : keycardName(itemId)
     case 'unknown':

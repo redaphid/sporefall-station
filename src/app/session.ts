@@ -36,6 +36,9 @@ export interface RenderView {
    * objective; `secondsLeft` once the post-objective seal is counting down.
    * Absent = no lockdown. */
   lockdown?: { secondsLeft?: number }
+  /** Is everyone here an enemy on sight (World.hostile)? Absent = yes: every
+   * floor the station builds is, and a client's floor is always one of those. */
+  hostile?: boolean
   /** Difficulty rules in force (host truth; clients mirror it from the host). */
   mode?: RunMode
   /** Party-shared comebacks left this run (only meaningful in `normal`). */

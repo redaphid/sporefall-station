@@ -11,6 +11,7 @@
 import { ANIM_STATES, cadenceOf, DEFAULT_TPF, MAX_ANIM_FRAMES, type AnimStateName } from './animState'
 import { WEAPONS } from '../game/data/items'
 import { MODS } from '../game/data/mods'
+import { OBJECTS } from '../game/data/objects'
 
 // The hi-res Sporefall Station pack (artScale 2 — themeLoader bakes it at
 // double texture density over the same logical sizes) is the default theme.
@@ -557,13 +558,14 @@ export const prettyArchetype = (s: string): string =>
     .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
     .join(' ')
 
-/** Themed display name for an archetype: active theme → default theme → pretty. */
+/** Themed display name for an archetype: active theme → default theme → the
+ * object table's own name (`sporeNode` is a Spore Node) → pretty. */
 export const themedName = (archetype: string, chain: ThemeChain): string => {
   for (const theme of chain) {
     const n = theme.manifest.names[archetype]
     if (n !== undefined) return n
   }
-  return prettyArchetype(archetype)
+  return OBJECTS[archetype]?.name ?? prettyArchetype(archetype)
 }
 
 /** Ticks-per-frame for an animation state: first theme in the chain that sets

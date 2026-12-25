@@ -54,11 +54,12 @@ describe('buildInfoCard — every NPC archetype in the game gets a full card', (
     }
   })
 
-  it('rootcult NPCs open Hostile toward the player; wardens/civilians Neutral', () => {
+  it('on a peaceful station rootcult NPCs open Hostile toward the player; wardens/civilians Neutral', () => {
     const w = world()
-    expect(rowMap(buildInfoCard(spawnNpc(w, 'mutant', 1, 1)).rows)['Toward you']).toBe('Hostile')
-    expect(rowMap(buildInfoCard(spawnNpc(w, 'warden', 2, 2)).rows)['Toward you']).toBe('Neutral')
-    expect(rowMap(buildInfoCard(spawnNpc(w, 'civilian', 3, 3)).rows)['Toward you']).toBe('Neutral')
+    const peaceful = { hostile: false }
+    expect(rowMap(buildInfoCard(spawnNpc(w, 'mutant', 1, 1), peaceful).rows)['Toward you']).toBe('Hostile')
+    expect(rowMap(buildInfoCard(spawnNpc(w, 'warden', 2, 2), peaceful).rows)['Toward you']).toBe('Neutral')
+    expect(rowMap(buildInfoCard(spawnNpc(w, 'civilian', 3, 3), peaceful).rows)['Toward you']).toBe('Neutral')
   })
 
   it('a stored rel entry toward the local player overrides the faction stance', () => {
@@ -66,9 +67,9 @@ describe('buildInfoCard — every NPC archetype in the game gets a full card', (
     const p = spawnPlayer(w, 0, 2, 2)
     const warden = spawnNpc(w, 'warden', 5, 5)
     warden.ai!.rel = { [p.id]: { hate: 9, code: 'Hostile' } }
-    expect(rowMap(buildInfoCard(warden, { selfId: p.id }).rows)['Toward you']).toBe('Hostile')
+    expect(rowMap(buildInfoCard(warden, { selfId: p.id, hostile: false }).rows)['Toward you']).toBe('Hostile')
     // Without ctx.selfId the faction-derived stance still shows (never blank).
-    expect(rowMap(buildInfoCard(warden).rows)['Toward you']).toBe('Neutral')
+    expect(rowMap(buildInfoCard(warden, { hostile: false }).rows)['Toward you']).toBe('Neutral')
   })
 
   it('non-default brains get a Brain row; the default basic brain is implied', () => {
@@ -218,7 +219,7 @@ describe('buildInfoCard — doors', () => {
     const l2 = rowMap(buildInfoCard(door({ locked: true, lockLevel: 2 })).rows)
     expect(l2.Door).toBe('Locked (L2)')
     expect(l2['Pick time']).toBe('3.5s') // pickTicks(2)=105 / SIM_RATE
-    expect(l2.Interact).toBe('Open')
+    expect(l2.Interact).toBe('Unlock')
     const l1 = rowMap(buildInfoCard(door({ locked: true, lockLevel: 1 })).rows)
     expect(l1['Pick time']).toBe('2.0s') // pickTicks(1)=60 / SIM_RATE
     const l3 = rowMap(buildInfoCard(door({ locked: true, lockLevel: 3 })).rows)

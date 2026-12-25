@@ -147,7 +147,7 @@ const FRAGMENT = /* glsl */ `
       float env = sin(min(bloomAge, 1.0) * 3.14159) * bloomEnv;
       float fall = 1.0 - min(lq, 1.0);
       vec3 tint = mix(uPalMid, uPalHot, clamp(v * 0.9, 0.0, 1.0));
-      col += tint * v * v * env * fall * bloomW * 1.6;
+      col += tint * v * v * env * fall * bloomW * 0.5;
     }
 
     // FEEDBACK ECHO — paper-cranes' getLastFrameColor(prevFrame) pattern:

@@ -270,12 +270,16 @@ describe('when the guess has nothing to stand on', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     await g.hangUp()
     expect(g.session.phase).toBe('reconnecting')
-    await fire.run(90)
+    const heard = new Set<string>()
+    const listen = (): void => g.beats().forEach((k) => heard.add(k))
+    await fire.run(90, listen)
     await vi.advanceTimersByTimeAsync(2000)
-    await fire.run(10)
+    await fire.run(10, listen)
     expect(g.session.phase).toBe('playing')
     expect(g.ring(fire.host.self.id)).toMatchObject({ fate: 'waking' })
     expect(g.ring(fire.host.self.id)!.amount).toBeUndefined()
+    // Everyone vanished and came back with the link. Nobody died of it.
+    expect([...heard]).toEqual([])
   })
 
   it('play again: the new run starts with nobody on the floor and nobody cheering', async () => {

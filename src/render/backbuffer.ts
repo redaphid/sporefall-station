@@ -53,6 +53,10 @@ const VERTEX = /* glsl */ `
 
 // One pass, everything summed. Distances are measured in units of screen
 // height (uv * (aspect, 1)); displacement converts back with the inverse.
+/** How hard a blast's kaleidoscope glows. At 1.6 it burns out to white and hides
+ * whoever is standing in it (#215). */
+const BLOOM_GLOW = 0.5
+
 const FRAGMENT = /* glsl */ `
   precision mediump float;
 
@@ -141,13 +145,13 @@ const FRAGMENT = /* glsl */ `
         z = vec2(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y)
           + vec2(sin(bloomSeed * 6.28 + bloomAge * 2.4), cos(bloomSeed * 4.0 + bloomAge * 1.7));
         z += 0.3 * vec2(sin(z.y), cos(z.x));
-      v += 1.0 / (length(z) + 0.5);
+        v += 1.0 / (length(z) + 0.5);
       }
       v *= 0.3333;
       float env = sin(min(bloomAge, 1.0) * 3.14159) * bloomEnv;
       float fall = 1.0 - min(lq, 1.0);
       vec3 tint = mix(uPalMid, uPalHot, clamp(v * 0.9, 0.0, 1.0));
-      col += tint * v * v * env * fall * bloomW * 0.5;
+      col += tint * v * v * env * fall * bloomW * ${BLOOM_GLOW.toFixed(3)};
     }
 
     // FEEDBACK ECHO — paper-cranes' getLastFrameColor(prevFrame) pattern:

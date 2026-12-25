@@ -174,6 +174,18 @@ describe('the crowd: more than one body in a single tick', () => {
     expect(vampire.health.lifestealCarry).toBe(0)
   })
 
+  it('and the player who fired it is told once, for the lot', () => {
+    const w = lane()
+    const p = spawnPlayer(w, 0, 3, LANE)
+    p.health = { hp: 40, max: 120, iframes: 0 }
+    const pair = [body(w, 3.8), body(w, 4.5)]
+    round(w, 3, LANE, HOT, 0, { ownerId: p.id, pierceLeft: 5, lifestealFrac: 0.5 })
+    projectileSystem(w)
+    expect(pair.map(hurt)).toEqual([10, 10])
+    expect(p.health.hp).toBe(50)
+    expect(w.events.filter((e) => e.type === 'lifesteal')).toEqual([{ type: 'lifesteal', entityId: p.id, amount: 10 }])
+  })
+
   it('shards of a hot round fly on out of whoever they were born in', () => {
     const w = lane()
     const first = body(w, 4.2)

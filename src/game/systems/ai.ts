@@ -9,6 +9,7 @@ import { weaponDrawn } from '../aiming'
 import { WEAPONS } from '../data/items'
 import { DRAW_REARM_TICKS, NPCS, type AttackPattern } from '../data/npcs'
 import type { AiState, Entity } from '../entity'
+import type { Vec2 } from '../types'
 import { hasLineOfSight } from '../los'
 import { isSolidTile } from '../levelgen/level'
 import { circleFits } from './movement'
@@ -97,16 +98,22 @@ export const SCAN_TICKS = 36
 /** The scan sweeps facing one notch every SCAN_STEP ticks. */
 const SCAN_STEP = 12
 const SCAN_TURN = 0.9
-/** How far ahead the flee steering probes for a wall before re-aiming. */
-const FLEE_PROBE = 1.2
-/** Ray step for that probe. Must be well under a tile so no tile the body would
- * cross is skipped; 0.25 gives 4+ samples per tile on the axis-aligned worst
- * case for 8 directions on only the entities actually fleeing. */
-const FLEE_PROBE_STEP = 0.25
-/** Ticks a fleeing body may make no headway before it stops trying to run and
- * re-decides. The last-resort net under the probe: a body genuinely boxed in
- * (a sealed closet, a doorway plugged by the thing chasing it) has no open
- * direction to find, and without this it grinds into the wall forever. */
+/** How many feet (FOOTING) of clear floor a frightened body wants ahead of it before
+ * it calls a way open. Past those it will still take a single one, into a corner. */
+const FLEE_STRIDE = 4
+/** The least a step may point away from the fright. A hair under square across: with
+ * its back to a wall and the fright straight ahead a body gains nothing by its first
+ * step along the wall, and ground by every one after. */
+const GAIN = -0.02
+/** Ticks without headway before a frightened body stops shoving and cowers. */
+const JAM_TICKS = 15
+/** How long it cowers before it tries again, if its fright has not stirred by then,
+ * and how far the fright must go to have stirred. */
+const COWER_TICKS = 90
+const FRIGHT_STIRS = 0.5
+/** Ticks a fleeing body may make no headway before it re-decides whether to run at
+ * all. Short enough to look like a decision rather than a stuck sprite, long enough
+ * that streaming along a wall (which moves the body) never trips it. */
 const FLEE_STALL_TICKS = 30
 
 /** Per-tick door context for steering: closed doors split by openability, and
@@ -642,66 +649,7 @@ const COMPASS: readonly (readonly [number, number])[] = [
   [0.7071, -0.7071],
 ]
 
-/** Best open direction to run given the desired away-vector (ax,ay): the raw
- * direction when the tile ahead is open, else the open compass direction most
- * aligned with it (strictly-greater dot, fixed order — deterministic). A body
- * boxed in on all sides keeps its raw heading (nothing better exists). */
-const openFleeDir = (w: World, ctx: DoorCtx, e: Entity, ax: number, ay: number): { x: number; y: number } => {
-  const lw = w.level.w
-  const blocked = (tx: number, ty: number): boolean => {
-    const k = ty * lw + tx
-    return isSolidTile(w.level, tx, ty) || ctx.closedDoors.has(k) || ctx.lockedDoors.has(k)
-  }
-  // Is the way out along (vx,vy) actually clear?
-  //
-  // This used to sample the SINGLE point `pos + v * FLEE_PROBE`, which was wrong
-  // in two directions at once and is what wedged fleeing bodies in corners:
-  //
-  //   * On a diagonal, FLEE_PROBE (1.2) projects to 0.7071 * 1.2 = 0.849 tiles —
-  //     LESS than one tile. From anywhere in the first ~15% of a tile the probe
-  //     landed back inside the body's OWN tile, read it as open, and reported a
-  //     wall as an escape route. The body then walked into that wall, moved zero,
-  //     and re-picked the identical direction on the next tick, forever. Because
-  //     it depended on sub-tile position it struck "often", not always.
-  //   * Conversely, sampling only the FAR point could skip a solid tile lying
-  //     between here and there, tunnelling through a thin wall.
-  //
-  // So walk the ray instead and test every DISTINCT tile it crosses, starting
-  // past the body's own radius (its own tile is trivially open and tells us
-  // nothing). Small fixed step, integer tile compares, no allocation — and fully
-  // deterministic, which the sim requires.
-  const open = (vx: number, vy: number): boolean => {
-    const from = Math.min(e.radius, FLEE_PROBE * 0.5)
-    let lastTx = Math.floor(e.pos.x)
-    let lastTy = Math.floor(e.pos.y)
-    for (let d = from; d <= FLEE_PROBE + 1e-6; d += FLEE_PROBE_STEP) {
-      const tx = Math.floor(e.pos.x + vx * d)
-      const ty = Math.floor(e.pos.y + vy * d)
-      if (tx === lastTx && ty === lastTy) continue // same tile — nothing new to test
-      if (blocked(tx, ty)) return false
-      lastTx = tx
-      lastTy = ty
-    }
-    // Never report a direction as open when the ray never actually left the
-    // body's tile: that is the degenerate case above, and "no information" must
-    // not read as "clear".
-    return lastTx !== Math.floor(e.pos.x) || lastTy !== Math.floor(e.pos.y)
-  }
-  if (open(ax, ay)) return { x: ax, y: ay }
-  let best: { x: number; y: number } | undefined
-  let bestDot = -Infinity
-  for (const [cx, cy] of COMPASS) {
-    if (!open(cx, cy)) continue
-    const dot = cx * ax + cy * ay
-    if (dot > bestDot) {
-      bestDot = dot
-      best = { x: cx, y: cy }
-    }
-  }
-  return best ?? { x: ax, y: ay }
-}
-
-/** How far ahead a gunner looks before it puts a foot down. */
+/** How far ahead a body looks before it puts a foot down. */
 const FOOTING = 0.3
 /** Ticks a gunner holds a step it has chosen, and one that turns it round. A body
  * that may think again every tick shakes. */
@@ -714,19 +662,60 @@ type Step = NonNullable<AiState['step']>
 
 const sideOf = (e: Entity): number => e.ai!.step?.side ?? (e.id % 2 === 0 ? 1 : -1)
 
+/** Can this body go that far that way: no wall, and no shut door, in the breadth of it? */
+const clearWay = (w: World, ctx: DoorCtx, e: Entity, vx: number, vy: number, feet: number): boolean => {
+  const lw = w.level.w
+  const shut = (tx: number, ty: number): boolean => {
+    const k = ty * lw + tx
+    return isSolidTile(w.level, tx, ty) || ctx.closedDoors.has(k) || ctx.lockedDoors.has(k)
+  }
+  for (let i = 1; i <= feet; i++)
+    if (!circleFits(e.pos.x + vx * FOOTING * i, e.pos.y + vy * FOOTING * i, e.radius, shut)) return false
+  return true
+}
+
 /** Can this gunner step that way and still see its mark? One that steps out of its
  * own sight only steps back in to look, thirty times a second. */
 const footing = (w: World, ctx: DoorCtx, e: Entity, mark: Entity, vx: number, vy: number): boolean => {
   const lw = w.level.w
   const shut = (tx: number, ty: number): boolean => ctx.closedDoors.has(ty * lw + tx) || ctx.lockedDoors.has(ty * lw + tx)
   const len = vlen(vx, vy) || 1
-  const x = e.pos.x + (vx / len) * FOOTING
-  const y = e.pos.y + (vy / len) * FOOTING
-  return (
-    circleFits(x, y, e.radius, (tx, ty) => isSolidTile(w.level, tx, ty) || shut(tx, ty)) &&
-    vlen(mark.pos.x - x, mark.pos.y - y) <= sightTo(w, e, mark) &&
-    hasLineOfSight(w.level, x, y, mark.pos.x, mark.pos.y, shut)
-  )
+  const [ux, uy] = [vx / len, vy / len]
+  if (!clearWay(w, ctx, e, ux, uy, 1)) return false
+  const x = e.pos.x + ux * FOOTING
+  const y = e.pos.y + uy * FOOTING
+  return vlen(mark.pos.x - x, mark.pos.y - y) <= sightTo(w, e, mark) && hasLineOfSight(w.level, x, y, mark.pos.x, mark.pos.y, shut)
+}
+
+/** Which way a frightened body runs, given its fright and the way straight from it:
+ * that way if it is clear for a stride, else the clear way that gains the most ground,
+ * held for a beat. It never takes a step that brings it nearer: out of a corner the
+ * only way leads back past the fright, and it would go in, out, in, out. Cornered, or
+ * jammed in with others who had the same idea, it cowers and watches, and does not
+ * stir until the fright does. */
+const fleeStep = (w: World, ctx: DoorCtx, e: Entity, fright: Vec2, ax: number, ay: number): Step | undefined => {
+  const ai = e.ai!
+  const held = ai.step
+  if (held?.gait === 'cower') {
+    if (w.tick < held.until && vlen(fright.x - held.x!, fright.y - held.y!) < FRIGHT_STIRS) return held
+    ai.progress = { x: e.pos.x, y: e.pos.y, tick: w.tick }
+  }
+  if (w.tick - (ai.progress?.tick ?? w.tick) <= JAM_TICKS) {
+    if (clearWay(w, ctx, e, ax, ay, FLEE_STRIDE)) return undefined
+    if (held?.gait === 'run' && w.tick < held.until && held.x! * ax + held.y! * ay > GAIN && clearWay(w, ctx, e, held.x!, held.y!, 1)) return held
+    for (const feet of [FLEE_STRIDE, 1]) {
+      let best: readonly [number, number] | undefined
+      let bestDot = GAIN
+      for (const way of [[ax, ay] as const, ...COMPASS]) {
+        const dot = way[0] * ax + way[1] * ay
+        if (dot <= bestDot || !clearWay(w, ctx, e, way[0], way[1], feet)) continue
+        best = way
+        bestDot = dot
+      }
+      if (best) return { gait: 'run', side: sideOf(e), until: w.tick + STEP_BEAT, x: best[0], y: best[1] }
+    }
+  }
+  return { gait: 'cower', side: sideOf(e), until: w.tick + COWER_TICKS, x: fright.x, y: fright.y }
 }
 
 /** The way across the line of fire, to one side of it or the other, or slantwise and
@@ -784,6 +773,9 @@ const steer = (w: World, e: Entity, ctx: DoorCtx): void => {
     ai.scanUntil = undefined
   }
 
+  // One that has calmed down and walked off is not still cornered where it was.
+  if (ai.step?.gait === 'cower' && ai.mode !== 'flee' && ai.mode !== 'idle') ai.step = undefined
+
   if (ai.mode === 'aggro') {
     const target = ai.targetId !== undefined ? w.byId.get(ai.targetId) : undefined
     // Steer at the live position only while it is actually PERCEIVED (range +
@@ -813,7 +805,8 @@ const steer = (w: World, e: Entity, ctx: DoorCtx): void => {
         const off = dist || 1 // on top of it there is no "away"; the crowd rule parts them
         const [ax, ay] = [-dx / off, -dy / off]
         let step = ai.step
-        if (!step || w.tick >= step.until || (crowded && step.gait !== 'back')) {
+        const shooting = step && step.gait !== 'run' && step.gait !== 'cower'
+        if (!step || !shooting || w.tick >= step.until || (crowded && step.gait !== 'back')) {
           step = crowded ? backStep(w, ctx, e, target, ax, ay) : paceStep(w, ctx, e, target, ax, ay, dist > weapon.range * 0.4 + 1)
           ai.step = step
         }
@@ -881,21 +874,16 @@ const steer = (w: World, e: Entity, ctx: DoorCtx): void => {
     // Well clear of the thing it ran from (fleeMemory's own limit): the flight
     // is done, so the commitment to it ends and the next think moves on.
     if (threat && dist > ai.sightRange * 2) ai.commit = undefined
-    // Flight has no destination to route to — steer the away-vector, deflected
-    // to the openest compass direction when a wall looms, so a panicked body
-    // streams along walls and out of doorless corners instead of grinding.
-    // Last-resort stall guard. The probe above stops the common wedge, but a
-    // body can still be genuinely trapped — a sealed alcove, or the very thing
-    // it is running from standing in the only gap (the probe reads TILES, and a
-    // chaser's body is not a tile). Mirrors the cold-trail bookkeeping the
-    // aggro branch has always had; flight previously had NO equivalent, so
-    // nothing anywhere caught a fleeing body that never moved.
+    // Flight has no destination to route to: it runs straight from its fright, or
+    // along the wall when one looms, and cowers when it is cornered (fleeStep).
+    // The stall guard under that is for a body with nowhere to run, in a sealed
+    // alcove or with its fright in the only gap: every second of that it thinks
+    // again, and may turn and fight.
     if (!ai.progress || vlen(e.pos.x - ai.progress.x, e.pos.y - ai.progress.y) > STALL_DIST) {
       ai.progress = { x: e.pos.x, y: e.pos.y, tick: w.tick }
     } else if (w.tick - ai.progress.tick > FLEE_STALL_TICKS) {
       // Cornered with nowhere to run. Drop the panic and re-arbitrate: a
-      // trapped animal should turn and fight, or give up and calm down —
-      // either is better than jogging into a wall until the player leaves.
+      // trapped animal should turn and fight, or give up and calm down.
       ai.progress = undefined
       ai.fleeFrom = undefined
       ai.mode = 'idle'
@@ -905,10 +893,15 @@ const steer = (w: World, e: Entity, ctx: DoorCtx): void => {
       e.intent.y = 0
       return
     }
-    const dir = openFleeDir(w, ctx, e, dx / dist, dy / dist)
-    e.intent.x = dir.x
-    e.intent.y = dir.y
-    e.facing = atan2(dir.y, dir.x)
+    const step = fleeStep(w, ctx, e, from, dx / dist, dy / dist)
+    ai.step = step
+    if (step?.gait === 'cower') {
+      e.facing = atan2(-dy, -dx)
+      return
+    }
+    e.intent.x = step?.x ?? dx / dist
+    e.intent.y = step?.y ?? dy / dist
+    e.facing = atan2(e.intent.y, e.intent.x)
     return
   }
 

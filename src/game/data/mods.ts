@@ -6,6 +6,7 @@
 // ROUNDS (bundle-a-downside balance, rarity tiers) + Risk of Rain 2 (per-effect
 // scaling curves) — authored fresh, not ported.
 
+import { compareIds } from '../simMath'
 import type { StatusApply } from './items'
 
 /** The mutable stat surface a STAT mod tweaks (mirrors the fire-relevant fields
@@ -234,6 +235,6 @@ export const normalizeMods = (
   }
   if (byId.size === 0) return undefined
   return [...byId.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
+    .sort(([a], [b]) => compareIds(a, b))
     .map(([id, stacks]) => ({ id, stacks }))
 }

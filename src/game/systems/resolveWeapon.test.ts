@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { WEAPONS } from '../data/items'
-import { MODS } from '../data/mods'
-import type { WeaponMod } from '../entity'
+import { MODS, modMaxStacks } from '../data/mods'
+import { makeEntity, type WeaponMod } from '../entity'
+import { spawnPlayer } from '../player'
+import { serializeWorld, type WorldJson } from '../serialize'
+import { arm, runTicks, walledRoom, worldFromRows } from '../testkit'
+import { addEntity } from '../world'
 import { resolveWeapon } from './resolveWeapon'
 
 const pistol = WEAPONS.rivetDriver
@@ -191,5 +195,60 @@ describe('resolveWeapon — bad input is ignored', () => {
   })
   it('non-positive stacks are skipped', () => {
     expect(resolveWeapon(pistol, [{ id: 'overload', stacks: 0 }, { id: 'overload', stacks: -5 }])).toEqual(resolveWeapon(pistol, []))
+  })
+})
+
+// Two sisters share a scatter funnel over Bluetooth, one on an Android phone and
+// one on an iPhone. The language lets each phone round Math.pow its own way, so
+// the same gun left the two muzzles a hair apart (#190).
+describe('resolveWeapon — one gun, one answer on every phone', () => {
+  it('three chokes squeeze the scatter funnel to exactly 0.108', () => {
+    // Math.pow made it 0.10799999999999998 on V8 and 0.108 on JavaScriptCore.
+    expect(resolveWeapon(shotgun, [{ id: 'choke', stacks: 3 }]).spread).toBe(0.108)
+  })
+
+  it('five hot loads throw the rivet at exactly 51.98102000000002', () => {
+    expect(resolveWeapon(pistol, [{ id: 'velocity', stacks: 5 }]).projectileSpeed).toBe(51.98102000000002)
+  })
+
+  /** A phone whose Math.pow is right to all but the last digit, as the language allows. */
+  const onTheOtherPhone = <T>(play: () => T): T => {
+    const pow = Math.pow
+    const spy = vi.spyOn(Math, 'pow').mockImplementation((b, n) => {
+      const bits = new Float64Array([pow(b, n)])
+      new BigInt64Array(bits.buffer)[0] += 1n
+      return bits[0]
+    })
+    try {
+      return play()
+    } finally {
+      spy.mockRestore()
+    }
+  }
+
+  it('every weapon resolves every stack of every mod to the same bits on both', () => {
+    for (const base of Object.values(WEAPONS)) {
+      for (const id of Object.keys(MODS)) {
+        for (let stacks = 1; stacks <= modMaxStacks(id); stacks++) {
+          const mods = [{ id, stacks }]
+          expect(onTheOtherPhone(() => resolveWeapon(base, mods)), `${base.id} ${id}x${stacks}`).toEqual(resolveWeapon(base, mods))
+        }
+      }
+    }
+  })
+
+  it('and three seconds of firefight pass on both phones, tick for tick, as one', () => {
+    const firefight = (): WorldJson[] => {
+      const w = worldFromRows(walledRoom(20, 9))
+      const player = spawnPlayer(w, 0, 3.5, 4.5)
+      arm(player, 'scatterFunnel').mods = [{ id: 'choke', stacks: 3 }, { id: 'velocity', stacks: 3 }, { id: 'rapid', stacks: 5 }]
+      const target = addEntity(w, makeEntity('npc', 'civilian', 8.2, 4.5))
+      target.health = { hp: 10_000, max: 10_000, iframes: 0 }
+      const trigger = new Map([[0, { attack: true, aimX: 1 }]])
+      const ticks = Array.from({ length: 90 }, () => serializeWorld(runTicks(w, trigger, 1)))
+      expect(target.health.hp, 'the blast must land for this to prove anything').toBeLessThan(10_000)
+      return ticks
+    }
+    expect(onTheOtherPhone(firefight)).toEqual(firefight())
   })
 })

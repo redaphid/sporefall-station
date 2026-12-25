@@ -15,6 +15,8 @@ export interface TagSpot {
 
 /** Clear glass kept round the tag, at the screen edge and at the HUD. */
 export const TAG_MARGIN = 6
+/** The clear glass it wants before it moves back to its usual side. */
+const AMPLE_MARGIN = 14
 
 /** One monospace character at FONT_PX (0.6 em, on every phone's font). */
 export const FONT_PX = 12
@@ -50,7 +52,7 @@ export const tagSpot = (q: {
   tile: number
   size: { w: number; h: number }
   prefer: Side
-  /** The side it is on now, which it keeps while there is room. */
+  /** The side it is on now, which it leaves only for ample room elsewhere. */
   was?: Side
   screen: { w: number; h: number }
   taken: readonly Box[]
@@ -76,9 +78,9 @@ export const tagSpot = (q: {
     }
     return { side, x: clamp(at.x - size.w / 2, lo, hi), y }
   }
-  /** How much of a tag at `s` would be lost, in square px. */
-  const lost = (s: TagSpot): number => {
-    const [l, t, r, b] = [s.x - TAG_MARGIN, s.y - TAG_MARGIN, s.x + size.w + TAG_MARGIN, s.y + size.h + TAG_MARGIN]
+  /** How much of a tag at `s`, and `margin` round it, would be lost, in square px. */
+  const lost = (s: TagSpot, margin = TAG_MARGIN): number => {
+    const [l, t, r, b] = [s.x - margin, s.y - margin, s.x + size.w + margin, s.y + size.h + margin]
     const on = Math.max(0, Math.min(r, screen.w) - Math.max(l, 0)) * Math.max(0, Math.min(b, screen.h) - Math.max(t, 0))
     let bad = (r - l) * (b - t) - on
     for (const h of q.taken) bad += Math.max(0, Math.min(r, h.right) - Math.max(l, h.left)) * Math.max(0, Math.min(b, h.bottom) - Math.max(t, h.top)) || 0
@@ -88,5 +90,9 @@ export const tagSpot = (q: {
   const other: Side = q.prefer === 'below' ? 'above' : 'below'
   const order: Side[] = [...(q.was ? [q.was] : []), q.prefer, other, 'right', 'left']
   const spots = order.map(spot)
+  if (q.was) {
+    const home = spot(q.prefer)
+    if (lost(home, AMPLE_MARGIN) < 0.5) return home
+  }
   return spots.find((s) => lost(s) < 0.5) ?? spots.reduce((a, b) => (lost(b) < lost(a) ? b : a))
 }

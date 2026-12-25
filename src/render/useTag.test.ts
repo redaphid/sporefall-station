@@ -84,9 +84,11 @@ describe('the tag on a short phone', () => {
     const under = place({ x: 370, y: CHIP.bottom + 20 })!
     expect(under.side).not.toBe('above')
     // Room above has just opened up: not worth a jump.
-    const y = CHIP.bottom + TILE + OPEN.h + 14
+    const y = CHIP.bottom + TILE + OPEN.h + 4
     expect(place({ x: 370, y })!.side).toBe('above')
     expect(place({ x: 370, y }, OPEN, HUD, 'above', under.side)!.side).toBe(under.side)
+    // Plenty of room, now that the camera has come to rest: go home.
+    expect(place({ x: 370, y: y + 20 }, OPEN, HUD, 'above', under.side)!.side).toBe('above')
     // Its own side is taken: move.
     expect(place({ x: 370, y: 270 }, OPEN, HUD, 'above', 'below')!.side).toBe('above')
   })

@@ -46,6 +46,10 @@ import { DEATH_TUMBLE, WALL_SLAM } from './displayBody'
 import { StatusFxLayer } from './statusShaders'
 import { SteamLayer } from './steamPuff'
 import { TilemapView } from './tilemap'
+import { hudBoxes, looseBoxes } from '../ui/hudRoom'
+import type { Box } from '../ui/locatorModel'
+import type { UseTag } from '../ui/useHintModel'
+import { UseTagLayer } from './useTagLayer'
 import { isIndoorLevel } from './indoorSkin'
 
 /** World-space label style for the lockpick prompt/toast (small, outlined). */
@@ -86,6 +90,9 @@ export interface GameRenderer {
    * (computed by input/aim.padAimReticles). Pass [] to clear. Presentation
    * only — the sim never sees them. */
   setReticles(reticles: readonly { x: number; y: number }[]): void
+  /** The Use tag to draw this frame (ui/useHintModel.ts), and the name of the
+   * button that does it, if this player's hands have one. Undefined to clear. */
+  setUseTag(tag: UseTag | undefined, key?: string): void
   /** The settings panel, for the start menu's Settings entry: `open` shows the
    * panel with CONTROLLER NAVIGATION armed (a pad-only player's way in);
    * `close`/`isOpen` let the menu keep exactly one gamepad navigator live at a
@@ -206,6 +213,10 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
   const pickToastText = new Text({ text: '', style: pickTextStyle(0xff8a7a) })
   pickToastText.anchor.set(0.5, 1)
   pickLayer.addChild(pickRingG, pickText, pickToastText)
+  const useTags = new UseTagLayer()
+  let useTag: UseTag | undefined
+  let useKey: string | undefined
+  const hudNow = (): Box[] => [...hudBoxes(chromeMount), ...looseBoxes(chromeMount)]
   const pickTracker = createPickTracker()
   const drawPickUi = (view: RenderView): void => {
     const ui = pickTracker.update(view)
@@ -304,7 +315,7 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
     scale: fxScale,
   })
   const distortion = new DistortionPool()
-  app.stage.addChild(pipeline.view)
+  app.stage.addChild(pipeline.view, useTags.root)
   // Read-only pipeline introspection for e2e/perf harnesses: proves the
   // composite path is genuinely live (vs silently fallen back) in a real
   // browser. Tiny, side-effect-free, and present in every build like __world.
@@ -493,6 +504,10 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
     setReticles(reticles): void {
       reticleList = reticles
     },
+    setUseTag(tag, key): void {
+      useTag = tag
+      useKey = key
+    },
     setLevel(level: Level): void {
       currentLevel = level
       entities.setLevel(level)
@@ -622,6 +637,9 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
       drawPickUi(view)
       if (bounds) camera.apply(world, app.screen.width, app.screen.height, bounds.w, bounds.h, bounds.x0, bounds.y0)
       else camera.apply(world, app.screen.width, app.screen.height, levelW, levelH)
+      // After the camera, whose edges it keeps to. One sign to a door: the lock's
+      // own words come first.
+      useTags.update(pickText.visible || pickToastText.visible ? undefined : useTag, useKey, world, app.screen, hudNow)
       camera.viewRect(app.screen.width, app.screen.height, viewRect)
       tilemap.cull(viewRect.x, viewRect.y, viewRect.w, viewRect.h, slot)
       tideLayer.alpha = easeTide(tideLayer.alpha, !!view.modifier?.flooded, dt)

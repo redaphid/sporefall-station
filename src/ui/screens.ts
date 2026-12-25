@@ -6,7 +6,7 @@ import { themeDisplayName } from '../render/themeState'
 import { bossBar, bossRevealName, latchBossId, playerOutOfFight } from './bossModel'
 import { arrowAnchor, locatorMarkers, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
 import { markUiChrome } from './chrome'
-import { hudBoxes, markHudBox, TOP_COLUMN_WIDTH } from './hudRoom'
+import { hudBoxes, markHudBox, markLooseBox, TOP_COLUMN_WIDTH } from './hudRoom'
 import { createLoadoutPanel, type WeaponThumb } from './loadoutPanel'
 import { buildLoadout, selfModVerdict } from './loadoutModel'
 import { installGamepadMenuNav } from './gamepadMenu'
@@ -182,6 +182,7 @@ export const createScreens = (
   // hotbar on a phone) — e.g. "❄️ Cryo Rounds!" when you grab
   // a weapon-mod gem. Separate from the big centre banner so both can show at once.
   const toast = document.createElement('div')
+  markLooseBox(toast)
   toast.style.cssText =
     'position:absolute;bottom:min(150px, calc(max(50% - 130px, 44px) + var(--sf-safe-bottom, 0px)));left:50%;transform:translateX(-50%);color:#ffe08a;font:800 18px system-ui;' +
     'text-shadow:0 2px 6px #000;pointer-events:none;opacity:0;transition:opacity .3s;text-align:center;white-space:nowrap'

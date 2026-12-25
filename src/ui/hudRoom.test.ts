@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RenderView } from '../app/session'
 import { makeEntity, type Entity } from '../game/entity'
 import { createHud } from './hud'
-import { hudBoxes, markHudBox } from './hudRoom'
+import { hudBoxes, looseBoxes, markHudBox } from './hudRoom'
 import { createMissionPanel } from './missionPanel'
 import { installStage } from './orientation'
 import { createScreens } from './screens'
@@ -155,5 +155,27 @@ describe('the off-screen arrows and the player HUD', () => {
     screens.update(both)
     const p = anchor(root)
     expect(p.x - 30 > 270 || p.y - 21 > 180).toBe(true)
+  })
+})
+
+describe('print that comes and goes', () => {
+  it('is known while it shows, forgotten when it fades, and never in an arrow’s way', () => {
+    const mount = document.createElement('div')
+    document.body.appendChild(mount)
+    const screens = createScreens(mount, undefined, undefined)
+    createMissionPanel(mount, {})
+    const loose = [...mount.querySelectorAll<HTMLElement>('[data-hud-loose]')]
+    expect(loose.map((e) => e.dataset.missionMarker ?? 'toast')).toEqual(['toast', 'edge'])
+    const [toast, edge] = loose
+    place(toast, rect(500, 560, 780, 584))
+    expect(looseBoxes(mount), 'nothing said yet').toEqual([])
+    const say = view()
+    screens.update({ ...say, tick: 5, events: [{ type: 'modPickup', entityId: 9, modId: 'cryo', byId: say.self!.id, weapon: 'fists', maxed: false }] })
+    expect(looseBoxes(mount)).toEqual([{ left: 500, top: 560, right: 780, bottom: 584 }])
+    expect(hudBoxes(mount)).toEqual([])
+    toast.style.opacity = '0'
+    place(edge, rect(20, 300, 110, 340))
+    expect(looseBoxes(mount)).toEqual([{ left: 20, top: 300, right: 110, bottom: 340 }])
+    mount.remove()
   })
 })

@@ -115,6 +115,18 @@ describe('pacing', () => {
       expect(o.shots).toBeGreaterThan(5)
     })
 
+    it(`comes out of a corner to pace, not stand there like a turret (${side} id)`, () => {
+      const { w, g, p } = duel(['##########', '#G.......#', '#........#', '#........#', '#........#', '#.....Y..#', '#........#', '##########'], side)
+      g.pos = { x: 1 + g.radius, y: 1 + g.radius }
+      g.prevPos = { ...g.pos }
+      const o = watch(w, g, p, TEN_SECONDS)
+      expect(o.walked).toBeGreaterThan(5)
+      expect(o.stood).toBeLessThan(TEN_SECONDS / 4)
+      expect(o.pinned).toBeLessThan(3)
+      expect(o.reversals).toBeLessThan(2)
+      expect(o.shots).toBeGreaterThan(5)
+    })
+
     it(`never paces out of its own sight round a corner (${side} id)`, () => {
       const { w, g, p } = duel(['###########', '#....G....#', '#####.#####', '#####.#####', '#####.#####', '#####.#####', '#####.#####', '#####Y#####', '###########'], side)
       const o = watch(w, g, p, TEN_SECONDS)

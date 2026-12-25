@@ -729,19 +729,26 @@ const footing = (w: World, ctx: DoorCtx, e: Entity, mark: Entity, vx: number, vy
   )
 }
 
-/** The way across the line of fire, to one side of it or the other. (ax, ay) points
- * away from the mark. */
-const across = (side: number, ax: number, ay: number): { x: number; y: number } => ({ x: ay * side * PACE, y: -ax * side * PACE })
+/** The way across the line of fire, to one side of it or the other, or slantwise and
+ * a little nearer. (ax, ay) points away from the mark. */
+const across = (side: number, slant: boolean, ax: number, ay: number): { x: number; y: number } => {
+  const pace = slant ? PACE * Math.SQRT1_2 : PACE
+  const near = slant ? 1 : 0
+  return { x: (ay * side - ax * near) * pace, y: (-ax * side - ay * near) * pace }
+}
 
 /** A gunner's sidestep while it shoots, to the side its id gives it until something
- * turns it round. With no room either way it stands. It keeps the side and not the
+ * turns it round. At a wall it goes on along it on the slant while there is `room` to
+ * come nearer, then turns; with nowhere to go it stands. It keeps the side and not the
  * line: a line held while the mark falls behind would walk it slowly out of range. */
-const paceStep = (w: World, ctx: DoorCtx, e: Entity, mark: Entity, ax: number, ay: number): Step => {
+const paceStep = (w: World, ctx: DoorCtx, e: Entity, mark: Entity, ax: number, ay: number, room: boolean): Step => {
   const side = sideOf(e)
-  for (const s of [side, -side]) {
-    const way = across(s, ax, ay)
-    if (footing(w, ctx, e, mark, way.x, way.y)) return { gait: 'pace', side: s, until: w.tick + (s === side ? STEP_BEAT : TURN_BEAT) }
-  }
+  for (const s of [side, -side])
+    for (const slant of room ? [false, true] : [false]) {
+      const way = across(s, slant, ax, ay)
+      if (!footing(w, ctx, e, mark, way.x, way.y)) continue
+      return { gait: slant ? 'slant' : 'pace', side: s, until: w.tick + (s === side ? STEP_BEAT : TURN_BEAT) }
+    }
   return { gait: 'stand', side, until: w.tick + STEP_BEAT }
 }
 
@@ -807,10 +814,11 @@ const steer = (w: World, e: Entity, ctx: DoorCtx): void => {
         const [ax, ay] = [-dx / off, -dy / off]
         let step = ai.step
         if (!step || w.tick >= step.until || (crowded && step.gait !== 'back')) {
-          step = (crowded ? backStep : paceStep)(w, ctx, e, target, ax, ay)
+          step = crowded ? backStep(w, ctx, e, target, ax, ay) : paceStep(w, ctx, e, target, ax, ay, dist > weapon.range * 0.4 + 1)
           ai.step = step
         }
-        const way = step.gait === 'pace' ? across(step.side, ax, ay) : { x: step.x ?? 0, y: step.y ?? 0 }
+        const pacing = step.gait === 'pace' || step.gait === 'slant'
+        const way = pacing ? across(step.side, step.gait === 'slant', ax, ay) : { x: step.x ?? 0, y: step.y ?? 0 }
         if (footing(w, ctx, e, target, way.x, way.y)) {
           e.intent.x = way.x
           e.intent.y = way.y

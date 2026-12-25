@@ -41,7 +41,7 @@ export const stage = () => {
   const m = body(w.entities.find((e) => e.archetype === 'mutant'), 69, 55.5, 9.5, { facing: Math.PI })
   m.ai.dormant = true // until the door opens on it
   const door = {
-    id: 70, kind: 'door', archetype: 'door', pos: { x: 52.5, y: 9.5 }, prevPos: { x: 52.5, y: 9.5 }, vel: { x: 0, y: 0 },
+    id: 70, kind: 'door', archetype: 'door', pos: { x: 53.5, y: 9.5 }, prevPos: { x: 53.5, y: 9.5 }, vel: { x: 0, y: 0 },
     intent: { x: 0, y: 0 }, speed: 0, radius: 0.5, facing: 0, door: { open: false, locked: false, lockLevel: 0 },
   }
   w.entities = [p, m, door]

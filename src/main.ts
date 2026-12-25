@@ -595,7 +595,7 @@ const boot = async (): Promise<void> => {
   if (sharingHost) {
     const host = sharingHost
     const netHost = session instanceof NetHostSession
-    const { StateRing, shareState } = await import('./app/stateShare')
+    const { StateRing, shareState } = await arrives(import('./app/stateShare'))
     let ring = new StateRing(host.world)
     // ORDER MATTERS, and getting it wrong is exactly the bug this feature is
     // built to catch. `onTickInputs` fires BEFORE `tickWorld`, so it can only
@@ -1002,6 +1002,14 @@ const createFrameErrorBanner = (mount: HTMLElement): ((text: string | null) => v
     if (text !== dismissed) el.style.display = 'block'
   }
 }
+
+/** Every run loads one more script after the menu, where no loading line is up
+ * to offer a retry. One that never answers becomes a boot error. */
+const arrives = <T>(part: Promise<T>): Promise<T> =>
+  Promise.race([
+    part,
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Part of it never arrived.')), 20_000)),
+  ])
 
 /** A blocking, visible boot error (e.g. an unknown `?scenario=`). No run is
  * started behind it, so there is nothing to fall back to by accident. */
@@ -1494,15 +1502,13 @@ const runLoop = (
 }
 
 void boot().catch((err: unknown) => {
-  // A boot that dies under the loading line would leave it up for good.
-  if (loading.showing) {
-    const why = frameErrorMessage(err)
-    // A part of the game that would not import: a deploy removed it, or the
-    // browser kept the page the host answered in its place.
-    const script = /imported module|module script/i.test(why) ? `${location.origin}${import.meta.env.BASE_URL}assets/` : ''
-    showBootError(document.getElementById('ui')!, `The game could not start. ${why}`, () =>
-      (window as unknown as { __bootRetry(script: string): void }).__bootRetry(script),
-    )
-  }
+  // The run never started, so there is only a blank page behind this.
+  const why = frameErrorMessage(err)
+  // A part of the game that would not import: a deploy removed it, or the
+  // browser kept the page the host answered in its place.
+  const script = /imported module|module script/i.test(why) ? `${location.origin}${import.meta.env.BASE_URL}assets/` : ''
+  showBootError(document.getElementById('ui')!, `The game could not start. ${why}`, () =>
+    (window as unknown as { __bootRetry(script: string): void }).__bootRetry(script),
+  )
   throw err
 })

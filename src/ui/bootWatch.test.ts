@@ -25,6 +25,7 @@ let answer: (url: string) => Promise<Response>
 let unregister: ReturnType<typeof vi.fn>
 let deleted: string[]
 let controller: object | null
+let stoppedBeforeReload: boolean
 let page: AbortController
 
 beforeEach(() => {
@@ -36,15 +37,17 @@ beforeEach(() => {
   fetched = []
   deleted = []
   controller = {}
+  stoppedBeforeReload = false
   answer = (url) =>
     Promise.resolve(new Response(url.endsWith('index-aaaaaaaa.js') ? 'import("./lib-bbbbbbbb.js");["assets/lib-bbbbbbbb.js"]' : 'import"./index-aaaaaaaa.js"'))
   const listen = window.addEventListener.bind(window)
-  new Function('addEventListener', 'fetch', 'location', 'navigator', 'caches', INLINE)(
+  new Function('addEventListener', 'fetch', 'location', 'navigator', 'caches', 'stop', INLINE)(
     (type: string, f: EventListener) => listen(type, f, { capture: true, signal: page.signal }),
     (url: string, init?: RequestInit) => (fetched.push([url, init]), answer(url)),
     { reload, origin: 'https://x' },
     { serviceWorker: { get controller() { return controller }, getRegistrations: () => Promise.resolve([{ unregister }]) } },
     { keys: () => Promise.resolve(['workbox-precache-v2-x', 'sporefall-art-on-demand']), delete: (k: string) => (deleted.push(k), Promise.resolve(true)) },
+    () => (stoppedBeforeReload = reload.mock.calls.length === 0),
   )
 })
 afterEach(() => {
@@ -131,6 +134,7 @@ describe('Try again', () => {
     await press()
     expect(unregister).not.toHaveBeenCalled()
     expect(fetched, 'nothing is known to be bad, so no refetch').toEqual([])
+    expect(stoppedBeforeReload, 'hung requests are cancelled first').toBe(true)
     expect(reload).toHaveBeenCalledTimes(1)
   })
 

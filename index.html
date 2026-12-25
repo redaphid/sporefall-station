@@ -93,7 +93,10 @@
             // Last: it waits for any install in progress. The next page registers afresh.
             if (stale) for (const reg of await sw.getRegistrations()) await reg.unregister()
           }
-          Promise.race([heal().catch(() => {}), new Promise((go) => setTimeout(go, 10000))]).then(() => location.reload())
+          Promise.race([heal().catch(() => {}), new Promise((go) => setTimeout(go, 10000))]).then(() => {
+            stop() // hung requests can hold every connection the reload needs
+            location.reload()
+          })
         }
         part('retry').onclick = () => window.__bootRetry(broken)
         addEventListener('error', (e) => {

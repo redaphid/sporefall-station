@@ -12,6 +12,7 @@ import { spawnSporeBurst } from './spore'
 import { dealFloorDraft } from './draft'
 import { raiseFloorAggro } from './relationships'
 import { alarmSystem, exitSealed } from './alarm'
+import { clearFootings } from '../footing'
 import { addEntity, type World } from '../world'
 import { vlen } from '../simMath'
 
@@ -26,8 +27,10 @@ export const setupFloor = (w: World): void => {
   // floor hostile — runs on EVERY floor (even floor 1's plain locks), unlike the
   // access gate which only dresses floors >= 2.
   tagObjectiveGate(w)
-  // Last, and on its own stream: nothing above moves with or without it.
+  // On its own stream: nothing above moves with or without it.
   applyFloorModifier(w)
+  // Last of all, once every crate and door is in: nobody starts inside one.
+  clearFootings(w)
 }
 
 /** Sporefall flavour for each generic building role: the derelict station's

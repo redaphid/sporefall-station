@@ -74,6 +74,17 @@ export interface GameInfo {
   ageMs: number
 }
 
+/** The `?debugPort=` query value as a usable port. Absent (`null`) means the
+ *  default; anything but a plain decimal integer in 1..65535 warns and falls back,
+ *  because a bad port otherwise only shows up as "hub unavailable" (#142). */
+export const parseDebugPort = (raw: string | null, warn: (msg: string) => void = console.warn): number => {
+  if (raw === null) return DEFAULT_HUB_PORT
+  const port = /^\d+$/.test(raw) ? Number(raw) : NaN
+  if (port >= 1 && port <= 65535) return port
+  warn(`[debug] ignoring ?debugPort=${JSON.stringify(raw)}: expected an integer 1-65535, using ${DEFAULT_HUB_PORT}`)
+  return DEFAULT_HUB_PORT
+}
+
 export const hubUrl = (host: string, port = DEFAULT_HUB_PORT): string => `ws://${host}:${port}`
 
 // UTF-8-safe base64, portable across the browser webview and Node (both expose

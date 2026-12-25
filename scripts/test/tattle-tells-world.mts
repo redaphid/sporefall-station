@@ -2,11 +2,12 @@
 // e2e/feature-tattle-tells.mjs to inject via ?world=@inline:
 //
 //   tell   the player shoots a settler dead; two that saw it run for the warden
-//   cut    the same, with one witness in the line of the second burst
+//   cut    one is already on its way, straight down the line of fire
 //   bell   a tide with its Bellwether one shot from death: drop it and it routs
 //   worn   a leaderless tide of four, one already lost, one a shot from death
 //   howl   two hound packs; the shot stings the nearest hound of the near one
 //   crowd  the lot at once, at arm's length: the clutter test
+//   turn-tell, turn-rout, turn-howl   one mark over a body in all eight facings
 //
 // Every shot is real: the player stands facing east and the `tattle` script
 // (src/input/scripted.ts) pulls the trigger.
@@ -45,6 +46,10 @@ const move = (e: Entity, x: number, y: number): void => {
   e.prevPos = { x, y }
 }
 
+/** Send a settler off to report the player, as the sim would. */
+const errand = (e: Entity, about: Entity, to: Entity): void => {
+  Object.assign(e.ai!, { goal: 'alert', mode: 'flee', fearId: about.id, targetId: to.id })
+}
 const snitches = (w: World, px: number): void => {
   put(w, 'civilian', px + 3, 15.5, 1).ai!.guard = true
   put(w, 'civilian', px + 5, 12.5).ai!.guard = true
@@ -81,9 +86,10 @@ const STAGES: Record<string, () => World> = {
     return w
   },
   cut: () => {
-    const { w } = stage(12.5)
-    snitches(w, 12.5)
-    put(w, 'civilian', 18.5, 15.5, 1).ai!.guard = true
+    const { w, player } = stage(12.5)
+    const warden = put(w, 'warden', 26.5, 15.5)
+    warden.ai!.guard = true
+    errand(put(w, 'civilian', 14.5, 15.5, 1), player, warden)
     return w
   },
   bell: () => {
@@ -113,6 +119,38 @@ const STAGES: Record<string, () => World> = {
     }
     return w
   },
+}
+
+const RING = Array.from({ length: 8 }, (_, i) => (i * Math.PI) / 4)
+/** Eight of one kind round a point, one per facing. */
+const ring = (bodies: readonly Entity[], x: number, y: number, r: number, turn: number): void => {
+  for (const [i, a] of RING.entries()) {
+    move(bodies[i], x + Math.cos(a) * r, y + Math.sin(a) * r)
+    bodies[i].facing = a + turn
+  }
+}
+STAGES['turn-tell'] = () => {
+  const { w, player } = stage(6.5)
+  const warden = put(w, 'warden', 14.5, 15.5)
+  warden.ai!.guard = true
+  const settlers = RING.map(() => put(w, 'civilian', 14.5, 15.5))
+  ring(settlers, 14.5, 15.5, 4.5, Math.PI)
+  for (const e of settlers) errand(e, player, warden)
+  return w
+}
+STAGES['turn-rout'] = () => {
+  const { w, player } = stage(14.5)
+  raid(w, player, RING.flatMap(() => ['grunt', 'grunt'] as const), 'drowner', 0)
+  const divers = w.entities.filter((e) => e.archetype === 'drowner')
+  w.entities = w.entities.filter((e) => !divers.slice(8).includes(e))
+  for (const e of divers.slice(8)) w.byId.delete(e.id)
+  ring(divers, 14.5, 15.5, 3, 0)
+  return w
+}
+STAGES['turn-howl'] = () => {
+  const { w, player } = stage(14.5)
+  ring(membersOf(w, spawnPack(w, { x: player.pos.x + 6, y: 15.5 }, 8)!.id), 14.5, 15.5, 4.5, Math.PI)
+  return w
 }
 
 const make = STAGES[process.argv[2] ?? '']

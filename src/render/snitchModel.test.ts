@@ -194,7 +194,7 @@ describe.each(SEATS)('the snitch, on the %s', (seat) => {
     expect(ends[0].told).toBeGreaterThan(0)
   })
 
-  it('a new run or a rewind forgets the old deck: recycled ids wear nothing', () => {
+  it.each(['a rewind', 'play again'])('%s forgets the old deck: recycled ids wear nothing', (how) => {
     const { w, player, victim, witness } = deck()
     const tracker = createSnitchTracker()
     const screen = watch(w, seat)
@@ -202,9 +202,10 @@ describe.each(SEATS)('the snitch, on the %s', (seat) => {
     screen.strike(() => shoot(w, victim, player))
     screen.run(12, (view) => tracker.update((v = view)))
     expect(worn(tracker.update(v))).toContain(witness.id)
-    const calm = deck()
-    for (const next of [{ ...watch(calm.w, seat).view(), tick: 1 }, { ...watch(calm.w, seat, 2).view(), tick: v.tick + 1 }])
-      expect(tracker.update(next)).toEqual({ runs: [], tips: [], pops: [] })
+    // The same ids, on a deck where nobody has seen a thing.
+    const calm = watch(deck().w, seat, how === 'a rewind' ? 1 : 2).view()
+    const next = { ...calm, tick: how === 'a rewind' ? 1 : v.tick + 1 }
+    expect(tracker.update(next)).toEqual({ runs: [], tips: [], pops: [] })
   })
 })
 

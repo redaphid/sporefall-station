@@ -21,10 +21,13 @@ const PHONE = { width: 852, height: 393 }
  * happened: `sim` = an event the sim raised, `toast` = the line on screen. */
 const STAGES = {
   tell: { ticks: 200, stills: [48, 70, 100, 118, 128, 150], sim: 'alerted' },
-  cut: { ticks: 110, stills: [40, 48, 60], sim: 'death' },
+  cut: { ticks: 90, stills: [24, 40, 46, 48, 51], sim: 'death' },
   bell: { ticks: 130, stills: [34, 38, 44, 52, 60, 80], sim: 'raidRouted', toast: 'Their bell is down. The raid runs!' },
   worn: { ticks: 130, stills: [40, 46, 54, 62, 80], sim: 'raidRouted', toast: 'Too few left. The raid runs!' },
   howl: { ticks: 120, stills: [34, 38, 44, 50, 58, 70], sim: 'packRage' },
+  'turn-tell': { ticks: 24, stills: [6, 12, 20], sim: 'aiGoal' },
+  'turn-rout': { ticks: 40, stills: [8, 16, 30], sim: 'raidRouted' },
+  'turn-howl': { ticks: 70, stills: [36, 42, 50, 58], sim: 'packRage' },
   crowd: { ticks: 170, stills: [36, 42, 50, 60, 80, 110], sim: 'packRage' },
 }
 

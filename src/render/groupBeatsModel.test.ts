@@ -210,6 +210,38 @@ describe.each(SEATS)('the rage, on the %s', (seat) => {
     expect(at(others)).toBeGreaterThan(at(hounds.map((h) => h.id)))
   })
 
+  it('a pack out of earshot keeps its eyes dark', () => {
+    const { w, player, hounds } = pack(3)
+    const far = spawnPack(w, { x: 20.5 + HOWL_RADIUS + 6, y: 26.5 }, 3)!
+    const tracker = createGroupBeatsTracker()
+    const screen = watch(w, seat)
+    tracker.update(screen.view())
+    screen.run(3, (v) => tracker.update(v))
+    screen.strike(() => shoot(w, hounds[0], player, 1))
+    const lit = new Set<number>()
+    screen.run(HOWL_TICKS + GLARE_TICKS, (v) => tracker.update(v).glares.forEach((f) => lit.add(f.id)))
+    expect(lit.size).toBe(3)
+    expect(membersOf(w, far.id).filter((h) => lit.has(h.id))).toEqual([])
+  })
+
+  it('play again: a new run whose tick runs on inherits no flag, bell or howl', () => {
+    const { w, player, hounds } = pack()
+    const g = spawnRaid(w, 'assault', { x: 38.5, y: 5.5 }, player, ['leader', 'grunt', 'grunt'])
+    const tracker = createGroupBeatsTracker()
+    const screen = watch(w, seat)
+    let v = screen.view()
+    tracker.update(v)
+    screen.run(3, (view) => tracker.update(view))
+    screen.strike(() => {
+      shoot(w, hounds[0], player, 1)
+      shoot(w, role(w, g.id, 'leader')[0], player, 9999)
+    })
+    let ui = quiet
+    screen.run(6, (view) => (ui = tracker.update((v = view))))
+    expect([ui.routs.length, ui.flags.length, ui.howls.length]).toEqual([1, 2, 1])
+    expect(tracker.update({ ...v, tick: v.tick + 1, runEpoch: 2, eventLog: [] })).toEqual(quiet)
+  })
+
   it('no howl from a hound a stalker bit, none from one shot dead outright, and no second howl mid-rage', () => {
     const { w, player, hounds } = pack()
     const stalker = spawnNpc(w, 'stalker', 30.5, 25.5)

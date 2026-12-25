@@ -120,10 +120,7 @@ export const createGroupBeatsTracker = (): GroupBeatsTracker => {
       const news = read(view)
       for (const ev of news) {
         if (ev.type === 'hit') bitten.set(ev.targetId, tick)
-        else if (ev.type === 'death') {
-          if (leaders.has(ev.entityId)) fallen = { x: ev.x, y: ev.y, at: tick }
-          flags.delete(ev.entityId)
-        } else if (ev.type === 'dissolve') flags.delete(ev.entityId)
+        else if (ev.type === 'death' && leaders.has(ev.entityId)) fallen = { x: ev.x, y: ev.y, at: tick }
         else if (ev.type === 'raidRouted') rout(ev, tick, news, byId)
         else if (ev.type === 'packRage') rage(ev, tick, hounds)
       }

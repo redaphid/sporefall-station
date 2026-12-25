@@ -310,6 +310,10 @@
   },
   "skipPaths": [
     {
+      "prefix": "INSPO.md",
+      "why": "Quotes the owner and other games' ideas as history; renaming would falsify the record."
+    },
+    {
       "prefix": "scripts/codemods/",
       "why": "The mapping and the codemod must name the old terms."
     },

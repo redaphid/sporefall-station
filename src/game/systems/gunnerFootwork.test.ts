@@ -1,7 +1,7 @@
 // Where a gunner puts its feet while it shoots. It paces, it turns at a wall, it
 // gives ground when crowded, and it stands when there is nowhere to go.
 //
-// From the range officer's notes, last page: "They do not tremble because they are
+// From the range overseer's notes, last page: "They do not tremble because they are
 // afraid of you. They tremble because each step hides you, and they have to look."
 
 import { describe, expect, it } from 'vitest'

@@ -4,6 +4,8 @@ import { playerSpawnPoint } from '../game/spawnPlacement'
 import { populateWorld } from '../game/populate'
 import { setupFloor } from '../game/systems/missions'
 import { lockdownView } from '../game/systems/alarm'
+import { blackoutInForce } from '../game/systems/complexDirector'
+import { revealInForce } from '../game/systems/mireclaw'
 import { createWorld, stationAlerted, tickWorld, type RunMode, type World } from '../game/world'
 import type { Entity } from '../game/entity'
 import { modifierView } from '../game/floorModifiers'
@@ -26,7 +28,6 @@ import {
   type PingMsg,
   type PongMsg,
   type StateMsg,
-  type WireEntity,
 } from '../net/protocol/messages'
 import {
   isKnownMsgType,
@@ -38,6 +39,7 @@ import {
   type PeerId,
   type Transport,
 } from '../net/types'
+import { createRosterDesk } from '../net/protocol/roster'
 import type { RenderView, Session } from './session'
 import { foldInputRecord, newInputState, takeTickInput, type InputState } from './inputGate'
 import { linkHealth, type LinkStatus } from './linkHealth'
@@ -63,6 +65,12 @@ interface PeerState extends InputState {
   reader: StreamReader
   /** Signature of the last inventory we shipped this peer — send only on change. */
   lastInvSig: string
+  /** The hand of cards this peer was last shown: which one, and the card lit. */
+  lastHand: string
+  /** Bodies that struck or fired since the last snapshot to leave for this peer. */
+  strikers: Set<Entity>
+  /** What this peer knows of who is who and who holds what. */
+  roster: ReturnType<typeof createRosterDesk>
   entityId?: number
   /** Clock reading of this peer's newest byte. */
   lastHeardAt: number
@@ -96,6 +104,11 @@ export class NetHostSession implements Session {
   private inputs = new Map<number, InputCmd>()
   started = false
   private runEpoch = 0
+  /** Every body's `combat.cooldown` as of the last tick. By body, not by id:
+   * ids are handed out again on the next floor. */
+  private readonly cooldowns = new WeakMap<Entity, number>()
+  /** Bodies that struck or fired since the last snapshots were made. */
+  private readonly strikers = new Set<Entity>()
   onLobbyChange?: (players: LobbyPlayer[]) => void
   /** Fires just before each tick with the slot → command map it will run,
    * remote players included, so a state-share ring can record it. */
@@ -190,6 +203,17 @@ export class NetHostSession implements Session {
     }
   }
 
+  /** One peer into the run already going: the floor, its body, and what was said
+   * before it came and still holds. Events are told once, as they happen; a
+   * guest that missed `bossReveal` would fight the Alpha with no health bar. */
+  private letIn(p: PeerState, entityId: number): void {
+    const go: GoMsg = { startTick: this.world.tick, entityIds: { [p.slot]: entityId } }
+    p.queue.queueReliable(encodeJson(MsgType.GameStart, this.gameStartMsg()))
+    p.queue.queueReliable(encodeJson(MsgType.Go, go))
+    const events = [revealInForce(this.world), blackoutInForce(this.world)].filter((ev) => ev !== undefined)
+    if (events.length > 0) p.queue.queueReliable(encodeJson(MsgType.Events, { tick: this.world.tick, events }))
+  }
+
   private freshWorld(): World {
     return this.makeWorld(this.seed, this.mode)
   }
@@ -262,8 +286,10 @@ export class NetHostSession implements Session {
     if (this.world.events.length > 0) {
       this.broadcastJson(MsgType.Events, { tick: this.world.tick, events: wireEvents(this.world.events) }, joinEvents)
     }
+    this.watchBlows()
     if (this.world.tick % SNAPSHOT_INTERVAL_TICKS === 0) this.sendSnapshots()
-    if (this.world.tick % STATE_INTERVAL_TICKS === 0) this.sendState()
+    if (this.world.tick % STATE_INTERVAL_TICKS === 0) this.broadcastJson(MsgType.State, this.stateMsg())
+    this.sendHands()
     this.sendInventories()
   }
 
@@ -296,6 +322,16 @@ export class NetHostSession implements Session {
     }
   }
 
+  /** Note who struck or fired this tick. The sign is the one the host's own
+   * renderer goes by (render/animTracker.ts): a cooldown that ROSE. */
+  private watchBlows(): void {
+    for (const e of this.world.entities) {
+      if (!e.combat) continue
+      if (e.combat.cooldown > (this.cooldowns.get(e) ?? Infinity)) this.strikers.add(e)
+      this.cooldowns.set(e, e.combat.cooldown)
+    }
+  }
+
   /**
    * Per-peer interest set, in two passes.
    *
@@ -310,6 +346,10 @@ export class NetHostSession implements Session {
    * every seed sampled) the cap was reached before the loop ever saw a player,
    * and snapshots carried ZERO of the 8.
    *
+   * The mission's target goes with them: a guest's objective arrow points at the
+   * body it has, and at nothing when it has none. Only the arrow gives away where
+   * it is, as on the host.
+   *
    * PASS 2 — spend what is left of the budget on the CLOSEST in-radius entities.
    * Array order is spawn order, so it favoured whatever the level generator made
    * first: a mutant standing on your toes could be dropped in favour of a table
@@ -321,12 +361,12 @@ export class NetHostSession implements Session {
     for (const p of this.peers.values()) {
       if (p.entityId === undefined) continue
       const avatar = this.world.byId.get(p.entityId)
-      const entities: WireEntity[] = []
+      const shown: Entity[] = []
       const nearby: { e: Entity; d: number }[] = []
       for (const e of this.world.entities) {
         if (e.dead) continue
-        if (e.playerCtl !== undefined) {
-          if (entities.length < SNAPSHOT_ENTITY_CAP) entities.push(toWireEntity(e, this.world.tick))
+        if (e.playerCtl !== undefined || e.id === this.world.mission.targetEntityId) {
+          if (shown.length < SNAPSHOT_ENTITY_CAP) shown.push(e)
           continue
         }
         if (avatar === undefined) continue
@@ -336,13 +376,19 @@ export class NetHostSession implements Session {
         nearby.push({ e, d: Math.max(dx, dy) })
       }
       // Only pay for the ordering when the budget is actually oversubscribed.
-      if (entities.length + nearby.length > SNAPSHOT_ENTITY_CAP) {
+      if (shown.length + nearby.length > SNAPSHOT_ENTITY_CAP) {
         nearby.sort((a, b) => (a.d === b.d ? a.e.id - b.e.id : a.d - b.d))
       }
       for (const n of nearby) {
-        if (entities.length >= SNAPSHOT_ENTITY_CAP) break
-        entities.push(toWireEntity(n.e, this.world.tick))
+        if (shown.length >= SNAPSHOT_ENTITY_CAP) break
+        shown.push(n.e)
       }
+      const news = p.roster.news(this.runEpoch, this.world.floor, shown)
+      if (news) p.queue.queueReliable(encodeJson(MsgType.Roster, news))
+      // A snapshot that never left takes its news with it, unless the one that
+      // replaces it says it again.
+      if (!p.queue.snapshotWaiting) p.strikers.clear()
+      for (const e of this.strikers) p.strikers.add(e)
       p.queue.queueSnapshot(
         encodeSnapshot({
           tick: this.world.tick,
@@ -350,13 +396,27 @@ export class NetHostSession implements Session {
           floor: this.world.floor,
           alarm: this.world.alarm,
           lastInputSeq: p.lastInputSeq,
-          entities,
+          entities: shown.map((e) => ({ ...toWireEntity(e, this.world.tick), ...(p.strikers.has(e) ? { struck: true as const } : {}) })),
         }),
       )
     }
+    this.strikers.clear()
   }
 
-  private sendState(): void {
+  /** A player choosing a card by stick watches the highlight, and half a second
+   * is too long to wonder whether the push took. Tell the peer whose hand
+   * changed at once. */
+  private sendHands(): void {
+    for (const p of this.peers.values()) {
+      const hand = p.entityId === undefined ? undefined : this.world.byId.get(p.entityId)?.playerCtl?.draft
+      const now = hand ? `${hand.until}:${hand.cursor}` : ''
+      if (now === p.lastHand) continue
+      p.lastHand = now
+      p.queue.queueReliable(encodeJson(MsgType.State, this.stateMsg()))
+    }
+  }
+
+  private stateMsg(): StateMsg {
     const huds: StateMsg['huds'] = {}
     for (const e of this.world.entities) {
       if (!e.playerCtl) continue
@@ -369,7 +429,7 @@ export class NetHostSession implements Session {
         ...(e.playerCtl.draft ? { draft: e.playerCtl.draft } : {}),
       }
     }
-    const state: StateMsg = {
+    return {
       floor: this.world.floor,
       missionText: this.world.mission.description,
       missionComplete: this.world.mission.complete,
@@ -383,7 +443,6 @@ export class NetHostSession implements Session {
       ...(this.world.modifier ? { modifier: { ...this.world.modifier } } : {}),
       huds,
     }
-    this.broadcastJson(MsgType.State, state)
   }
 
   peekView(): RenderView {
@@ -425,6 +484,9 @@ export class NetHostSession implements Session {
         onDesync: () => this.streamDesyncs++,
       }),
       lastInvSig: '',
+      lastHand: '',
+      strikers: new Set(),
+      roster: createRosterDesk(),
       lastHeardAt: this.now(),
       rttMs: null,
     }
@@ -569,10 +631,7 @@ export class NetHostSession implements Session {
         this.peersBySlot.set(p.slot, p)
         if (parked.status) parked.status.stun = 0
         p.queue.queueReliable(encodeJson(MsgType.Welcome, { slot: p.slot, token: p.token }))
-        p.queue.queueReliable(encodeJson(MsgType.GameStart, this.gameStartMsg()))
-        p.queue.queueReliable(
-          encodeJson(MsgType.Go, { startTick: this.world.tick, entityIds: { [p.slot]: ghost.entityId } }),
-        )
+        this.letIn(p, ghost.entityId)
         this.onLobbyChange?.(this.lobbyPlayers())
         this.broadcastJson(MsgType.LobbyState, { players: this.lobbyPlayers() })
         return
@@ -610,8 +669,7 @@ export class NetHostSession implements Session {
         p.entityId = avatar.id
         this.peersBySlot.set(slot, p)
         p.queue.queueReliable(encodeJson(MsgType.Welcome, { slot, token: p.token }))
-        p.queue.queueReliable(encodeJson(MsgType.GameStart, this.gameStartMsg()))
-        p.queue.queueReliable(encodeJson(MsgType.Go, { startTick: this.world.tick, entityIds: { [slot]: avatar.id } }))
+        this.letIn(p, avatar.id)
         this.onLobbyChange?.(this.lobbyPlayers())
         this.broadcastJson(MsgType.LobbyState, { players: this.lobbyPlayers() })
         return
@@ -669,14 +727,12 @@ export class NetHostSession implements Session {
     // Pre-start lobby peers have no avatar yet; `beginGame` will send them the
     // GameStart/Go. A peer WITH an entityId is in the run and needs both, or it
     // sits on "Surfacing the colony…" watching snapshots it can't join.
-    if (this.started && p.entityId !== undefined) {
-      p.queue.queueReliable(encodeJson(MsgType.GameStart, this.gameStartMsg()))
-      p.queue.queueReliable(encodeJson(MsgType.Go, { startTick: this.world.tick, entityIds: { [p.slot]: p.entityId } }))
-    }
+    if (this.started && p.entityId !== undefined) this.letIn(p, p.entityId)
     // Whatever else got lost, assume the inventory push did too. It is sent only
     // on CHANGE (`lastInvSig`), so without this the re-admitted client would
     // show an empty hotbar until its loadout happened to change — and a client
     // that re-runs GameStart clears `localInv` on the way through.
     p.lastInvSig = ''
+    p.roster.forget()
   }
 }

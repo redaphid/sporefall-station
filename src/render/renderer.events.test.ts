@@ -36,7 +36,7 @@ import { fakeArt, shown, type Frame as SpriteFrame } from './animTestkit'
 import { HITSTOP_MAX } from './juice'
 import { EntityViews } from './sprites'
 
-const EARS = ['juice', 'sound', 'haptics', 'dark wing', 'distortion', 'pick ring', 'raid tells'] as const
+const EARS = ['juice', 'sound', 'haptics', 'dark wing', 'distortion', 'pick ring', 'raid tells', 'minds'] as const
 type Ear = (typeof EARS)[number]
 
 /** The ledger of whichever renderer is drawing now, and its dark wing. */
@@ -94,7 +94,17 @@ vi.mock('./groupFxModel', async (load) => {
     ...real,
     createGroupFxTracker: () => {
       const t = real.createGroupFxTracker()
-      return { update: (v: RenderView) => t.update({ ...v, events: counted('raid tells', v.events) }) }
+      return { update: (v: RenderView, minds: Parameters<typeof t.update>[1]) => t.update({ ...v, events: counted('raid tells', v.events) }, minds) }
+    },
+  }
+})
+vi.mock('./minds', async (load) => {
+  const real = await load<typeof import('./minds')>()
+  return {
+    ...real,
+    createMinds: () => {
+      const m = real.createMinds()
+      return { ...m, update: (v: RenderView) => m.update({ ...v, events: counted('minds', v.events) }) }
     },
   }
 })

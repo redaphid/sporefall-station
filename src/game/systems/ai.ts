@@ -47,6 +47,7 @@ import { MISDEED_HATE, addHate } from './relationships'
 import { isRolling } from './roll'
 import { isImmobilized, isPanicking } from './statusFx'
 import { vlen } from '../simMath'
+import { atan2, cos, sin } from '../simTrig'
 
 const THINK_INTERVAL = 5 // ~6Hz per NPC at 30Hz sim, phase-spread by id
 const WANDER_RADIUS = 4
@@ -229,8 +230,8 @@ const strike = (w: World, e: Entity, p: AttackPattern): void => {
     fireWeapon(w, e, { damage: p.damage, lands })
     e.ai!.attack = phaseAt(p, 'recover', w.tick)
   } else if (e.speed > 0) {
-    e.intent.x = (Math.cos(e.facing) * p.lunge) / e.speed
-    e.intent.y = (Math.sin(e.facing) * p.lunge) / e.speed
+    e.intent.x = (cos(e.facing) * p.lunge) / e.speed
+    e.intent.y = (sin(e.facing) * p.lunge) / e.speed
   }
 }
 
@@ -360,7 +361,7 @@ const applyGoal = (w: World, e: Entity, goal: Goal): void => {
     // Squad lead holding at a door until the stack forms: plant, face the door.
     ai.mode = 'idle'
     ai.waypoint = undefined
-    if (goal.at) e.facing = Math.atan2(goal.at.y - e.pos.y, goal.at.x - e.pos.x)
+    if (goal.at) e.facing = atan2(goal.at.y - e.pos.y, goal.at.x - e.pos.x)
     return
   }
   if (goal.code === ALERT) {
@@ -474,7 +475,7 @@ const moveToward = (
   const steerStraight = (): void => {
     e.intent.x = (dx / dist) * pace
     e.intent.y = (dy / dist) * pace
-    e.facing = Math.atan2(dy, dx)
+    e.facing = atan2(dy, dx)
   }
   // The direct shortcut wants a BODY-WIDE corridor, not a one-pixel sightline:
   // a single Bresenham threads a doorway gap whose frame the circle then clips
@@ -551,7 +552,7 @@ const moveToward = (
   const nd = vlen(ndx, ndy) || 1
   e.intent.x = (ndx / nd) * pace
   e.intent.y = (ndy / nd) * pace
-  e.facing = Math.atan2(ndy, ndx)
+  e.facing = atan2(ndy, ndx)
   return 'moving'
 }
 
@@ -700,7 +701,7 @@ const steer = (w: World, e: Entity, ctx: DoorCtx): void => {
       // Engage only a PERCEIVED target — `dist` is to the live position exactly
       // when `seen`, so range checks and trigger pulls always agree.
       if (seen && dist <= weapon.range * 0.8) {
-        e.facing = Math.atan2(dy, dx) + (w.rng.next() - 0.5) * 0.15 // imperfect aim
+        e.facing = atan2(dy, dx) + (w.rng.next() - 0.5) * 0.15 // imperfect aim
         if (e.combat && e.combat.cooldown <= 0 && drawn(w, e)) {
           // THE shared fire path — mods/elements/pellets apply to NPCs too.
           fireWeapon(w, e)
@@ -709,8 +710,9 @@ const steer = (w: World, e: Entity, ctx: DoorCtx): void => {
         // Keep spacing: back off if crowded to melee range, else strafe a little
         // (perpendicular, side chosen by id) so a firing line doesn't clump.
         if (dist < weapon.range * 0.4) {
-          e.intent.x = -dx / dist
-          e.intent.y = -dy / dist
+          const away = dist || 1 // on top of it there is no "away"; the crowd rule parts them
+          e.intent.x = -dx / away
+          e.intent.y = -dy / away
         } else {
           const side = e.id % 2 === 0 ? 1 : -1
           e.intent.x = (-dy / dist) * side * 0.35
@@ -719,7 +721,7 @@ const steer = (w: World, e: Entity, ctx: DoorCtx): void => {
         return
       }
     } else if (seen && dist <= (pattern ? windupRange(pattern, weapon.range, target.radius) : weapon.range + target.radius)) {
-      e.facing = Math.atan2(dy, dx)
+      e.facing = atan2(dy, dx)
       if (e.combat && e.combat.cooldown <= 0 && drawn(w, e)) {
         if (pattern) startAttack(w, e, pattern)
         else fireWeapon(w, e) // shared melee swing
@@ -744,7 +746,7 @@ const steer = (w: World, e: Entity, ctx: DoorCtx): void => {
         if (seen) {
           // A locked door between us and a target we can SEE: hold and face it
           // (the stare-down) — combat engages the moment range/LOS allow.
-          e.facing = Math.atan2(dy, dx)
+          e.facing = atan2(dy, dx)
         } else {
           // No route to a remembered position — declare the trail cold NOW
           // instead of grinding at a wall until the stall timer fires.
@@ -801,7 +803,7 @@ const steer = (w: World, e: Entity, ctx: DoorCtx): void => {
     const dir = openFleeDir(w, ctx, e, dx / dist, dy / dist)
     e.intent.x = dir.x
     e.intent.y = dir.y
-    e.facing = Math.atan2(dir.y, dir.x)
+    e.facing = atan2(dir.y, dir.x)
     return
   }
 

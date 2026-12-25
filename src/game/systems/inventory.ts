@@ -20,6 +20,7 @@ import { makeEntity, type Entity, type ItemStack, type Loadout } from '../entity
 import { addEntity, type World } from '../world'
 import { applyDraftPick } from './draft'
 import { applyStatus } from './statusFx'
+import { cos, sin } from '../simTrig'
 
 export const MAX_SLOTS = 6
 
@@ -202,7 +203,7 @@ export const throwActive = (w: World, e: Entity): boolean => {
 
   const proj = makeEntity('projectile', stack.itemId, e.pos.x, e.pos.y, 0.2)
   proj.facing = e.facing
-  proj.vel = { x: Math.cos(e.facing) * def.speed, y: Math.sin(e.facing) * def.speed }
+  proj.vel = { x: cos(e.facing) * def.speed, y: sin(e.facing) * def.speed }
   proj.projectile = {
     ownerId: e.id,
     damage: def.damage,

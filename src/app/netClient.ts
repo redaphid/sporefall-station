@@ -1,3 +1,5 @@
+import { npcHp } from '../game/data/npcs'
+import { OBJECTS } from '../game/data/objects'
 import type { Entity } from '../game/entity'
 import { isLowTile, modifierView, tideFlooded, WADE_SPEED } from '../game/floorModifiers'
 import { generateLevel } from '../game/levelgen/generate'
@@ -10,6 +12,7 @@ import { isMovementLocked } from '../game/systems/statusFx'
 import { SIM_DT, type InputCmd, type SimEvent } from '../game/types'
 import type { InputSource } from '../input/input'
 import { SendQueue } from '../net/channel/sendQueue'
+import { createRoster, type RosterMsg } from '../net/protocol/roster'
 import { decodeJson, encodeJson } from '../net/framing/codec'
 import { StreamReader } from '../net/framing/chunkedStream'
 import {
@@ -28,6 +31,7 @@ import {
   type PongMsg,
   type StateMsg,
   type WelcomeMsg,
+  type WireEntity,
   type WireSnapshot,
 } from '../net/protocol/messages'
 import { isKnownMsgType, MsgType, PROTOCOL_VERSION, type DropReason, type LinkPath, type Transport } from '../net/types'
@@ -252,6 +256,8 @@ export class NetClientSession implements Session {
   private lastSnapTick = -1
   /** The host run epoch of our newest GameStart; snapshots must carry it. */
   private snapEpoch = -1
+  /** Who is which player, and what everyone else is holding. */
+  private readonly roster = createRoster()
   /** Snapshots in a row from a run other than ours. */
   private epochMisses = 0
   /** Snapshots that moved our predicted avatar by a visible amount: rubber-banding. */
@@ -634,6 +640,7 @@ export class NetClientSession implements Session {
         this.entities.clear()
         this.targets.clear()
         this.self = undefined
+        this.roster.clear()
         // ...AND the id we bind `self` by. This used to be the one thing GameStart
         // did NOT reset, and it was load-bearing: `Go` is a SEPARATE message, so a
         // snapshot of the NEW world that lands in between was matched against the
@@ -673,6 +680,9 @@ export class NetClientSession implements Session {
       case MsgType.Events: {
         const ev = decodeJson<EventsMsg>(msg)
         for (const e of ev.events as SimEvent[]) {
+          // The host names the Alpha again whenever it lets us (back) in. If we
+          // saw it make its entrance, it does not make another.
+          if (e.type === 'bossReveal' && e.entityId === this.revealedBoss?.id) continue
           this.eventsOut.push(e)
           if (e.type === 'floorChange') this.changeFloor(e.floor)
           else if (e.type === 'bossReveal') this.revealedBoss = { id: e.entityId, maxHp: e.maxHp }
@@ -695,6 +705,10 @@ export class NetClientSession implements Session {
         if (inv.slot === this.slot) this.localInv = inv
         break
       }
+      case MsgType.Roster:
+        this.roster.hear(decodeJson<RosterMsg>(msg))
+        for (const e of this.entities.values()) this.dress(e)
+        break
     }
   }
 
@@ -732,6 +746,18 @@ export class NetClientSession implements Session {
     this.stairLock = false
     this.ackedLock = false
     this.onLevelChange?.(this.level)
+  }
+
+  private dress(e: Entity): void {
+    this.roster.dress(e, this.snapEpoch, this.floor, e.id === this.selfId)
+  }
+
+  /** What this body's hp is counted out of, or 0 when that is not ours to know.
+   * A player's own copy keeps its count in applyWireEntity. */
+  private fullHp({ id, archetype }: WireEntity): number {
+    const revealed = this.revealedBoss
+    if (archetype === 'boss') return revealed?.id === id ? revealed.maxHp : 0
+    return npcHp(archetype, this.floor) ?? OBJECTS[archetype]?.hp ?? 0
   }
 
   private applySnapshot(snap: WireSnapshot): void {
@@ -774,6 +800,7 @@ export class NetClientSession implements Session {
       let e = this.entities.get(we.id)
       const isNew = !e
       e = applyWireEntity(e, we, this.tickCount)
+      this.dress(e)
       if (isNew) {
         e.pos.x = we.x
         e.pos.y = we.y
@@ -781,14 +808,12 @@ export class NetClientSession implements Session {
         e.prevPos.y = we.y
         this.entities.set(we.id, e)
       }
-      // Only the revealed boss gets health: every other body stays without it, as
-      // the wire has no max hp for them. The floor of 1 is because the host never
-      // sends the dead, while a boss on its last hp rounds to a 0 byte.
-      const revealed = this.revealedBoss
-      if (revealed?.id === we.id && we.archetype === 'boss' && revealed.maxHp > 0) {
-        const hp = Math.max(1, Math.round(we.hpPct * revealed.maxHp))
-        e.health = { hp, max: revealed.maxHp, iframes: 0 }
-      }
+      // The wire says how hurt a body is and never out of what: its archetype
+      // knows, or for a boss its entrance does, and until then it has no health
+      // here at all. The floor of 1 is because the host never sends the dead,
+      // while a body on its last hp can round to a 0 byte.
+      const max = this.fullHp(we)
+      if (max > 0) e.health = { hp: Math.max(1, Math.round(we.hpPct * max)), max, iframes: 0 }
       // Bind by id AND by "is actually a player". The id reset above closes the
       // known hole; this closes the CLASS of them — every consumer of `self`
       // (renderView's HUD merge, stepSelf, reconcile) assumes a playerCtl, so a

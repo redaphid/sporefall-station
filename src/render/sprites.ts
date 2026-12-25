@@ -20,7 +20,7 @@ import {
   type AnimStateName,
   type ResolvedAnim,
 } from './animState'
-import { eventStarts, trackAnim, type AnimMemory } from './animTracker'
+import { eventStarts, isWeaponUp, trackAnim, type AnimMemory } from './animTracker'
 import type { TickEvents } from '../app/eventLog'
 import { composeMotion, IDENTITY_POSE, locomotionFor, MOTION, toppleSide, type MotionPose } from './motion'
 import {
@@ -43,6 +43,9 @@ import { CrashView, wreckScale } from './droneCrashView'
 import { burstBlocks, dustBlocks, FAN, squashMatrix, type Block } from './slamFx'
 import { ellipseSupport, extentOf, holdClear, hullSupport, placeLying, scaledSupport, type Lie, type Support } from './keepClear'
 import { drawSkidDust, skidDust } from './skidDust'
+import { stowShift, tuckIn, turned } from './holster'
+import { drawnFacing, drewAt, holstered, observeClear, stowPose, type ClearMemory } from './roomClear'
+import { ThreatField, type Sight } from './threats'
 import { drawLane, kickDust, windupLane } from './windupFx'
 import {
   ARCHETYPE_SCALE,
@@ -137,6 +140,8 @@ interface View {
   texKey: string
   /** Render-derived one-shot starts (attack, draw, fidget …): animTracker.ts. */
   anim: AnimMemory
+  /** A player's weapon and turn once the room is clear (roomClear.ts). */
+  clear?: ClearMemory
   /** Last drawn facing/feet position — a death ghost freezes these. */
   facing: number
   flip: boolean
@@ -305,6 +310,8 @@ const pickCharTexture = (
 const pickTexture = (
   art: ArtRegistry,
   e: Entity,
+  /** The facing to draw: `e.facing`, or one a turn is passing through. */
+  look: number,
   artKey: string,
   tick: number,
   flashing: boolean,
@@ -314,7 +321,7 @@ const pickTexture = (
     // Characters keep their facing (and mirror) through the flash so the
     // silhouette matches the pose it interrupts.
     if (art.isCharacterSprite(artKey)) {
-      const { dir, flip } = facingDir(e.facing)
+      const { dir, flip } = facingDir(look)
       return { texture: art.entityFlash(artKey, dir), key: 'flash', flip }
     }
     return { texture: art.entityFlash(artKey), key: 'flash', flip: false }
@@ -331,7 +338,7 @@ const pickTexture = (
   // Directional character: 8-way heading rendered from 5 drawn directions
   // (s/se/e/ne/n; west half mirrored) + the resolved animation state.
   if (art.isCharacterSprite(artKey)) {
-    const { dir, flip } = facingDir(e.facing)
+    const { dir, flip } = facingDir(look)
     const picked = pickCharTexture(art, artKey, dir, e.id, anim, tick)
     return { ...picked, flip }
   }
@@ -363,22 +370,38 @@ export class EntityViews {
    * pins it). */
   private skid: boolean
 
+  /** Holster the weapon and turn through the facings when nothing threatens
+   * (roomClear.ts). Off = weapon always in the hand, facings snap. */
+  private roomClear: boolean
+  private readonly threats = new ThreatField()
+  private sight?: Sight
+
   /** `tumble`: a kill throws the body (displayBody.ts); off, the ghost
    * topples where it stood, as it always did. `slam`: a thrown body that hits
    * a wall hard slams, crumples and slumps (#173); off, it stops at the wall. */
   constructor(
     private art: ArtRegistry,
-    opts: { tumble?: boolean; slam?: boolean; skid?: boolean } = {},
+    opts: { tumble?: boolean; slam?: boolean; skid?: boolean; roomClear?: boolean } = {},
   ) {
     this.root.sortableChildren = true
     this.tumble = opts.tumble ?? false
     this.slam = opts.slam ?? false
     this.skid = opts.skid ?? true
+    this.roomClear = opts.roomClear ?? false
   }
 
   /** Switch the skid on or off live (the `skidStop` feature flag). */
   setSkid(on: boolean): void {
     this.skid = on
+  }
+
+  setRoomClear(on: boolean): void {
+    this.roomClear = on
+  }
+
+  /** What the player's screen shows, for who counts as company (threats.ts). */
+  setSight(sight: Sight): void {
+    this.sight = sight
   }
 
   /** The level a thrown body must stay out of the walls of. Another level
@@ -547,6 +570,9 @@ export class EntityViews {
     const since = this.prevFloor === floor && this.prevTick >= 0 && tick >= this.prevTick ? this.prevTick : tick - 1
     const fromEvents = eventStarts(eventLog, since, tick)
 
+    const cut = !sceneContinuous(this.prevTick, this.prevFloor, tick, floor)
+    if (this.roomClear) this.threats.observe(entities, tick, cut ? -1 : this.prevTick, eventLog, this.level, this.sight)
+
     if (this.tumble) this.seeRounds(entities, tick)
     for (const e of entities) {
       if (e.dead) continue
@@ -606,9 +632,14 @@ export class EntityViews {
         ? trackAnim(view.anim, e, tick, clipTicksFor(this.art, charSet, facing), fromEvents.get(e.id))
         : { state: moving ? 'walk' : 'idle', start: 0 }
 
+      view.clear =
+        this.roomClear && character && e.playerCtl ? observeClear(cut ? undefined : view.clear, e, tick, anim, this.threats) : undefined
+      if (view.clear) view.anim.drawStart = drewAt(view.clear)
+      const look = view.clear ? drawnFacing(view.clear, e, tick) : e.facing
+
       const flashing = e.status !== undefined && e.status.hitFlashUntil > tick
       view.flashing = flashing
-      const { texture, key, flip } = pickTexture(this.art, e, artKey, tick, flashing, anim)
+      const { texture, key, flip } = pickTexture(this.art, e, look, artKey, tick, flashing, anim)
       if (key !== view.texKey || flashing) {
         view.sprite.texture = texture
         view.texKey = key
@@ -747,7 +778,7 @@ export class EntityViews {
       // attack (melee) or recoils (ranged) and re-tints from its mods. Rolling
       // is a whole-body tumble, so the weapon is stowed for its duration, and
       // a state whose clip draws the weapon (draw, aim, aimwalk) stows it too.
-      if (character && !rolling && !stowsWeapon(anim.state)) this.updateWeapon(view, e, anim, t, tick)
+      if (character && !rolling && !stowsWeapon(anim.state)) this.updateWeapon(view, e, look, anim, t, tick)
       else this.hideWeapon(view)
     }
 
@@ -781,14 +812,14 @@ export class EntityViews {
    * window), blitted UNSCALED with its grip pixel on the fist the body frame
    * draws, and the body's own fist redrawn over the grip. Every input is a
    * sim-derived signal, so the frame is deterministic and replay-stable. */
-  private updateWeapon(view: View, e: Entity, anim: ResolvedAnim, t: number, tick: number): void {
+  private updateWeapon(view: View, e: Entity, look: number, anim: ResolvedAnim, t: number, tick: number): void {
     const weaponId = e.combat?.weapon
     const art = weaponId !== undefined && hasHeldWeapon(weaponId) ? this.art.heldWeapon(weaponId) : undefined
-    if (weaponId === undefined || !art) {
+    if (weaponId === undefined || !art || (view.clear && holstered(view.clear, tick))) {
       this.hideWeapon(view)
       return
     }
-    const { dir, flip } = facingDir(e.facing)
+    const { dir, flip } = facingDir(look)
     const ranged = !isMeleeWeapon(weaponId)
     const p = anim.state === 'attack' ? (t - anim.start) / STATE_TICKS.attack : undefined
     const attacking = p !== undefined && p >= 0 && p < 1
@@ -796,7 +827,7 @@ export class EntityViews {
     const stepY = e.pos.y - e.prevPos.y
     const moving = Math.hypot(stepX, stepY) > 1e-4
     const aiming = isAiming({
-      engaged: e.ai?.mode === 'aggro',
+      engaged: isWeaponUp(e),
       ticksSinceAttack: view.anim.attackStart === undefined ? undefined : tick - view.anim.attackStart,
       // Twin-stick: walking one way while facing another (> 60° apart).
       strafing: e.playerCtl !== undefined && moving && Math.cos(Math.atan2(stepY, stepX) - e.facing) < 0.5,
@@ -805,7 +836,9 @@ export class EntityViews {
     // drawn swing frames it steps through the per-sector drawings instead.
     const rest = heldPose({ dir, flip, ranged, aiming })
     const drawnSwing = (resolveWeaponView(art, rest.view)?.attack.length ?? 0) > 0
-    const pose = !ranged && attacking && !drawnSwing ? heldPose({ dir, flip, ranged, aiming, progress: p }) : rest
+    const held = !ranged && attacking && !drawnSwing ? heldPose({ dir, flip, ranged, aiming, progress: p }) : rest
+    const stow = view.clear && stowPose(view.clear, held, flip, tick)
+    const pose = stow ?? held
     const clip = resolveWeaponView(art, pose.view)
     if (!clip) {
       this.hideWeapon(view)
@@ -853,10 +886,14 @@ export class EntityViews {
     const sy = body.scale.y
     const c = Math.cos(body.rotation)
     const s = Math.sin(body.rotation)
-    const ox = snap(c * sx * lx - s * sy * ly) + kx
-    const oy = snap(s * sx * lx + c * sy * ly) + ky
+    // Between hand and hip the drawing turns by quarters about its grip pixel.
+    const muzzleX = (clip.muzzle[0] - clip.grip[0]) / res
+    const muzzle = turned(pose.mirror ? -muzzleX : muzzleX, (clip.muzzle[1] - clip.grip[1]) / res, stow?.turns ?? 0)
+    const [gx, gy] = stow ? stowShift(stow, tuckIn(dir, lx + muzzle[0]), 1 / unit) : [0, 0]
+    const ox = snap(c * sx * lx - s * sy * ly) + kx + gx * unit
+    const oy = snap(s * sx * lx + c * sy * ly) + ky + gy * unit
     weapon.position.set(body.position.x + ox, body.position.y + oy)
-    weapon.rotation = 0
+    weapon.rotation = stow ? (stow.turns * Math.PI) / 2 : 0
     weapon.scale.set(pose.mirror ? -1 : 1, 1)
     const mods = weaponStack(e)?.mods
     const skin = composeWeaponSkin(mods)
@@ -896,9 +933,7 @@ export class EntityViews {
         view.weaponGlow = glow
       }
       const glow = view.weaponGlow
-      const mx = (clip.muzzle[0] - clip.grip[0]) / res
-      const my = (clip.muzzle[1] - clip.grip[1]) / res
-      glow.position.set(weapon.position.x + (pose.mirror ? -mx : mx), weapon.position.y + my)
+      glow.position.set(weapon.position.x + muzzle[0], weapon.position.y + muzzle[1])
       glow.tint = skin.glowColor
       glow.alpha = skin.glow * body.alpha
       glow.scale.set(0.5 * skin.scale)
@@ -926,6 +961,7 @@ export class EntityViews {
       sp.anchor.copyFrom(weapon.anchor)
       sp.position.copyFrom(weapon.position)
       sp.scale.copyFrom(weapon.scale)
+      sp.rotation = weapon.rotation
       sp.alpha = weapon.alpha
       sp.zIndex = weapon.zIndex + z
     }

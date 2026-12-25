@@ -8,6 +8,7 @@ import { applyAreaEffect } from './itemEffects'
 import { MISDEED_HATE, initialFactionHate } from './relationships'
 import { applyStatus } from './statusFx'
 import { vlen } from '../simMath'
+import { atan2, cos, sin } from '../simTrig'
 
 // ── Homing (reworked after playtest: "it mostly just curves bullets into walls").
 // A homing round is a SEEKER HEAD, not a map-wide magnet: it only chases what it
@@ -70,7 +71,7 @@ const homeToward = (w: World, e: Entity): void => {
   const p = e.projectile!
   const owner = w.byId.get(p.ownerId)
   if (!owner) return // an orphaned round has no side to fight for — fly straight
-  const cur = Math.atan2(e.vel.y, e.vel.x)
+  const cur = atan2(e.vel.y, e.vel.x)
   const halfCone = HOMING_CONE + p.homing! * HOMING_CONE_PER_TURN
   let best: Entity | null = null
   let bestDev = Infinity
@@ -81,7 +82,7 @@ const homeToward = (w: World, e: Entity): void => {
     const dy = o.pos.y - e.pos.y
     const d = vlen(dx, dy)
     if (d > HOMING_RANGE) continue
-    const dev = Math.abs(wrapAngle(Math.atan2(dy, dx) - cur))
+    const dev = Math.abs(wrapAngle(atan2(dy, dx) - cur))
     if (dev > halfCone) continue
     if (dev > bestDev || (dev === bestDev && d >= bestDist)) continue // keep-first ⇒ lowest id on a full tie
     if (!canSeeEntity(w, e, o)) continue // the LOS gate: what it can't see, it won't chase
@@ -91,11 +92,11 @@ const homeToward = (w: World, e: Entity): void => {
   }
   if (!best) return
   const speed = vlen(e.vel.x, e.vel.y) || 1
-  const want = Math.atan2(best.pos.y - e.pos.y, best.pos.x - e.pos.x)
+  const want = atan2(best.pos.y - e.pos.y, best.pos.x - e.pos.x)
   const turn = Math.max(-p.homing!, Math.min(p.homing!, wrapAngle(want - cur)))
   const na = cur + turn
-  e.vel.x = Math.cos(na) * speed
-  e.vel.y = Math.sin(na) * speed
+  e.vel.x = cos(na) * speed
+  e.vel.y = sin(na) * speed
   e.facing = na
 }
 
@@ -117,7 +118,7 @@ const bounceOffWall = (w: World, e: Entity): boolean => {
   }
   e.pos.x = px // back out of the wall so it doesn't stick
   e.pos.y = py
-  e.facing = Math.atan2(e.vel.y, e.vel.x)
+  e.facing = atan2(e.vel.y, e.vel.x)
   p.bounceLeft -= 1
   return true
 }
@@ -129,15 +130,15 @@ const bounceOffWall = (w: World, e: Entity): boolean => {
 const spawnSplit = (w: World, e: Entity): void => {
   const p = e.projectile!
   const s = p.split!
-  const base = Math.atan2(e.vel.y, e.vel.x)
+  const base = atan2(e.vel.y, e.vel.x)
   const spread = 0.9
   for (let i = 0; i < s.count; i++) {
     const offset = s.count > 1 ? (i / (s.count - 1) - 0.5) * spread : 0
     const a = base + offset
     const child = makeEntity('projectile', 'projectile', e.pos.x, e.pos.y, 0.12)
     child.facing = a
-    child.vel.x = Math.cos(a) * s.speed
-    child.vel.y = Math.sin(a) * s.speed
+    child.vel.x = cos(a) * s.speed
+    child.vel.y = sin(a) * s.speed
     shardOf(child, p.ownerId, s, p.mods)
     addEntity(w, child)
   }
@@ -164,8 +165,8 @@ const spawnSplinter = (w: World, e: Entity): void => {
     const a = base + i * slice + (w.rng.next() - 0.5) * slice * 0.6
     const child = makeEntity('projectile', 'projectile', e.pos.x, e.pos.y, 0.1)
     child.facing = a
-    child.vel.x = Math.cos(a) * s.speed
-    child.vel.y = Math.sin(a) * s.speed
+    child.vel.x = cos(a) * s.speed
+    child.vel.y = sin(a) * s.speed
     shardOf(child, p.ownerId, s, p.mods)
     addEntity(w, child)
   }

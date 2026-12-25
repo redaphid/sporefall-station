@@ -47,3 +47,71 @@ describe('route /ws/:room — room names are checked at the boundary', () => {
     expect(reached).toEqual([])
   })
 })
+
+/** The real asset store: serves what the deploy holds, 404s the rest, and (like
+ * the real one) refuses a request whose body was already read. */
+const site = () => {
+  const files: Record<string, string> = { '/': 'the game', '/assets/index-abc123.js': 'script', '/ota/1.zip': 'bundle' }
+  const env = {
+    ASSETS: {
+      fetch: async (req: Request) => {
+        if (req.bodyUsed) throw new TypeError('body already used')
+        if (req.body) await req.text()
+        const body = files[new URL(req.url).pathname]
+        return body === undefined
+          ? new Response(null, { status: 404, headers: { 'cache-control': 'public, max-age=31536000, immutable' } })
+          : new Response(body, { headers: { 'cache-control': 'from-the-store' } })
+      },
+    },
+    REVIEW_IMAGES: { get: async () => null, getWithMetadata: async () => ({ value: null, metadata: null }) },
+    WORLDS: { get: async () => null, getWithMetadata: async () => ({ value: null, metadata: null }) },
+    BETAS: { get: async () => null, getWithMetadata: async () => ({ value: null, metadata: null }) },
+  } as unknown as Env
+  return (path: string, init?: RequestInit) => route(new Request(`https://sporefall.example${path}`, init), env)
+}
+
+describe('a path that is not in this deploy', () => {
+  it.each([
+    '/assets/index-gone.js',
+    '/assets/browserAll-DaU7EKvB.js?v=1',
+    '/assets/',
+    '/assets/deep/er.css',
+    '/ota/9.zip',
+  ])('%s is a 404 nobody may keep, for a page load too', async (path) => {
+    for (const mode of ['navigate', 'cors', 'no-cors']) {
+      const res = await site()(path, { headers: { 'sec-fetch-mode': mode } })
+      expect(res.status).toBe(404)
+      expect(res.headers.get('cache-control')).toBe('no-store')
+      expect(await res.text()).not.toContain('the game')
+    }
+  })
+
+  it.each(['/anything', '/deep/link?state=x', '/assetsfoo', '/assets', '/themes/gone.png', '/%E0%A4%A', '//evil.example/x'])(
+    '%s opens the game',
+    async (path) => {
+      const res = await site()(path)
+      expect(res.status).toBe(200)
+      expect(await res.text()).toBe('the game')
+    },
+  )
+
+  it.each(['/assets/index-abc123.js', '/ota/1.zip', '/'])('%s exists, so the store answers untouched', async (path) => {
+    const res = await site()(path)
+    expect(res.status).toBe(200)
+    expect(res.headers.get('cache-control')).toBe('from-the-store')
+  })
+
+  it('a POST to nowhere is refused, not a crash', async () => {
+    expect((await site()('/anything', { method: 'POST', body: 'x' })).status).toBe(405)
+    expect((await site()('/assets/gone.js', { method: 'POST', body: 'x' })).status).toBe(404)
+  })
+
+  it.each(['/review/gone.png', '/state/aaaaaaaaaaaaaaaa', '/betas/nope/', '/betas/nope/assets/x.js'])(
+    '%s still never opens the game',
+    async (path) => {
+      const res = await site()(path)
+      expect(res.status).toBeGreaterThanOrEqual(400)
+      expect(await res.text()).not.toBe('the game')
+    },
+  )
+})

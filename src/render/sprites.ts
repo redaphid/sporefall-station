@@ -1,4 +1,4 @@
-import { Container, Graphics, Sprite, type Texture } from 'pixi.js'
+import { Container, Graphics, Matrix, Sprite, type Texture } from 'pixi.js'
 import type { AttackState, Entity, Fx } from '../game/entity'
 import { attackPattern, blowReach, shownAttack } from '../game/systems/attackPhases'
 import { ROLL_TICKS } from '../game/systems/roll'
@@ -22,11 +22,26 @@ import {
 } from './animState'
 import { eventStarts, trackAnim, type AnimMemory } from './animTracker'
 import type { TickEvents } from '../app/eventLog'
-import { composeMotion, IDENTITY_POSE, locomotionFor, type MotionPose } from './motion'
-import { deriveThrow, poseAt, restLift, simulateBody, TUMBLE, type BodyTrack, type DeathFacts, type IsSolid } from './displayBody'
+import { composeMotion, IDENTITY_POSE, locomotionFor, MOTION, toppleSide, type MotionPose } from './motion'
+import {
+  deriveThrow,
+  poseAt,
+  restLift,
+  simulateBody,
+  slamAt,
+  SLAM,
+  stopAtWall,
+  TUMBLE,
+  type BodyTrack,
+  type DeathFacts,
+  type IsSolid,
+  type Throw,
+} from './displayBody'
 import { tellsBlow, throwFromBlow, type DeathReport } from './blowThrow'
-import { crashEnd, crashFromBlow, crashInPlace, isCrash, simulateCrash } from './droneCrash'
-import { CrashView } from './droneCrashView'
+import { crashEnd, crashFromBlow, crashInPlace, crumple, isCrash, simulateCrash, type CrashTrack } from './droneCrash'
+import { CrashView, wreckScale } from './droneCrashView'
+import { burstBlocks, dustBlocks, FAN, squashMatrix, type Block } from './slamFx'
+import { ellipseSupport, extentOf, holdClear, hullSupport, placeLying, scaledSupport, type Lie, type Support } from './keepClear'
 import { drawSkidDust, skidDust } from './skidDust'
 import { drawLane, kickDust, windupLane } from './windupFx'
 import {
@@ -186,6 +201,29 @@ interface Ghost {
   shadow?: Graphics
   /** A hovering body's crash, in place of the shadow (droneCrash.ts). */
   crash?: CrashView
+  /** The slam's impact burst and dust puff (bodies that slammed only). */
+  fx?: Graphics
+  /** Where it stood when it died, world px (the feet). */
+  footX: number
+  footY: number
+  /** Where the lying body goes, clear of the walls (keepClear.ts), and which
+   * way a topple falls to get there: worked out on its first drawn frame. */
+  lie?: Lie & { fall: 1 | -1 }
+  /** The floor around a body that fits nowhere: it is clipped to it. */
+  floor?: Graphics
+}
+
+/** A `death` event and the tick it was logged on. */
+type LoggedDeath = DeathReport & { tick: number }
+
+/** The body's last logged death up to `tick`, if the log has one. */
+const deathOf = (eventLog: readonly TickEvents[], id: number, tick: number): LoggedDeath | undefined => {
+  let death: LoggedDeath | undefined
+  for (const { tick: t, events } of eventLog) {
+    if (t > tick) continue
+    for (const ev of events) if (ev.type === 'death' && ev.entityId === id) death = { ...ev, tick: t }
+  }
+  return death
 }
 
 /** The thrown body's floor shadow: a dark blob that stays on the floor while
@@ -313,8 +351,10 @@ export class EntityViews {
   private views = new Map<number, View>()
   private ghosts: Ghost[] = []
   private readonly tumble: boolean
+  private readonly slam: boolean
   private indoor = false
   private solid: IsSolid = () => false
+  private level?: Level
   private rounds = new Map<number, SeenRound>()
 
   /** Skid to a stop (animTracker.observeSkid): the lean and the dust (the held
@@ -324,13 +364,15 @@ export class EntityViews {
   private skid: boolean
 
   /** `tumble`: a kill throws the body (displayBody.ts); off, the ghost
-   * topples where it stood, as it always did. */
+   * topples where it stood, as it always did. `slam`: a thrown body that hits
+   * a wall hard slams, crumples and slumps (#173); off, it stops at the wall. */
   constructor(
     private art: ArtRegistry,
-    opts: { tumble?: boolean; skid?: boolean } = {},
+    opts: { tumble?: boolean; slam?: boolean; skid?: boolean } = {},
   ) {
     this.root.sortableChildren = true
     this.tumble = opts.tumble ?? false
+    this.slam = opts.slam ?? false
     this.skid = opts.skid ?? true
   }
 
@@ -339,8 +381,12 @@ export class EntityViews {
     this.skid = on
   }
 
-  /** The level a thrown body must stay out of the walls of. */
+  /** The level a thrown body must stay out of the walls of. Another level
+   * object is another world (a floor change, a loaded save, a replay seek),
+   * even on the same floor at a later tick: the next update is a scene cut. */
   setLevel(level: Level): void {
+    if (level !== this.level) this.prevTick = -1
+    this.level = level
     this.solid = (tx, ty) => isSolidTile(level, tx, ty)
   }
 
@@ -363,32 +409,32 @@ export class EntityViews {
   }
 
   private clearGhosts(): void {
-    for (const g of this.ghosts) {
-      this.root.removeChild(g.sprite)
-      g.sprite.destroy()
-      g.shadow?.destroy()
-      g.crash?.destroy()
-    }
+    for (const g of this.ghosts) this.freeGhost(g)
     this.ghosts.length = 0
   }
 
-  private expireGhost(i: number): void {
-    const g = this.ghosts[i]
+  private freeGhost(g: Ghost): void {
     this.root.removeChild(g.sprite)
+    g.sprite.mask = null
     g.sprite.destroy()
     g.shadow?.destroy()
     g.crash?.destroy()
+    g.fx?.destroy()
+    g.floor?.destroy()
+  }
+
+  private expireGhost(i: number): void {
+    this.freeGhost(this.ghosts[i])
     this.ghosts.splice(i, 1)
   }
 
   /**
    * Convert a vanished character view into a death ghost. Corpses are swept
-   * from the snapshot the SAME tick they die, and the one-tick `death` event
-   * is unreliable render-side (a slow frame can run 2+ sim ticks and the event
-   * list is cleared each tick) — so death is DERIVED from observed change:
-   * a character that was here last frame and is gone now, while tick/floor
-   * advanced continuously, died. Floor changes / restarts (floor switch, tick
-   * jump or regression) destroy views normally — no ghost burst on a new level.
+   * from the snapshot the SAME tick they die, so death is DERIVED from observed
+   * change: a character that was here last frame and is gone now, in the same
+   * world, died. The event log says on which tick, when it has the event. Scene
+   * cuts (floor switch, loaded world, tick regression) destroy views normally:
+   * no ghost burst on a new level.
    */
   private toGhost(view: View, id: number, tick: number, entities: readonly Entity[], eventLog: readonly TickEvents[]): void {
     // Reset any mid-roll anchor/rotation so the fall pivots on the feet.
@@ -396,23 +442,38 @@ export class EntityViews {
     view.sprite.position.set(view.footX, view.footY)
     view.sprite.rotation = 0
     view.sprite.scale.set(view.flip ? -1 : 1, 1)
-    const thrown = this.tumble && view.last?.tumbles ? this.throwBody(view, id, tick, entities, eventLog) : undefined
+    const death = deathOf(eventLog, id, tick)
+    const thrown = this.tumble && view.last?.tumbles ? this.throwBody(view, id, death, tick, entities, eventLog) : undefined
+    // The death plays from the tick it happened on. After a frame so long that
+    // it would be over, or nearly, it starts later: a thrown body is seen
+    // lying, a topple from a third of the way through, never gone.
+    const start = thrown
+      ? Math.max(thrown.start, tick - thrown.body.settle)
+      : Math.max(death?.tick ?? tick, tick - STATE_TICKS.death / 3)
     const crash = thrown && isCrash(thrown.body) ? new CrashView(this.root, thrown.body) : undefined
     let shadow: Graphics | undefined
     if (thrown && !crash) {
       shadow = new Graphics().ellipse(0, 0, SHADOW.rx, SHADOW.ry).fill({ color: 0x000000 })
       this.root.addChild(shadow)
     }
+    let fx: Graphics | undefined
+    if (thrown?.body.slam) {
+      fx = new Graphics()
+      this.root.addChild(fx)
+    }
     this.ghosts.push({
       sprite: view.sprite,
       artKey: view.archetype,
-      start: thrown?.start ?? tick,
+      start,
       facing: view.facing,
       flip: view.flip,
       id,
       texKey: view.texKey,
       body: thrown?.body,
       shadow,
+      fx,
+      footX: view.footX,
+      footY: view.footY,
       crash,
     })
     if (this.ghosts.length > MAX_GHOSTS) this.expireGhost(0)
@@ -424,21 +485,18 @@ export class EntityViews {
   private throwBody(
     view: View,
     id: number,
+    death: LoggedDeath | undefined,
     tick: number,
     entities: readonly Entity[],
     eventLog: readonly TickEvents[],
   ): { start: number; body: BodyTrack } | undefined {
     const last = view.last!
     const hovers = locomotionFor(this.art.artKind(view.archetype)) === 'hover'
-    let death: (DeathReport & { tick: number }) | undefined
-    for (const { tick: t, events } of eventLog) {
-      if (t > tick) continue
-      for (const ev of events) if (ev.type === 'death' && ev.entityId === id) death = { ...ev, tick: t }
-    }
+    const fly = (th: Throw): BodyTrack => simulateBody(th, this.solid, stopAtWall, { slam: this.slam })
     if (death && tellsBlow(death)) {
       if (hovers) return { start: death.tick, body: simulateCrash(crashFromBlow(id, death), this.solid) }
       const told = throwFromBlow(id, death)
-      return told && { start: death.tick, body: simulateBody(told, this.solid) }
+      return told && { start: death.tick, body: fly(told) }
     }
     // No death event (a client whose events lag its snapshots): the last
     // sighting, now.
@@ -472,7 +530,7 @@ export class EntityViews {
       hostiles,
     })
     if (hovers) return { start: at.tick, body: simulateCrash(th ?? crashInPlace(id, at.x, at.y), this.solid) }
-    return th && { start: at.tick, body: simulateBody(th, this.solid) }
+    return th && { start: at.tick, body: fly(th) }
   }
 
   private prevTick = -1
@@ -693,8 +751,8 @@ export class EntityViews {
       else this.hideWeapon(view)
     }
 
-    // Scene continuity: same floor, tick moving forward by a frame-plausible
-    // step. A floor switch or restart (tick regression / big jump) is a scene
+    // Scene continuity: same world, same floor, tick moving forward, however
+    // slow the frame. A floor switch, a restart or a loaded world is a scene
     // CUT — vanished views are dropped, never ghosted, and ghosts cleared.
     const continuous = sceneContinuous(this.prevTick, this.prevFloor, tick, floor)
     if (!continuous && this.prevFloor !== -1) this.clearGhosts()
@@ -978,6 +1036,142 @@ export class EntityViews {
     }
   }
 
+  /** The slam over a thrown ghost already posed by its track. It keeps the
+   * body out of the wall it hit: a body lying on its side is longer than its
+   * footprint, so against a side wall or the back of a south wall it is held
+   * off the face by its own reach. Then the squash: against a side wall or a
+   * south wall's edge the wall-side edge stays on the face while the far side
+   * comes in; face-on to a north wall it splats about its middle. Then the impact burst and the
+   * dust puff on `g.fx`. */
+  private slamGhost(g: Ghost, body: BodyTrack, ticks: number, rot: number, reach: Support): void {
+    const sl = body.slam!
+    const s = g.sprite
+    const h = s.texture.height
+    /** The body's own extent along the normal from its centre, toward the wall. */
+    const toWall = (r: number, nx: number, ny: number): number => reach(r, g.flip, -nx, -ny)
+    s.skew.set(0, 0)
+    let x = s.position.x
+    let y = s.position.y
+    if (sl.faceX !== undefined) {
+      const lim = sl.faceX * TILE_PX + Math.sign(sl.nx) * toWall(rot, Math.sign(sl.nx), 0)
+      if (Math.sign(sl.nx) * (x - lim) < 0) x = lim
+    }
+    if (sl.faceY !== undefined && sl.ny < 0) {
+      // The back of a south wall is drawn flat, as its top edge: a body in
+      // the air above it would hit nothing on screen. Over the last ticks
+      // of the flight it comes down onto that edge and stays on it.
+      const edge = sl.faceY * TILE_PX - toWall(rot, 0, -1)
+      const u = Math.min(1, Math.max(0, (ticks - sl.tick + SLAM.onto) / SLAM.onto))
+      if (edge > y) y += (edge - y) * u * u * (3 - 2 * u)
+      y = Math.min(y, edge)
+    }
+    const sq = slamAt(body, ticks)
+    if (sq && sq.q !== 0) {
+      const m = squashMatrix(rot, g.flip, sq.q, sq.nx, sq.ny)
+      // A side wall or the back of a south wall: the edge on the face stays.
+      const pressed = sl.faceX !== undefined || sl.ny < 0
+      const press = pressed ? sq.q * toWall(rot, sq.nx, sq.ny) : 0
+      s.setFromMatrix(new Matrix(m.a, m.b, m.c, m.d, x - sq.nx * press, y - sq.ny * press))
+    } else s.position.set(x, y)
+
+    const blocks: Block[] = []
+    const since = ticks - sl.tick
+    if (since >= 0 && since < SLAM.burstTicks) {
+      // In profile, on the face at the body's middle; face-on or from
+      // behind, a ring over the middle of the splat.
+      const midY =
+        sl.faceY !== undefined && sl.ny < 0
+          ? sl.faceY * TILE_PX - toWall(sl.rot, 0, -1)
+          : charFootPx(sl.y, TILE_PX) - restLift(sl.rot, h) - sl.z * TILE_PX
+      const profile = sl.faceX !== undefined
+      const cx = profile ? sl.faceX! * TILE_PX : sl.x * TILE_PX
+      blocks.push(...burstBlocks(since, body.throw.seed, cx, midY, sl.nx, sl.ny, profile ? FAN.profile : FAN.ring))
+    }
+    if (sl.z > 0) {
+      // Under the body as drawn: the back of a south wall holds it off its
+      // feet line.
+      const floor = Math.min(charFootPx(sl.y, TILE_PX), sl.faceY !== undefined && sl.ny < 0 ? sl.faceY * TILE_PX : Infinity)
+      blocks.push(...dustBlocks(ticks - sl.down, body.throw.seed, x, floor))
+    }
+    const fx = g.fx!
+    fx.clear()
+    for (const b of blocks) fx.rect(b.x, b.y, b.w, b.h).fill({ color: b.color, alpha: b.alpha })
+    fx.visible = blocks.length > 0
+    fx.zIndex = s.zIndex + 0.01
+  }
+
+  /** The drawn body's reach: its frame's measured hull, else an ellipse. */
+  private reachOf(texture: Texture): Support {
+    const hull = this.art.bodyHull(texture)
+    return hull ? hullSupport(hull) : ellipseSupport(texture.width, texture.height)
+  }
+
+  /** Where this ghost will lie, clear of the walls. A thrown body falls the way
+   * it was thrown. A topple pivots on its feet, so it lands a body's length to
+   * one side: it falls the other way when that side leaves it more room. */
+  private lieOf(g: Ghost, reach: Support, restRot: number): Lie & { fall: 1 | -1 } {
+    const h = g.sprite.texture.height
+    const at = (rot: number): Lie => {
+      const ext = extentOf(reach, rot, g.flip)
+      if (!g.body) return placeLying(this.solid, g.footX + (Math.sin(rot) * h) / 2, g.footY - (Math.cos(rot) * h) / 2, ext, TILE_PX)
+      const end = g.body.poses[g.body.poses.length - 1]
+      return placeLying(this.solid, end.x * TILE_PX, charFootPx(end.y, TILE_PX) - restLift(rot, h), ext, TILE_PX)
+    }
+    const lie = at(restRot)
+    if (g.body || (lie.fits && lie.dx === 0 && lie.dy === 0)) return { ...lie, fall: 1 }
+    const other = at(-restRot)
+    const worse = (l: Lie): number => (l.fits ? 0 : 1000) + Math.hypot(l.dx, l.dy)
+    return worse(other) + 1 < worse(lie) ? { ...other, fall: -1 } : { ...lie, fall: 1 }
+  }
+
+  /** A drone's crash, brought clear of the walls as it comes down: the wreck
+   * lies on its head and buckled wide, further out than its track's footprint.
+   * Its smoke, sparks and litter move with it. Once down it stays clear, last
+   * bounce included. */
+  private crashGhost(g: Ghost, view: CrashView, c: CrashTrack, ticks: number, drawn: boolean, reach: Support): void {
+    if (drawn) {
+      view.draw(g.sprite, g.flip, false, ticks)
+      return
+    }
+    const buckled = (flat: number): Support => {
+      const { sx, sy } = wreckScale(flat)
+      return scaledSupport(reach, sx, sy)
+    }
+    if (!g.lie) {
+      const end = c.poses[c.poses.length - 1]
+      const flat = crumple(c, c.settle)
+      const y = charFootPx(end.y, TILE_PX) - restLift(end.rot, g.sprite.texture.height) * wreckScale(flat).sy
+      g.lie = { ...placeLying(this.solid, end.x * TILE_PX, y, extentOf(buckled(flat), end.rot, g.flip), TILE_PX), fall: 1 }
+    }
+    const lie = g.lie
+    const down = Math.min(1, Math.max(0, ticks / c.crash))
+    view.draw(g.sprite, g.flip, true, ticks, {
+      hold: (x, y, rot, air) => holdClear(lie, x, y, extentOf(buckled(crumple(c, ticks)), rot, g.flip), down, down === 1 ? 0 : air),
+      south: lie.s,
+    })
+    if (!lie.fits) this.clipToFloor(g, down === 1)
+  }
+
+  /** Clip a body that fits nowhere (a one-tile doorway) to the floor around it
+   * once it lies down: the jamb hides what would be drawn over it. */
+  private clipToFloor(g: Ghost, on: boolean): void {
+    if (!on) {
+      g.sprite.mask = null
+      return
+    }
+    if (!g.floor) {
+      const cx = Math.floor(g.sprite.position.x / TILE_PX)
+      const cy = Math.floor(g.sprite.position.y / TILE_PX)
+      const floor = new Graphics()
+      for (let ty = cy - 2; ty <= cy + 2; ty++) {
+        for (let tx = cx - 2; tx <= cx + 2; tx++) if (!this.solid(tx, ty)) floor.rect(tx * TILE_PX, ty * TILE_PX, TILE_PX, TILE_PX)
+      }
+      g.floor = floor.fill(0xffffff)
+      this.root.addChild(floor)
+    }
+    g.sprite.mask = g.floor
+  }
+
   /** Advance death ghosts: play the death clip (theme frames or the held last
    * pose) under the procedural topple/fade, then free the sprite. A ghost lasts
    * the death window: its drawn clip, or STATE_TICKS.death without one. */
@@ -1007,8 +1201,9 @@ export class EntityViews {
           }
         }
       }
-      if (g.crash) {
-        g.crash.draw(g.sprite, g.flip, !drawn, t - g.start)
+      const reach = this.reachOf(g.sprite.texture)
+      if (g.crash && g.body && isCrash(g.body)) {
+        this.crashGhost(g, g.crash, g.body, t - g.start, drawn, reach)
         continue
       }
       const motion = composeMotion({
@@ -1031,16 +1226,23 @@ export class EntityViews {
         const p = poseAt(g.body, t - g.start)
         const rot = drawn ? 0 : p.rot
         g.sprite.anchor.set(0.5, 0.5)
-        g.sprite.position.set(p.x * TILE_PX, charFootPx(p.y, TILE_PX) - restLift(rot, g.sprite.texture.height) - p.z * TILE_PX)
+        const track = { x: p.x * TILE_PX, y: charFootPx(p.y, TILE_PX) - restLift(rot, g.sprite.texture.height) - p.z * TILE_PX }
+        if (!drawn) g.lie ??= this.lieOf(g, reach, g.body.poses[g.body.poses.length - 1].rot)
+        const lying = Math.min(1, Math.abs(rot) / (Math.PI / 2))
+        const at = g.lie ? holdClear(g.lie, track.x, track.y, extentOf(reach, rot, g.flip), lying, p.z * TILE_PX) : track
+        g.sprite.position.set(at.x, at.y)
         g.sprite.rotation = rot
         g.sprite.alpha = motion.alpha
         g.sprite.scale.set(g.flip ? -1 : 1, 1)
         g.sprite.zIndex = depthKey('npc', p.y)
+        if (g.fx) this.slamGhost(g, g.body, t - g.start, rot, reach)
+        if (g.lie && !g.lie.fits) this.clipToFloor(g, lying === 1 && p.z === 0)
         if (g.shadow) {
           // On the floor under the body, fading out once it has landed.
           const since = t - g.start - g.body.landed
           const fade = since <= 0 ? 1 : Math.max(0, 1 - since / TUMBLE.rollTicks)
-          g.shadow.position.set(p.x * TILE_PX, charFootPx(p.y, TILE_PX) - SHADOW.ry)
+          // It follows the body off a wall, and stays off a south wall itself.
+          g.shadow.position.set(g.sprite.position.x, Math.min(charFootPx(p.y, TILE_PX) + (at.y - track.y), g.lie?.s ?? Infinity) - SHADOW.ry)
           g.shadow.scale.set(1 + 0.6 * Math.abs(Math.sin(rot)) - 0.25 * Math.min(1, p.z), 1)
           g.shadow.alpha = SHADOW.alpha * fade * motion.alpha
           g.shadow.visible = g.shadow.alpha > 0
@@ -1048,7 +1250,21 @@ export class EntityViews {
         }
         continue
       }
-      g.sprite.rotation = motion.rot
+      let rot = motion.rot
+      if (!drawn) {
+        g.lie ??= this.lieOf(g, reach, toppleSide(g.id) * MOTION.deathFall.rot)
+        rot *= g.lie.fall
+        const half = g.sprite.texture.height / 2
+        const x = g.footX + Math.sin(rot) * half
+        const y = g.footY - Math.cos(rot) * half
+        // Clear of the walls two thirds of the way down: a topple fades as it
+        // falls, so its last third is barely seen.
+        const lying = Math.min(1, (1.5 * Math.abs(rot)) / MOTION.deathFall.rot)
+        const at = holdClear(g.lie, x, y, extentOf(reach, rot, g.flip), lying, 0)
+        g.sprite.position.set(g.footX + (at.x - x), g.footY + (at.y - y))
+        if (!g.lie.fits) this.clipToFloor(g, lying === 1)
+      }
+      g.sprite.rotation = rot
       g.sprite.alpha = motion.alpha
       g.sprite.scale.set((g.flip ? -1 : 1) * motion.sx, motion.sy)
     }

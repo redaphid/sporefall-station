@@ -213,10 +213,6 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
   const pickToastText = new Text({ text: '', style: pickTextStyle(0xff8a7a) })
   pickToastText.anchor.set(0.5, 1)
   pickLayer.addChild(pickRingG, pickText, pickToastText)
-  const useTags = new UseTagLayer()
-  let useTag: UseTag | undefined
-  let useKey: string | undefined
-  const hudNow = (): Box[] => [...hudBoxes(chromeMount), ...looseBoxes(chromeMount)]
   const pickTracker = createPickTracker()
   const drawPickUi = (view: RenderView): void => {
     const ui = pickTracker.update(view)
@@ -315,6 +311,10 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
     scale: fxScale,
   })
   const distortion = new DistortionPool()
+  const useTags = new UseTagLayer()
+  let useTag: UseTag | undefined
+  let useKey: string | undefined
+  const hudNow = (): Box[] => [...hudBoxes(chromeMount), ...looseBoxes(chromeMount)]
   app.stage.addChild(pipeline.view, useTags.root)
   // Read-only pipeline introspection for e2e/perf harnesses: proves the
   // composite path is genuinely live (vs silently fallen back) in a real

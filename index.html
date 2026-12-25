@@ -48,7 +48,15 @@
   <body>
     <div id="stage">
       <div id="app"></div>
-      <div id="ui"></div>
+      <div id="ui">
+        <!-- Readable before any script arrives; driven by src/ui/bootProgress.ts. -->
+        <div data-role="boot-progress" style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#eee;pointer-events:none">
+          <div data-part="text" style="font:600 15px system-ui;font-variant-numeric:tabular-nums">Loading…</div>
+          <div style="width:min(240px,60%);height:4px;border-radius:2px;background:#ffffff2e;overflow:hidden">
+            <div data-part="bar" style="width:0%;height:100%;background:#7fd17f"></div>
+          </div>
+        </div>
+      </div>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

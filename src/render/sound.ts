@@ -100,6 +100,11 @@ export class Sound {
     }
   }
 
+  /** A friend is back on their feet: soft and rising, under everything else. */
+  revived(): void {
+    this.blip('revived', 523, 784, 0.3, 'sine', 0.45)
+  }
+
   /** Rate-limit each effect key so event bursts don't stack into noise. */
   private gate(key: string, minGapMs = 60): boolean {
     const now = performance.now()

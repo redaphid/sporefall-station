@@ -71,6 +71,9 @@ export const hapticForEvent = (ev: SimEvent, self?: HapticSelf): HapticCmd | nul
     case 'burnDoused':
       // Smothering your own burn earns a firmer confirmation than the roll's tap.
       return self != null && ev.entityId === self.id ? { key: 'burnDoused', style: 'medium', vibrateMs: 35 } : null
+    case 'steam':
+      // Fire just boiled the water off YOU: no harm done, but the next flame takes.
+      return self != null && ev.entityId === self.id ? { key: 'steam', style: 'light' } : null
     default:
       return null
   }
@@ -89,8 +92,12 @@ const GLOBAL_GAP_MS = 55
 /** Min ms between two buzzes sharing a key (e.g. rapid-fire hits). */
 const KEY_GAP_MS = 90
 
+const STYLE_WEIGHT: Record<HapticStyle, number> = { light: 0, medium: 1000, heavy: 2000 }
+const weight = (cmd: HapticCmd): number => STYLE_WEIGHT[cmd.style] + (cmd.vibrateMs ?? 0)
+
 export interface Haptics {
-  /** Feed a tick's events (call once per sim tick, like Sound.handle). */
+  /** Feed the events of the ticks since the last call, like Sound.handle. One
+   * buzz fits in GLOBAL_GAP_MS, so the heaviest of them gets it. */
   handle(events: readonly SimEvent[], self?: HapticSelf): void
 }
 
@@ -116,10 +123,8 @@ export const createHaptics = (driver: HapticDriver, getSettings: () => GameSetti
 
   return {
     handle(events, self): void {
-      for (const ev of events) {
-        const cmd = hapticForEvent(ev, self)
-        if (cmd) fire(cmd)
-      }
+      const cmds = events.flatMap((ev) => hapticForEvent(ev, self) ?? [])
+      for (const cmd of cmds.sort((a, b) => weight(b) - weight(a))) fire(cmd)
     },
   }
 }

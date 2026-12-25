@@ -18,6 +18,9 @@ import { NetHostSession } from './netHost'
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const FAST: RtcOptions = { iceTimeoutMs: 60, silenceMs: 150, heartbeatMs: 20 }
+/** For a run whose direct link never fails: FAST's deadlines are wall-clock, and a
+ * busy machine can stall past them and send a healthy pair to the relay. */
+const PATIENT: RtcOptions = { iceTimeoutMs: 10_000, silenceMs: 10_000 }
 
 /** Walks right, and taps attack (press one tick, release) every `every` ticks, 100 times. */
 const tapper = (every: number) => {
@@ -77,7 +80,7 @@ const risingEdges = (cmds: InputCmd[]): number => cmds.filter((c, i) => c.attack
 
 describe('online play over WebRTC with the relay as fallback', () => {
   it('plays peer to peer, and the link chip says so', async () => {
-    const r = await rig()
+    const r = await rig({ rtc: PATIENT })
     await r.play(60)
     expect(r.client.phase).toBe('playing')
     expect(r.client.renderView().simTick).toBeGreaterThan(50)

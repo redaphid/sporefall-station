@@ -559,6 +559,8 @@ export const createRenderer = async (
       const bounds = currentLevel ? storeyBounds(currentLevel, view.self?.pos.x ?? camera.x) : undefined
       const fx = settings.effectsQuality
       const juicing = fx !== 'off'
+      /** This frame shows a hit heavy enough to stop on. */
+      let contact = false
       // Event-driven juice: sparks/gibs, camera shake, hitstop, element tint, and
       // haptics. Draw runs every frame; new events come only with a new tick.
       if (view.tick !== lastEventTick) {
@@ -611,7 +613,9 @@ export const createRenderer = async (
           }
         }
         camera.shake(burst(shakes, ticks))
-        hitstop = addHitstop(hitstop, burst(stops, ticks))
+        const stop = burst(stops, ticks)
+        contact = Math.floor(stop) > 0
+        hitstop = addHitstop(hitstop, stop)
         // `until` is the host's tick; a guest's own count runs on across runs.
         darkWing = updateDarkWing(darkWing, view.events, view.simTick ?? view.tick)
         darkLayer.clear()
@@ -630,8 +634,10 @@ export const createRenderer = async (
       }
 
       // Hitstop: hold the actors still for a few frames on a weighty impact for a
-      // sense of weight; the shake keeps jittering (dt=0 freezes its decay).
-      const frozen = hitstop > 0
+      // sense of weight; the shake keeps jittering (dt=0 freezes its decay). The
+      // frame that shows the impact is drawn first, and it is the one held: a
+      // flash lasts three ticks, and a blast's hold can outlast it.
+      const frozen = hitstop > 0 && !contact
       minds.update(view) // before the freeze can skip a frame's events
       if (frozen) hitstop = tickHitstop(hitstop)
       camera.update(frozen ? 0 : dt)

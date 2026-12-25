@@ -211,3 +211,115 @@ describe('a still link (no run-up)', () => {
     expect(published()?.still).toBe(false)
   })
 })
+
+// Where the banner sits is checked in a real browser (e2e/hud-room.mjs); here,
+// what it says, how long it stays, and that nothing in a note can hurt the page.
+describe('the banner is a caption anyone can read', () => {
+  const bannerIn = (mount: HTMLElement): HTMLElement | null => mount.querySelector('[data-role="state-replay-banner"]')
+  /** A link that plays back green, carrying `note` exactly as an upload could. */
+  const landed = (note: unknown): { mount: HTMLElement; el: HTMLElement } => {
+    const payload = captureWithRewind(0x10e)
+    ;(payload.meta as { note?: unknown }).note = note
+    const { mount, check } = runReplay(payload)
+    expect(check.ok).toBe(true)
+    return { mount, el: bannerIn(mount)! }
+  }
+
+  it('the arrows know about it, a finger goes straight through it, and it steps aside for the knocked-down, in every state', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const running = document.createElement('div')
+    const payload = captureWithRewind(0x0d11e)
+    const world = deserializeWorld(payload.rewind!.world)
+    startStateReplay(payload, () => world, running).step()
+    const red = captureWithRewind(0xbad)
+    ;(red.world.entities[0] as { pos: { x: number } }).pos.x += 0.25
+    const states = { running: bannerIn(running)!, green: landed('Odile, hatch nine').el, red: bannerIn(runReplay(red).mount)! }
+    expect(states.running.textContent).toContain('REPLAY')
+    expect(states.red.textContent).toContain('DIVERGED')
+    for (const [name, el] of Object.entries(states)) {
+      expect(el.dataset.hudBox, name).toBeDefined()
+      expect(el.style.pointerEvents, name).toBe('none')
+      for (const child of el.querySelectorAll<HTMLElement>('*')) expect(child.style.pointerEvents, name).not.toBe('auto')
+      // The run-over screen says it is up with this (screens.ts); its veil has no
+      // z-index, and the pause screen sits at 60.
+      const css = el.getAttribute('style')! // as written: happy-dom drops a nested calc from `top`
+      for (const prop of ['top', 'max-width', 'max-height']) expect(css, name).toMatch(new RegExp(`;${prop}:[^;]*var\\(--sf-run-over, 0\\)`))
+      expect(Number(el.style.zIndex), name).toBe(1)
+    }
+  })
+
+  it('stays five seconds for a note, three for none, then leaves the page', () => {
+    vi.useFakeTimers()
+    try {
+      const noted = landed('soaked mutant: the first fire round only steams it dry, the next one lights it')
+      vi.advanceTimersByTime(4500)
+      expect(noted.el.style.opacity).toBe('1')
+      vi.advanceTimersByTime(1000)
+      expect(bannerIn(noted.mount)).toBeNull()
+
+      const bare = landed(undefined)
+      vi.advanceTimersByTime(2100)
+      expect(bare.el.style.opacity).toBe('1')
+      vi.advanceTimersByTime(900)
+      expect(bannerIn(bare.mount)).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a red verdict never leaves on its own', () => {
+    vi.useFakeTimers()
+    try {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const payload = captureWithRewind(0xbad)
+      ;(payload.world.entities[0] as { pos: { x: number } }).pos.x += 0.25
+      const { mount } = runReplay(payload)
+      vi.advanceTimersByTime(600_000)
+      expect(bannerIn(mount)!.style.opacity).toBe('1')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps its words: the headline, a line break, the note in quotes', () => {
+    expect(landed('the tide comes in').el.textContent).toBe('▶ LIVE — you have control\n"the tide comes in"')
+  })
+
+  it.each([
+    ['none', undefined],
+    ['null', null],
+    ['empty', ''],
+    ['only spaces and line breaks', ' \n\t \r\n '],
+    ['a number', 404],
+    ['an object', { toString: 'gotcha' }],
+    ['a list', ['a', 'b']],
+  ])('a note that is not words (%s) shows no empty quotes and does not throw', (_, note) => {
+    expect(landed(note).el.textContent).toBe('▶ LIVE — you have control')
+  })
+
+  it('markup in a note is text, not markup', () => {
+    const { el } = landed('<img src=x onerror="window.sunk=1"><b>bold</b>')
+    expect(el.querySelector('img, b')).toBeNull()
+    expect(el.textContent).toContain('<img src=x')
+  })
+
+  it('a note of five hundred lines, or one endless word, still wraps inside the box', () => {
+    const tall = landed(Array.from({ length: 500 }, (_, i) => `log ${i}`).join('\n')).el
+    expect(tall.textContent!.split('\n')).toHaveLength(2) // headline, note
+    for (const el of [tall, landed('A'.repeat(20_000)).el]) {
+      expect(el.style.maxWidth).not.toBe('')
+      expect(el.style.maxHeight).not.toBe('')
+      expect(el.style.overflow).toBe('hidden')
+      expect(el.style.whiteSpace).not.toMatch(/pre|nowrap/)
+      expect(el.style.overflowWrap).toBe('anywhere')
+    }
+  })
+
+  it('a still says so, with the same note rules', () => {
+    const w = buildMidRun(0x5717)
+    const payload = JSON.parse(JSON.stringify(captureState(w, { note: '  ' }))) as StateLinkPayload
+    const mount = document.createElement('div')
+    startStateReplay(payload, () => deserializeWorld(payload.world), mount)
+    expect(mount.textContent).toBe('▶ LIVE — captured frame')
+  })
+})

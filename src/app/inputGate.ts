@@ -41,7 +41,7 @@ export interface InputState {
   hasInput: boolean
   latestCmd: InputCmd
   /** Attack, interact and special edges folded since the last tick took them.
-   * A held bit re-conveys these, so several may share one tick. */
+   * Several may share one tick. */
   pendingEdges: number
   /** Records with pure taps, oldest seq first. A tick takes one: taps resent
    * together after a blip would otherwise merge, and a second throw, hotbar
@@ -100,11 +100,13 @@ export const foldInputRecord = (s: InputState, { cmd, edges }: InputRecord): voi
 }
 
 /** This tick's command: the newest held state, the attack/interact/special
- * edges folded since the last tick, and the oldest queued tap, each applied once. */
+ * edges folded since the last tick, and the oldest queued tap, each applied once.
+ * Use is only ever its edge. `latestCmd` stands until the guest's next letter, two
+ * ticks off or more, and a door must not take every one of them for a new press. */
 export const takeTickInput = (s: InputState): InputCmd => {
   const cmd: InputCmd = { ...s.latestCmd }
   cmd.attack ||= (s.pendingEdges & 1) !== 0
-  cmd.interact ||= (s.pendingEdges & 2) !== 0
+  cmd.interact = (s.pendingEdges & 2) !== 0
   cmd.special ||= (s.pendingEdges & 4) !== 0
   s.pendingEdges = 0
   const tap = s.taps.shift()

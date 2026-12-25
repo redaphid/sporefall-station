@@ -416,6 +416,8 @@ export const createScreens = (
       if (affordance.reason !== shownReason) {
         shownReason = affordance.reason
         toast.style.setProperty('--sf-toast-bottom', affordance.reason ? TOAST_BOTTOM_RUN_OVER : TOAST_BOTTOM)
+        // For what else moves out of this screen's way (app/stateReplay.ts).
+        mount.style.setProperty('--sf-run-over', affordance.reason ? '1' : '0')
         if (affordance.reason) {
           headline.textContent = RESTART_HEADLINE[affordance.reason]
           stats.textContent =

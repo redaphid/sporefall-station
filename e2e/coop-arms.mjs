@@ -8,7 +8,8 @@
  * Both pages are the real build over ?transport=tabs, run in lockstep on a fake
  * clock: 60 frames to the second on any machine, one screenshot every other
  * frame. It fails if the two phones ever disagree about who holds what, or if
- * the guest sees nobody but itself attack.
+ * the guest misses a single swing or shot of the fight. The tabs link is too slow
+ * for every snapshot, so it only sees them all if none is thrown away with one.
  *
  *   BASE_URL=http://127.0.0.1:4990 node e2e/coop-arms.mjs
  *
@@ -100,8 +101,28 @@ const hands = () =>
   Object.fromEntries(window.world.entities.filter((e) => e.combat).map((e) => [e.id, `${e.archetype}${e.playerCtl ? e.playerCtl.playerId : ''} ${e.combat.weapon}`]))
 // Aim east from the off: a gun shows best from the side.
 await host.mouse.move(600, 240)
-/** Guest-side: which bodies it has been told struck. */
-const struck = new Set()
+/** Every blow, frame by frame, as each phone knows it: on the host a cooldown
+ * that rose, on the guest a strike it was told of. */
+for (const [page, sign] of [[host, 'cooldown'], [guest, 'told']])
+  await page.evaluate((how) => {
+    const last = new Map()
+    window.__blows = {}
+    const look = () => {
+      for (const e of window.world.entities) {
+        const now = how === 'told' ? e.struckShown : e.combat?.cooldown
+        if (now === undefined) continue
+        const was = last.get(e.id)
+        if (how === 'told' ? now !== was : now > (was ?? Infinity)) {
+          const who = `${e.archetype}${e.playerCtl?.playerId ?? ''}`
+          window.__blows[who] = (window.__blows[who] ?? 0) + 1
+        }
+        last.set(e.id, now)
+      }
+      requestAnimationFrame(look)
+    }
+    look()
+  }, sign)
+const blows = (page) => page.evaluate(() => window.__blows)
 let film = 0
 const total = (FIGHT_S + QUIET_S + WALK_S) * 60
 for (let i = 0; i < total; i++) {
@@ -123,15 +144,17 @@ for (let i = 0; i < total; i++) {
   if (i % (60 / FPS) !== 0) continue
   const at = String(film++).padStart(5, '0')
   await Promise.all([host.screenshot({ path: join(shots, `host-${at}.png`) }), guest.screenshot({ path: join(shots, `guest-${at}.png`) })])
-  for (const id of await guest.evaluate(() => window.world.entities.filter((e) => e.struckShown !== undefined).map((e) => `${e.archetype}${e.playerCtl?.playerId ?? ''}`))) struck.add(id)
   if (i % 60 === 30) {
     const [mine, theirs] = await Promise.all([host.evaluate(hands), guest.evaluate(hands)])
     for (const [id, what] of Object.entries(theirs)) if (mine[id] !== undefined && mine[id] !== what) errors.push(`${(i / 60).toFixed(1)}s: the host says "${mine[id]}", the guest "${what}"`)
     if (i === 90) console.log(`[arms] in hand, on the guest: ${Object.values(theirs).join(', ')}`)
   }
 }
-console.log(`[arms] seen to strike, on the guest: ${[...struck].join(', ')}`)
-for (const who of ['player0', 'player1', 'drowner', 'brute']) if (!struck.has(who)) errors.push(`the guest never saw ${who} strike`)
+const [made, told] = [await blows(host), await blows(guest)]
+const all = (o) => Object.values(o).reduce((a, b) => a + b, 0)
+console.log(`[arms] blows: ${all(made)} on the host, ${all(told)} seen by the guest (${Object.entries(made).map(([who, n]) => `${who} ${told[who] ?? 0}/${n}`).join(', ')})`)
+for (const who of ['player0', 'player1', 'drowner', 'brute']) if (!made[who]) errors.push(`${who} never struck: the fight is badly staged`)
+for (const [who, n] of Object.entries(made)) if (told[who] !== n) errors.push(`${who} struck ${n} times, and the guest saw ${told[who] ?? 0}`)
 await browser.close()
 
 const mp4 = join(OUT, `${NAME}.mp4`)

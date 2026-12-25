@@ -65,6 +65,57 @@ describe('SendQueue.flushed', () => {
   })
 })
 
+describe('SendQueue snapshots: the newest is the only one worth sending', () => {
+  const snap = (n: number): Uint8Array => new Uint8Array([10, n])
+  /** One packet held in the air, and a fast lane that is open when told. */
+  const lanes = () => {
+    const t = heldTransport()
+    const slow: number[] = []
+    const fast: number[] = []
+    const lane = { open: false }
+    const { sendPacket } = t.transport
+    t.transport.sendPacket = (peer, bytes) => (slow.push(bytes[3]), sendPacket(peer, bytes))
+    t.transport.sendDatagram = (_, msg) => (lane.open && fast.push(msg[1]), lane.open)
+    return { ...t, q: new SendQueue(t.transport, 'p', () => {}), slow, fast, lane }
+  }
+
+  it('says whether the last one has yet to leave', async () => {
+    const { q, releaseOne } = lanes()
+    expect(q.snapshotWaiting).toBe(false)
+    q.queueSnapshot(snap(1)) // straight into the air
+    expect(q.snapshotWaiting).toBe(false)
+    q.queueSnapshot(snap(2))
+    expect(q.snapshotWaiting).toBe(true)
+    q.queueSnapshot(snap(3))
+    expect(q.snapshotWaiting).toBe(true)
+    releaseOne()
+    await tick()
+    expect(q.snapshotWaiting).toBe(false)
+  })
+
+  it('one that left by the fast lane is not followed by the older one still waiting', async () => {
+    const { q, releaseOne, slow, fast, lane } = lanes()
+    q.queueSnapshot(snap(1))
+    q.queueSnapshot(snap(2))
+    lane.open = true
+    q.queueSnapshot(snap(3))
+    expect(q.snapshotWaiting).toBe(false)
+    for (let i = 0; i < 3; i++) {
+      releaseOne()
+      await tick()
+    }
+    expect([slow, fast]).toEqual([[1], [3]])
+  })
+
+  it('a stopped queue has none waiting', () => {
+    const { q } = lanes()
+    q.queueSnapshot(snap(1))
+    q.queueSnapshot(snap(2))
+    q.stop()
+    expect(q.snapshotWaiting).toBe(false)
+  })
+})
+
 describe('SendQueue joining: a message rides in the one waiting ahead of it', () => {
   /** A type byte, then letters: `join` runs two of one type together. */
   const of = (type: number, letters: string): Uint8Array => new Uint8Array([type, ...new TextEncoder().encode(letters)])

@@ -221,6 +221,9 @@ export interface ResolvedAnim {
   /** Tick the state began — one-shot clips index from here. Loop states use 0
    * (their cycle is a function of absolute tick + entity phase, not onset). */
   start: number
+  /** A hurt the pack does not draw: the state whose frames the body goes on
+   * showing. The flinch shakes it, it does not stand it up mid-stride. */
+  under?: ResolvedAnim
 }
 
 /** End tick (exclusive) of a one-shot that started at `start`, or undefined

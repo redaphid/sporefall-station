@@ -1,0 +1,214 @@
+// THE HUD KEEPS TO ITS OWN ROOM: in a real layout engine, no HUD element covers
+// another. The unit tests (locatorModel, hudRoom) check the arithmetic against
+// hand-set boxes; only a browser knows how wide "Rivet Driver" really is.
+//
+// Per screen (desktop, phones, a notch, a portrait phone with the turned stage)
+// and per amount of HUD content (plain, the exit open, everything at once, boss fight):
+//   • the weapon line, revive counter, mod strip and hotbar stay out of the
+//     mission chip, the floor-modifier strip and the boss bar
+//   • the objective arrow, sent all the way round the screen edge, touches none
+//     of them, nor the corner buttons, the touch buttons or the touch hotbar
+//   • a toast touches none of them, nor the player
+//
+// Run: ./e2e/run-hud-room.sh   (own port + own-server verification)
+// Screenshots land in $E2E_OUT/hud-room/.
+
+import { chromium } from 'playwright'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+
+const BASE = process.env.BASE_URL ?? 'http://localhost:4979'
+const OUT = join(process.env.E2E_OUT ?? 'e2e/output', 'hud-room')
+mkdirSync(OUT, { recursive: true })
+
+const phone = { hasTouch: true, isMobile: true, deviceScaleFactor: 2 }
+const SCREENS = [
+  { label: 'desktop-1280x720', viewport: { width: 1280, height: 720 } },
+  { label: 'phone-740x360', viewport: { width: 740, height: 360 }, ...phone },
+  { label: 'phone-844x390-notch', viewport: { width: 844, height: 390 }, ...phone, safe: { left: 47, right: 47, bottom: 21 } },
+  { label: 'phone-667x375', viewport: { width: 667, height: 375 }, ...phone },
+  { label: 'portrait-360x740-turned', viewport: { width: 360, height: 740 }, ...phone },
+]
+const only = process.env.ONLY
+
+const failures = []
+const report = (what, bad) => {
+  if (bad.length) failures.push(what)
+  console[bad.length ? 'error' : 'log'](`  ${bad.length ? 'FAIL' : 'ok'} — ${what}${bad.length ? `: ${[...new Set(bad)].join('; ')}` : ''}`)
+}
+
+/** Runs in the page: the named HUD pieces on screen, as client rects. */
+const PIECES = () => {
+  const out = {}
+  const put = (name, r) => {
+    if (r && r.width > 0 && r.height > 0) out[name] = { l: r.left, t: r.top, r: r.right, b: r.bottom }
+  }
+  const textRect = (el) => {
+    if (!el?.textContent.trim()) return undefined
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    return range.getBoundingClientRect()
+  }
+  const hud = document.querySelector('#hp').parentElement.parentElement
+  put('hud:hp', document.querySelector('#hp').parentElement.getBoundingClientRect())
+  put('hud:line', textRect(hud.querySelector('#info')))
+  put('hud:revives', textRect(hud.querySelector('#revives')))
+  hud.querySelectorAll('[data-role="mod-sequence"] button').forEach((b, i) => put(`hud:mod${i}`, b.getBoundingClientRect()))
+  ;[...hud.querySelector('#hotbar').children].forEach((b, i) => put(`hud:slot${i}`, b.getBoundingClientRect()))
+  put('top:chip', document.querySelector('[data-mission-chip]')?.getBoundingClientRect())
+  put('top:strip', document.querySelector('[data-role="floor-modifier"]')?.getBoundingClientRect())
+  // The boss block is as wide as its bar; what shows is a short name, the bar and a phase line.
+  const boss = document.querySelector('[data-role="boss-bar"]')
+  put('top:boss name', textRect(boss?.querySelector('#bossName')))
+  put('top:boss bar', boss?.querySelector('#bossHp').parentElement.getBoundingClientRect())
+  put('top:boss phase', textRect(boss?.querySelector('#bossPhase')))
+  put('side:pause', document.querySelector('[data-role="pause-button"]')?.getBoundingClientRect())
+  put('side:gear', document.querySelector('[aria-label="Settings"]')?.getBoundingClientRect())
+  for (const b of document.querySelectorAll('#ui div'))
+    if (b.childElementCount === 0 && b.style.borderRadius === '50%' && b.style.width === '52px') put(`side:${b.textContent}`, b.getBoundingClientRect())
+  put('arrow', document.querySelector('[data-mission-marker="edge"]')?.getBoundingClientRect())
+  return out
+}
+const cross = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b
+
+// PW_CHROME: a browser other than the one this playwright version downloads.
+const browser = await chromium.launch({
+  executablePath: process.env.PW_CHROME || undefined,
+  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+})
+for (const s of SCREENS) {
+  if (only && !s.label.includes(only)) continue
+  console.log(s.label)
+  const { label, safe, ...ctxOpts } = s
+  const ctx = await browser.newContext(ctxOpts)
+  const page = await ctx.newPage()
+  const errs = []
+  page.on('pageerror', (e) => errs.push(String(e)))
+  await page.goto(`${BASE}/?mode=solo&seed=7&draft=off&debug`, { waitUntil: 'commit' })
+  await page.waitForFunction(() => window.world?.tick > 20 && document.querySelector('#hp'), null, { timeout: 120000 })
+  await page.evaluate((insets) => {
+    for (const [k, v] of Object.entries(insets ?? {})) document.getElementById('stage').style.setProperty(`--sf-safe-${k}`, `${v}px`)
+    window.me = () => world.entities.find((e) => e.playerCtl)
+    for (const e of world.entities) if (e.ai) e.dead = true
+    world.mode = 'normal'
+    // The mission target circles the player from far away, one bearing per call.
+    window.pointAt = (rad) => {
+      const p = window.me().pos
+      const x = p.x + Math.cos(rad) * 128
+      const y = p.y + Math.sin(rad) * 128
+      // Once the mission is done the arrow points at the exit, with a wider label.
+      if (world.mission.complete) world.level.exit = { x, y }
+      const t = world.entities.find((e) => e.id === world.mission.targetEntityId)
+      if (t) Object.assign(t.pos, { x, y }), Object.assign(t.prevPos, { x, y })
+    }
+  }, safe)
+  const settle = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  const shot = (name) => page.screenshot({ path: join(OUT, `${label}-${name}.png`) })
+
+  const check = async (name) => {
+    await page.waitForTimeout(400)
+    const still = await page.evaluate(PIECES)
+    const bad = []
+    for (const [n, a] of Object.entries(still))
+      for (const [m, b] of Object.entries(still))
+        if (n.startsWith('hud:') && /^(top|side):/.test(m) && cross(a, b)) bad.push(`${n} over ${m}`)
+    report(`${name}: the player HUD keeps out of the top column`, bad)
+    const hit = []
+    let seen = 0
+    for (let i = 0; i < 24; i++) {
+      await page.evaluate((r) => window.pointAt(r), -Math.PI + (i * Math.PI) / 12)
+      await settle()
+      const now = await page.evaluate(PIECES)
+      if (!now.arrow) continue
+      seen++
+      for (const [m, b] of Object.entries(now)) if (m !== 'arrow' && cross(now.arrow, b)) hit.push(m)
+      const { width, height } = ctxOpts.viewport
+      if (now.arrow.l < 0 || now.arrow.t < 0 || now.arrow.r > width || now.arrow.b > height) hit.push('the screen edge')
+    }
+    if (seen < 20) hit.push(`only ${seen}/24 arrows seen`)
+    report(`${name}: the objective arrow touches nothing, all the way round`, hit)
+    for (const [dir, deg] of [['up-left', -153], ['up', -92], ['left', -176], ['right', 4]]) {
+      await page.evaluate((r) => window.pointAt(r), (deg * Math.PI) / 180)
+      await settle()
+      await shot(`${name}-${dir}`)
+    }
+  }
+
+  await page.evaluate(() => {
+    world.revivesLeft = 1
+  })
+  await check('plain')
+
+  await page.evaluate(() => {
+    window.wasExit = world.level.exit
+    world.mission.complete = true
+  })
+  await check('exit')
+  await page.evaluate(() => {
+    world.mission.complete = false
+    world.level.exit = window.wasExit
+  })
+
+  // Everything at once: a long weapon name, many mods, items, a full purse.
+  await page.evaluate(() => {
+    const p = window.me()
+    const gun = p.loadout.inventory.find((i) => i.itemId === p.combat.weapon)
+    gun.mods = ['overload', 'rapid', 'heavy', 'frost', 'shock', 'bounce', 'homing', 'split'].map((id, i) => ({ id, stacks: 1 + (i % 3) }))
+    p.playerCtl.cash = 12345
+    p.playerCtl.abilityCooldown = 299
+    world.revivesLeft = 0
+    sporefall.verb('modifier hunted 0')
+  })
+  await check('loaded')
+
+  await page.evaluate(() => {
+    const p = window.me()
+    p.health.iframes = 1e6
+    sporefall.verb(`spawn npc boss ${p.pos.x + 2} ${p.pos.y}`)
+    const b = world.entities.findLast((e) => e.archetype === 'boss')
+    b.status = { stun: 1e6, sleep: 0, hitFlashUntil: 0, cloakUntil: 0 }
+    b.health.hp = b.health.max * 0.6
+    Object.assign(world.mission, { kind: 'assassinate', targetEntityId: b.id, bossRevealed: false })
+  })
+  await page.waitForFunction(() => document.querySelector('[data-role="boss-bar"]').style.display === 'flex', null, { timeout: 20000 })
+  await page.waitForTimeout(3500) // the entrance card is a full-width beat of its own
+  await check('boss')
+
+  // The door the player is standing in: the longest thing a toast says often.
+  await page.evaluate(() => {
+    const p = window.me()
+    const d = world.entities.find((e) => e.door)
+    Object.assign(d.door, { locked: false, open: true, overgrown: false })
+    p.pos.x = p.prevPos.x = d.pos.x
+    p.pos.y = p.prevPos.y = d.pos.y
+  })
+  await page.waitForTimeout(500)
+  await page.keyboard.press('e')
+  const toastRect = () => {
+    const el = [...document.querySelectorAll('#ui div')].find((d) => /blocked/.test(d.textContent) && d.childElementCount === 0 && +getComputedStyle(d).opacity > 0.9)
+    const r = el?.getBoundingClientRect()
+    return r && { l: r.left, t: r.top, r: r.right, b: r.bottom }
+  }
+  await page.waitForFunction(toastRect, null, { timeout: 5000 }).catch(() => {})
+  const toast = await page.evaluate(toastRect)
+  const bad = []
+  if (!toast) bad.push('no toast')
+  else {
+    const now = await page.evaluate(PIECES)
+    for (const [m, b] of Object.entries(now)) if (m !== 'arrow' && cross(toast, b)) bad.push(m)
+    const { width: w, height: h } = ctxOpts.viewport
+    // The camera centres the player mid-stage here; the body is about 48 px tall.
+    if (cross(toast, { l: w / 2 - 20, r: w / 2 + 20, t: h / 2 - 44, b: h / 2 + 28 })) bad.push('the player')
+    console.log('    toast', JSON.stringify(toast))
+  }
+  report('a toast touches nothing', bad)
+  await shot('toast')
+  report('no page errors', errs)
+  await ctx.close()
+}
+await browser.close()
+if (failures.length) {
+  console.error(`\n${failures.length} FAILED`)
+  process.exit(1)
+}
+console.log('\nall ok')

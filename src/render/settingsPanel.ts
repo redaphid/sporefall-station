@@ -73,14 +73,14 @@ export const createSettingsPanel = (
   gear.setAttribute('aria-label', 'Settings')
   markUiChrome(gear)
   gear.style.cssText =
-    'position:absolute;right:10px;top:10px;z-index:70;width:34px;height:34px;border-radius:8px;' +
+    'position:absolute;right:10px;top:10px;z-index:74;width:34px;height:34px;border-radius:8px;' +
     'border:1px solid #0008;background:#222c;color:#eee;font-size:18px;cursor:pointer;pointer-events:auto;' +
     'touch-action:manipulation'
 
   const panel = document.createElement('div')
   markUiChrome(panel)
   panel.style.cssText =
-    'position:absolute;right:10px;top:52px;z-index:70;display:none;min-width:236px;max-width:300px;' +
+    'position:absolute;right:10px;top:52px;z-index:74;display:none;min-width:236px;max-width:300px;' +
     'max-height:calc(100% - 64px);overflow-y:auto;padding:12px 14px;' +
     'background:#1a1a22ee;color:#eee;font:13px system-ui;border:1px solid #0008;border-radius:10px;' +
     'box-shadow:0 6px 24px #0008;pointer-events:auto;touch-action:manipulation'

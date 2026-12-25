@@ -1,7 +1,7 @@
 // End-to-end proof of WebSocket co-op through the REAL stack: two headless
 // browsers running the actual built game, connected over the Cloudflare Worker
 // relay (a Durable Object) served by `wrangler dev`. One page hosts
-// (?mode=host&transport=ws), the other joins (?mode=join&transport=ws) into the
+// (?mode=host&draft=off&transport=ws), the other joins (?mode=join&transport=ws) into the
 // same room — the same unified origin serves both the game and the /ws relay, so
 // resolveWsBaseUrl's same-origin default is what gets exercised.
 //
@@ -70,7 +70,7 @@ const main = async () => {
 
     // Host boots straight into the hosting lobby; client joins the same room.
     console.log('[ws-mp] opening host + client…')
-    await host.goto(`${BASE}/?mode=host&transport=ws&room=${ROOM}&seed=424242&name=Host`, { waitUntil: 'networkidle' })
+    await host.goto(`${BASE}/?mode=host&draft=off&transport=ws&room=${ROOM}&seed=424242&name=Host`, { waitUntil: 'networkidle' })
     await client.goto(`${BASE}/?mode=join&transport=ws&room=${ROOM}&name=Client`, { waitUntil: 'networkidle' })
 
     // The client should show up in the host's lobby — proof the WsTransport link

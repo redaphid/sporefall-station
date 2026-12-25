@@ -157,6 +157,10 @@ Useful URL parameters: `mode=solo|host|join`, `seed=N`, `floor=N`, `scenario=<na
 `state=<id>`, `debug` (enables `sporefall.verb`), `transport=tabs`, `room`, `name`, and
 `zoom`. The feature files say which ones apply.
 
+A plain run (no `scenario`, `state`, `world` or `script`) opens on a card pick: the player
+stands still until they take a card, or for 20 s. Click a `.draft-card`, or add `draft=off`
+to start in play.
+
 ## Evidence
 
 Every headless playtest writes `e2e/output/verify/pt-<name>/`: `transcript.log` (each call

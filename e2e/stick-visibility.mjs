@@ -19,7 +19,7 @@ const BASE = process.env.BASE_URL ?? 'http://localhost:4941'
 const OUT = process.env.E2E_OUT ?? join(__dirname, 'output')
 mkdirSync(OUT, { recursive: true })
 
-const URL = `${BASE}/?mode=solo&e2e&seed=7`
+const URL = `${BASE}/?mode=solo&draft=off&e2e&seed=7`
 const SEL = '[data-role="touch-controls"]'
 let failures = 0
 const check = (ok, what) => {

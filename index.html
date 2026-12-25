@@ -55,9 +55,67 @@
           <div style="width:min(240px,60%);height:4px;border-radius:2px;background:#ffffff2e;overflow:hidden">
             <div data-part="bar" style="width:0%;height:100%;background:#7fd17f"></div>
           </div>
+          <button data-part="retry" hidden style="pointer-events:auto;touch-action:manipulation;cursor:pointer;min-height:48px;padding:10px 18px;border-radius:10px;border:2px solid #ffffff2e;background:#ffffff10;color:#eee;font:600 15px system-ui">Try again</button>
         </div>
       </div>
     </div>
+    <script>
+      // Inline, so it works when the game's own script never arrives: a deploy can
+      // remove /assets/*.js under a page that still names it, and the host answers
+      // the missing file with a page of HTML that caches for a year.
+      {
+        const STUCK_MS = 20000 // longer than the longest planned wait (DEEP_LINK_FRESHEN_MS)
+        const part = (name) => document.querySelector(`[data-role="boot-progress"] [data-part="${name}"]`)
+        let broken = ''
+        let leaving = false
+        // The one way out of a stuck boot, for main.ts too. `script`: a game file
+        // that came back wrong, so what the browser has stored is not to be trusted.
+        window.__bootRetry = (script) => {
+          if (leaving) return
+          leaving = true
+          // Every script the game names, past the browser's cache: a failed import
+          // does not say which file was bad in every browser.
+          const seen = new Set()
+          const refetch = async (url) => {
+            if (seen.has(url)) return
+            seen.add(url)
+            const text = await (await fetch(url, { cache: 'reload' })).text()
+            await Promise.all([...text.matchAll(/[\w.-]+-[\w-]{8}\.js/g)].map((m) => refetch(new URL(m[0], url).href)))
+          }
+          const heal = async () => {
+            if (!script) return
+            // A worker serving this page may hold the bad file in its offline copy.
+            // Drop that copy only if the site is there to replace it.
+            const sw = script.startsWith(location.origin + '/assets/') ? navigator.serviceWorker : undefined
+            const stale = sw?.controller && (await fetch('/ota/check', { cache: 'no-store' })).ok
+            if (stale) for (const key of await caches.keys()) if (key.includes('precache')) await caches.delete(key)
+            await Promise.all([...document.scripts].filter((s) => s.src.startsWith(location.origin)).map((s) => refetch(s.src)))
+            // Last: it waits for any install in progress. The next page registers afresh.
+            if (stale) for (const reg of await sw.getRegistrations()) await reg.unregister()
+          }
+          Promise.race([heal().catch(() => {}), new Promise((go) => setTimeout(go, 10000))]).then(() => {
+            stop() // hung requests can hold every connection the reload needs
+            location.reload()
+          })
+        }
+        part('retry').onclick = () => window.__bootRetry(broken)
+        addEventListener('error', (e) => {
+          const src = e.target?.src ?? ''
+          if (!part('retry') || !src.startsWith(location.origin) || !/\/assets\/.*\.js$/.test(src)) return
+          broken = src
+          part('text').textContent = 'The game could not load.'
+          part('retry').hidden = false
+        }, true)
+        let seen = part('text').textContent
+        let since = 0
+        const watch = setInterval(() => {
+          if (!part('text')) return clearInterval(watch)
+          since = part('text').textContent === seen ? since + 1000 : 0
+          seen = part('text').textContent
+          part('retry').hidden = !broken && since < STUCK_MS
+        }, 1000)
+      }
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -2,7 +2,8 @@
 
 import { describe, expect, it } from 'vitest'
 import { NPCS } from '../../game/data/npcs'
-import { makeEntity, type Entity } from '../../game/entity'
+import { makeEntity, type Entity, type WeaponMod } from '../../game/entity'
+import { weaponStack } from '../../game/systems/inventory'
 import { decodeJson, encodeJson } from '../framing/codec'
 import { MsgType } from '../types'
 import { createRoster, createRosterDesk, type RosterMsg } from './roster'
@@ -26,6 +27,11 @@ const mirror = (e: Entity): Entity => {
   m.id = e.id
   if (e.playerCtl) m.playerCtl = { playerId: -1, abilityCooldown: 0, cash: 0, misdeedUntilTick: 0 }
   return m
+}
+/** The gunsmith was in: `mods` are fitted to the weapon in hand. */
+const fit = (e: Entity, ...mods: WeaponMod[]): Entity => {
+  e.loadout = { inventory: [{ itemId: 'lunch', qty: 1 }, { itemId: e.combat!.weapon, qty: 1, mods }], activeSlot: 1 }
+  return e
 }
 const over = (msg: RosterMsg): RosterMsg => decodeJson<RosterMsg>(encodeJson(MsgType.Roster, msg))
 
@@ -143,5 +149,122 @@ describe('the guest', () => {
     const crate = makeEntity('interactable', 'crate', 0, 0, 0.4)
     roster.dress(crate, 0, 2, false)
     expect(crate.combat).toBeUndefined()
+  })
+})
+
+describe('what is fitted to the gun', () => {
+  const pierce = { id: 'pierce', stacks: 1 }
+  const frost = { id: 'frost', stacks: 3 }
+  /** A desk and a guest with a wire between them, on one page. */
+  const line = () => {
+    const desk = createRosterDesk()
+    const roster = createRoster()
+    return {
+      /** Bytes sent, 0 for silence. */
+      post: (...crowd: Entity[]): number => {
+        const news = desk.news(0, 1, crowd)
+        if (news) roster.hear(over(news))
+        return news ? encodeJson(MsgType.Roster, news).length : 0
+      },
+      seen: (m: Entity, self = false) => {
+        roster.dress(m, 0, 1, self)
+        return weaponStack(m)?.mods
+      },
+    }
+  }
+
+  it('is told with the gun, in the order it was fitted, for a raider and a teammate alike', () => {
+    const { post, seen } = line()
+    const raider = fit(npc(10, 'mutant', 'scatterFunnel'), frost, pierce)
+    const friend = fit(player(2, 3, 'coilRepeater'), pierce)
+    post(raider, friend)
+    expect(seen(mirror(raider))).toEqual([frost, pierce])
+    const m = mirror(friend)
+    expect(seen(m)).toEqual([pierce])
+    expect(m.playerCtl?.playerId).toBe(3)
+  })
+
+  it('gets a line of its own when the gun is only the one it was issued', () => {
+    const { post, seen } = line()
+    const plain = npc(10, 'drowner')
+    expect(post(plain)).toBe(0)
+    fit(plain, pierce)
+    expect(post(plain)).toBeGreaterThan(0)
+    expect(seen(mirror(plain))).toEqual([pierce])
+  })
+
+  it('is told again when a mod is added, stacked, reordered or lost, and not otherwise', () => {
+    const { post, seen } = line()
+    const e = npc(10, 'drowner')
+    const m = mirror(e)
+    for (const mods of [[pierce], [pierce, frost], [pierce, { ...frost, stacks: 4 }], [{ ...frost, stacks: 4 }, pierce], [pierce], []]) {
+      fit(e, ...mods)
+      expect(post(e)).toBeGreaterThan(0)
+      expect(post(e)).toBe(0)
+      expect(seen(m) ?? []).toEqual(mods)
+    }
+  })
+
+  it('stays with the gun: swap to a plain one and nothing is left on it', () => {
+    const { post, seen } = line()
+    const e = fit(player(2, 1, 'rivetDriver'), frost)
+    const m = mirror(e)
+    post(e)
+    expect(seen(m)).toEqual([frost])
+    e.combat!.weapon = 'sparkCoil'
+    post(e)
+    expect(seen(m)).toBeUndefined()
+    expect(m.combat?.weapon).toBe('sparkCoil')
+  })
+
+  it('never touches the guest\'s own bag, which its own message fills', () => {
+    const { post, seen } = line()
+    const me = fit(player(2, 1, 'rivetDriver'), frost)
+    post(me)
+    const mine = fit({ ...mirror(me), combat: { weapon: 'rivetDriver', cooldown: 0 } }, pierce)
+    const bag = mine.loadout
+    expect(seen(mine, true)).toEqual([pierce])
+    expect(mine.loadout).toBe(bag)
+  })
+
+  it('is thrown away with the page: whoever is number 10 downstairs has a plain gun', () => {
+    const roster = createRoster()
+    roster.hear({ epoch: 0, floor: 1, bodies: [[10, 'rivetDriver', null, [pierce]]] })
+    const m = mirror(npc(10, 'drowner'))
+    roster.dress(m, 0, 1, false)
+    expect(weaponStack(m)?.mods).toEqual([pierce])
+    roster.dress(m, 0, 2, false)
+    expect(weaponStack(m)?.mods).toBeUndefined()
+  })
+
+  it('ADVERSARIAL: a host from before the gunsmith sends short lines, and they still read', () => {
+    const roster = createRoster()
+    roster.hear({ epoch: 0, floor: 1, bodies: [[2, 'coilRepeater', 3], [10, 'scatterFunnel']] })
+    for (const [e, weapon] of [[player(2, 0, 'x'), 'coilRepeater'], [npc(10, 'mutant'), 'scatterFunnel']] as const) {
+      const m = mirror(e)
+      roster.dress(m, 0, 1, false)
+      expect([m.combat?.weapon, weaponStack(m)]).toEqual([weapon, undefined])
+    }
+  })
+
+  it('ADVERSARIAL: nobody without a slot gives one away, and a mod at zero is not a mod', () => {
+    const { post, seen } = line()
+    const e = fit(npc(10, 'drowner'), { id: 'pierce', stacks: 0 })
+    expect(post(e)).toBe(0)
+    fit(e, { id: 'pierce', stacks: 0 }, frost)
+    post(e)
+    const m = mirror(e)
+    m.playerCtl = { playerId: 6, abilityCooldown: 0, cash: 0, misdeedUntilTick: 0 }
+    expect(seen(m)).toEqual([frost])
+    expect(m.playerCtl.playerId).toBe(6)
+  })
+
+  it('says nothing about the empty-handed, and costs a full crowd little', () => {
+    const { post } = line()
+    const fists = npc(9, 'mutant', 'fists')
+    fists.loadout = { inventory: [], activeSlot: -1 }
+    const crowd = Array.from({ length: 12 }, (_, i) => fit(npc(100 + i, 'drowner'), pierce))
+    expect(post(fists)).toBeLessThan(60)
+    expect(post(fists, ...crowd)).toBeLessThan(12 * 60 + 60)
   })
 })

@@ -1,16 +1,18 @@
 // The crew list. A snapshot says where a body stands, never whose it is or what
 // it carries, so a guest used to see every teammate as "P0" and every hand but its
-// own empty. Both facts change a few times a run at most, so they ride their own
+// own empty. These facts change a few times a run at most, so they ride their own
 // reliable message, sent only when a line is new, and cost the snapshot nothing.
 //
 // Entity ids are handed out again on the next floor, so a list is good for one
 // page (run and floor) and is thrown away with it.
 
 import { NPCS } from '../../game/data/npcs'
-import type { Entity } from '../../game/entity'
+import type { Entity, Loadout, WeaponMod } from '../../game/entity'
+import { weaponStack } from '../../game/systems/inventory'
 
-/** One body: its id, the weapon in its hands and, for a player, its slot. */
-export type RosterLine = [id: number, weapon: string, slot?: number]
+/** One body: its id, the weapon in its hands, for a player its slot, and what has
+ * been fitted to that weapon since it left the armoury. Nobody else has a slot. */
+export type RosterLine = [id: number, weapon: string, slot?: number | null, mods?: WeaponMod[]]
 
 /** Host → one client: the lines that are new since the last one it was sent. */
 export interface RosterMsg {
@@ -23,6 +25,13 @@ export interface RosterMsg {
 /** What this archetype carries unless told otherwise: its claws, its horns. */
 const issued = (archetype: string): string | undefined => NPCS[archetype]?.weapon
 
+/** What is fitted to the weapon in hand, in the order it was fitted. */
+const fitted = (e: Entity): WeaponMod[] => (weaponStack(e)?.mods ?? []).filter((m) => m.stacks > 0).map(({ id, stacks }) => ({ id, stacks }))
+
+/** The same facts on the guest's side, where `weaponStack` looks for them. */
+const kitOf = ([, weapon, , mods]: RosterLine): Loadout =>
+  mods?.length ? { inventory: [{ itemId: weapon, qty: 1, mods }], activeSlot: 0 } : { inventory: [], activeSlot: -1 }
+
 /** The host's end, one per peer: remembers what that peer has been told. */
 export const createRosterDesk = () => {
   const told = new Map<number, string>()
@@ -33,7 +42,7 @@ export const createRosterDesk = () => {
       page = ''
     },
     /** What to send a peer that is being shown `bodies`, if anything is new. A
-     * body with its archetype's own weapon needs no line. */
+     * body with its archetype's own weapon, as issued, needs no line. */
     news: (epoch: number, floor: number, bodies: readonly Entity[]): RosterMsg | undefined => {
       const run = epoch & 0xff
       if (page !== `${run}:${floor}`) {
@@ -44,9 +53,12 @@ export const createRosterDesk = () => {
       for (const e of bodies) {
         if (!e.combat) continue
         const { weapon } = e.combat
-        if ((told.get(e.id) ?? issued(e.archetype)) === weapon) continue
-        told.set(e.id, weapon)
-        lines.push(e.playerCtl ? [e.id, weapon, e.playerCtl.playerId] : [e.id, weapon])
+        const mods = fitted(e)
+        const now = weapon + mods.map((m) => `+${m.id}*${m.stacks}`).join('')
+        if ((told.get(e.id) ?? issued(e.archetype)) === now) continue
+        told.set(e.id, now)
+        const line: RosterLine = e.playerCtl ? [e.id, weapon, e.playerCtl.playerId] : [e.id, weapon]
+        lines.push(mods.length > 0 ? [e.id, weapon, line[2] ?? null, mods] : line)
       }
       return lines.length > 0 ? { epoch: run, floor, bodies: lines } : undefined
     },
@@ -55,7 +67,7 @@ export const createRosterDesk = () => {
 
 /** The guest's end: the list as heard so far, for the page it is on. */
 export const createRoster = () => {
-  const lines = new Map<number, RosterLine>()
+  const lines = new Map<number, { line: RosterLine; kit: Loadout }>()
   let page = ''
   return {
     clear: (): void => {
@@ -66,15 +78,19 @@ export const createRoster = () => {
       const next = `${msg.epoch}:${msg.floor}`
       if (page !== next) lines.clear()
       page = next
-      for (const line of msg.bodies) lines.set(line[0], line)
+      for (const line of msg.bodies) lines.set(line[0], { line, kit: kitOf(line) })
     },
-    /** Hand a mirrored body its weapon and its slot. `self` keeps the weapon its
-     * own inventory message gives it, which can be the newer of the two. */
+    /** Hand a mirrored body its weapon, what is fitted to it, and its slot. `self`
+     * keeps the weapon its own inventory message gives it, which can be the newer
+     * of the two. */
     dress: (e: Entity, epoch: number, floor: number, self: boolean): void => {
-      const line = page === `${epoch}:${floor}` ? lines.get(e.id) : undefined
-      if (e.playerCtl && line?.[2] !== undefined) e.playerCtl.playerId = line[2]
+      const { line, kit } = (page === `${epoch}:${floor}` && lines.get(e.id)) || {}
+      if (e.playerCtl && typeof line?.[2] === 'number') e.playerCtl.playerId = line[2]
+      if (self) return
+      if (kit) e.loadout = kit
+      else if (e.loadout && e.loadout.inventory.length > 0) e.loadout = { inventory: [], activeSlot: -1 }
       const weapon = line?.[1] ?? issued(e.archetype)
-      if (self || weapon === undefined) return
+      if (weapon === undefined) return
       if (e.combat) e.combat.weapon = weapon
       else e.combat = { weapon, cooldown: 0 }
     },

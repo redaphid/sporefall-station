@@ -52,6 +52,7 @@
     "door": "Bulkhead Hatch",
     "door.open": "Open Hatch",
     "fire": "Phosphor Fire",
+    "spore": "Spore Cloud",
     "exit": "Launch Bay"
   },
   "sprites": {

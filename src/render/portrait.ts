@@ -5,9 +5,13 @@
 import type { Texture } from 'pixi.js'
 import type { ArtRegistry } from './art'
 
+/** The ground hazards, which sprites.ts draws with the pack's flame. */
+const HAZARDS: ReadonlySet<string> = new Set(['fire', 'spore'])
+
 /** The texture a card shows for an art key: a character's front view, or for
  * anything else what the world draws. */
-export const portraitTexture = (art: Pick<ArtRegistry, 'characterSet' | 'entity'>, artKey: string): Texture => {
+export const portraitTexture = (art: Pick<ArtRegistry, 'characterSet' | 'entity' | 'flameFrames'>, artKey: string): Texture => {
+  if (HAZARDS.has(artKey)) return art.flameFrames()[0] ?? art.entity(artKey)
   const set = art.characterSet(artKey)
   for (const pose of [set?.s, set?.se, set?.e]) {
     const front = pose?.idle ?? pose?.clips?.idle?.[0]

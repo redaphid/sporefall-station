@@ -2,6 +2,7 @@ import { Application, ColorMatrixFilter, Container, Graphics, Sprite, Text, Text
 import { Capacitor } from '@capacitor/core'
 import type { Level } from '../game/levelgen/level'
 import { storeyBounds, storeyOf } from '../game/stairs'
+import { createEventReader } from '../app/eventLog'
 import type { RenderView } from '../app/session'
 import { flagOn } from '../app/featureFlags'
 import { loadSettings, type ShaderFxMode } from '../app/settings'
@@ -26,6 +27,7 @@ import { nativeHapticDriver } from './hapticsDriver'
 import {
   addHitstop,
   alertWash,
+  burst,
   decayTint,
   decayVignette,
   hitstopForEvent,
@@ -462,6 +464,7 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
   let levelW = 0
   let levelH = 0
   let lastEventTick = -1
+  const readEvents = createEventReader()
   // Juice state carried across frames.
   let hitstop = 0
   let vignette = 0
@@ -505,7 +508,10 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
       camera.snapTo(level.spawn.x, level.spawn.y)
       viewSlot = -1
     },
-    draw(view: RenderView, alpha: number, dt: number): void {
+    draw(drawn: RenderView, alpha: number, dt: number): void {
+      // Every event since the last frame, for all the readers below: a slow
+      // frame runs several ticks, and `drawn.events` holds only the last one's.
+      const view: RenderView = { ...drawn, events: readEvents(drawn) }
       elapsed += dt
       // ---- Storeys: show only the viewer's storey (stairs spec §3.5). The
       // viewer is the local player; the storey is a function of x alone.
@@ -525,10 +531,12 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
       const fx = settings.effectsQuality
       const juicing = fx !== 'off'
       // Event-driven juice: sparks/gibs, camera shake, hitstop, element tint, and
-      // haptics. Events live for one sim tick but draw runs every frame — process
-      // once per tick.
+      // haptics. Draw runs every frame; new events come only with a new tick.
       if (view.tick !== lastEventTick) {
+        const ticks = view.tick - lastEventTick
         lastEventTick = view.tick
+        const shakes: number[] = []
+        const stops: number[] = []
         for (const ev of view.events) {
           // Another storey's sparks and shakes are not ours to see.
           if (multi && 'x' in ev && typeof ev.x === 'number' && !onStorey(ev.x)) continue
@@ -565,15 +573,18 @@ export const createRenderer = async (mount: HTMLElement, chromeMount: HTMLElemen
             if (by) effects.spawn('pickup', by.pos.x, by.pos.y, view.tick)
           }
           if (juicing) {
-            camera.shake(shakeForEvent(ev, isSelf))
-            hitstop = addHitstop(hitstop, hitstopForEvent(ev, isSelf))
+            shakes.push(shakeForEvent(ev, isSelf))
+            stops.push(hitstopForEvent(ev, isSelf))
             const t = tintForEvent(ev)
             warm = Math.min(1, warm + t.warm)
             cold = Math.min(1, cold + t.cold)
             if (selfHurt) vignette = Math.min(VIGNETTE_MAX, vignette + 0.35)
           }
         }
-        darkWing = updateDarkWing(darkWing, view.events, view.tick)
+        camera.shake(burst(shakes, ticks))
+        hitstop = addHitstop(hitstop, burst(stops, ticks))
+        // `until` is the host's tick; a guest's own count runs on across runs.
+        darkWing = updateDarkWing(darkWing, view.events, view.simTick ?? view.tick)
         darkLayer.clear()
         if (darkWing) {
           const r = darkWing.rect

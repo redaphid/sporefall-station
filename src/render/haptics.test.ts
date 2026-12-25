@@ -127,6 +127,21 @@ describe('createHaptics runtime', () => {
     expect(h.calls).toHaveLength(1)
   })
 
+  it('a slow frame full of old taps still buzzes for the alarm', () => {
+    const h = harness()
+    const tap: SimEvent = { type: 'hit', x: 0, y: 0, targetId: 9, amount: 1 }
+    h.haptics.handle([tap, tap, { type: 'missionComplete', description: 'x' }, { type: 'stationAlert', focusId: 3, doorsOpened: 4, hunters: 5 }, tap], SELF)
+    expect(h.calls.map((c) => c.key)).toEqual(['stationAlert'])
+  })
+
+  it('gives the buzz to the next heaviest while the heaviest is still on its gap', () => {
+    const h = harness()
+    h.haptics.handle([boom()], SELF)
+    h.setTime(1060) // past the global gap, inside the explosion's own
+    h.haptics.handle([{ type: 'pickup', entityId: 1, byId: 7, itemId: 'cash' }, boom()], SELF)
+    expect(h.calls.map((c) => c.key)).toEqual(['explosion', 'pickup'])
+  })
+
   it('debounces across ticks by the key gap but allows a later repeat', () => {
     const h = harness()
     h.haptics.handle([boom()], SELF)

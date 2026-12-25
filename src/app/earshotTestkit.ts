@@ -123,6 +123,10 @@ export interface CoopRigOptions {
   guestInput?: (session: () => NetClientSession) => InputSource
   /** The guest is still on the shuttle: `join` admits it to the run later. */
   late?: boolean
+  /** One packet of this many bytes in the air at a time, as on a radio: the
+   * host's next one waits until `deliver` has landed the last. Give `play` a
+   * `lag` to set the pace. */
+  radio?: number
 }
 
 /** A host and one guest. Packets to the guest wait on the wire until `deliver`
@@ -133,16 +137,19 @@ export const coopRig = async (opts: CoopRigOptions = {}) => {
   let guestPeer = 'guest-1'
   let up = false
   const wire: Uint8Array[] = []
+  let landed: (() => void) | undefined
   const transport = (role: 'host' | 'client'): Transport => ({
     role,
     medium: 'local',
-    maxPacket: 180,
+    maxPacket: opts.radio ?? 180,
     start: async () => {},
     stop: async () => {},
     sendPacket: async (_peer, bytes) => {
       if (!up) return
-      if (role === 'host') wire.push(bytes.slice())
-      else toHost?.({ type: 'data', peer: guestPeer, bytes: bytes.slice() })
+      if (role === 'host') {
+        wire.push(bytes.slice())
+        if (opts.radio) await new Promise<void>((r) => (landed = r))
+      } else toHost?.({ type: 'data', peer: guestPeer, bytes: bytes.slice() })
     },
     on: (h) => {
       if (role === 'host') toHost = h
@@ -173,7 +180,11 @@ export const coopRig = async (opts: CoopRigOptions = {}) => {
 
   const deliver = async (packets = Infinity): Promise<void> => {
     await settle()
-    for (let i = 0; i < packets && wire.length > 0; i++) toGuest!({ type: 'data', peer: 'host', bytes: wire.shift()! })
+    for (let i = 0; i < packets && wire.length > 0; i++) {
+      toGuest!({ type: 'data', peer: 'host', bytes: wire.shift()! })
+      landed?.()
+      if (opts.radio) await settle()
+    }
     await settle()
   }
 

@@ -6,6 +6,7 @@ import { SnapFlags } from '../../game/snapshot'
 import { isRolling, ROLL_TICKS } from '../../game/systems/roll'
 import { PLAYER_HP } from '../../game/player'
 import { shownActivity } from '../../game/systems/activities'
+import { ATTACK_PHASES, attackPattern, phaseAt } from '../../game/systems/attackPhases'
 import { isAiming } from '../../game/aiming'
 import type { FloorModifier } from '../../game/floorModifiers'
 import { onDeathGrid } from '../../game/systems/deathBlow'
@@ -525,6 +526,27 @@ export const decodeInput = (bytes: Uint8Array): InputRecord => {
   return all[all.length - 1]
 }
 
+/** On an NPC the two door bits are spare, so together they carry the phase of
+ * the blow it is committed to (attackPhases.ATTACK_PHASES index + 1, low bit
+ * first; 0 = none). A joiner sees the wind-up at no cost in bytes. */
+const ATTACK_BITS = [SnapFlags.DoorOpen, SnapFlags.DoorLocked] as const
+
+const attackFlags = (e: Entity): number => {
+  const code = e.ai?.attack ? ATTACK_PHASES.indexOf(e.ai.attack.phase) + 1 : 0
+  return (code & 1 ? ATTACK_BITS[0] : 0) | (code & 2 ? ATTACK_BITS[1] : 0)
+}
+
+/** Mirror the host's committed blow onto a client's entity. The bits say which
+ * phase, not since when, so a phase starts on the tick this client first saw it
+ * and lasts what the archetype's own pattern says. */
+const applyAttackFlags = (e: Entity, flags: number, tick: number): void => {
+  const code = (flags & ATTACK_BITS[0] ? 1 : 0) | (flags & ATTACK_BITS[1] ? 2 : 0)
+  const phase = ATTACK_PHASES[code - 1]
+  const p = attackPattern(e)
+  if (!phase || !p) delete e.attackShown
+  else if (e.attackShown?.phase !== phase) e.attackShown = phaseAt(p, phase, tick)
+}
+
 /** Build the wire entity for one sim entity (host side). */
 export const toWireEntity = (e: Entity, tick: number): WireEntity => {
   let flags = 0
@@ -538,6 +560,7 @@ export const toWireEntity = (e: Entity, tick: number): WireEntity => {
   if (isRolling(e, tick)) flags |= SnapFlags.Rolling
   if (e.door?.open) flags |= SnapFlags.DoorOpen
   if (e.door?.locked) flags |= SnapFlags.DoorLocked
+  if (e.kind === 'npc') flags |= attackFlags(e)
   const we: WireEntity = {
     id: e.id,
     archetype: e.archetype,
@@ -586,6 +609,7 @@ export const applyWireEntity = (target: Entity | undefined, we: WireEntity, tick
   if (we.activity) e.activityShown = { ...we.activity }
   else delete e.activityShown
   e.aimShown = we.aiming === true
+  if (e.kind === 'npc') applyAttackFlags(e, we.flags, tick)
   if ((we.flags & SnapFlags.HitFlash) !== 0) {
     e.status ??= { stun: 0, sleep: 0, hitFlashUntil: 0, cloakUntil: 0 }
     e.status.hitFlashUntil = tick + 2

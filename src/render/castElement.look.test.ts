@@ -16,7 +16,7 @@ import { arm } from '../game/testkit'
 import { emptyInput, type SimEvent } from '../game/types'
 import { addEntity, createWorld, type World } from '../game/world'
 import { blastTint, composeBulletTraits } from './bulletVisuals'
-import { tintForEvent } from './juice'
+import { BLAST_WASH, tintForEvent } from './juice'
 import { modPickupColor } from './modColors'
 
 const STATUS_OF: Record<string, string> = { frost: 'frozen', incendiary: 'burning', shock: 'electrified' }
@@ -136,7 +136,7 @@ describe('every cast of every ordering: blasts apply the cast element to every b
           expect(boom.element, `${label}: blast element`).toBe(want)
           expect(blastTint(boom.element), `${label}: blast tint`).toBe(want ? modPickupColor(want) : undefined)
           const cold = want === 'frost' || want === 'shock'
-          expect(tintForEvent(boom), `${label}: blast wash`).toEqual(cold ? { warm: 0, cold: 0.8 } : { warm: 0.8, cold: 0 })
+          expect(tintForEvent(boom), `${label}: blast wash`).toEqual(cold ? { warm: 0, cold: BLAST_WASH } : { warm: BLAST_WASH, cold: 0 })
           for (const b of pack) {
             expect(b.health!.hp, `${label}: pack damaged`).toBeLessThan(400)
             const on = Object.values(STATUS_OF).filter((s) => hasStatus(b, s))

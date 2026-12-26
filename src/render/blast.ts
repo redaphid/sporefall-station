@@ -229,6 +229,15 @@ export const blastFrame = (level: number, f: number, half: Half): ClipFrame => {
   return frame
 }
 
+/** The same pictures again in another colour: only the colouring is done twice. */
+const drawn = new Map<string, ClipFrame>()
+const drawnOnce = (level: number, f: number, half: Half): ClipFrame => {
+  const key = `${level} ${f} ${half}`
+  const known = drawn.get(key) ?? blastFrame(level, f, half)
+  drawn.set(key, known)
+  return known
+}
+
 /** `a`, `share` of the way to `b`. */
 const mix = (a: number, b: number, share: number): number =>
   [16, 8, 0].reduce((out, bit) => out | (Math.round(((a >> bit) & 255) * (1 - share) + ((b >> bit) & 255) * share) << bit), 0)
@@ -253,7 +262,7 @@ const bookOf = (element?: number): ClipBook => {
     variants: BLAST_LOOK === 'burst' ? 1 : 0,
     frames: BLAST.at.length,
     levels: BLAST.sizes.length,
-    bake: (_, f, half, level) => bakeClip(blastFrame(level, f, half), tones, 'blast', SMOKY),
+    bake: (_, f, half, level) => bakeClip(drawnOnce(level, f, half), tones, 'blast', SMOKY),
   })
   book.open()
   books.set(element, book)
@@ -319,7 +328,7 @@ export class BlastLayer {
   /** A frame of the world held still for a heavy blow: the blast is held with it,
    * and goes on from the same picture. */
   hold(tick: number): void {
-    for (const b of this.live) b.start += Math.max(0, tick - this.last)
+    for (const b of this.live) b.start += Math.max(0, tick - Math.max(this.last, b.start))
     this.last = tick
   }
 

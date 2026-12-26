@@ -12,7 +12,7 @@ import { seedSpore, spawnSporeBurst } from '../game/systems/spore'
 import { loadFixture, runTicks } from '../game/testkit'
 import { depthKey } from './anim'
 import { TILE_PX } from './art'
-import { CLOUD, cloudClip, cloudFrame, type CloudFrame, cloudTexture, type Half, SporeLayer } from './sporeCloud'
+import { CLOUD, cloudClip, cloudDrift, cloudFrame, type CloudFrame, cloudTexture, type Half, SporeLayer } from './sporeCloud'
 
 const HALVES: Half[] = ['behind', 'front']
 const MOTE = CLOUD.tones.length - 1
@@ -61,20 +61,57 @@ describe.each(CLOUD.seeds.flatMap((s) => HALVES.map((h) => [s, h] as const)))('c
 describe('the shape of it', () => {
   it('low and broad, and broad already near the top, where a flame comes to a point', () => {
     for (const seed of CLOUD.seeds) {
+      const nearTop: number[] = []
       for (let f = 0; f < CLOUD.frames; f++) {
         const at = whole(seed, f)
         const width = (y: number): number => {
           const xs = Array.from({ length: PX * 3 }, (_, i) => i - PX * 1.5).filter((x) => at(x, y))
           return xs.length ? xs[xs.length - 1] - xs[0] : 0
         }
-        const rows = Array.from({ length: PX * 4 }, (_, i) => i - PX * 2).filter((y) => width(y) > 0)
-        const tall = rows[rows.length - 1] - rows[0]
-        const wide = Math.max(...rows.map(width))
+        const widths = Array.from({ length: PX * 4 }, (_, i) => width(i - PX * 2)).filter((n) => n > 0)
+        const wide = Math.max(...widths)
         expect(wide, `seed ${seed} frame ${f}`).toBeGreaterThan(PX * 0.95)
-        expect(tall, `seed ${seed} frame ${f}`).toBeLessThan(wide * 1.45)
-        expect(width(rows[Math.floor(rows.length / 4)]), `seed ${seed} frame ${f}`).toBeGreaterThan(wide * 0.4)
+        expect(widths.length, `seed ${seed} frame ${f}`).toBeLessThan(wide * 1.45)
+        nearTop.push(widths[Math.floor(widths.length / 8)] / wide)
       }
+      // An eighth of the way down, anything pointed is about a fifth of its full
+      // width; this is twice that and more. A last wisp may float up there alone
+      // for a moment, so: most of the time.
+      nearTop.sort((x, y) => x - y)
+      expect(nearTop[CLOUD.frames / 2], `seed ${seed}`).toBeGreaterThan(0.42)
+      expect(nearTop.filter((n) => n < 0.25).length, `seed ${seed}`).toBeLessThan(CLOUD.frames / 4)
     }
+  })
+
+  it('has no straight edge: along a row of cells the rim bulges and dips, so a patch of it is not a box', () => {
+    const cells = 6
+    const onOneLine = Array.from({ length: 30 }, (_, n) => {
+      const row = Array.from({ length: cells }, (_, i) => {
+        const id = n * cells + i
+        const { variant, frame } = cloudClip(id, n * 17)
+        return { at: whole(CLOUD.seeds[variant], frame), x: (i * TILE_PX + cloudDrift(id).x) / CLOUD.px, y: cloudDrift(id).y / CLOUD.px }
+      })
+      const rim = Array.from({ length: (cells - 1) * PX }, (_, x) => {
+        let y = PX * 1.5
+        while (y > -PX && !row.some((c) => c.at(x - c.x, y - c.y))) y--
+        return y
+      }).sort((a, b) => a - b)
+      const middle = rim[rim.length >> 1]
+      return rim.filter((y) => Math.abs(y - middle) <= 2 / CLOUD.px).length / rim.length
+    }).sort((a, b) => a - b)
+    // A round haze on every tile, as it first was, had 0.82 of it within 2 px of one line.
+    expect(onOneLine[onOneLine.length >> 1]).toBeLessThan(0.5)
+    expect(onOneLine[onOneLine.length - 1]).toBeLessThan(0.75)
+  })
+
+  it('a cell hangs near its own tile, the same on every phone, and not all of them alike', () => {
+    const all = Array.from({ length: 400 }, (_, id) => cloudDrift(id))
+    for (const { x, y } of [...all, cloudDrift(-1), cloudDrift(2 ** 32 + 5)]) {
+      expect(Number.isInteger(x) && Number.isInteger(y)).toBe(true)
+      expect(Math.max(Math.abs(x), Math.abs(y))).toBeLessThanOrEqual(CLOUD.adrift)
+    }
+    expect(cloudDrift(7)).toEqual(cloudDrift(7))
+    expect(new Set(all.map((d) => `${d.x},${d.y}`)).size).toBeGreaterThan(80)
   })
 
   it('neighbours melt into one: no clear floor along the seam between any two clips', () => {
@@ -228,6 +265,8 @@ describe('SporeLayer', () => {
 })
 
 describe('in the game', () => {
+  /** Where a cell's cloud hangs: over it, give or take its own drift. */
+  const hung = (e: Entity): string => `${e.pos.x * TILE_PX + cloudDrift(e.id).x},${e.pos.y * TILE_PX + cloudDrift(e.id).y}`
   const spores = (es: readonly Entity[]): Entity[] => es.filter((e) => e.archetype === 'spore' && !e.dead)
 
   it('the hatch bursts: a cloud over every cell the spores hold, and none anywhere else, until the last has gone', () => {
@@ -243,7 +282,7 @@ describe('in the game', () => {
     for (let i = 0; i < 900; i++) {
       runTicks(w, new Map(), 1)
       layer.update(w.entities, w.tick, 0, false)
-      const held = new Set(spores(w.entities).map((e) => `${e.pos.x * TILE_PX},${e.pos.y * TILE_PX}`))
+      const held = new Set(spores(w.entities).map(hung))
       const solid = new Set(sprites(root).filter((s) => s.alpha > 0.99 * CLOUD.alpha).map((s) => `${s.x},${s.y}`))
       for (const at of solid) expect(held.has(at) || before.has(at), `tick ${i}: ${at}`).toBe(true)
       before = held

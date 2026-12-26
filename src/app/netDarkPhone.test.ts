@@ -5,18 +5,21 @@
 // The line stays open and nothing on it says so. Here the two phones are real
 // sessions, and "dark" is what it is on a phone: no more frames.
 
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { deserializeWorld, serializeWorld } from '../game/serialize'
 import { expectWorldEqual, walledRoom, worldFromRows } from '../game/testkit'
 import { emptyInput, SIM_RATE, type InputCmd } from '../game/types'
 import { tickWorld, type World } from '../game/world'
 import { spawnNpc } from '../game/populate'
+import { SendQueue } from '../net/channel/sendQueue'
 import { encodeJson } from '../net/framing/codec'
 import { edgeBits, type InputRecord } from '../net/protocol/messages'
 import { MsgType } from '../net/types'
 import { coopRig, FRAME, type CoopRigOptions } from './earshotTestkit'
 import { foldInputRecord, LET_GO_TICKS, newInputState, takeTickInput } from './inputGate'
 import { HOST_AWAY, LINK_COPY, WAITING_AFTER_TICKS } from './linkHealth'
+
+afterEach(() => void vi.restoreAllMocks())
 
 const TICK = 2 * FRAME
 const seconds = (n: number): number => Math.round(n * SIM_RATE)
@@ -85,6 +88,18 @@ describe("the host's phone goes dark", () => {
       await step(seconds(0.5), 'odile')
       inside.onMessage(encodeJson(MsgType.Pong, { t: 0 }))
     }
+    expect(sign()).toBe(HOST_AWAY)
+  })
+
+  it('but any other word is a word: a line with no room for pictures is not a dark phone', async () => {
+    const { step, sign, guestSession, world } = await crew()
+    const inside = guestSession as unknown as { onMessage(m: Uint8Array): void }
+    for (let s = 0; s < 6; s++) {
+      await step(seconds(1), 'odile')
+      inside.onMessage(encodeJson(MsgType.Events, { tick: world.tick, events: [] }))
+      expect(sign()).toBeUndefined()
+    }
+    await step(seconds(3), 'odile')
     expect(sign()).toBe(HOST_AWAY)
   })
 
@@ -266,8 +281,23 @@ describe("a friend's phone goes dark", () => {
     expect(ran.slice(from + asleep.length).some((c) => c.special || c.hotbar >= 0)).toBe(false)
   })
 
-  it('has nothing to say before the run, or after it', async () => {
+  it('and says it on the lane that loses nothing: no other letter follows to make it good', async () => {
+    const { step, thumbs, bram, guestSession, deliver } = await crew()
+    Object.assign(thumbs, { moveX: 1 })
+    await step(10)
+    vi.spyOn(SendQueue.prototype, 'queueSnapshot').mockImplementation(() => {})
+    guestSession.letGo()
+    vi.restoreAllMocks()
+    await deliver()
+    const { x } = bram().pos
+    await step(seconds(2), 'bram')
+    expect(bram().pos.x).toBeCloseTo(x, 1)
+  })
+
+  it('has nothing to say before the run, in its first moment, or after it', async () => {
     const early = await crew({ late: true })
+    expect(() => early.guestSession.letGo()).not.toThrow()
+    await early.join()
     expect(() => early.guestSession.letGo()).not.toThrow()
     const late = await crew()
     await late.drop()
@@ -282,14 +312,14 @@ describe("a friend's phone goes dark", () => {
     Object.assign(thumbs, { moveX: 1 })
     await step(10)
     const from = ran.length
-    // Nine tenths of the time there is no line at all.
+    // Nine tenths of every second there is no line at all.
     for (let i = 0; i < 12; i++) {
       line.does = does
-      await step(LET_GO_TICKS - 3)
+      await step(27)
       line.does = 'carry'
       await step(3)
     }
-    expect(ran.length - from).toBe(12 * LET_GO_TICKS)
+    expect(ran.length - from).toBe(seconds(12))
     for (const cmd of ran.slice(from)) expect(cmd.moveX).toBeCloseTo(1, 1)
   })
 

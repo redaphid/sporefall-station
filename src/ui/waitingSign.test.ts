@@ -143,6 +143,16 @@ describe('waiting for the host', () => {
     expect(up('banner')).toBeUndefined()
   })
 
+  it('the world wakes in the middle of that news: it is read to the end', () => {
+    const { draw, up } = stage()
+    draw(HOST_AWAY)
+    draw(HOST_AWAY, FLOOR)
+    draw()
+    expect(up('banner')).toBe('FLOOR 3')
+    vi.advanceTimersByTime(2300)
+    expect(up('banner')).toBeUndefined()
+  })
+
   it('on the floor, it is told under the buttons, not across the headline', () => {
     const { draw, up, goDown } = stage()
     goDown(true)

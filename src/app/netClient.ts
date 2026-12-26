@@ -1101,7 +1101,7 @@ export class NetClientSession implements Session {
    * way to walk with nobody looking. */
   letGo(): void {
     const facing = this.sentRecords.at(-1)?.cmd
-    if (this.phase !== 'playing' || !this.queue || !facing) return
+    if (!this.queue || !facing) return
     this.send(this.queue, { ...emptyInput(), seq: ++this.inputSeq, aimX: facing.aimX, aimY: facing.aimY }, true)
   }
 

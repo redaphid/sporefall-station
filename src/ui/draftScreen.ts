@@ -125,6 +125,8 @@ export interface DraftScreen {
 
 /** Below this stage height (every phone in landscape) the full-size cards do not fit. */
 const SHORT_STAGE_PX = 480
+/** Below this width the title at phone size runs under the pause button. */
+const NARROW_STAGE_PX = 620
 
 const ROOT_STYLE: Record<DraftLayout, string> = {
   // z 73: over the mission chip (72) and banners (70), which would otherwise be
@@ -156,6 +158,7 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
   let cardEls: HTMLButtonElement[] = []
   let chipRows: HTMLDivElement[] = []
   let timer: HTMLDivElement | null = null
+  let foot: HTMLDivElement | null = null
 
   const build = (cards: readonly DraftCard[], opening: boolean): void => {
     root.replaceChildren()
@@ -231,7 +234,9 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
     hint.style.cssText = 'font:600 14px system-ui;color:#cfd6e4;opacity:.85;text-align:center'
     timer = document.createElement('div')
     timer.style.cssText = 'font:600 13px system-ui;color:#8a93a6'
-    panel.append(hint, timer)
+    foot = document.createElement('div')
+    foot.append(hint, timer)
+    panel.appendChild(foot)
     root.appendChild(panel)
   }
 
@@ -246,9 +251,14 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
         'display:flex;flex-direction:column;align-items:center;' + (strip ? 'gap:6px;padding:6px 8px' : compact ? 'gap:9px;padding:8px' : 'gap:14px;padding:20px 16px')
     if (titleEl) {
       titleEl.style.display = strip ? 'none' : ''
-      titleEl.style.fontSize = compact ? '18px' : '22px'
+      titleEl.style.fontSize = !compact ? '22px' : root.clientWidth < NARROW_STAGE_PX ? '15px' : '18px'
     }
     if (hintEl) hintEl.style.display = strip ? 'none' : ''
+    // One line on a short stage: under the hint, the countdown fell off the smallest
+    // phone, and it is the one line that says a card gets taken whether you tap or not.
+    if (foot)
+      foot.style.cssText = `display:flex;flex-direction:${compact ? 'row' : 'column'};flex-wrap:wrap;justify-content:center;align-items:center;gap:${compact ? '2px 14px' : strip ? '6px' : '14px'}`
+    for (const line of [hintEl, timer]) if (line) line.style.fontSize = compact ? '12px' : line === hintEl ? '14px' : '13px'
     const row = root.querySelector<HTMLDivElement>('.draft-row')
     if (row) row.style.cssText = `display:flex;gap:${strip ? 8 : compact ? 12 : 18}px;flex-wrap:${small ? 'nowrap' : 'wrap'};justify-content:center`
     for (const card of cardEls) {

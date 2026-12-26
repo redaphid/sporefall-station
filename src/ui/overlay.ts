@@ -297,12 +297,15 @@ export const createOverlay = (mount: HTMLElement, cameraSource?: CameraSource, o
     header.appendChild(titleBox)
     if (mode === 'card') {
       // ✕ — one of the popup's few interactive spots; the rest passes through.
+      // The mark is small, the button is a thumb wide: it fills the card's corner,
+      // and lies over the end of the name rather than taking room from it.
       const x = document.createElement('button')
       x.dataset.inspectClose = ''
       x.textContent = '✕'
       x.style.cssText =
         'pointer-events:auto;appearance:none;border:0;background:transparent;color:#eee;opacity:.7;' +
-        'font:700 14px system-ui;cursor:pointer;padding:2px 4px;flex:0 0 auto;align-self:flex-start'
+        'font:700 14px system-ui;cursor:pointer;padding:0;width:44px;height:44px;margin:-8px -10px -12px -14px;' +
+        'flex:0 0 auto;align-self:flex-start;touch-action:manipulation'
       x.addEventListener('pointerdown', (ev) => ev.stopPropagation())
       x.addEventListener('click', close)
       header.appendChild(x)
@@ -352,7 +355,7 @@ export const createOverlay = (mount: HTMLElement, cameraSource?: CameraSource, o
         m.style.cssText =
           'pointer-events:auto;appearance:none;display:block;width:100%;margin-top:6px;border-radius:7px;' +
           'border:1px solid var(--theme-accent, #ffd76a);background:transparent;color:var(--theme-accent, #ffd76a);' +
-          'font:700 12px system-ui;padding:4px 6px;cursor:pointer'
+          'font:700 12px system-ui;padding:4px 6px;min-height:44px;cursor:pointer;touch-action:manipulation'
         const targetId = c.mission.targetId
         m.addEventListener('pointerdown', (ev) => ev.stopPropagation())
         m.addEventListener('click', () => opts.onFocus?.({ targetId }))

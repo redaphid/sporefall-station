@@ -6,7 +6,7 @@ import { routToast } from '../render/groupBeatsModel'
 import { themeDisplayName } from '../render/themeState'
 import { downedText } from './downedModel'
 import { BOSS_CARD_MS, bossBar, bossRevealName, latchBossId, playerOutOfFight } from './bossModel'
-import { arrowAnchor, locatorMarkers, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
+import { arrowAnchor, locatorMarkers, playerLabel, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
 import { markUiChrome } from './chrome'
 import { hudBoxes, markHudBox, markLooseBox, TOP_COLUMN_WIDTH } from './hudRoom'
 import { createLoadoutPanel, type WeaponThumb } from './loadoutPanel'
@@ -17,6 +17,8 @@ import { createTwoPressGroup, MAIN_MENU_ARMED_LABEL, MAIN_MENU_LABEL } from './t
 import { ANNOUNCE_MS, modifierKey, modifierStripText, modifierToast } from './modifierModel'
 import { createSealHint } from './sealHintModel'
 import { createWorldHint } from './worldHintModel'
+import { createFallReader } from './whatGotYou'
+import { createWhatGotYouPanel } from './whatGotYouPanel'
 import { unsealedText } from './missionModel'
 
 export interface Screens {
@@ -81,6 +83,8 @@ export const createScreens = (
   /** Abandon the run and go to the start menu. Host and client alike: for a
    * client it is the only way off this screen. */
   onMainMenu?: () => void,
+  /** An entity's picture by art key (renderer.entityThumb), for what got you. */
+  entityThumb?: (artKey: string) => string | undefined,
 ): Screens => {
   const banner = document.createElement('div')
   banner.dataset.role = 'banner'
@@ -111,7 +115,8 @@ export const createScreens = (
   overlay.innerHTML = `
     <div id="headline" style="flex:none;font:800 34px system-ui;color:#e0483f">YOU GOT ROLLED</div>
     <div id="stats" style="flex:none"></div>
-    <div id="loadoutHost" style="display:flex;justify-content:center;width:100%;min-height:0"></div>
+    <div id="loadoutHost" style="display:grid;grid-template:minmax(0,1fr) / minmax(130px,1fr) minmax(0,340px) minmax(130px,1fr);
+      column-gap:16px;width:100%;min-height:0"></div>
     <div id="btnRow" style="flex:none;display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
       <button id="restart" style="font:600 16px system-ui;padding:10px 26px;border-radius:8px;border:0;
         background:#7fd17f;color:#0b0b12;cursor:pointer">Run it back</button>
@@ -124,10 +129,15 @@ export const createScreens = (
 
   // The gun + mods readout, shared with the pause overlay's copy in main.ts.
   const loadout = createLoadoutPanel(weaponThumb)
-  overlay.querySelector<HTMLElement>('#loadoutHost')!.appendChild(loadout.el)
+  loadout.el.style.gridColumn = '2'
+  loadout.el.style.gridRow = '1'
+  loadout.el.style.maxWidth = '100%'
+  const middleRow = overlay.querySelector<HTMLElement>('#loadoutHost')!
 
   const reviveDial = createReviveDial()
-  overlay.appendChild(reviveDial.el)
+  const readFall = createFallReader()
+  const whatGotYou = createWhatGotYouPanel(entityThumb)
+  middleRow.append(reviveDial.el, loadout.el, whatGotYou.el)
 
   const newseedBtn = overlay.querySelector<HTMLButtonElement>('#newseed')!
   if (onNewSeed) {
@@ -428,6 +438,15 @@ export const createScreens = (
       // downed/dead, so they can bail the level without waiting out the bleed-out.
       const affordance = restartAffordance(view)
       reviveDial.update(view)
+      const fall = readFall(view) // every frame: it counts the blows while you stand
+      whatGotYou.update(affordance.visible ? fall : undefined, {
+        nameOf: themeDisplayName,
+        selfId: view.self?.id,
+        teammate: (id) => {
+          const mate = view.entities.find((e) => e.id === id)?.playerCtl
+          return mate && playerLabel(mate.playerId)
+        },
+      })
       if (affordance.reason !== shownReason) {
         shownReason = affordance.reason
         toast.style.setProperty('--sf-toast-bottom', affordance.reason ? TOAST_BOTTOM_RUN_OVER : TOAST_BOTTOM)

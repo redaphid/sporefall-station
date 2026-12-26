@@ -2,6 +2,7 @@
 // comes down broken, the thousand are still there, and nobody at the menu knows.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { writeLightPack } from './lightPack'
+import { emptyManifest } from './theme'
 
 const files = new Map(['a', 'b', 'c'].map((n, i) => [`themes/swampspace-hires/${n}.png`, new Uint8Array(2000).fill(i + 1)]))
 const [A, B, C] = files.keys()
@@ -36,7 +37,7 @@ const serve = (bytes: Uint8Array, then: 'end' | 'break' | 'silence' = 'end', sta
 
 /** Which way each picture came. */
 const way = (t: unknown): string => ('file' in (t as object) ? 'file' : 'pack')
-const loader = async (light = true, name = 'assets/art-1.bin') => (await import('./lightArt')).artSource('/base/', light, name).load
+const loader = async (name: string | undefined = 'assets/art-1.bin') => (await import('./lightArt')).artSource('/base/', name).load
 let warned: ReturnType<typeof vi.spyOn>
 
 beforeEach(() => {
@@ -88,7 +89,7 @@ describe('the art loader', () => {
       },
     })
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, status: 200, body })))
-    const art = (await import('./lightArt')).artSource('/', true, 'p')
+    const art = (await import('./lightArt')).artSource('/', 'p')
     const heard: string[] = []
     for (const p of [C, A, 'themes/mine/x.png']) void art.arrived?.(p).then(() => heard.push(p))
     await new Promise((r) => setTimeout(r, 5))
@@ -97,16 +98,16 @@ describe('the art loader', () => {
     await new Promise((r) => setTimeout(r, 5))
     expect(heard).toEqual([A, 'themes/mine/x.png', C])
     // Files are not waited for: each is a download of its own.
-    expect((await import('./lightArt')).artSource('/', false, 'p').arrived).toBeUndefined()
+    expect((await import('./lightArt')).artSource('/', undefined).arrived).toBeUndefined()
   })
 
   it('back to the default theme from another: nothing is fetched or decoded twice', async () => {
     const fetch = serve(pack)
     vi.stubGlobal('fetch', fetch)
     const { artSource } = await import('./lightArt')
-    const once = await artSource('/', true, 'p').load(A)
-    expect(way(await artSource('/', false, 'p').load('themes/settlement/x.png'))).toBe('file')
-    expect(await artSource('/', true, 'p').load(A)).toBe(once)
+    const once = await artSource('/', 'p').load(A)
+    expect(way(await artSource('/', undefined).load('themes/settlement/x.png'))).toBe('file')
+    expect(await artSource('/', 'p').load(A)).toBe(once)
     expect(fetch).toHaveBeenCalledTimes(1)
   })
 
@@ -198,14 +199,26 @@ describe('the art loader', () => {
     await expect((await loader())('themes/swampspace-hires/gone.png')).rejects.toThrow('404')
   })
 
-  it.each([
-    ['another theme', false, 'p'],
-    ['a build without a pack', true, ''],
-  ])('%s: files, and nothing else is asked for', async (_what, light, name) => {
+  it('no pack: files, and nothing else is asked for', async () => {
     const fetch = serve(pack)
     vi.stubGlobal('fetch', fetch)
-    expect(way(await (await loader(light, name))(A))).toBe('file')
+    expect(way(await (await import('./lightArt')).artSource('/', undefined).load(A))).toBe('file')
     expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('two themes, two packs: each opened once, when its theme is worn', async () => {
+    const other = writeLightPack(new Map([[A, new Uint8Array(500).fill(9)]]))
+    const fetch = vi.fn((url: string, o: { signal: AbortSignal }) => serve(url === '/one' ? pack : other)(url, o))
+    vi.stubGlobal('fetch', fetch)
+    const { artSource } = await import('./lightArt')
+    const ink = async (name: string, path: string): Promise<unknown> =>
+      ((await artSource('/', name).load(path)) as unknown as { opts?: { source: { opts: { resource: { ink: number } } } } }).opts?.source.opts.resource.ink
+    expect(await ink('one', A)).toBe(1)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(await ink('two', A), 'its own picture, not the first pack’s').toBe(9)
+    expect(await ink('two', B), 'not in it: the file').toBeUndefined()
+    expect(await ink('one', B)).toBe(2)
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/one', '/two'])
   })
 
   it('a browser that cannot decode off a blob: files', async () => {
@@ -214,5 +227,56 @@ describe('the art loader', () => {
     vi.stubGlobal('createImageBitmap', undefined)
     expect(way(await (await loader())(A))).toBe('file')
     expect(fetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('which pack', () => {
+  const packs = { hires: 'assets/art-h.bin', base: 'assets/art-b.bin' }
+  const chain = (...ids: string[]) => ids.map((id) => ({ id, dir: `themes/${id}/`, manifest: emptyManifest() }))
+  it.each<[string, string[], string | undefined]>([
+    ['the default theme: its own', ['hires', 'base'], packs.hires],
+    ['the plain one: its own', ['base'], packs.base],
+    ['a few sprites of your own: that of the theme behind them', ['mine', 'hires', 'base'], packs.hires],
+    ['the default theme would not load: the one that did', ['mine', 'base'], packs.base],
+    ['a theme nobody packed', ['mine'], undefined],
+    ['no theme at all', [], undefined],
+  ])('%s', async (_what, ids, want) => expect((await import('./lightArt')).packFor(chain(...ids), packs)).toBe(want))
+  it('none in a build that made none, as this one', async () => expect((await import('./lightArt')).packFor(chain('hires', 'base'))).toBeUndefined())
+})
+
+describe('a pack that went bad in the offline copy', () => {
+  const NAME = 'assets/art-1.bin'
+  const URL_ = 'http://localhost:3000/assets/art-1.bin'
+  const mended = vi.fn((_url: string) => Promise.resolve(true))
+  const source = async (bytes: Uint8Array) => {
+    vi.doMock('./lightMend', () => ({ mendKept: mended }))
+    vi.stubGlobal('location', { href: 'http://localhost:3000/?seed=3' })
+    vi.stubGlobal('fetch', serve(bytes))
+    return (await import('./lightArt')).artSource('/', NAME)
+  }
+  beforeEach(() => mended.mockClear())
+  afterEach(() => vi.doUnmock('./lightMend'))
+
+  it('is looked at again when it was cut off, by the address it was kept under', async () => {
+    const art = await source(pack.subarray(0, 900))
+    await Promise.all([A, B, C].map(art.load))
+    expect(await art.mend!()).toBe(true)
+    expect(mended.mock.calls).toEqual([[URL_]])
+    // The page has the files by now: once is enough.
+    expect(await art.mend!()).toBe(false)
+    expect(mended).toHaveBeenCalledTimes(1)
+  })
+  it('and when one picture in it would not open', async () => {
+    const torn = pack.slice()
+    torn[torn.length - 3000] ^= 255
+    const art = await source(torn)
+    await Promise.all([A, B, C].map(art.load))
+    expect(await art.mend!()).toBe(true)
+  })
+  it('a good one is left alone, and so is one that lacks a picture', async () => {
+    const art = await source(pack)
+    await Promise.all([A, 'themes/mine/x.png'].map(art.load))
+    expect(await art.mend!()).toBe(false)
+    expect(mended).not.toHaveBeenCalled()
   })
 })

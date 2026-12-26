@@ -75,6 +75,8 @@ export interface RenderView {
   /** Why the world stands still, on a guest whose host has stopped sending it.
    * Absent while it moves. */
   waiting?: string
+  /** Guests only: the host began this run with the last one still going. */
+  startedOver?: boolean
   /** A friend's phone went quiet, came back or left, while it is news. */
   crewNews?: CrewLineNews
   /** This floor's modifier as the HUD and renderer show it. Absent = clean floor. */

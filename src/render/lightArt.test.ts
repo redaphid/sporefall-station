@@ -119,6 +119,8 @@ describe('the art loader', () => {
     vi.useFakeTimers()
     vi.stubGlobal('fetch', serve(pack.subarray(0, pack.length - 2500), 'silence'))
     const { PATIENCE_MS } = await import('./lightArt')
+    // Nobody looks at a loading line that does not move for longer than this.
+    expect(PATIENCE_MS).toBeLessThanOrEqual(10_000)
     const load = await loader()
     const got: string[] = []
     const all = Promise.all([A, C].map(async (p) => got.push(way(await load(p)))))
@@ -143,9 +145,10 @@ describe('the art loader', () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, status: 200, body })))
     const load = await loader()
     const all = Promise.all([A, B, C].map(load))
-    await vi.advanceTimersByTimeAsync(PATIENCE_MS * 20)
+    await vi.advanceTimersByTimeAsync(PATIENCE_MS * 0.9 * (Math.ceil(pack.length / 500) + 1) + 10) // every piece, and the end
     expect((await all).map(way)).toEqual(['pack', 'pack', 'pack'])
     expect(warned).not.toHaveBeenCalled()
+    expect(vi.getTimerCount(), 'no clock left running behind it').toBe(0)
   })
 
   it('no answer at all to the first word: files', async () => {

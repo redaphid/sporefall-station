@@ -163,6 +163,13 @@ describe('reading it while it downloads', () => {
     expect(failed).toHaveBeenCalledTimes(1)
   })
 
+  it('a stream that is not a pack is known for one at once, even if it never ends', async () => {
+    const [, giant] = lies.find(([what]) => what.includes('gigabytes'))!
+    let n = 0
+    const read = readLightPack(() => (n++ === 0 ? Promise.resolve(giant) : new Promise(() => {})))
+    expect(await read.get('themes/t/3.png')).toBeUndefined()
+  })
+
   it('more bytes than the index speaks of change nothing', async () => {
     const read = readLightPack(inPieces(Buffer.concat([pack, Buffer.alloc(900, 7)]), 333))
     for (const [path, file] of files) expect(same(await read.get(path), file)).toBe(true)
@@ -203,6 +210,9 @@ describe('the proof the build runs', () => {
     expect(rows(3)).toEqual([10, 20, 30, 6, 12, 18, 10, 15, 20, 14, 19, 25])
     expect(rows(4)).toEqual([10, 20, 30, 11, 22, 33, 15, 25, 35, 21, 31, 41])
     expect(() => rows(5)).toThrow('PNG filter 5')
+    // Paeth, when left and corner guess equally well: left wins.
+    const tie = [0, 10, 10, 10, 2, 2, 2, 0, 252, 252, 252, 0, 0, 0]
+    expect([...pixels(png(2, 2, (i) => tie[i], [], 4, 2)).subarray(13)]).toEqual([10, 10, 10, 12, 12, 12, 6, 6, 6, 6, 6, 6])
   })
 
   it('will not vouch for a kind of PNG it cannot read', () => {

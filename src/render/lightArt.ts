@@ -30,7 +30,7 @@ const openPack = (url: string): LightPack => {
   const next = async (): Promise<Uint8Array | undefined> => {
     if (!reader) {
       const res = await patience(fetch(url, { signal: giveUp.signal }))
-      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
+      if (!res.body) throw new Error(`HTTP ${res.status}, and nothing in it`)
       reader = res.body.getReader()
     }
     return (await patience(reader.read())).value

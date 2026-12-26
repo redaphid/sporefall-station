@@ -408,17 +408,21 @@ for (const s of SCREENS) {
   }
   let downed
   for (const [state, how] of Object.entries(STATES)) {
-    await page.evaluate((h) => {
-      window.beMe({ ...h.me, gameOver: false })
-      window.mateAt(...h.mate)
-      // The tide turns in a few ticks: a strip and a real toast.
-      sporefall.verb('modifier bogTide 440')
-    }, how)
     const up = () => [...document.querySelectorAll('#ui div')].some((d) => d.childElementCount === 0 && /tide is coming/.test(d.textContent) && +getComputedStyle(d).opacity > 0.9)
-    await page.waitForFunction(up, null, { timeout: 15000 }).catch(() => {})
-    await page.evaluate((h) => window.beMe(h), how.me)
-    await settle()
-    const now = await page.evaluate(PIECES)
+    let now = {}
+    // A toast is gone in seconds, and a busy machine may look too late: look again.
+    for (let i = 0; i < 4 && !now.toast; i++) {
+      await page.evaluate((h) => {
+        window.beMe({ ...h.me, gameOver: false })
+        window.mateAt(...h.mate)
+        // The tide turns in a few ticks: a strip and a real toast.
+        sporefall.verb('modifier bogTide 440')
+      }, how)
+      await page.waitForFunction(up, null, { timeout: 15000 }).catch(() => {})
+      await page.evaluate((h) => window.beMe(h), how.me)
+      await settle()
+      now = await page.evaluate(PIECES)
+    }
     await shot(`run-${state.replace(/\W+/g, '-')}`)
     const { width: w, height: h } = ctxOpts.viewport
     const hit = []

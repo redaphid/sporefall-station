@@ -283,6 +283,41 @@ describe('the banner is a caption anyone can read', () => {
     vi.unstubAllGlobals()
   })
 
+  it.each([320, 340, 359, 360, 375, 390, 412, 720])('on a stage %i px high it starts below three rows of mods and ends on the glass', (h) => {
+    const css = landed('Odile, hatch nine').el.getAttribute('style')!
+    /** A length as the browser works it out: nobody down, no notch. */
+    const px = (prop: string): number => {
+      const sum = css.match(new RegExp(`;${prop}:calc\\((.*?)\\);`))![1]
+        .replaceAll('var(--sf-run-over, 0)', '0')
+        .replaceAll(/var\(--sf-safe-\w+, 0px\)/g, '0')
+        .replaceAll(/([\d.]+)%/g, (_, n) => String((n / 100) * h))
+        .replaceAll(/([\d.]+)vmin/g, (_, n) => String((n / 100) * h))
+        .replaceAll('px', '')
+      return Function('min', 'max', 'clamp', `return ${sum}`)(Math.min, Math.max, (lo: number, x: number, hi: number) => Math.max(lo, Math.min(x, hi)))
+    }
+    expect(px('top')).toBeGreaterThanOrEqual(196)
+    expect(px('max-height')).toBeGreaterThanOrEqual(8 + 6 * 15)
+    expect(px('top') + px('max-height')).toBeLessThanOrEqual(h - 10)
+  })
+
+  it('leaves out words where there is no room for them: "you have control" on the run-over screen, half the verdict on a short stage', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const folded = 'font-size:calc((1 - var(--sf-run-over, 0)) * 12px)'
+    const green = landed(undefined).el
+    expect(green.textContent).toBe('▶ LIVE — you have control')
+    expect(green.querySelector('span')!.textContent).toBe(' — you have control')
+    expect(green.querySelector('span')!.getAttribute('style')).toBe(folded)
+    const red = captureWithRewind(0xbad)
+    ;(red.world.entities[0] as { pos: { x: number } }).pos.x += 0.25
+    try {
+      vi.stubGlobal('innerWidth', 568)
+      vi.stubGlobal('innerHeight', 320)
+      expect(bannerIn(runReplay(red).mount)!.textContent).toMatch(/^⚠ REPLAY DIVERGED\n/)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('a red verdict gives the likely cause first, so it is never what gets cut', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const payload = captureWithRewind(0xfeed)

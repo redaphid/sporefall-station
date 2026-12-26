@@ -222,6 +222,14 @@ describe('knocked down, with a friend still walking the deck', () => {
     expect(meets(arrowAt(screens, Math.PI, player(1, 100, 100)), left)).toBe(false)
   })
 
+  it('on your feet nothing is greyed out: hemmed in, the arrow stays where it always did', () => {
+    const screens = createScreens(mount, undefined, camera)
+    const pane = add(PANE)
+    const plain = ROUND.map((angle) => arrowAt(screens, angle, player(1, 100, 100)))
+    markVeiled(pane)
+    expect(ROUND.map((angle) => arrowAt(screens, angle, player(1, 100, 100)))).toEqual(plain)
+  })
+
   it('the stage says when that screen is up, and stops saying it', () => {
     const screens = createScreens(mount, undefined, camera)
     expect(mount.hasAttribute('data-run-over')).toBe(false)

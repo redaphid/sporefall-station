@@ -156,7 +156,8 @@ export interface GamepadMenuNavOptions {
   /** Pad buttons that confirm; defaults to MENU_CONFIRM_BUTTONS. The pause menu
    * leaves out Start, which already resumes the run. */
   confirmButtons?: readonly number[]
-  /** A back press: these buttons run `run` on their edge (the pause menu's B). */
+  /** A back press: these buttons run `run` on their edge (the pause menu's B), also
+   * while there is nothing to confirm. */
   back?: { buttons: readonly number[]; run: () => void }
   /** The control the cursor lands on each time suppression lifts (the menu
    * reopens), asked on every open. A hidden, disabled or missing one falls
@@ -232,21 +233,26 @@ export const installGamepadMenuNav = (
     })
   }
 
-  // Set while suppressed; the first live frame afterwards re-baselines the edge
-  // memory instead of acting (see GamepadMenuNavOptions.suppress).
-  let resync = false
+  // The first live frame re-baselines the edge memory instead of acting: a press
+  // already down belongs to whatever was here before. `reopened`: suppression lifted
+  // (see GamepadMenuNavOptions.suppress). `new`: this menu was just put up, or had
+  // nothing to press until now; the A that chose "Play online" is still down when
+  // the next page appears, and must not choose there as well.
+  let resync: 'new' | 'reopened' | null = 'new'
 
   const frame = (): void => {
     const rows = liveRows()
     const counts = rows.map((r) => r.length)
     if (options.suppress?.()) {
-      resync = true
+      resync = 'reopened'
       unpaint()
-    } else if (counts.some((n) => n > 0)) {
+    } else if (counts.some((n) => n > 0) || options.back) {
       const gp = readPads()
       const reading = readMenuPad(gp, options.confirmButtons, options.back?.buttons)
       if (resync) {
-        resync = false
+        const reopened = resync === 'reopened'
+        resync = null
+        if (!reopened) adoptRealFocus(rows)
         if (options.home) {
           const home = options.home()
           const row = rows.findIndex((r) => home !== null && r.includes(home))
@@ -254,7 +260,7 @@ export const installGamepadMenuNav = (
         }
         focus = stepMenuNav(emptyNavMemory(), emptyNavMemory(), focus, counts).focus
         mem = reading
-        paint(rows, true) // show the cursor at once; presses act from the next frame
+        paint(rows, reopened) // show the cursor at once; presses act from the next frame
       } else if (!gp) {
         // No pad is not a release: keep the memory, so a button held through a
         // disconnect cannot edge-fire when the pad comes back.
@@ -274,6 +280,7 @@ export const installGamepadMenuNav = (
         if (step.back) options.back?.run()
       }
     } else {
+      resync ??= 'new'
       unpaint()
     }
     handle = schedule(frame)

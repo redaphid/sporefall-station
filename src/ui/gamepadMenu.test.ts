@@ -237,6 +237,125 @@ describe('installGamepadMenuNav (DOM driver)', () => {
     expect(a.style.boxShadow).toBe(glow)
   })
 
+  // The night the crew could host online and never join: one press of A chose
+  // "Play online" and, still down a frame later, "Host online game" under it.
+  describe('a press belongs to the screen it began on', () => {
+    const rig = (rows: () => HTMLButtonElement[], options: object = {}) => {
+      const clock = makeClock()
+      const pads: (PadLike | null)[] = [null]
+      const orig = navigator.getGamepads
+      ;(navigator as unknown as { getGamepads: () => (PadLike | null)[] }).getGamepads = () => pads
+      /** Hold these buttons for that many frames; null is no pad at all. */
+      const hold = (down: number[] | null, frames = 1): void => {
+        pads[0] = down && pad(down)
+        for (let i = 0; i < frames; i++) clock.tick()
+      }
+      let stop: () => void = () => {}
+      const open = (): void => void (stop = installGamepadMenuNav(rows, { schedule: clock.schedule, cancel: clock.cancel, ...options }))
+      const done = (): void => {
+        stop()
+        ;(navigator as unknown as { getGamepads?: typeof orig }).getGamepads = orig
+      }
+      return { hold, open, done, pads }
+    }
+    const counted = (b: HTMLButtonElement): (() => number) => {
+      let n = 0
+      b.addEventListener('click', () => n++)
+      return () => n
+    }
+
+    it.each([0, 1, 2, 3, 9])('button %i held since before the menu came up presses nothing until it is let go', (btn) => {
+      const { a, b } = setup()
+      const clicks = counted(a)
+      const { hold, open, done, pads } = rig(() => [a, b])
+      try {
+        pads[0] = pad([btn])
+        open()
+        hold([btn], 30)
+        expect(clicks()).toBe(0)
+        expect(document.activeElement).toBe(a) // the cursor shows all the same
+        hold([])
+        hold([btn], 30)
+        expect(clicks()).toBe(1)
+      } finally {
+        done()
+      }
+    })
+
+    it('nor does a held direction walk it', () => {
+      const { a, b } = setup()
+      const { hold, open, done } = rig(() => [a, b])
+      try {
+        open()
+        hold([13], 10)
+        expect(document.activeElement).toBe(a)
+        hold([])
+        hold([13], 10)
+        expect(document.activeElement).toBe(b)
+      } finally {
+        done()
+      }
+    })
+
+    it('the same for a menu that was there, with nothing on it to press until now', () => {
+      const { a } = setup()
+      const clicks = counted(a)
+      let live: HTMLButtonElement[] = []
+      const { hold, open, done } = rig(() => live)
+      try {
+        open()
+        hold([], 5)
+        hold([0]) // the last shot of a run, and then the run is over
+        live = [a]
+        hold([0], 10)
+        expect(clicks()).toBe(0)
+        hold([])
+        live = []
+        hold([], 3)
+        hold([0], 3) // a second run, a second last shot
+        live = [a]
+        hold([0], 3)
+        expect(clicks()).toBe(0)
+        hold([])
+        hold([0])
+        expect(clicks()).toBe(1)
+      } finally {
+        done()
+      }
+    })
+
+    it("a pad's first press counts, though the browser shows the pad only once it is pressed", () => {
+      const { a } = setup()
+      const clicks = counted(a)
+      const { hold, open, done } = rig(() => [a])
+      try {
+        open()
+        hold(null, 3)
+        hold([0], 5)
+        expect(clicks()).toBe(1)
+      } finally {
+        done()
+      }
+    })
+
+    it('back works while there is nothing to confirm, once a press, and never for one held from before', () => {
+      let backs = 0
+      const { hold, open, done, pads } = rig(() => [], { confirmButtons: [0], back: { buttons: [1], run: () => backs++ } })
+      try {
+        pads[0] = pad([1])
+        open()
+        hold([1], 5)
+        expect(backs).toBe(0)
+        hold([0], 5)
+        expect(backs).toBe(0)
+        hold([1], 5)
+        expect(backs).toBe(1)
+      } finally {
+        done()
+      }
+    })
+  })
+
   it('a custom activate receives the focused control instead of .click()', () => {
     const { a, b } = setup()
     let clicks = 0
@@ -253,6 +372,7 @@ describe('installGamepadMenuNav (DOM driver)', () => {
       activate: (el) => activated.push(el),
     })
     try {
+      clock.tick() // up, with nothing held
       pads[0] = pad([13]) // down → focus b
       clock.tick()
       pads[0] = pad([])
@@ -281,6 +401,7 @@ describe('installGamepadMenuNav (DOM driver)', () => {
 
     const teardown = installGamepadMenuNav(() => [a, b], { schedule: clock.schedule, cancel: clock.cancel })
     try {
+      clock.tick() // up, with nothing held
       pads[0] = pad([13]) // down → focus b
       clock.tick()
       pads[0] = pad([]) // release

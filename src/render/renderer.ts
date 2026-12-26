@@ -86,8 +86,8 @@ export interface GameRenderer {
   entityThumb(artKey: string): string | undefined
   /** Procedural weapon-art thumbnail (loadout panel picture) for a weapon id, as
    * a PNG data URL from the live theme's art. Cached; undefined when extraction
-   * isn't possible (headless). */
-  weaponThumb(weaponId: string): string | undefined
+   * isn't possible (headless). `tight`: without the empty room round the art. */
+  weaponThumb(weaponId: string, tight?: boolean): string | undefined
   /** Where a world tile coord is ACTUALLY drawn, in screen px — read straight
    * off the world container's live transform (post edge-clamp, post shake).
    * The e2e ground truth that DOM overlays (mission marker, locator) must
@@ -455,19 +455,20 @@ export const createRenderer = async (
   // pack's held-weapon art (its profile idle frame). Same cache discipline as
   // thumbs; a weapon no pack draws gets the panel's glyph.
   const weaponThumbs = new Map<string, string | undefined>()
-  const weaponThumb = (weaponId: string): string | undefined => {
-    if (weaponThumbs.has(weaponId)) return weaponThumbs.get(weaponId)
+  const weaponThumb = (weaponId: string, tight = false): string | undefined => {
+    const key = tight ? `${weaponId} tight` : weaponId
+    if (weaponThumbs.has(key)) return weaponThumbs.get(key)
     let url: string | undefined
     const art = inner.heldWeapon(weaponId)
     const tex = (art?.e ?? art?.se ?? art?.s)?.idle[0]
     try {
       if (!tex) throw new Error('no held art')
       const canvas = app.renderer.extract.canvas(tex) as HTMLCanvasElement
-      url = typeof canvas.toDataURL === 'function' ? canvas.toDataURL() : undefined
+      url = typeof canvas.toDataURL === 'function' ? (tight ? cropped(canvas, false) : canvas).toDataURL() : undefined
     } catch {
       url = undefined // headless/degraded contexts: the panel falls back to a glyph
     }
-    weaponThumbs.set(weaponId, url)
+    weaponThumbs.set(key, url)
     return url
   }
   const setTheme = async (id: string): Promise<void> => {

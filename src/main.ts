@@ -2,6 +2,8 @@ import { HostSession } from './app/hostSession'
 import { cameraRect } from './game/stairs'
 import { createEventLog } from './app/eventLog'
 import { createInspect, installInspect, type Inspect } from './app/inspect'
+import { lostRunMenu } from './app/lostRunMenu'
+import { openKeptPlace, type KeptPlace } from './app/keptPlace'
 import { NetClientSession } from './app/netClient'
 import { NetHostSession } from './app/netHost'
 import type { RenderView, Session } from './app/session'
@@ -93,6 +95,8 @@ import { createPadZoom, type PadZoom } from './input/padZoom'
 import { bootProgress } from './ui/bootProgress'
 import { createHud } from './ui/hud'
 import { createUseHint } from './ui/useHintModel'
+import { createFirstSteps } from './ui/firstSteps'
+import { createHands, createLessons, loadDone, saveDone, type Step } from './ui/firstStepsModel'
 import { markHudBox } from './ui/hudRoom'
 import { createDebugLog } from './ui/debugLog'
 import {
@@ -117,6 +121,12 @@ import type { DraftLoadout } from './game/systems/draft'
 import { withDraftPicks, type DraftPickSource } from './input/draftPick'
 import { weaponStack } from './game/systems/inventory'
 import { WEAPONS } from './game/data/items'
+
+/** What the local player's own hands are asking for, as last sampled. */
+interface OwnHands {
+  walking: boolean
+  firing: boolean
+}
 
 /** The rewind ring, plus the single action the pause menu needs from it. Both
  * live on one object because they are one feature: the ring is only worth
@@ -366,9 +376,14 @@ const boot = async (): Promise<void> => {
       menuGate.open = !menuGate.open
     })
   const ungated = input
+  // What this player's own hands are doing. A script's or a demo's are nobody's.
+  const own: OwnHands = { walking: false, firing: false }
+  const played = !script && !demoBot
   input = {
     sample: () => {
       const cmd = ungated.sample() // still drained, so edges pressed in the menu do not fire after it
+      own.walking = played && Math.hypot(cmd.moveX, cmd.moveY) > 0.3
+      own.firing = played && cmd.attack
       return menuGate.open ? emptyInput() : cmd
     },
   }
@@ -723,6 +738,7 @@ const boot = async (): Promise<void> => {
     modSwaps,
     draftPicks,
     menuGate,
+    played ? own : undefined,
   )
 }
 
@@ -734,6 +750,15 @@ const browserStore = (): KeyValueStore | undefined => {
   } catch {
     return undefined // access itself can throw in locked-down webviews
   }
+}
+
+/** The place this phone may have left in the run on `transport`. Bluetooth hosts
+ * have no room name, but the secret fits only the host that gave it out. Tabs on
+ * one computer are each their own player. */
+const placeIn = (transport: Transport, room: string): Promise<KeptPlace> | undefined => {
+  const store = browserStore()
+  if (!store || transport.medium === 'local') return undefined
+  return openKeptPlace(transport.medium === 'online' ? room : transport.medium, { store, locks: navigator.locks, page: document })
 }
 
 /** The relay room for an online code, inside this build's beta namespace. */
@@ -888,7 +913,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
   if (!transport) return null
   stopTransportOnPagehide(transport)
   watchLinkPairs(transport)
-  const session = new NetClientSession(deps.name, deps.input, transport)
+  const session = new NetClientSession(deps.name, deps.input, transport, undefined, await placeIn(transport, deps.room))
 
   // The lobby is built BEFORE the connect attempt, not after it.
   //
@@ -1124,7 +1149,11 @@ const runLoop = (
   draftPicks?: DraftPickSource,
   /** Open while a net session's menu is up; the local input reads it (boot). */
   menuGate: { open: boolean } = { open: false },
+  /** What the local player's hands are doing. Absent when nobody holds the game. */
+  own?: OwnHands,
 ): void => {
+  const lessons = createLessons(loadDone())
+  const firstSteps = createFirstSteps(uiMount, lessons.done)
   const hud = createHud(uiMount, modSwaps ? (a, b) => modSwaps.push(a, b) : undefined)
   // A net client hears its hand closed only on the next 2 Hz state message, so
   // after a tap the local seat is hidden until then (createAnsweredHand).
@@ -1264,7 +1293,7 @@ const runLoop = (
   //
   // A net session cannot stop a sim other players share, so its menu opens over
   // the live game (menuGate holds the local player still) and offers only
-  // Resume and Main menu. A client whose host leaves gets that menu by itself.
+  // Resume and Main menu. A client who loses the run gets that menu by itself.
   const canPause = session instanceof HostSession
   const menuOpen = (): boolean => (session instanceof HostSession ? (session.isPaused ?? false) : menuGate.open)
   const setPaused = (p: boolean): void => {
@@ -1273,9 +1302,10 @@ const runLoop = (
   }
   if (session instanceof NetClientSession) {
     const announce = session.onPhaseChange
+    const lostRun = lostRunMenu(menuGate)
     session.onPhaseChange = (phase) => {
       announce?.(phase)
-      if (phase === 'ended') setPaused(true)
+      lostRun(phase, session.over)
     }
   }
   const netMenuTitle = (): string => (session instanceof NetClientSession ? session.menuTitle() : 'MENU')
@@ -1312,8 +1342,8 @@ const runLoop = (
       : {
           title: netMenuTitle,
           // Once a client's session has ended there is no run to go back to.
-          canResume: () => !(session instanceof NetClientSession && session.phase === 'ended'),
-          sessionOver: () => session instanceof NetClientSession && session.phase === 'ended',
+          canResume: () => !(session instanceof NetClientSession && session.over),
+          sessionOver: () => session instanceof NetClientSession && session.over,
         }),
     weaponThumb: renderer.weaponThumb,
   })
@@ -1363,6 +1393,7 @@ const runLoop = (
   const caps = detectTouchCaps(navigator, (q) => window.matchMedia(q))
   const useHint = createUseHint()
   let vis = initialVisibility()
+  const whoseHands = createHands(caps)
   let touchSeen = false
   window.addEventListener(
     'pointerdown',
@@ -1494,9 +1525,36 @@ const runLoop = (
           padActivity: anyPadProducing(pads),
           touchActivity: touchSeen,
         })
+        const touched = touchSeen
         touchSeen = false
         touch?.setVisible(sticksVisible(vis, caps))
         touch?.update(view, use.intent)
+        // Nobody can walk until they have found out how: show it until they have.
+        const me = view.self
+        if (own && me) {
+          const { x, y } = me.pos
+          const held = touch?.held() ?? { walk: false, shoot: false }
+          const covered = menuOpen() || renderer.settingsUi.isOpen() || stateReplay?.active
+          const playing = !covered && !view.gameOver && !me.dead && !me.playerCtl?.downed && !me.playerCtl?.draft
+          const handsFree = playing && ((own.walking && !held.walk) || (own.firing && !held.shoot))
+          const hands = whoseHands({ tick: view.tick, vis, touched, handsFree })
+          const mine = hands === 'thumbs' ? held : { walk: true, shoot: true }
+          const cooldown = simWorld() ? me.combat?.cooldown : undefined // a guest's is always 0
+          const news = lessons.see({
+            tick: view.tick,
+            hands,
+            playing,
+            walking: own.walking && mine.walk,
+            firing: own.firing && mine.shoot,
+            x,
+            y,
+            cooldown,
+          })
+          if (news) saveDone(lessons.done)
+          const picture = (step: Step): string | undefined =>
+            step === 'walk' ? renderer.entityThumb('player') : me.combat && renderer.weaponThumb(me.combat.weapon, true)
+          firstSteps.update({ hands, playing, held, picture, at: me.pos, cam: { ...cameraSource(), ...cameraRect(view.level, x) } })
+        }
         coop.update(view) // cache inventory so the pad can resolve weapon-cycle presses
         screens.update(view)
         missionPanel.update(view)

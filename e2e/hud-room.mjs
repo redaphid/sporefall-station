@@ -11,6 +11,8 @@
 //     touch hotbar
 //   • the goal, brought into view and put under every part of the screen, always
 //     has one mark, and that mark touches none of them either
+//   • the two thumb rings of a new player (the keys, on a desktop) are up, and
+//     touch none of them, nor the player
 //   • a toast touches none of them, nor the player
 //   • the banner of a `?state=` link, in every state it has, touches none of them,
 //     nor the player, and a tap goes through it; the same with the player down
@@ -90,6 +92,10 @@ const PIECES = () => {
     if (d.childElementCount === 0 && /tide is coming/.test(d.textContent) && +getComputedStyle(d).opacity > 0.5) put('toast', d.getBoundingClientRect())
     if (d.childElementCount === 2 && /^P2.*m$/.test(d.lastElementChild.textContent)) put('mate', d.getBoundingClientRect())
   }
+  // How to walk and shoot, for a player who has done neither: nobody here ever does.
+  for (const el of document.querySelectorAll('[data-first-step]')) put(`first:${el.dataset.firstStep}`, el.getBoundingClientRect())
+  const keys = document.querySelector('[data-role="first-keys"]')
+  if (keys?.style.visibility !== 'hidden') put('first:keys', keys?.getBoundingClientRect())
   put('arrow', document.querySelector('[data-mission-marker="edge"]')?.getBoundingClientRect())
   put('banner', document.querySelector('[data-role="state-replay-banner"]')?.getBoundingClientRect())
   return out
@@ -271,6 +277,14 @@ for (const s of SCREENS) {
       for (const [m, b] of Object.entries(still))
         if (n.startsWith('hud:') && /^(top|side):/.test(m) && cross(a, b)) bad.push(`${n} over ${m}`)
     report(`${name}: the player HUD keeps out of the top column`, bad)
+    const lost = []
+    const mine = Object.keys(still).filter((n) => n.startsWith('first:'))
+    for (const n of name === 'plain' ? (ctxOpts.hasTouch ? ['first:walk', 'first:shoot'] : ['first:keys']) : []) if (!still[n]) lost.push(`no ${n}`)
+    for (const n of mine) {
+      for (const [m, b] of Object.entries(still)) if (m !== n && cross(still[n], b)) lost.push(`${n} over ${m}`)
+      if (cross(still[n], playerRect(ctxOpts.viewport))) lost.push(`${n} over the player`)
+    }
+    report(`${name}: how to walk and shoot is shown, over nothing (${mine.join(', ') || 'no room'})`, lost)
     report(`${name}: the objective arrow touches nothing, all the way round`, await arrowRound(page, ctxOpts.viewport))
     report(`${name}: the goal in view has one mark, and it touches nothing`, await goalAcross(page, ctxOpts.viewport))
     for (const [dir, deg] of [['up-left', -153], ['up', -92], ['left', -176], ['right', 4]]) {
@@ -394,17 +408,21 @@ for (const s of SCREENS) {
   }
   let downed
   for (const [state, how] of Object.entries(STATES)) {
-    await page.evaluate((h) => {
-      window.beMe({ ...h.me, gameOver: false })
-      window.mateAt(...h.mate)
-      // The tide turns in a few ticks: a strip and a real toast.
-      sporefall.verb('modifier bogTide 440')
-    }, how)
     const up = () => [...document.querySelectorAll('#ui div')].some((d) => d.childElementCount === 0 && /tide is coming/.test(d.textContent) && +getComputedStyle(d).opacity > 0.9)
-    await page.waitForFunction(up, null, { timeout: 15000 }).catch(() => {})
-    await page.evaluate((h) => window.beMe(h), how.me)
-    await settle()
-    const now = await page.evaluate(PIECES)
+    let now = {}
+    // A toast is gone in seconds, and a busy machine may look too late: look again.
+    for (let i = 0; i < 4 && !now.toast; i++) {
+      await page.evaluate((h) => {
+        window.beMe({ ...h.me, gameOver: false })
+        window.mateAt(...h.mate)
+        // The tide turns in a few ticks: a strip and a real toast.
+        sporefall.verb('modifier bogTide 440')
+      }, how)
+      await page.waitForFunction(up, null, { timeout: 15000 }).catch(() => {})
+      await page.evaluate((h) => window.beMe(h), how.me)
+      await settle()
+      now = await page.evaluate(PIECES)
+    }
     await shot(`run-${state.replace(/\W+/g, '-')}`)
     const { width: w, height: h } = ctxOpts.viewport
     const hit = []

@@ -34,6 +34,8 @@ export interface TouchInput extends InputSource {
    * rules ruled NEUTRAL arrive here — a press that became a stick, pinch, or
    * button never does (pressModel.ts). */
   setInspectHandler(cb: (mode: 'tap' | 'longpress', stageX: number, stageY: number) => void): void
+  /** Which sticks are up under a thumb right now. */
+  held(): { walk: boolean; shoot: boolean }
 }
 
 /**
@@ -73,7 +75,7 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
   // registers a cancel hook so a fresh claim converted to a pinch zeroes out
   // instantly (no phantom movement/aim).
   const tracker = createPinchTracker()
-  const stickRegs: { pointerId(): number | null; cancel(): void }[] = []
+  const stickRegs: { side: 'left' | 'right'; pointerId(): number | null; cancel(): void }[] = []
   let pinchStartZoom = 1
   controls.addEventListener('pointermove', (ev) => {
     // STAGE coordinates, not viewport ones — see ui/orientation.ts. The stage may
@@ -167,6 +169,7 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
     // A fresh claim converted into a pinch: zero the vector and drop the claim —
     // the touch had sub-threshold deflection, so nothing fired or moved yet.
     stickRegs.push({
+      side,
       pointerId: () => pointer,
       cancel: () => {
         if (pointer === null) return
@@ -388,10 +391,12 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
   })
 
   let shown = true
+  const up = (side: 'left' | 'right'): boolean => stickRegs.some((r) => r.side === side && r.pointerId() !== null)
   return {
     setInspectHandler(cb): void {
       inspectCb = cb
     },
+    held: () => ({ walk: up('left'), shoot: up('right') }),
     setVisible(visible: boolean): void {
       if (visible === shown) return
       shown = visible

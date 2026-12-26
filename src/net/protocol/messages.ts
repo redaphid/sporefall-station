@@ -756,8 +756,11 @@ export const applyWireEntity = (target: Entity | undefined, we: WireEntity, tick
 export interface HelloMsg {
   v: number
   name: string
-  /** Present when rejoining after a mid-game drop. */
-  rejoin?: { slot: number; token: string }
+  /** Present when rejoining after a mid-game drop, or coming back to a place
+   * this phone kept. `orNew`: if that place is gone, let me in as anyone else.
+   * An older host does not know the word and says no, and the phone asks again
+   * without a claim. */
+  rejoin?: { slot: number; token: string; orNew?: boolean }
 }
 export interface WelcomeMsg {
   slot: number

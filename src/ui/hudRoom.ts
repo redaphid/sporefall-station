@@ -17,7 +17,7 @@ export const markHudBox = (el: HTMLElement, group = ''): void => {
 }
 
 /** Where `el` is, in stage px. Undefined when it is not laid out. */
-const stageBox = (el: HTMLElement): Box | undefined => {
+export const stageBox = (el: HTMLElement): Box | undefined => {
   const r = el.getBoundingClientRect()
   if (!(r.width > 0 && r.height > 0)) return undefined
   // Client rects come out turned with the stage (orientation.ts): map two
@@ -68,11 +68,13 @@ export const underNews = (mount: HTMLElement, box: Box): boolean =>
     return !!words && meets(words, box)
   })
 
-/** The marked elements on screen right now, in stage px. Hidden ones are left out. */
-export const hudBoxes = (mount: HTMLElement): Box[] => {
+/** The marked elements on screen right now, in stage px. Hidden ones are left out,
+ * and so is all inside `but`: whoever is asking is not in its own way. */
+export const hudBoxes = (mount: HTMLElement, but?: HTMLElement): Box[] => {
   const boxes: Box[] = []
   const groups = new Map<string, Box>()
   for (const el of mount.querySelectorAll<HTMLElement>('[data-hud-box]')) {
+    if (but?.contains(el)) continue
     const box = stageBox(el)
     if (!box) continue
     const group = el.dataset.hudBox

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { makeEntity, type Entity } from '../entity'
 import { addEntity, createWorld, type World } from '../world'
 import { hasStatus } from './statusFx'
-import { elementSystem, fireAt, fireSystem, igniteCell } from './fire'
+import { elementSystem, FIRE_FUEL, fireAt, fireSystem, igniteCell } from './fire'
 
 const flammable = (w: World, x: number, y: number, hp = 20): Entity => {
   const e = addEntity(w, makeEntity('interactable', 'crate', x, y, 0.4))
@@ -28,6 +28,19 @@ describe('fire', () => {
     igniteCell(w, 5, 5)
     const fires = w.entities.filter((e) => e.fire)
     expect(fires.length).toBe(1)
+  })
+
+  it('nor does lighting it again feed it: how high it burns tells every phone how long it has left', () => {
+    const lit = igniteCell(w, 5, 5)!
+    let before = lit.fire!.fuel
+    for (let i = 0; !lit.dead && i < 1000; i++) {
+      igniteCell(w, 5, 5)
+      fireSystem(w)
+      expect(lit.fire!.fuel).toBeLessThan(before)
+      before = lit.fire!.fuel
+    }
+    expect(lit.dead).toBe(true)
+    expect(igniteCell(w, 5, 5)!.fire!.fuel).toBe(FIRE_FUEL)
   })
 
   it('ignites a flammable entity standing in the fire (burning + DoT)', () => {

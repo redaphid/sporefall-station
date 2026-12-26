@@ -26,11 +26,11 @@ describe('portraitTexture', () => {
     expect(portraitTexture(wardrobe({ n: { idle: tex('n') } }), 'settler')).toBe(ball)
   })
 
-  it('a fire is its first flame; a pack with no flames keeps the plain picture', () => {
-    const [first, second] = [tex('flame-1'), tex('flame-2')]
-    expect(portraitTexture(wardrobe(undefined, first, second), 'fire')).toBe(first)
-    expect(portraitTexture(wardrobe(), 'fire')).toBe(ball)
-    expect(portraitTexture(wardrobe(undefined, first), 'sporeNode')).toBe(ball)
+  it('a fire is the one that burns on the floor, whatever the pack', () => {
+    const fire = portraitTexture(wardrobe(undefined, tex('flame-1')), 'fire')
+    expect(fire.label).toBe('phosphor-fire')
+    expect(portraitTexture(wardrobe(), 'fire')).toBe(fire)
+    expect(portraitTexture(wardrobe(undefined, tex('flame-1')), 'sporeNode')).toBe(ball)
   })
 
   it('spores are a cloud, whatever the pack; never the flame they used to borrow', () => {

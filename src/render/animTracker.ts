@@ -7,7 +7,8 @@
  *
  * - attack: `combat.cooldown` rose (the sim only ever decrements it), or, on a
  *   guest, the host said so (Entity.struckShown);
- * - draw:   `ai.mode` became `'aggro'` (the body engaged a target), after at
+ * - draw:   the body engaged a target (isEngaged; on a guest, by the host's
+ *           word, Entity.engagedShown), after at
  *           least DRAW_REARM_TICKS not engaged — a flicker does not re-draw;
  * - hurt:   `status.hitFlashUntil` (the sim stamps the hit tick + 3);
  * - roll:   `playerCtl.roll` (the sim's own window);
@@ -311,12 +312,13 @@ export const eventStarts = (
   return out
 }
 
-/** The engage signal: the AI is in its hostile mode (battle or pursue). */
-export const isEngaged = (e: Entity): boolean => e.ai?.mode === 'aggro'
+/** The engage signal: the AI is in its hostile mode (battle or pursue). A
+ * mirrored body holds no AI, so there it is the host's word for it. */
+export const isEngaged = (e: Entity): boolean => (e.ai ? e.ai.mode === 'aggro' : e.engagedShown === true)
 
-/** Is this creature's weapon up? A mirrored body holds no AI, so there it is the
- * host's own verdict that it aims. (Not for `draw`: that verdict comes after it.) */
-export const isWeaponUp = (e: Entity): boolean => (e.ai ? isEngaged(e) : e.kind === 'npc' && e.aimShown === true)
+/** Is this creature's weapon up? An older host does not say who is engaged, only
+ * who aims. (Not for `draw`: that verdict comes after it.) */
+export const isWeaponUp = (e: Entity): boolean => isEngaged(e) || (!e.ai && e.kind === 'npc' && e.aimShown === true)
 
 /** Calm enough to fidget: no fight, flight or errand on its mind, not dormant,
  * downed, stunned, asleep or frozen. A scratch mid-firefight reads as a bug. */
@@ -353,11 +355,6 @@ export const trackAnim = (
   const cd = e.combat?.cooldown
   if (!blow && cd !== undefined && mem.prevCooldown !== undefined && cd > mem.prevCooldown) mem.attackStart = tick
   mem.prevCooldown = cd
-  if (e.struckShown !== mem.prevStrike) {
-    if (!blow && e.struckShown !== undefined) mem.attackStart = e.struckShown
-    mem.prevStrike = e.struckShown
-  }
-
   const engaged = isEngaged(e)
   if (mem.engaged === false && engaged) {
     if (mem.disengagedAt === undefined || tick - mem.disengagedAt >= DRAW_REARM_TICKS) mem.drawStart = tick
@@ -365,6 +362,15 @@ export const trackAnim = (
     mem.disengagedAt = tick
   }
   mem.engaged = engaged
+
+  if (e.struckShown !== mem.prevStrike) {
+    if (!blow && e.struckShown !== undefined) mem.attackStart = e.struckShown
+    // Whoever fires has the gun out, however late a guest heard of the draw. (Not
+    // whoever aims: turned on you after its AI ran, as by raiseFloorAggro, a body
+    // counts as aiming for the one tick until the AI has it draw.)
+    mem.drawStart = undefined
+    mem.prevStrike = e.struckShown
+  }
 
   const roll = e.playerCtl?.roll
   const rolling = roll !== undefined && tick < roll.untilTick

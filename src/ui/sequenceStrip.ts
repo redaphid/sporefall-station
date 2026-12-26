@@ -1,6 +1,7 @@
 // The mod sequence strip: the wielded weapon's mod order as a row of chips,
 // the next cast outlined, stowed mods dimmed after a divider, and a recharge
-// bar when the sequence has wrapped. Tap one chip, then another, to swap them
+// bar when the sequence has wrapped. `compact` is the one you fight under: it
+// says none of that again in words. Tap one chip, then another, to swap them
 // (works with a mouse too). DOM only; paints a SequenceModel (sequenceModel.ts)
 // and owns no sim state. The swap itself goes out as a player input.
 
@@ -69,9 +70,13 @@ export const createSequenceStrip = (onSwap: (a: number, b: number) => void, opts
       ? `<div data-role="mod-recharge" style="height:4px;margin-top:3px;background:#ffffff1a;border-radius:2px;overflow:hidden">
            <div style="height:100%;width:${(1 - pct) * 100}%;background:#e0704f"></div></div>`
       : ''
-    const hint = picked >= 0 ? 'tap another to swap' : recharging ? 'recharging' : `next: ${model.entries.filter((e) => e.next).map((e) => e.icon).join('') || 'plain'}`
-    el.innerHTML = `<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap">${chips}</div>${bar}
-      <div style="font-size:10px;opacity:.75;margin-top:2px">${esc(hint)}</div>`
+    // Mid-fight the gold edge and the bar have said it. In words it is for the
+    // pause screen, where somebody has the time to read.
+    const words = recharging ? 'recharging' : `next: ${model.entries.filter((e) => e.next).map((e) => e.icon).join('') || 'plain'}`
+    const hint = picked >= 0 ? 'tap another to swap' : opts.compact ? '' : words
+    el.innerHTML = `<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap">${chips}</div>${bar}${
+      hint && `<div style="font-size:10px;opacity:.75;margin-top:2px">${esc(hint)}</div>`
+    }`
   }
 
   el.addEventListener('click', (ev) => {

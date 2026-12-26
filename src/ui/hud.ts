@@ -3,11 +3,12 @@ import { CONSUMABLES, WEAPONS } from '../game/data/items'
 import type { RenderView } from '../app/session'
 import { createAlarmMark } from './alarmMark'
 import { createHealFlash } from './healFlash'
-import { hotbarSlots, modBadge } from './hotbarModel'
+import { hotbarSlots } from './hotbarModel'
 import { markHudBox, TOP_COLUMN_WIDTH } from './hudRoom'
 import { reviveBadge, type ReviveBadge } from './reviveModel'
 import { buildSequence } from './sequenceModel'
 import { createSequenceStrip } from './sequenceStrip'
+import { say } from './say'
 
 const REVIVE_COLOR: Record<ReviveBadge['tone'], string> = { plenty: '#c9c9c9', low: '#ffd166', last: '#ff8a80' }
 
@@ -39,14 +40,15 @@ export const createHud = (mount: HTMLElement, onModSwap?: (a: number, b: number)
     <div style="width:160px;height:14px;background:#3338;border:1px solid #000;border-radius:3px;overflow:hidden">
       <div id="hp" style="width:100%;height:100%;background:linear-gradient(#7fd17f,#4a9a4a);transition:width .15s"></div>
     </div>
-    <div id="info" style="margin-top:4px;opacity:.9"></div>
+    <div id="info" style="margin-top:4px;opacity:.9"><span id="purse"></span><span id="special" style="display:var(--sf-hud-items, inline)"></span></div>
     <div id="revives" data-role="revives" style="display:none;width:fit-content;margin-top:2px;font:700 12px system-ui"></div>
     <div id="hotbar" style="display:var(--sf-hud-items, flex);flex-wrap:wrap;gap:4px;margin-top:6px"></div>
   `
   mount.appendChild(root)
   const hpBar = root.querySelector<HTMLElement>('#hp')!
   const healFlash = createHealFlash(hpBar.parentElement!, hpBar)
-  const info = root.querySelector<HTMLElement>('#info')!
+  const purse = root.querySelector<HTMLElement>('#purse')!
+  const special = root.querySelector<HTMLElement>('#special')!
   const revives = root.querySelector<HTMLElement>('#revives')!
   const hotbar = root.querySelector<HTMLElement>('#hotbar')!
   // The sequence strip is the one interactive piece of the HUD (the root stays
@@ -56,7 +58,6 @@ export const createHud = (mount: HTMLElement, onModSwap?: (a: number, b: number)
   const alarm = createAlarmMark(mount)
 
   let lastHp = -1
-  let lastInfo = ''
   let lastRevives = ''
   let lastHotbar = ''
   return {
@@ -73,22 +74,14 @@ export const createHud = (mount: HTMLElement, onModSwap?: (a: number, b: number)
       healFlash.update(view)
       const weaponId = self.combat?.weapon ?? 'fists'
       const weapon = WEAPONS[weaponId]?.name ?? '—'
-      // The permanent weapon has no hotbar slot any more (hotbarSlots hides
-      // weapons), so its MOD badge would have nowhere to show. Mods are the whole
-      // progression — hang the badge off the weapon name here instead, which is
-      // the one place the weapon is still named.
-      const weaponSlot = self.loadout?.inventory.find((s) => s.itemId === weaponId)
-      const weaponMods = weaponSlot ? modBadge(weaponSlot) : ''
       const cash = self.playerCtl?.cash ?? 0
       const bandages = self.loadout?.inventory.filter((s) => CONSUMABLES[s.itemId]).reduce((n, s) => n + s.qty, 0) ?? 0
       const cd = self.playerCtl?.abilityCooldown ?? 0
-      const ability = self.playerCtl ? `${SEP}${SPECIAL_NAME}${cd > 0 ? `\u00a0${Math.ceil(cd / 30)}s` : '\u00a0✓'}` : ''
       const canister = self.loadout?.inventory.some((s) => s.itemId === 'canister') ? `${SEP}🧪` : ''
-      const text = `${weapon}${weaponMods ? ` ${weaponMods}` : ''}${SEP}${cash}\u00a0scrip${bandages > 0 ? `${SEP}${bandages}🩹` : ''}${ability}${canister}`
-      if (text !== lastInfo) {
-        lastInfo = text
-        info.textContent = text
-      }
+      // The mods are the strip below, and only that. The grenade is by the thumb,
+      // countdown and all, wherever there is a thumb (input/touch.ts).
+      say(purse, `${weapon}${SEP}${cash}\u00a0scrip${bandages > 0 ? `${SEP}${bandages}🩹` : ''}${canister}`)
+      say(special, self.playerCtl ? `${SEP}${SPECIAL_NAME}${cd > 0 ? `\u00a0${Math.ceil(cd / 30)}s` : '\u00a0✓'}` : '')
 
       const badge = reviveBadge(view)
       const reviveText = badge?.text ?? ''

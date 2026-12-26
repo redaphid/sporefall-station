@@ -2,7 +2,7 @@
 // is listed once, in a real layout engine.
 //
 //   • every kind of goal, with and without a lockdown, on six screens: the line
-//     fits its chip uncut and the room is in it
+//     fits its chip uncut, the room is in it, and so is "before it blooms"
 //   • with items in your pockets: each is on screen once, by the thumbs on a phone,
 //     in the corner on a desk
 //
@@ -74,9 +74,11 @@ for (const { label, safe, ...ctxOpts } of SCREENS) {
         })
         if (now.over > 0) cut++, bad.push(`"${now.text}" is cut by ${now.over} px`)
         else if (!now.text.includes(room)) bad.push(`"${now.text}" does not say ${room}`)
+        // On deep floors the last words are a deadline: "before it blooms".
+        else if (kind === 'node' && !now.text.includes(`${room} before it blooms`)) bad.push(`"${now.text}" lost its deadline`)
         if (room === 'security post') await page.screenshot({ path: join(OUT, `${label}-${kind}${lockdown ? '-lockdown' : ''}.png`) })
       }
-  report(`48 goals: the line is whole and names the room (${cut} cut)`, bad)
+  report(`48 goals: the line is whole, names the room and keeps the deadline (${cut} cut)`, bad)
 
   const lists = await page.evaluate(() => {
     const seen = [...document.querySelectorAll('#ui div')].filter((d) => /^\s*Grenade\s*2$/.test(d.textContent) && d.getClientRects().length && ![...d.children].some((c) => /^\s*Grenade\s*2$/.test(c.textContent)))

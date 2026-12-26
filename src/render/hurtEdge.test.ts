@@ -1,14 +1,15 @@
 import { Container, type Sprite, Texture } from 'pixi.js'
 import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../game/rng'
-import { edgeAt, HURT, HurtEdge } from './hurtEdge'
+import { edgeAt, grainOf, HURT, HurtEdge } from './hurtEdge'
 import { type SelfVitals, VIGNETTE_MAX } from './juice'
 
 // Deck Nine keeps one rule for its alarms: they may shout, they may not flicker.
 
 const WELL: SelfVitals = { hpFrac: 0.9, downed: false, dead: false }
 const DYING: SelfVitals = { hpFrac: 0.02, downed: false, dead: false }
-const [W, H] = [852, 393]
+/** A very small phone: most of these are about when, not where. */
+const [W, H] = [80, 40]
 
 const rig = () => {
   const root = new Container()
@@ -165,25 +166,57 @@ describe('where it is', () => {
     }
   })
 
-  it('covers the screen exactly, and is drawn again only when the shape of it changes', () => {
+  it('covers every screen to its last pixel, in whole pixels of its own', () => {
+    for (const [w, h] of [...SCREENS, [853, 391], [1, 400]] as const) {
+      const { sprite, frame } = rig()
+      frame(1, 1 / 60, WELL, false, w, h)
+      const grain = grainOf(w, h)
+      expect(sprite.scale.x).toBe(grain)
+      expect(sprite.width - w).toBeGreaterThanOrEqual(0)
+      expect(sprite.width - w).toBeLessThan(grain)
+      expect(sprite.height - h).toBeGreaterThanOrEqual(0)
+      expect(sprite.height - h).toBeLessThan(grain)
+    }
+  })
+
+  it('is three tones and a screen between them: solid at the edge, nothing in the middle', () => {
+    for (const [w, h] of SCREENS) {
+      const { sprite, frame } = rig()
+      frame(1, 1 / 60, WELL, false, w, h)
+      const { width, height, resource } = sprite.texture.source as unknown as { width: number; height: number; resource: Uint8Array }
+      const tones = new Set<number>()
+      let wrong = 0
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const v = resource[(y * width + x) * 4 + 3]
+          tones.add(v)
+          if ((x === 0 || y === 0) && v < 170) wrong++
+          if (Math.abs(x / width - 0.5) < 0.22 && Math.abs(y / height - 0.5) < 0.22 && v > 0) wrong++
+        }
+      }
+      expect(wrong).toBe(0)
+      expect([...tones].sort((a, b) => a - b)).toEqual([0, 85, 170, 255])
+    }
+  })
+
+  it('is ready before the first blow, and drawn again only when the screen changes', () => {
     const { sprite, frame } = rig()
-    frame(1)
+    expect(frame()).toBe(0)
     const first = sprite.texture
-    expect([sprite.width, sprite.height].map(Math.round)).toEqual([W, H])
-    frame(1, 1 / 60, WELL, false, W * 2, H * 2)
+    expect(first).not.toBe(Texture.EMPTY)
+    for (let i = 0; i < 90; i++) frame(i % 7 === 0 ? 1 : 0)
     expect(sprite.texture).toBe(first)
-    expect([sprite.width, sprite.height].map(Math.round)).toEqual([W * 2, H * 2])
-    frame(1, 1 / 60, WELL, false, H, W)
+    frame(0, 1 / 60, WELL, false, H, W)
     expect(sprite.texture).not.toBe(first)
     expect(first.destroyed).toBe(true)
     expect(Texture.EMPTY.destroyed).toBe(false)
-    expect([sprite.width, sprite.height].map(Math.round)).toEqual([H, W])
   })
 
   it('survives a screen that is not there yet', () => {
     const { sprite, frame } = rig()
-    for (const [w, h] of [[0, 0], [1, 400], [0, 300]]) frame(1, 1 / 60, WELL, false, w, h)
+    for (const [w, h] of [[0, 0], [0, 300], [Number.NaN, 300]]) expect(frame(1, 1 / 60, WELL, false, w, h)).toBeGreaterThan(0)
+    expect(sprite.texture).toBe(Texture.EMPTY)
     frame(1)
-    expect([sprite.width, sprite.height].map(Math.round)).toEqual([W, H])
+    expect(sprite.width).toBeGreaterThanOrEqual(W)
   })
 })

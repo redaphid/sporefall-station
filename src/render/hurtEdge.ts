@@ -8,18 +8,21 @@
 // Presentation only, on the caller's own clock; nothing here reaches the sim.
 
 import { BufferImageSource, type Container, Sprite, Texture } from 'pixi.js'
+import { screenAt } from './cellClips'
 import { lowHealthVignette, type SelfVitals, VIGNETTE_MAX } from './juice'
 
 export const HURT = {
   /** How red one blow turns it. The next goes deeper, up to `VIGNETTE_MAX`. */
-  blow: 0.5,
+  blow: 0.45,
   /** Seconds it stays after the last blow. It cannot dim and redden again faster
    * than this, and a whole screen must not blink more than three times a second. */
   hold: 0.35,
   /** How fast it lets go after that, a second. */
   fade: 1.8,
   /** How far in it comes, as a share of the short side of the screen. */
-  reach: 0.24,
+  reach: 0.25,
+  /** Tones of it from the edge in, with the fire's own screen between them. */
+  tones: 3,
   tint: 0xd11a1a,
 } as const
 
@@ -28,20 +31,23 @@ export const HURT = {
 export const edgeAt = (x: number, y: number, w: number, h: number): number => {
   const reach = Math.min(w, h) * HURT.reach
   const near = (d: number): number => Math.max(0, 1 - d / reach)
-  const a = Math.min(1, Math.hypot(near(Math.min(x, w - x)), near(Math.min(y, h - y))))
-  return a * a
+  return Math.min(1, near(Math.min(x, w - x)) ** 2 + near(Math.min(y, h - y)) ** 2)
 }
 
-/** Its short side in texels. It is soft, so a small one stretched is enough. */
-const SHORT = 96
+/** Its pixels, in the screen's own: as big on a tablet, for its size, as on a phone. */
+export const grainOf = (w: number, h: number): number => Math.max(2, Math.round(Math.min(w, h) / 200))
 
-const edgeTexture = (w: number, h: number): Texture => {
-  const rgba = new Uint8Array(w * h * 4)
-  for (let y = 0, i = 0; y < h; y++) {
-    for (let x = 0; x < w; x++, i += 4) rgba.fill(Math.round(255 * edgeAt(x + 0.5, y + 0.5, w, h)), i, i + 4)
+const edgeTexture = (w: number, h: number, grain: number): Texture => {
+  const [tw, th] = [Math.ceil(w / grain), Math.ceil(h / grain)]
+  const rgba = new Uint8Array(tw * th * 4)
+  for (let y = 0, i = 0; y < th; y++) {
+    for (let x = 0; x < tw; x++, i += 4) {
+      const red = edgeAt(Math.min(w, (x + 0.5) * grain), Math.min(h, (y + 0.5) * grain), w, h)
+      if (red > 0) rgba.fill((255 * Math.min(HURT.tones, Math.floor(red * HURT.tones + screenAt(x, y)))) / HURT.tones, i, i + 4)
+    }
   }
   return new Texture({
-    source: new BufferImageSource({ resource: rgba, width: w, height: h, format: 'rgba8unorm', alphaMode: 'premultiplied-alpha', scaleMode: 'linear' }),
+    source: new BufferImageSource({ resource: rgba, width: tw, height: th, format: 'rgba8unorm', alphaMode: 'premultiplied-alpha', scaleMode: 'nearest' }),
     label: `hurt-edge-${w}x${h}`,
   })
 }
@@ -75,7 +81,8 @@ export class HurtEdge {
     // The heart waits for the blow to pass, and then starts from nothing: the two
     // of them out of step would blink faster than either.
     this.beat = this.red === 0 ? this.beat + dt : 0
-    this.show(this.red || lowHealthVignette(vitals, gameOver, this.beat), w, h)
+    this.fit(w, h)
+    this.sprite.alpha = this.red || lowHealthVignette(vitals, gameOver, this.beat)
   }
 
   /** Effects are off: nothing, and nothing left over for when they are on again. */
@@ -84,18 +91,15 @@ export class HurtEdge {
     this.sprite.alpha = 0
   }
 
-  private show(alpha: number, w: number, h: number): void {
-    this.sprite.alpha = alpha
-    if (alpha === 0 || !(w > 0 && h > 0)) return
-    // Never longer than eight to one: a window on its way to its size can be a sliver.
-    const k = SHORT / Math.min(w, h)
-    const [tw, th] = [w, h].map((side) => Math.min(SHORT * 8, Math.round(side * k)))
-    if (this.shape !== `${tw}x${th}`) {
-      const old = this.sprite.texture
-      this.sprite.texture = edgeTexture(tw, th)
-      if (old !== Texture.EMPTY) old.destroy(true)
-      this.shape = `${tw}x${th}`
-    }
-    this.sprite.setSize(w, h)
+  /** Drawn when the screen takes its shape, not when the first blow lands: that is
+   * no time to be drawing. */
+  private fit(w: number, h: number): void {
+    if (this.shape === `${w}x${h}` || !(w > 0 && h > 0)) return
+    this.shape = `${w}x${h}`
+    const old = this.sprite.texture
+    const grain = grainOf(w, h)
+    this.sprite.texture = edgeTexture(w, h, grain)
+    this.sprite.scale.set(grain)
+    if (old !== Texture.EMPTY) old.destroy(true)
   }
 }

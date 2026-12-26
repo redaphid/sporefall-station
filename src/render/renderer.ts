@@ -397,7 +397,8 @@ export const createRenderer = async (
 
   // --- Screen-space post overlays (drawn on the stage, above the shaken world).
   // Cheap full-screen tints: the station's red alarm + warm/cold element wash,
-  // and your own blood at the edges. A single ColorMatrixFilter adds a bloom-ish grade only on 'high'.
+  // and your own blood at the edges (hurtEdge.ts). A single ColorMatrixFilter adds
+  // a bloom-ish grade only on 'high'.
   const overlay = (blend: 'normal' | 'add', tint: number): Sprite => {
     const s = new Sprite(Texture.WHITE)
     s.tint = tint

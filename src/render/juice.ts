@@ -49,7 +49,7 @@ export const tickHitstop = (current: number): number => Math.max(0, current - 1)
 
 // --- Low-health pulse (how red the edges of the screen are: hurtEdge.ts) ------
 
-export const VIGNETTE_MAX = 0.75
+export const VIGNETTE_MAX = 0.65
 /** Below this fraction the player "feels" the danger via a pulsing red edge. */
 export const LOW_HP = 0.3
 /** A heart, at a run. Three a second is as fast as a whole screen may ever blink. */

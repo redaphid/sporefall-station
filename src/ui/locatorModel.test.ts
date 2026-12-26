@@ -410,6 +410,36 @@ describe('arrowAnchor — an off-screen arrow keeps clear of the HUD', () => {
     expect(arrowAnchor(0, 740, 360, HALF, all).x).toBeGreaterThan(590)
   })
 
+  it('down, on a 667x375 phone: a friend is pointed at from beside the buttons, not from on top of the loadout', () => {
+    // As the browser lays it out (e2e/hud-room.mjs): the line under the title is
+    // nearly as wide as the glass, so all of it as one block would reach every edge.
+    const box = (left: number, top: number, right: number, bottom: number): Box => ({ left, top, right, bottom })
+    const [title, line, loadout, buttons] = [box(209, 93, 458, 122), box(43, 136, 624, 153), box(164, 160, 504, 291), box(104, 297, 560, 341)]
+    const around = [
+      box(12, 10, 174, 213), // the player's own lines, mods and hotbar
+      box(164, 34, 504, 80), // the mission and the tide
+      box(581, 10, 657, 44), // pause and settings
+      box(531, 50, 657, 110), // the alarm lamps
+      box(529, 165, 647, 283), // the touch buttons
+      box(56, 187, 135, 265), // the revive dial
+      box(514, 154, 665, 293), // what got you
+    ]
+    const apart = [title, line, loadout, buttons, ...around]
+    for (const half of [HALF, { w: 36, h: 21 }])
+      for (const angle of EVERY_WAY) {
+        const m = at(arrowAnchor(angle, 667, 375, half, apart), half)
+        for (const b of apart) expect(hits(m, b), `angle ${angle}`).toBe(false)
+        expect(m.left >= 0 && m.top >= 0 && m.right <= 667 && m.bottom <= 375, `angle ${angle}`).toBe(true)
+      }
+    // Down and to the left is the bottom left corner; down and to the right, the other.
+    expect(arrowAnchor(Math.PI * 0.75, 667, 375, HALF, apart).x).toBeLessThan(104)
+    expect(arrowAnchor(Math.PI * 0.25, 667, 375, HALF, apart).x).toBeGreaterThan(560)
+    // The block they used to be: no clear spot anywhere on the edge.
+    const block = [box(43, 93, 624, 341), ...around]
+    const onIt = EVERY_WAY.filter((angle) => hits(at(arrowAnchor(angle, 667, 375, HALF, block)), block[0]))
+    expect(onIt.length).toBeGreaterThan(EVERY_WAY.length / 2)
+  })
+
   it('still clears the HUD when another box cannot be dodged', () => {
     const { hud } = layout(1280, 720)
     const whole = { left: 0, top: 0, right: 1280, bottom: 720 }

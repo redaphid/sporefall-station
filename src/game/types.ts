@@ -89,7 +89,8 @@ export interface Blame {
   /** Who dealt it: an archetype, or for harm nobody is swinging, the status
    * that did it (data/elements.ts). Absent when there is nobody left to name. */
   by?: string
-  /** The dealer's id when the dealer is a player: you, or a friend. */
+  /** The dealer's id when the dealer is a player: you, or a friend. With a
+   * status in `by`, the friend who put it on you. */
   byPlayer?: EntityId
   /** The hp it really took, when that is less than the blow: you only had so
    * much left to give. */

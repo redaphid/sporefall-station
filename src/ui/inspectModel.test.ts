@@ -283,7 +283,8 @@ describe('buildInfoCard — pickups (weapons, consumables, throwables, mods, loo
       const rows = rowMap(card.rows)
       expect(rows.Mod).toContain(MODS[id].name)
       expect(rows.Rarity).toBeDefined()
-      expect(card.tagline).toBe(MODS[id].blurb)
+      // What it is for, and then how it can hurt you, if it can (ownHarm.test.ts).
+      expect(card.tagline).toBe([MODS[id].blurb, ...(MODS[id].warn ? [`${MODS[id].warn}.`] : [])].join(' '))
       expect(rows.Item).toBeUndefined()
     })
   }

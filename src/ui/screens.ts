@@ -6,9 +6,9 @@ import { routToast } from '../render/groupBeatsModel'
 import { themeDisplayName } from '../render/themeState'
 import { downedText } from './downedModel'
 import { BOSS_CARD_MS, bossBar, bossRevealName, latchBossId, playerOutOfFight } from './bossModel'
-import { arrowAnchor, locatorMarkers, playerLabel, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
+import { arrowAnchor, boxAround, locatorMarkers, playerLabel, projectToScreen, stepAside, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
 import { markUiChrome } from './chrome'
-import { hudBoxes, markHudBox, markLooseBox, TOP_COLUMN_WIDTH } from './hudRoom'
+import { hudBoxes, markHudBox, markLooseBox, NEWS, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
 import { createLoadoutPanel, type WeaponThumb } from './loadoutPanel'
 import { buildLoadout, selfModVerdict } from './loadoutModel'
 import { installGamepadMenuNav } from './gamepadMenu'
@@ -204,12 +204,31 @@ export const createScreens = (
   // a teammate's arrow is beside the buttons, under the ends of the long line.
   for (const el of [headline, stats, loadout.el, overlay.querySelector<HTMLElement>('#btnRow')!]) markHudBox(el)
 
+  /** Where an announcement stands, as laid out: measured once, when it is made. A
+   * browser puts an offset at the box's corner before the transform that centres it. */
+  const standNews = (el: HTMLElement, who: (typeof NEWS)[number], up = 0.5): void => {
+    const [w, h] = [el.offsetWidth, el.offsetHeight]
+    stand(mount, who, w && h ? boxAround({ x: el.offsetLeft, y: el.offsetTop + h * (0.5 - up) }, { w: w / 2, h: h / 2 }) : undefined)
+  }
+
   let bannerTimer: ReturnType<typeof setTimeout> | undefined
+  const hideBanner = (): void => {
+    clearTimeout(bannerTimer)
+    banner.style.opacity = '0'
+    stand(mount, 'banner')
+  }
   const showBanner = (text: string): void => {
     banner.textContent = text
     banner.style.opacity = '1'
+    standNews(banner, 'banner')
     clearTimeout(bannerTimer)
-    bannerTimer = setTimeout(() => (banner.style.opacity = '0'), 2200)
+    bannerTimer = setTimeout(hideBanner, 2200)
+  }
+  /** News of the floor. It has the middle of the screen, unless the boss is just
+   * being introduced: then it is told below, where the toasts are. */
+  const tellFloor = (text: string): void => {
+    if (bossCard.style.opacity === '1') showToast(text, 2200)
+    else showBanner(text)
   }
 
   // Transient pickup toast (bottom-centre, see TOAST_BOTTOM) — e.g. "❄️ Cryo Rounds!" when you grab
@@ -228,8 +247,12 @@ export const createScreens = (
   const showToast = (text: string, ms = 1800): void => {
     toast.textContent = text
     toast.style.opacity = '1'
+    standNews(toast, 'toast', 0)
     clearTimeout(toastTimer)
-    toastTimer = setTimeout(() => (toast.style.opacity = '0'), ms)
+    toastTimer = setTimeout(() => {
+      toast.style.opacity = '0'
+      stand(mount, 'toast')
+    }, ms)
   }
   const sealHint = createSealHint(themeDisplayName)
   const worldHint = createWorldHint(themeDisplayName)
@@ -257,7 +280,8 @@ export const createScreens = (
     }
     const text = modifierStripText(view.modifier, now < modAnnounceUntil)
     if (modStrip.textContent !== text) modStrip.textContent = text
-    modStrip.style.display = text ? 'block' : 'none'
+    // The boss's name is written across it: it waits out his introduction.
+    modStrip.style.display = text && bossCard.style.opacity !== '1' ? 'block' : 'none'
   }
 
   // ---- The BOSS: entrance card + pinned health bar ------------------------
@@ -268,15 +292,23 @@ export const createScreens = (
   const bossCard = document.createElement('div')
   bossCard.dataset.role = 'boss-card'
   bossCard.style.cssText =
-    'position:absolute;top:30%;left:50%;transform:translate(-50%,-50%) scale(.85);color:#c98ae8;' +
-    'font:900 34px system-ui;letter-spacing:.04em;text-shadow:0 0 18px #a05ae0,0 3px 8px #000;pointer-events:none;' +
+    // Below the mission chip, which a boss's bar has pushed down: a small phone has
+    // no third of the screen to spare above him.
+    'position:absolute;top:max(30%, calc(var(--sf-safe-top, 0px) + 112px));left:50%;transform:translate(-50%,-50%) scale(.85);color:#c98ae8;' +
+    'font:900 min(34px,8vmin) system-ui;letter-spacing:.04em;text-shadow:0 0 18px #a05ae0,0 3px 8px #000;pointer-events:none;' +
     'opacity:0;transition:opacity .35s,transform .35s;text-align:center;white-space:nowrap;z-index:70'
   mount.appendChild(bossCard)
   let bossCardTimer: ReturnType<typeof setTimeout> | undefined
   const showBossCard = (name: string): void => {
     bossCard.innerHTML = `${name}<div style="font:700 14px system-ui;letter-spacing:.28em;color:#e8d5f5;opacity:.85;margin-top:4px">APEX PREDATOR</div>`
+    // Its door has just opened, and that is still being said in the same place.
+    if (banner.style.opacity === '1') {
+      hideBanner()
+      showToast(banner.textContent ?? '', 2200)
+    }
     bossCard.style.opacity = '1'
     bossCard.style.transform = 'translate(-50%,-50%) scale(1)'
+    standNews(bossCard, 'boss-card')
     clearTimeout(bossCardTimer)
     bossCardTimer = setTimeout(hideBossCard, BOSS_CARD_MS)
   }
@@ -291,6 +323,7 @@ export const createScreens = (
     clearTimeout(bossCardTimer)
     bossCard.style.opacity = '0'
     bossCard.style.transform = 'translate(-50%,-50%) scale(.85)'
+    stand(mount, 'boss-card')
   }
 
   // Top-centre health bar, clear of the notch and of the top-left player HUD.
@@ -381,13 +414,18 @@ export const createScreens = (
     
     // Cheap change-detection (like the HUD): skip DOM writes when nothing moved.
     const boxes = markers.length ? hudBoxes(mount) : []
+    const goal = markers.length ? standsAt(mount, 'goal') : undefined
+    const news = markers.length ? NEWS.flatMap((who) => standsAt(mount, who) ?? []) : []
     const key = markers
       .map((m) => `${m.playerId}:${m.label}:${m.onScreen ? 'o' : 'e'}${Math.round(m.sx)},${Math.round(m.sy)}:${m.angle.toFixed(2)}:${m.dist}:${m.color}`)
-      .concat(boxes.map((b) => `${b.left},${b.top},${b.right},${b.bottom}`))
+      .concat([...boxes, ...news, ...(goal ? [goal] : [])].map((b) => `${b.left},${b.top},${b.right},${b.bottom}`))
       .join('|')
     if (key === lastLocator) return
     lastLocator = key
-    positionMarkers(locator, locatorEls, markers, cam, boxes)
+    // An arrow that steps aside does not step onto the player it belongs to.
+    const me = projectToScreen(view.self.pos.x, view.self.pos.y, { ...cam, ...cameraRect(view.level, view.self.pos.x) })
+    const body = { left: me.x - 20, top: me.y - 44, right: me.x + 20, bottom: me.y + 16 }
+    positionMarkers(locator, locatorEls, markers, cam, { hud: boxes, goal, body, hidden: (b) => underNews(mount, b) })
   }
 
   let shownReason: RestartReason | null = null
@@ -408,14 +446,16 @@ export const createScreens = (
           // ordered after it, so the alert banner deliberately overwrites the
           // completion banner: "you won" is much less useful right now than
           // "every door just opened and the floor is coming for you".
+          // These three are also the end of a boss's introduction.
+          if (ev.type === 'missionComplete' || ev.type === 'stationAlert' || ev.type === 'floorChange') hideBossCard()
           if (ev.type === 'missionComplete') showBanner('MISSION COMPLETE')
           else if (ev.type === 'stationAlert') showBanner('STATION ALERT — GET TO THE LAUNCH BAY')
           else if (ev.type === 'floorChange') showBanner(`FLOOR ${ev.floor}`)
           else if (ev.type === 'alarmRaised')
-            showBanner(`ALARM ${ev.level}/3 — ${ev.cause === 'gunfire' ? 'THE CREW HEARD GUNFIRE' : 'THE CREW SAW THE ATTACK'}`)
-          else if (ev.type === 'doorsReleased') showBanner(unsealedText(ev.count))
-          else if (ev.type === 'lockdown') showBanner('LOCKDOWN — THE LAUNCH BAY IS SEALED')
-          else if (ev.type === 'lockdownLifted') showBanner('LOCKDOWN LIFTED — LAUNCH BAY OPEN')
+            tellFloor(`ALARM ${ev.level}/3 — ${ev.cause === 'gunfire' ? 'THE CREW HEARD GUNFIRE' : 'THE CREW SAW THE ATTACK'}`)
+          else if (ev.type === 'doorsReleased') tellFloor(unsealedText(ev.count))
+          else if (ev.type === 'lockdown') tellFloor('LOCKDOWN — THE LAUNCH BAY IS SEALED')
+          else if (ev.type === 'lockdownLifted') tellFloor('LOCKDOWN LIFTED — LAUNCH BAY OPEN')
           else if (ev.type === 'modPickup' && ev.byId === view.self?.id) {
             const m = MODS[ev.modId]
             const label = `${m?.icon ?? '🔧'} ${m?.name ?? ev.modId}`
@@ -485,6 +525,16 @@ interface LocatorEl {
   root: HTMLElement
   arrow: HTMLElement
   tag: HTMLElement
+  /** The step aside it is taking, for another arrow's sake. */
+  step?: { x: number; y: number }
+}
+
+/** What the teammates' arrows have to find room around. */
+interface Around {
+  hud: readonly Box[]
+  goal: Box | undefined
+  body: Box
+  hidden: (box: Box) => boolean
 }
 
 /** Build a fresh (detached) marker element; screens.ts pools these by playerId. */
@@ -492,7 +542,7 @@ const makeLocatorEl = (): LocatorEl => {
   const root = document.createElement('div')
   root.style.cssText =
     'position:absolute;left:0;top:0;display:flex;flex-direction:column;align-items:center;gap:0;' +
-    'transform-origin:center;will-change:transform;font:800 12px system-ui;text-shadow:0 1px 3px #000'
+    'transform-origin:center;will-change:transform;font:800 12px system-ui;text-shadow:0 1px 3px #000;transition:opacity .2s'
   const arrow = document.createElement('div')
   arrow.textContent = '➤'
   arrow.style.cssText = 'font-size:26px;line-height:1;transition:transform .1s'
@@ -515,10 +565,13 @@ const positionMarkers = (
   pool: Map<number, LocatorEl>,
   markers: readonly LocatorMarker[],
   screen: { screenW: number; screenH: number },
-  boxes: readonly Box[],
+  { hud, goal, body, hidden }: Around,
 ): void => {
   const live = new Set<number>()
-  for (const m of markers) {
+  const taken: Box[] = goal ? [goal] : []
+  // A friend who is down is found first, then the rest in their usual order, so
+  // nobody's arrow changes places because somebody else's did.
+  for (const m of [...markers].sort((a, b) => Number(b.downed) - Number(a.downed) || a.playerId - b.playerId)) {
     live.add(m.playerId)
     let el = pool.get(m.playerId)
     if (!el) {
@@ -533,7 +586,12 @@ const positionMarkers = (
     say(el.tag, `${m.label}${m.downed ? ' DOWN' : ''} · ${m.dist}m`)
     // Placed last: the tag sets the size, and the size decides where it fits.
     const half = { w: el.root.offsetWidth / 2, h: el.root.offsetHeight / 2 }
-    const at = m.onScreen ? { x: m.sx, y: m.sy } : arrowAnchor(m.angle, screen.screenW, screen.screenH, half, boxes)
+    const own = m.onScreen ? { x: m.sx, y: m.sy } : arrowAnchor(m.angle, screen.screenW, screen.screenH, half, hud)
+    const at = m.onScreen ? own : stepAside(own, m.angle, screen.screenW, screen.screenH, half, taken, [...hud, body], el.step)
+    el.step = at === own ? undefined : { x: at.x - own.x, y: at.y - own.y }
+    const box = boxAround(at, half)
+    taken.push(box)
+    el.root.style.opacity = hidden(box) ? '0' : '1'
     // Centre the marker on its anchor point (translate off its own half-size).
     el.root.style.transform = `translate(${at.x}px, ${at.y}px) translate(-50%, -50%)`
   }

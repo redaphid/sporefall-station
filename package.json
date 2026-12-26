@@ -61,6 +61,7 @@
     "test:e2e:start-menu": "bash e2e/run-start-menu-fit.sh",
     "test:e2e:hud-room": "bash e2e/run-hud-room.sh",
     "test:e2e:lobby-room": "bash e2e/run-lobby-room.sh",
+    "test:e2e:words-apart": "bash e2e/run-words-apart.sh",
     "test:e2e:pause-room": "bash e2e/run-pause-room.sh",
     "test:e2e:thumb-room": "bash e2e/run-thumb-room.sh",
     "test:e2e:deep-link": "bash e2e/run-deep-link-wins.sh",

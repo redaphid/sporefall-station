@@ -20,10 +20,10 @@
 import type { RenderView } from '../app/session'
 import { cameraRect, onViewerStorey, storeyBadge } from '../game/stairs'
 import { missionObjectives, missionChipText, resolveLink, type Objective, type ObjectiveLink } from './missionModel'
-import { arrowAnchor, pointMarker, type CameraState } from './locatorModel'
+import { arrowAnchor, boxAround, pointMarker, type CameraState } from './locatorModel'
 import { playerOutOfFight } from './bossModel'
 import { markUiChrome } from './chrome'
-import { hudBoxes, markHudBox, markLooseBox, TOP_COLUMN_WIDTH } from './hudRoom'
+import { hudBoxes, markHudBox, markLooseBox, stand, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
 import type { CameraSource } from './screens'
 import { say } from './say'
 
@@ -119,7 +119,7 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
   markLooseBox(edge)
   edge.style.cssText =
     `position:absolute;left:0;top:0;display:none;flex-direction:column;align-items:center;gap:1px;color:${GOLD};` +
-    'font:800 12px system-ui;text-shadow:0 1px 3px #000;transform-origin:center'
+    'font:800 12px system-ui;text-shadow:0 1px 3px #000;transform-origin:center;transition:opacity .2s'
   edge.innerHTML =
     '<div data-edge-arrow style="font-size:26px;line-height:1">➤</div><div data-edge-label style="white-space:nowrap"></div>'
   markers.appendChild(edge)
@@ -214,8 +214,12 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
       const half = { w: edge.offsetWidth / 2, h: edge.offsetHeight / 2 }
       const at = arrowAnchor(m.angle, cam!.screenW, cam!.screenH, half, hudBoxes(mount))
       edge.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px) translate(-50%,-50%)`
+      const box = boxAround(at, half)
+      edge.style.opacity = underNews(mount, box) ? '0' : '1'
+      stand(mount, 'goal', box)
     } else {
       edge.style.display = 'none'
+      stand(mount, 'goal')
     }
 
     // Focus ring on whatever link is being camera-focused right now.

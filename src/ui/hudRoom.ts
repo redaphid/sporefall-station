@@ -3,7 +3,7 @@
 // roam the screen edge, read the marked boxes and stop short of them
 // (locatorModel.ts arrowAnchor).
 
-import type { Box } from './locatorModel'
+import { meets, type Box } from './locatorModel'
 import { toStage } from './orientation'
 
 /** Widest the top-centre column gets (mission chip, modifier strip; the boss bar
@@ -42,6 +42,31 @@ export const markLooseBox = (el: HTMLElement): void => {
 /** The loose print on screen right now, in stage px. */
 export const looseBoxes = (mount: HTMLElement): Box[] =>
   [...mount.querySelectorAll<HTMLElement>('[data-hud-loose]')].flatMap((el) => (el.style.opacity === '0' ? [] : (stageBox(el) ?? [])))
+
+/** What said where it stands on this stage: announcements and off-screen arrows. */
+const standing = new WeakMap<HTMLElement, Map<string, Box>>()
+
+/** `who` stands in `box` from now on, or, with no box, has left. Told rather than
+ * measured, so the others can ask on every frame without a layout. */
+export const stand = (mount: HTMLElement, who: string, box?: Box): void => {
+  const all = standing.get(mount) ?? new Map<string, Box>()
+  standing.set(mount, all)
+  if (box) all.set(who, box)
+  else all.delete(who)
+}
+
+/** Where `who` stands, if on screen. */
+export const standsAt = (mount: HTMLElement, who: string): Box | undefined => standing.get(mount)?.get(who)
+
+/** The announcements: they come up over the world, say their piece and go. */
+export const NEWS = ['banner', 'boss-card', 'toast'] as const
+
+/** Is `box` under an announcement? An arrow that is gives way until the words have gone. */
+export const underNews = (mount: HTMLElement, box: Box): boolean =>
+  NEWS.some((who) => {
+    const words = standsAt(mount, who)
+    return !!words && meets(words, box)
+  })
 
 /** The marked elements on screen right now, in stage px. Hidden ones are left out. */
 export const hudBoxes = (mount: HTMLElement): Box[] => {

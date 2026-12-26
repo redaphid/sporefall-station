@@ -1,0 +1,207 @@
+// EVERY LINE GETS ITS OWN SPOT: words over words, in a real layout engine.
+//
+// In a shared game the goal and your friends are mostly the same way, and a boss
+// comes out as his door opens, so it all used to be printed on one spot:
+//   • the goal and three friends in one direction, all the way round: four arrows,
+//     none on another, on the HUD or on the player
+//   • two friends walking abreast: the arrow does not jump from side to side
+//   • the boss steps out as the doors open, and just after: his name and the news
+//     of the doors can both be read
+//   • an announcement over an arrow: the arrow gives way, then comes back
+//
+// Run: ./e2e/run-words-apart.sh   Pictures land in $E2E_OUT/words-apart/.
+// The same film on an older build shows what it was like (it fails there).
+
+import { chromium } from 'playwright'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+
+const BASE = process.env.BASE_URL ?? 'http://localhost:4994'
+const OUT = join(process.env.E2E_OUT ?? 'e2e/output', 'words-apart')
+mkdirSync(OUT, { recursive: true })
+
+const phone = { hasTouch: true, isMobile: true, deviceScaleFactor: 2 }
+const SCREENS = [
+  { label: 'desktop-1280x720', viewport: { width: 1280, height: 720 } },
+  { label: 'phone-852x393', viewport: { width: 852, height: 393 }, ...phone },
+  { label: 'phone-740x360', viewport: { width: 740, height: 360 }, ...phone },
+  { label: 'phone-844x390-notch', viewport: { width: 844, height: 390 }, ...phone, safe: { left: 47, right: 47, bottom: 21 } },
+  { label: 'phone-568x320', viewport: { width: 568, height: 320 }, ...phone },
+  { label: 'portrait-360x740-turned', viewport: { width: 360, height: 740 }, ...phone },
+]
+const only = process.env.ONLY
+
+let failed = 0
+const report = (what, bad) => {
+  const list = [...new Set(bad)]
+  if (list.length) failed++
+  console[list.length ? 'error' : 'log'](`  ${list.length ? 'FAIL' : 'ok'} — ${what}${list.length ? `: ${list.slice(0, 6).join('; ')}${list.length > 6 ? ` and ${list.length - 6} more` : ''}` : ''}`)
+}
+
+/** Runs in the page: every line of print on screen, as the boxes of its letters. */
+const WORDS = () => {
+  const seen = []
+  const put = (name, el) => {
+    if (!el) return
+    const css = getComputedStyle(el)
+    if (css.display === 'none' || +css.opacity < 0.3 || !el.textContent.trim()) return
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    for (const r of range.getClientRects()) if (r.width > 2 && r.height > 2) seen.push({ name, l: r.left, t: r.top, r: r.right, b: r.bottom })
+  }
+  const one = (q) => document.querySelector(q)
+  const putArrow = (name, el) => {
+    if (!el || getComputedStyle(el).display === 'none' || +getComputedStyle(el).opacity < 0.3) return
+    // An arrowhead is turned, and the box round a turned box has empty corners: take its middle.
+    const r = el.firstElementChild.getBoundingClientRect()
+    const [x, y] = [(r.left + r.right) / 2, (r.top + r.bottom) / 2]
+    seen.push({ name, l: x - 11, t: y - 11, r: x + 11, b: y + 11 })
+    put(name, el.lastElementChild)
+  }
+  put('big words', one('[data-role="banner"]'))
+  put('boss name', one('[data-role="boss-card"]'))
+  put('toast', one('[data-role="toast"]'))
+  putArrow('goal arrow', one('[data-mission-marker="edge"]'))
+  put('chip', one('[data-mission-chip]'))
+  put('floor strip', one('[data-role="floor-modifier"]'))
+  for (const d of document.querySelectorAll('#ui div'))
+    if (d.childElementCount === 2 && !d.dataset.missionMarker && /^➤P\d.*m$/.test(d.textContent)) putArrow(`${d.lastElementChild.textContent.slice(0, 2)} arrow`, d)
+  return seen
+}
+// Letters may touch by a hair: a glyph's box is taller than its ink.
+const over = (a, b) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 2 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 3
+const clashes = (words) => {
+  const bad = []
+  words.forEach((a, i) => words.slice(i + 1).forEach((b) => a.name !== b.name && over(a, b) && bad.push(`${a.name} on ${b.name}`)))
+  return bad
+}
+const SETTLE = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))
+
+const browser = await chromium.launch({ executablePath: process.env.PW_CHROME || undefined, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+for (const { label, safe, ...ctxOpts } of SCREENS) {
+  if (only && !label.includes(only)) continue
+  console.log(label)
+  const { width: w, height: h } = ctxOpts.viewport
+  const page = await (await browser.newContext(ctxOpts)).newPage()
+  const errs = []
+  page.on('pageerror', (e) => errs.push(String(e)))
+  await page.goto(`${BASE}/?mode=solo&seed=7&draft=off&debug`, { waitUntil: 'commit' })
+  await page.waitForFunction(() => window.world?.tick > 20 && document.querySelector('#hp'), null, { timeout: 120000 })
+  await page.evaluate((insets) => {
+    for (const [k, v] of Object.entries(insets ?? {})) document.getElementById('stage').style.setProperty(`--sf-safe-${k}`, `${v}px`)
+    const me = world.entities.find((e) => e.playerCtl)
+    // Where somebody stood near the middle of the map: there the camera keeps you mid-screen.
+    const off = (e) => Math.hypot(e.pos.x - world.level.w / 2, e.pos.y - world.level.h / 2)
+    const spot = { ...world.entities.filter((e) => e.ai).sort((a, b) => off(a) - off(b))[0].pos }
+    for (const e of world.entities) if (e.ai) e.dead = true
+    me.health.iframes = 1e9
+    Object.assign(me.pos, spot), Object.assign(me.prevPos, spot)
+    for (let i = 1; i <= 3; i++) {
+      const mate = structuredClone(me)
+      mate.id = Math.max(...world.entities.map((e) => e.id)) + 1000
+      mate.playerCtl.playerId = i
+      world.entities.push(mate)
+      world.byId.set(mate.id, mate)
+    }
+    world.mission.complete = true // the goal is the Launch Bay: the widest label
+    const go = (at, rad, far) => Object.assign(at, { x: me.pos.x + Math.cos(rad) * far, y: me.pos.y + Math.sin(rad) * far })
+    window.goalAt = (rad) => (world.level.exit = go({}, rad, 128))
+    window.mateAt = (n, rad, far = 100) => {
+      const mate = world.entities.find((e) => e.playerCtl?.playerId === n)
+      go(mate.pos, rad, far)
+      go(mate.prevPos, rad, far)
+    }
+    // The real causes: a third alarm, the gate unlocked, the boss seen.
+    window.alarm = () => (delete world.mission.lockdownTick, delete world.mission.bossAggroTriggered, (world.alarm = 3))
+    window.openGate = () => {
+      const doors = world.entities.filter((e) => e.door && !e.dead)
+      for (const d of doors) Object.assign(d.door, { locked: true, open: false })
+      Object.assign(doors[0].door, { locked: false, open: true })
+      Object.assign(world.mission, { objectiveDoorId: doors[0].id, bossAggroTriggered: false })
+    }
+    window.showBoss = () => (world.mission.bossRevealed = false)
+  }, safe)
+  await page.waitForTimeout(1200)
+  const shot = (name) => page.screenshot({ path: join(OUT, `${label}-${name}.png`) })
+  // The player as the camera centres it (a portrait phone turns the stage).
+  const body = w < h ? { l: w / 2 - 12, r: w / 2 + 40, t: h / 2 - 16, b: h / 2 + 16 } : { l: w / 2 - 16, r: w / 2 + 16, t: h / 2 - 40, b: h / 2 + 12 }
+
+  // ── all the same way ──────────────────────────────────────────────────────
+  const bad = []
+  let whole = 0
+  for (let i = 0; i < 36; i++) {
+    const rad = -Math.PI + (i * Math.PI) / 18
+    await page.evaluate((r) => (goalAt(r), mateAt(1, r), mateAt(2, r + 0.04), mateAt(3, r - 0.04)), rad)
+    await page.evaluate(SETTLE)
+    const words = await page.evaluate(WORDS)
+    const arrows = words.filter((x) => / arrow$/.test(x.name))
+    const deg = Math.round((rad * 180) / Math.PI)
+    if (new Set(arrows.map((x) => x.name)).size === 4) whole++
+    bad.push(...clashes(words).map((c) => `${c} (${deg}°)`))
+    for (const a of arrows) {
+      if (over(a, body)) bad.push(`${a.name} on the player (${deg}°)`)
+      if (a.l < 0 || a.t < 0 || a.r > w || a.b > h) bad.push(`${a.name} off the screen (${deg}°)`)
+    }
+    if ([-90, -40, 0, 30, 90].includes(deg)) await shot(`same-way${deg}`)
+  }
+  if (whole < 30) bad.push(`only ${whole} of 36 rounds had all four arrows`)
+  report('the goal and three friends the same way: four arrows, four spots', bad)
+
+  // ── abreast ───────────────────────────────────────────────────────────────
+  const spots = []
+  for (let i = 0; i < 40; i++) {
+    await page.evaluate((r) => (goalAt(-1.4), mateAt(1, r), mateAt(2, 1.2), mateAt(3, 2.2)), -1.4 + 0.02 * Math.sin(i * 2.1))
+    await page.evaluate(SETTLE)
+    const a = (await page.evaluate(WORDS)).find((x) => x.name === 'P2 arrow')
+    if (a) spots.push([(a.l + a.r) / 2, (a.t + a.b) / 2])
+  }
+  const steps = spots.slice(3).map((p, i) => Math.hypot(p[0] - spots[i + 2][0], p[1] - spots[i + 2][1]))
+  report("abreast: a friend's arrow holds still", spots.length < 38 ? [`seen ${spots.length} times of 40`] : steps.filter((d) => d > 12).map((d) => `jumped ${Math.round(d)} px`))
+
+  // ── an announcement over the arrows ───────────────────────────────────────
+  await page.evaluate(() => (goalAt(-1.65), mateAt(1, -1.5), mateAt(2, 1.2), mateAt(3, 2.2)))
+  await page.evaluate(SETTLE)
+  const before = (await page.evaluate(WORDS)).filter((x) => / arrow$/.test(x.name)).length
+  await page.evaluate(() => alarm())
+  await page.waitForTimeout(700)
+  const during = await page.evaluate(WORDS)
+  await shot('lockdown')
+  await page.evaluate(() => (delete world.mission.lockdownTick, (world.alarm = 0))) // the bay is a goal again
+  await page.waitForTimeout(2800)
+  const after = (await page.evaluate(WORDS)).filter((x) => / arrow$/.test(x.name)).length
+  report('an announcement over the arrows can be read, and the arrows come back', [
+    ...(during.some((x) => x.name === 'big words') ? [] : ['it was not up to be read']),
+    ...clashes(during),
+    ...(after === before ? [] : [`${after} lines of arrow afterwards, ${before} before`]),
+  ])
+
+  // ── the boss and his door ─────────────────────────────────────────────────
+  await page.evaluate(() => {
+    const me = world.entities.find((e) => e.playerCtl)
+    sporefall.verb(`spawn npc boss ${me.pos.x + 2} ${me.pos.y}`)
+    sporefall.verb('modifier hunted 0') // a strip under the mission chip
+    const boss = world.entities.findLast((e) => e.archetype === 'boss')
+    boss.status = { stun: 1e6, sleep: 0, hitFlashUntil: 0, cloakUntil: 0 }
+    Object.assign(world.mission, { complete: false, kind: 'assassinate', targetEntityId: boss.id, bossRevealed: true })
+  })
+  for (const [name, wait] of [['together', 0], ['a moment later', 500]]) {
+    await page.evaluate((w) => (openGate(), w || showBoss()), wait)
+    if (wait) await page.waitForTimeout(wait), await page.evaluate(() => showBoss())
+    await page.waitForTimeout(700)
+    const words = await page.evaluate(WORDS)
+    await shot(`boss-${name.replace(/ /g, '-')}`)
+    const said = await page.evaluate(() => [...document.querySelectorAll('[data-role="banner"],[data-role="toast"]')].filter((e) => +getComputedStyle(e).opacity > 0.9).map((e) => e.textContent).join())
+    report(`the boss steps out and the doors open, ${name}: both can be read`, [
+      ...(words.some((x) => x.name === 'boss name') ? [] : ['no boss name']),
+      ...(/DOORS OPENED/.test(said) ? [] : [`no word of the doors ("${said}")`]),
+      ...clashes(words),
+    ])
+    await page.waitForTimeout(3200)
+    if (!(await page.evaluate(WORDS)).some((x) => x.name === 'floor strip')) report('the floor strip is back afterwards', ['it is not'])
+  }
+  report('no page errors', errs)
+  await page.context().close()
+}
+await browser.close()
+console.log(failed ? `\n${failed} FAILED` : '\nall good')
+process.exit(failed ? 1 : 0)

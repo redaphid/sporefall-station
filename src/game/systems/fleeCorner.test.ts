@@ -3,7 +3,7 @@
 // in `flee` FOREVER — it kept walking (21 tiles of path across 200 ticks) while
 // getting nowhere (0.5 tiles of net displacement), because:
 //
-//   1. `openFleeDir` probed ONE point at `pos + dir * FLEE_PROBE`. On a diagonal
+//   1. The steering of the day (`openFleeDir`, since replaced by `fleeStep`) probed ONE point at `pos + dir * FLEE_PROBE`. On a diagonal
 //      that is 0.7071 * 1.2 = 0.849 tiles — less than one tile — so from the
 //      first ~15% of a tile the probe landed back in the body's OWN tile, read
 //      it as open, and offered a wall as an escape route.

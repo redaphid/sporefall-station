@@ -252,7 +252,7 @@ describe('nobody takes a body that is not theirs', () => {
     const second = await hosting(hub, 9)
     second.hush()
     const cleo = await visit(hub, {}, 'Cleo')
-    expect(cleo.slot).toBe(kept.slot) // she sits where he sat
+    expect(cleo.slot).toBe(kept.slot) // the seat Bram had in the other run
     const again = await visit(hub, { ticket: kept })
     await run(3_000, second, cleo, again)
     expect(again.phase).toBe('playing')

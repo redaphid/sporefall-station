@@ -145,7 +145,7 @@ const cases = {
     await r.page.keyboard.up('d')
     await sleep(500)
     const walked = (await r.host.evaluate((id) => world.byId.get(id).pos.x, now.id)) - x
-    check(Math.abs(walked) > 0.5, 'and he answers the stick', walked)
+    check(Math.abs(walked) > 0.5, 'and Bram answers the stick', walked)
   },
   'the page closed, a new one opened': async (name) => {
     const r = await room()
@@ -173,7 +173,7 @@ const cases = {
     await sleep(8000)
     const said = await r.page.locator('body').innerText()
     await r.page.screenshot({ path: join(OUT, 'come-back-old-tab.png') })
-    check(/playing on another screen/.test(said) && /DISCONNECTED/.test(said), 'the old tab says where he is', said.replace(/\s+/g, ' ').slice(0, 200))
+    check(/playing on another screen/.test(said) && /DISCONNECTED/.test(said), 'the old tab says where Bram is', said.replace(/\s+/g, ' ').slice(0, 200))
     check(same(await seen(page), r.old) && (await crew(r.host)).length === 2, 'and does not fight for the place')
   },
   'two windows side by side': async (name) => {

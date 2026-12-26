@@ -4,6 +4,7 @@
 import type { Graphics, Sprite } from 'pixi.js'
 import { describe, expect, it } from 'vitest'
 import { coopRig, type CoopRigOptions } from '../app/earshotTestkit'
+import { wireEvents, type HitNews } from '../net/protocol/messages'
 import { hostKnows } from '../app/hostKnows'
 import type { RenderView } from '../app/session'
 import { makeEntity, type Entity } from '../game/entity'
@@ -514,7 +515,7 @@ describe('both phones see it', () => {
     }
   }
   /** One blow, dealt as the sim deals them: inside a tick, once the walking is done. */
-  const play = async (who: 'mutant' | 'host' | 'guest', wall: Wall, { gap = 0.35, knock = 12, when = 80, walk = 0, lag }: { gap?: number; knock?: number; when?: number; walk?: number; lag?: (i: number) => number } = {}, opts: CoopRigOptions = {}) => {
+  const play = async (who: 'mutant' | 'host' | 'guest', wall: Wall, { gap = 0.35, knock = 12, when = 80, walk = 0, lag, olderHost }: { gap?: number; knock?: number; when?: number; walk?: number; lag?: (i: number) => number; olderHost?: boolean } = {}, opts: CoopRigOptions = {}) => {
     let mutant!: Entity
     const rig = await coopRig({
       makeWorld: () => {
@@ -537,8 +538,15 @@ describe('both phones see it', () => {
     const [host, guest] = [screen(), screen()]
     rig.host.readers.push(host.draw)
     rig.guest.readers.push(guest.draw)
-    const inside = rig.hostSession as unknown as { expireGhosts(): void }
+    const inside = rig.hostSession as unknown as { expireGhosts(): void; broadcastJson(type: number, body: unknown, ...rest: unknown[]): void }
     const expire = inside.expireGhosts.bind(rig.hostSession)
+    // One from before there was anything to say of a throw.
+    const says = inside.broadcastJson.bind(rig.hostSession)
+    if (olderHost)
+      inside.broadcastJson = (type, body, ...rest) => {
+        const { events } = body as { events?: HitNews[] }
+        says(type, events ? { ...(body as object), events: events.map((ev) => ({ ...ev, shove: undefined })) } : body, ...rest)
+      }
     let due = false
     inside.expireGhosts = () => {
       world.tick-- // still the tick just run
@@ -548,7 +556,8 @@ describe('both phones see it', () => {
       expire()
     }
     await rig.play({ frames: when + 80, lag, before: (i) => (due ||= i === when) })
-    return { host: host.hits.get(e.id) ?? [], guest: guest.hits.get(e.id) ?? [] }
+    const there = rig.guestSession.renderView().entities.find((g) => g.id === e.id)
+    return { host: host.hits.get(e.id) ?? [], guest: guest.hits.get(e.id) ?? [], apart: Math.hypot((there?.pos.x ?? Infinity) - e.pos.x, (there?.pos.y ?? Infinity) - e.pos.y) }
   }
 
   it('the creature, the friend, and yourself, against every wall, however near', async () => {
@@ -623,7 +632,22 @@ describe('both phones see it', () => {
     }
   })
 
-  it('an older host says nothing of it, and a friend sees nothing; nonsense is nothing either', () => {
+  it('with a host from yesterday the friend plays on, and sees a body stop at a wall as they did', async () => {
+    for (const who of ['mutant', 'guest'] as const) {
+      const { host, guest, apart } = await play(who, WALLS[0], { olderHost: true })
+      expect(host).toHaveLength(1)
+      expect(guest).toEqual([])
+      expect(apart).toBeLessThan(0.05)
+    }
+  })
+
+  it('and a friend from yesterday hears all they ever did: the one new word is at the end', () => {
+    const blow: SimEvent = { type: 'hit', x: 3.5, y: 4.5, targetId: 3, amount: 22 }
+    const [now, then] = [() => ({ x: -12, y: 0 }), undefined].map((shoveOf) => JSON.stringify(wireEvents([blow], { isBlow: () => true, shoveOf })[0]))
+    expect(now).toBe(`${then.slice(0, -1)},"shove":[-12,0]}`)
+  })
+
+  it('nonsense is nothing', () => {
     const log = (events: unknown[]) => [{ tick: 9, events: events as SimEvent[] }]
     const at = { type: 'hit', x: 3, y: 4, targetId: 5, amount: 1, blow: true }
     expect(shovesIn(log([at, { ...at, shove: null }, { ...at, shove: 'west' }, { ...at, shove: [NaN, 1] }, { ...at, shove: [] }, { ...at, shove: [1, '2'] }]), 8, 9).size).toBe(0)

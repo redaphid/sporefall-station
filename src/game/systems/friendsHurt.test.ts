@@ -204,7 +204,7 @@ describe('what still saves you, whoever is shooting', () => {
     hold(w, shooter, friend, { attack: true }, 16)
     expect(friend.playerCtl!.downed).toBeDefined()
     const bled = friend.playerCtl!.downed!.bleedTicks
-    hold(w, shooter, friend, { attack: true }, 30)
+    expect(hold(w, shooter, friend, { attack: true }, 30).named).toEqual(new Set())
     expect(friend.dead).toBeFalsy()
     expect(friend.playerCtl!.downed!.bleedTicks).toBe(bled - 30)
   })

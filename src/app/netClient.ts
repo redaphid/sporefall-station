@@ -1004,7 +1004,11 @@ export class NetClientSession implements Session {
     const self = this.self
     // A drafting player stands still on the host; predicting a walk would rubber-band.
     if (!self || self.dead || self.playerCtl?.downed || self.playerCtl?.draft) return
-    if (!roll && isMovementLocked(self) && !isRolling(self, this.tickCount)) return
+    const held = isMovementLocked(self)
+    // As the host has it (movementSystem): you look where you aim, wherever your
+    // feet are taking you, and a stick let go leaves you looking where you did.
+    if (!held && Math.hypot(cmd.aimX, cmd.aimY) > 0.01) self.facing = Math.atan2(cmd.aimY, cmd.aimX)
+    if (!roll && held && !isRolling(self, this.tickCount)) return
     const len = Math.hypot(cmd.moveX, cmd.moveY)
     if (len >= 0.01 || roll) this.walkSelf(self, cmd, len, roll)
     this.elbows.step(self, this.entities.values(), this.seen)
@@ -1026,7 +1030,6 @@ export class NetClientSession implements Session {
       tideFlooded(this.state.modifier, this.hostTickEstimate()) &&
       isLowTile(this.level.tiles[Math.floor(self.pos.y) * this.level.w + Math.floor(self.pos.x)])
     const speed = 4.5 * (wading ? WADE_SPEED : 1)
-    if (len >= 0.01) self.facing = Math.atan2(cmd.moveY * norm, cmd.moveX * norm)
     // A roll steers itself, at its own speed, through water and all.
     const vx = roll ? roll.x * ROLL_SPEED : cmd.moveX * norm * speed
     const vy = roll ? roll.y * ROLL_SPEED : cmd.moveY * norm * speed

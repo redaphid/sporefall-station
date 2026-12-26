@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest'
 import type { Entity } from '../game/entity'
 import { isSolidTile, type Level } from '../game/levelgen/level'
 import { spawnNpc } from '../game/populate'
+import { floorDraftOffer } from '../game/systems/draft'
 import { circleOverlapsTile } from '../game/systems/movement'
 import { spawnObject } from '../game/systems/objects'
 import { ROLL_SPEED, ROLL_TICKS } from '../game/systems/roll'
@@ -575,6 +576,90 @@ describe('in single file', () => {
         expect(Math.abs(at[at.length - 1].ahead), `then ${then}, luck ${luck}`).toBeLessThan(ROUNDING)
         expect(biggest(at.slice(1).map((f, i) => Math.abs(f.x - at[i].x))), `then ${then}, luck ${luck}`).toBeLessThan(WALK * 2.2)
       }
+  })
+})
+
+// Somebody walking backwards out of a room keeps their eyes on it.
+describe('looking', () => {
+  const [UP, LEFT, DOWN] = [-Math.PI / 2, Math.PI, Math.PI / 2]
+  const turned = (a: number, b: number): number => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
+  /** The wire has 256 ways to look. */
+  const NOTCH = Math.PI / 256 + 1e-6
+  /** Paced to and fro, a new way every `every` ticks. */
+  const pace = (t: number, every = 10) => ({ moveX: Math.floor(t / every) % 2 ? 1 : -1 })
+  /** How the friend looks on their own phone, tick by tick. */
+  const watched = async (p: Awaited<ReturnType<typeof corridor>>, ticks: number): Promise<number[]> => {
+    const looks: number[] = []
+    for (let i = 0; i < ticks; i++) await p.play(1, () => looks.push(p.own().facing))
+    return looks
+  }
+
+  for (const [name, line] of [['clean', CLEAN], ['bad', BAD], ['slow', SLOW]] as const)
+    it(`goes where they aim and not where they walk, on a ${name} line`, async () => {
+      const p = await corridor(line, (t) => ({ ...pace(t), aimX: 0, aimY: -1 }))
+      const looks = await watched(p, 120)
+      expect(biggest(looks.map((a) => turned(a, UP)))).toBeLessThan(NOTCH)
+      expect(turned(p.body.facing, UP)).toBeLessThan(1e-6)
+    })
+
+  it('turns with the stick at once, standing still, and no late letter turns them back', async () => {
+    for (let luck = 1; luck <= 4; luck++) {
+      const aims = [UP, LEFT, DOWN, 0, 2.2]
+      const at = (t: number): number => aims[Math.floor(t / 15) % aims.length]
+      let t = 0
+      const p = await corridor(BAD, (tick) => ({ aimX: Math.cos(at((t = tick))), aimY: Math.sin(at(tick)) }), luck)
+      let worst = 0
+      await p.play(150, () => (worst = Math.max(worst, turned(p.own().facing, at(t)))))
+      expect(worst, `luck ${luck}`).toBeLessThan(NOTCH)
+    }
+  })
+
+  it('goes where they walk when they aim at nothing, and stays there when they stop', async () => {
+    const p = await corridor(BAD, (t) => (t < 20 ? { moveX: -1 } : t < 30 ? { moveY: 1 } : {}))
+    const looks = await watched(p, 70)
+    for (const [from, to, way] of [[0, 40, LEFT], [40, 60, DOWN], [60, 140, DOWN]]) {
+      expect(biggest(looks.slice(from, to).map((a) => turned(a, way))), `frames ${from} to ${to}`).toBeLessThan(NOTCH)
+    }
+    expect(turned(p.body.facing, DOWN)).toBeLessThan(1e-6)
+  })
+
+  it('is free through a whole tumble the other way', async () => {
+    let t = 0
+    const at = (tick: number): number => (tick < 24 ? LEFT : UP)
+    const p = await corridor(SLOW, (tick) => ({ moveX: 1, aimX: Math.cos(at((t = tick))), aimY: Math.sin(at(tick)), roll: tick === 20 }))
+    await p.play(15)
+    p.tumbling.length = 0
+    let worst = 0
+    await p.play(40, () => (worst = Math.max(worst, turned(p.own().facing, at(t)))))
+    expect(p.tumbling.filter(Boolean)).toHaveLength(ROLL_TICKS * 2)
+    expect(worst).toBeLessThan(NOTCH)
+  })
+
+  it('is not theirs to choose while they are out cold, on the floor or at the cards', async () => {
+    const cases: [string, (e: Entity) => void][] = [
+      ['stunned', (e) => (e.status = { stun: 200, sleep: 0, hitFlashUntil: 0, cloakUntil: 0 })],
+      ['asleep', (e) => (e.status = { stun: 0, sleep: 200, hitFlashUntil: 0, cloakUntil: 0 })],
+      ['down', (e) => (e.playerCtl!.downed = { bleedTicks: 900, reviveProgress: 0 })],
+      ['at the cards', (e) => (e.playerCtl!.draft = { offer: floorDraftOffer(SEED, 1), cursor: 0, held: 0, until: 1e9 })],
+    ]
+    for (const [name, befall] of cases) {
+      const p = await corridor(CLEAN, (t) => ({ aimX: 0, aimY: t < 20 ? -1 : 1 }))
+      await p.play(10)
+      befall(p.body)
+      await p.play(8)
+      const looks = await watched(p, 40)
+      expect(biggest(looks.map((a) => turned(a, UP))), name).toBeLessThan(NOTCH)
+      expect(turned(p.body.facing, UP), name).toBeLessThan(1e-6)
+    }
+  })
+
+  it('is back with the stick the moment they come round', async () => {
+    const p = await corridor(CLEAN, (t) => ({ aimX: 0, aimY: t < 20 ? -1 : 1 }))
+    await p.play(10)
+    p.body.status = { stun: 40, sleep: 0, hitFlashUntil: 0, cloakUntil: 0 }
+    await p.play(60)
+    expect(turned(p.body.facing, DOWN)).toBeLessThan(1e-6)
+    expect(turned(p.own().facing, DOWN)).toBeLessThan(NOTCH)
   })
 })
 

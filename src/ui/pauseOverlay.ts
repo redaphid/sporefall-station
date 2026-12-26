@@ -10,6 +10,7 @@ import { createLoadoutPanel, type WeaponThumb } from './loadoutPanel'
 import { buildLoadout } from './loadoutModel'
 import { buildSequence } from './sequenceModel'
 import { installGamepadMenuNav } from './gamepadMenu'
+import { FINGER_SCROLL } from './orientation'
 import { createTwoPressGroup, MAIN_MENU_ARMED_LABEL, MAIN_MENU_LABEL } from './twoPress'
 import { createSequenceStrip, stripChips } from './sequenceStrip'
 import {
@@ -43,6 +44,66 @@ const copyToClipboard = async (text: string): Promise<boolean> => {
   } catch {
     return false // `navigator.clipboard` may not even exist; the catch covers both
   }
+}
+
+/**
+ * Layout, as a stylesheet with container queries for the same reason as the
+ * start menu's (menu.ts): on a phone held upright the stage is turned, and only
+ * the box itself knows how short it is.
+ *
+ * Tall box: one column, title, gun, wand strip, actions. A landscape phone has
+ * no height for that. The actions used to take what they needed and leave the
+ * gun a sliver nobody could read. So a short, wide box puts the gun and its
+ * strip on the left, the title and the actions on the right, and the gun's card
+ * scrolls in whatever height there is. The columns lie over the HUD there, so
+ * what is behind them is blurred, as behind the draft hand.
+ *
+ * It opens below the one-line mission chip (72), which stays readable and
+ * tappable, and covers what only matters while you move: the arrows (64, 65),
+ * the boss bar (66), an inspect card (69), a floor banner (70).
+ * Covered by e2e/pause-room.mjs across phone screens and desktop.
+ */
+const PAUSE_CSS = `
+.sf-pause{position:absolute;inset:0;z-index:71;container-type:size;${FINGER_SCROLL};
+  overscroll-behavior:contain;pointer-events:auto;text-align:center}
+.sf-pause__inner{box-sizing:border-box;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;gap:16px;
+  justify-content:center;justify-content:safe center;
+  padding:calc(var(--sf-safe-top,0px) + var(--sf-boss-drop,0px) + 62px) max(16px,var(--sf-safe-right,0px))
+    max(12px,var(--sf-safe-bottom,0px)) max(16px,var(--sf-safe-left,0px))}
+.sf-pause__gun,.sf-pause__side{display:contents}
+.sf-pause__title,.sf-pause__strip,.sf-pause__row,.sf-pause__note,.sf-pause__link{flex:none}
+.sf-pause__title{order:-1;font:800 40px system-ui;color:#fff;letter-spacing:6px;text-shadow:0 2px 8px #000}
+.sf-pause__card{flex:0 1 auto;min-height:120px;width:min(340px,100%);max-height:52cqh;overscroll-behavior:contain}
+.sf-pause__strip{width:min(340px,100%);box-sizing:border-box;padding:8px 10px;border-radius:10px;background:#141822f2;
+  text-align:left;color:#e7e7ee;font:12px system-ui}
+.sf-pause__row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.sf-pause__btn{font:600 16px system-ui;padding:10px 24px;border-radius:8px;border:1px solid #ffd76a;background:#1b1e28;
+  color:#ffd76a;cursor:pointer;touch-action:manipulation}
+.sf-pause__btn--go{border-color:#7fd17f;background:#7fd17f;color:#0b0b12}
+.sf-pause__note{font:500 13px system-ui;color:#cfd3e0;max-width:min(100%,540px)}
+.sf-pause__link{font:500 13px ui-monospace,SFMono-Regular,Menlo,monospace;padding:9px 10px;border-radius:8px;
+  border:1px solid #4a4f60;background:#11131b;color:#ffd76a;width:min(100%,540px);text-align:center;box-sizing:border-box}
+@container (max-height:560px) and (min-width:480px){
+  .sf-pause__inner{flex-direction:row;gap:14px;background:#06080e90;backdrop-filter:blur(2px)}
+  .sf-pause__gun,.sf-pause__side{display:flex;flex-direction:column;align-items:center;gap:8px;min-width:0;max-height:100%}
+  .sf-pause__gun{flex:0 1 340px}
+  .sf-pause__side{flex:0 1 380px;box-sizing:border-box;padding:6px;${FINGER_SCROLL};overscroll-behavior:contain}
+  .sf-pause__title{font-size:clamp(20px,8cqh,28px);line-height:1.1}
+  .sf-pause__card{width:100%;min-height:0;max-height:none}
+  .sf-pause__strip{width:100%}
+  .sf-pause__row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%}
+  .sf-pause__btn{min-height:44px;padding:4px 6px;font-size:15px}
+}
+`
+
+const PAUSE_STYLE_ID = 'sf-pause-style'
+
+const installPauseStyle = (): void => {
+  if (document.getElementById(PAUSE_STYLE_ID)) return
+  const style = document.createElement('style')
+  style.id = PAUSE_STYLE_ID
+  style.textContent = PAUSE_CSS
+  document.head.appendChild(style)
 }
 
 /** The pause overlay: the big PAUSED title plus the shared gun+mods loadout
@@ -79,19 +140,25 @@ export const createPauseOverlay = (
     modSwaps?: ModSwapQueue
   },
 ): PauseOverlay => {
-  const el = document.createElement('div')
+  installPauseStyle()
+  const box = (cls: string, ...kids: HTMLElement[]): HTMLElement => {
+    const d = document.createElement('div')
+    d.className = cls
+    d.append(...kids)
+    return d
+  }
+  const el = box('sf-pause')
   markUiChrome(el)
-  el.style.cssText =
-    'position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;' +
-    'gap:16px;z-index:60;background:#0009;pointer-events:auto;text-align:center;padding:20px;box-sizing:border-box'
-  const heading = document.createElement('div')
+  el.dataset.role = 'pause-menu'
+  el.style.cssText = 'display:none;background:#0009'
+  const heading = box('sf-pause__title')
   heading.dataset.role = 'pause-title'
-  heading.style.cssText = 'font:800 40px system-ui;color:#fff;letter-spacing:6px;text-shadow:0 2px 8px #000'
   const title = actions.title ?? (() => 'PAUSED')
   heading.textContent = title()
-  el.appendChild(heading)
   const panel = createLoadoutPanel(actions.weaponThumb)
-  el.appendChild(panel.el)
+  // The card brings a size of its own, for the run-over screen; here the layout has the say.
+  panel.el.classList.add('sf-pause__card')
+  panel.el.style.width = panel.el.style.maxHeight = ''
   // Sequenced mods: the wand order, reorderable while paused. The sim is
   // stopped, so swaps queue and apply on the first tick after Resume; the strip
   // previews the queued order meanwhile. Touch and mouse tap two chips; a pad
@@ -110,16 +177,15 @@ export const createPauseOverlay = (
     swaps?.push(a, b)
     paintSeq()
   })
-  seq.el.style.cssText += ';width:min(340px,86vw);box-sizing:border-box;padding:8px 10px;border-radius:10px;background:#141822f2;text-align:left;color:#e7e7ee;font:12px system-ui'
-  el.appendChild(seq.el)
-  const row = document.createElement('div')
-  row.style.cssText = 'display:flex;gap:10px;flex-wrap:wrap;justify-content:center'
+  seq.el.classList.add('sf-pause__strip')
+  seq.el.style.marginTop = ''
+  const row = box('sf-pause__row')
+  const side = box('sf-pause__side', heading, row)
+  el.appendChild(box('sf-pause__inner', box('sf-pause__gun', panel.el, seq.el), side))
   const btn = (label: string, primary: boolean): HTMLButtonElement => {
     const b = document.createElement('button')
     b.textContent = label
-    b.style.cssText = primary
-      ? 'font:600 16px system-ui;padding:10px 24px;border-radius:8px;border:0;background:#7fd17f;color:#0b0b12;cursor:pointer'
-      : 'font:600 16px system-ui;padding:10px 24px;border-radius:8px;border:1px solid #ffd76a;background:#1b1e28;color:#ffd76a;cursor:pointer'
+    b.className = primary ? 'sf-pause__btn sf-pause__btn--go' : 'sf-pause__btn'
     return b
   }
   const resumeBtn = btn('Resume', true)
@@ -138,14 +204,13 @@ export const createPauseOverlay = (
   if (actions.onRestart) row.appendChild(twoPress('pause-run-it-back', 'Run it back', 'Restart this run? Press again', actions.onRestart))
   const mainMenuBtn = actions.onMainMenu ? twoPress('pause-main-menu', MAIN_MENU_LABEL, MAIN_MENU_ARMED_LABEL, actions.onMainMenu) : null
   if (mainMenuBtn) row.appendChild(mainMenuBtn)
-  el.appendChild(row)
   const onRefresh = actions.onRefresh
   if (onRefresh) {
     const refreshBtn = btn('⟳ Refresh', false)
     refreshBtn.dataset.role = 'pause-refresh'
-    const status = document.createElement('div')
+    const status = box('sf-pause__note')
     status.dataset.role = 'refresh-status'
-    status.style.cssText = 'font:600 14px system-ui;color:#cfd3e0;display:none'
+    status.style.display = 'none'
     refreshBtn.addEventListener('click', () => {
       // One way out: nothing else on this panel may act on a run that is leaving.
       for (const b of row.querySelectorAll('button')) {
@@ -158,7 +223,7 @@ export const createPauseOverlay = (
       })
     })
     row.appendChild(refreshBtn)
-    el.appendChild(status)
+    side.appendChild(status)
   }
   // ── Share state ───────────────────────────────────────────────────────────
   // One tap: snapshot the live world (with the ring's run-up), verify it replays
@@ -176,9 +241,9 @@ export const createPauseOverlay = (
     const shareBtn = btn('🔗 Share state', false)
     row.appendChild(shareBtn)
     let share = initialShare()
-    const status = document.createElement('div')
+    const status = box('sf-pause__note')
     status.dataset.role = 'share-status'
-    status.style.cssText = 'font:500 13px system-ui;color:#cfd3e0;max-width:min(92vw,540px);display:none'
+    status.style.display = 'none'
     // A READ-ONLY INPUT, not a <div>: on Android a long-press on plain text in a
     // full-screen overlay does not reliably raise the selection handles, and the
     // fallback path is worthless if it cannot actually be copied. An input gives
@@ -188,10 +253,8 @@ export const createPauseOverlay = (
     link.readOnly = true
     link.dataset.role = 'share-url'
     link.setAttribute('aria-label', 'Shared state link')
-    link.style.cssText =
-      'font:500 13px ui-monospace,SFMono-Regular,Menlo,monospace;padding:9px 10px;border-radius:8px;' +
-      'border:1px solid #4a4f60;background:#11131b;color:#ffd76a;width:min(92vw,540px);display:none;' +
-      'text-align:center;box-sizing:border-box;pointer-events:auto'
+    link.className = 'sf-pause__link'
+    link.style.display = 'none'
     const selectAll = (): void => link.select()
     link.addEventListener('focus', selectAll)
     link.addEventListener('click', selectAll)
@@ -241,8 +304,7 @@ export const createPauseOverlay = (
         }
       })()
     })
-    el.appendChild(status)
-    el.appendChild(link)
+    side.append(status, link)
     paint()
   }
   mount.appendChild(el)
@@ -283,8 +345,9 @@ export const createPauseOverlay = (
         // Hidden, not disabled: Refresh's lockout owns `disabled`.
         resumeBtn.style.display = (actions.canResume?.() ?? true) ? '' : 'none'
       }
-      wasPaused = show
       el.style.display = show ? 'flex' : 'none'
+      if (show && !wasPaused) panel.el.scrollTop = 0 // back at the gun's name, however far the last look went
+      wasPaused = show
     },
   }
 }

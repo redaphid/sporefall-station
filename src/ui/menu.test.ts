@@ -92,7 +92,7 @@ describe('pickMode — fits a phone', () => {
     expect(overlay.classList.contains('sf-start')).toBe(true)
     expect(Array.from(overlay.querySelectorAll('button'))).toHaveLength(6)
     expect(css()).toMatch(/\.sf-start\{[^}]*container-type:size/)
-    expect(css()).toMatch(/\.sf-start\{[^}]*overflow-y:auto/)
+    expect(css()).toMatch(/\.sf-start\{[^}]*overflow:auto/)
     // Centring must not be on the scroller itself: a centred flex overflow is
     // unreachable at the top. The min-height:100% child centres instead.
     expect(css()).not.toMatch(/\.sf-start\{[^}]*justify-content/)

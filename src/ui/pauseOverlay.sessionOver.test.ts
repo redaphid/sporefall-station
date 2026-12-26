@@ -29,7 +29,7 @@ const overlayWith = (sessionOver?: () => boolean) => {
     title: () => 'HOST LEFT',
     ...(sessionOver ? { sessionOver } : {}),
   })
-  const el = document.querySelector<HTMLElement>('[data-role="pause-title"]')!.parentElement!
+  const el = document.querySelector<HTMLElement>('[data-role="pause-menu"]')!
   return { overlay, el }
 }
 

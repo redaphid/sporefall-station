@@ -12,6 +12,7 @@
 import { Container, Graphics } from 'pixi.js'
 import type { RenderView } from '../app/session'
 import type { Entity } from '../game/entity'
+import { beltY } from './anim'
 import { TILE_PX } from './art'
 import { createGroupBeatsTracker, GLARE_TICKS, HOWL_TICKS, ROUT_TICKS, type GroupBeatsUi } from './groupBeatsModel'
 import { houndEyes } from './houndEyes'
@@ -55,7 +56,7 @@ interface Px {
 /** Where the body is drawn this frame, in world px. */
 const spot = (e: Entity, alpha: number): Px => ({
   x: (e.prevPos.x + (e.pos.x - e.prevPos.x) * alpha) * TILE_PX,
-  y: (e.prevPos.y + (e.pos.y - e.prevPos.y) * alpha) * TILE_PX,
+  y: beltY(e.prevPos.y + (e.pos.y - e.prevPos.y) * alpha) * TILE_PX,
 })
 
 /** `pts` (x,y pairs) scaled, turned and moved to `at`. */
@@ -114,7 +115,7 @@ export class TellsLayer {
     for (const { id, guardId, to, at } of runs) {
       const guard = guardId === undefined ? undefined : byId.get(guardId)
       if (guard) this.chevrons(at, spot(guard, alpha), PAPER, now)
-      else if (to) this.chevrons(at, { x: to.x * TILE_PX, y: to.y * TILE_PX }, PAPER, now)
+      else if (to) this.chevrons(at, { x: to.x * TILE_PX, y: beltY(to.y) * TILE_PX }, PAPER, now)
       // A gasping bob, each settler on its own beat.
       const bob = Math.abs(Math.sin(now * 0.35 + id)) * 3
       this.bubble({ x: at.x, y: at.y - BUBBLE_RISE - bob }, 1, PAPER, EMBER)
@@ -129,7 +130,8 @@ export class TellsLayer {
       const age = t.age + alpha
       const p = ease(age / TIP_HOP)
       const x = t.x * TILE_PX + (to.x - t.x * TILE_PX) * p
-      const y = t.y * TILE_PX + (to.y - t.y * TILE_PX) * p - Math.sin(p * Math.PI) * 10 - BUBBLE_RISE
+      const from = beltY(t.y) * TILE_PX
+      const y = from + (to.y - from) * p - Math.sin(p * Math.PI) * 10 - BUBBLE_RISE
       if (age < TIP_HOP) {
         this.bubble({ x, y }, 1, PAPER, EMBER)
         continue
@@ -144,7 +146,7 @@ export class TellsLayer {
       for (let i = 0; i < 6; i++) {
         const dir = (i / 6) * Math.PI * 2 + 0.4
         const d = 8 + 13 * ease(k)
-        const at = { x: p.x * TILE_PX + Math.cos(dir) * d, y: p.y * TILE_PX - BUBBLE_RISE - 14 + Math.sin(dir) * d * 0.8 + 6 * k * k }
+        const at = { x: p.x * TILE_PX + Math.cos(dir) * d, y: beltY(p.y) * TILE_PX - BUBBLE_RISE - 14 + Math.sin(dir) * d * 0.8 + 6 * k * k }
         this.solid(place([-3, -2, 3, -3, 1, 3], at, 1.2 - 0.8 * k, dir + k * 2), PAPER)
       }
     }
@@ -159,7 +161,7 @@ export class TellsLayer {
     for (const r of ui.routs) {
       const age = r.age + alpha
       const x = r.x * TILE_PX
-      const y = r.y * TILE_PX
+      const y = beltY(r.y) * TILE_PX
       if (r.reason === 'leader') {
         // Drops from its bearer's hands, bounces once, and splits where it lies.
         const drop = age < 7 ? 26 * (1 - (age / 7) ** 2) : age < 13 ? 6 * Math.sin(((age - 7) / 6) * Math.PI) : 0

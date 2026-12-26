@@ -728,8 +728,8 @@ export class EntityViews {
             : elementTint(e.fx)
       const x = e.prevPos.x + (e.pos.x - e.prevPos.x) * alpha
       const y = e.prevPos.y + (e.pos.y - e.prevPos.y) * alpha
-      // Characters sit their feet half a tile below their centre (feet-anchored
-      // 48px canvas); everything else centres on its position.
+      // Characters stand on their feet (charFootPx); everything else centres on
+      // its position.
       const footX = x * TILE_PX
       const footY = character ? charFootPx(y, TILE_PX) : y * TILE_PX
       // A furnishing that stands against a wall is drawn nudged INTO that wall

@@ -6,6 +6,7 @@
 
 import { Container, Graphics, Text } from 'pixi.js'
 import type { RenderView } from '../app/session'
+import { beltY, CHAR_FOOT_OFFSET } from './anim'
 import { TILE_PX } from './art'
 import { createGroupFxTracker, type GroupFxUi } from './groupFxModel'
 import type { Minds } from './minds'
@@ -38,22 +39,24 @@ export class GroupFxLayer {
     const T = TILE_PX
 
     for (const m of ui.medics) {
-      g.ellipse(m.x * T, (m.y + 0.35) * T, T * 0.55, T * 0.22).stroke({ color: HEAL_GREEN, width: 2, alpha: 0.55 })
+      g.ellipse(m.x * T, (m.y + CHAR_FOOT_OFFSET - 0.15) * T, T * 0.55, T * 0.22).stroke({ color: HEAL_GREEN, width: 2, alpha: 0.55 })
     }
     for (const b of ui.beams) {
-      g.moveTo(b.x1 * T, b.y1 * T)
-        .lineTo(b.x2 * T, b.y2 * T)
+      const y1 = beltY(b.y1) * T
+      const y2 = beltY(b.y2) * T
+      g.moveTo(b.x1 * T, y1)
+        .lineTo(b.x2 * T, y2)
         .stroke({ color: HEAL_GREEN, width: 7, alpha: 0.25 * b.alpha })
-      g.moveTo(b.x1 * T, b.y1 * T)
-        .lineTo(b.x2 * T, b.y2 * T)
+      g.moveTo(b.x1 * T, y1)
+        .lineTo(b.x2 * T, y2)
         .stroke({ color: 0xeaffef, width: 2.5, alpha: 0.9 * b.alpha })
-      g.circle(b.x2 * T, b.y2 * T, T * (0.3 + 0.35 * (1 - b.alpha))).stroke({ color: HEAL_GREEN, width: 3, alpha: b.alpha })
+      g.circle(b.x2 * T, y2, T * (0.3 + 0.35 * (1 - b.alpha))).stroke({ color: HEAL_GREEN, width: 3, alpha: b.alpha })
     }
     // A bobbing green cross over each raider running back to be patched.
     const bob = Math.sin(elapsed * 6) * 2
     for (const r of ui.retreaters) {
       const cx = r.x * T
-      const cy = (r.y - 0.95) * T + bob
+      const cy = (beltY(r.y) - 0.95) * T + bob
       const a = T * 0.2
       const t = T * 0.07
       g.rect(cx - a, cy - t, 2 * a, 2 * t).fill({ color: HEAL_GREEN, alpha: 0.95 })

@@ -3,12 +3,14 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { readDeepLink, overridesSave, wantsFreshBuild } from '../app/deepLink'
 import { WEAPONS } from '../game/data/items'
+import type { Entity } from '../game/entity'
 import { hasFixture } from '../game/fixtures'
 import { isSolidTile } from '../game/levelgen/level'
 import { deserializeWorld, serializeWorld } from '../game/serialize'
 import { expectWorldEqual } from '../game/testkit'
-import type { SimEvent } from '../game/types'
+import { emptyInput, type SimEvent } from '../game/types'
 import { tickWorld, type World } from '../game/world'
+import { CHAR_FOOT_OFFSET } from '../render/anim'
 import { makeBot } from '../scenes/bot'
 import { ENTRY_FILES, findPlayable, PLAYABLES } from './registry'
 import { buildPlayWorld } from './start'
@@ -276,6 +278,68 @@ describe('each New scenario plays the beat its card promises', () => {
     expect(through(false)).toBeGreaterThan(5)
     expect(through(false)).toBeLessThan(24)
     expect(through(true)).toBeGreaterThan(player(buildPlayWorld(entry('spore-hatch').start)).health!.max)
+  })
+
+  it('crooked-doors: through all three doorways on a held stick, clipping every frame and hanging on none', () => {
+    const p = entry('crooked-doors')
+    const doors = [{ x: 8.5, y: 4.5 }, { x: 14.5, y: 8.5 }, { x: 20.5, y: 3.5 }]
+    const passed: number[] = []
+    let [hung, run, miteThrough] = [0, 0, false]
+    let atPicture = Infinity
+    watch(p, 200, (w) => {
+      const me = player(w)
+      run = Math.hypot(me.pos.x - me.prevPos.x, me.pos.y - me.prevPos.y) < 0.002 ? run + 1 : 0
+      if (passed.length < 3) hung = Math.max(hung, run)
+      const next = doors[passed.length]
+      if (next && Math.floor(me.pos.x) === Math.floor(next.x) && Math.floor(me.pos.y) === Math.floor(next.y)) passed.push(w.tick)
+      if (w.tick === p.shot.tick) atPicture = Math.hypot(me.pos.x - doors[0].x, me.pos.y - doors[0].y)
+      miteThrough ||= w.entities.some((e) => e.archetype === 'sporeling' && e.pos.x > 9)
+    })
+    expect(passed).toHaveLength(3)
+    // Before the fix it hung on the first frame until the brood had finished.
+    expect(hung).toBeLessThanOrEqual(3)
+    expect(atPicture, 'the picture: in the first doorway').toBeLessThan(1.3)
+    expect(miteThrough, 'and the brood comes after').toBe(true)
+  })
+
+  it('side-doors: boots level with the first doorway, one key held, and through all three', () => {
+    const p = entry('side-doors')
+    const doors = [9, 15, 21]
+    const row = 4.5
+    const right = { ...emptyInput(), moveX: 1 }
+    /** Doorways gone through with the boots drawn `drop` tiles below the body, and the longest wait on the way. */
+    const holdRight = (drop: number): { through: number; hung: number } => {
+      const w = buildPlayWorld(p.start)
+      const me = player(w)
+      expect(me.pos.y + CHAR_FOOT_OFFSET, 'the save lines the boots up with the doorways').toBeCloseTo(row, 9)
+      me.pos.y = me.prevPos.y = row - drop
+      let [hung, still] = [0, 0]
+      for (let t = 0; t < 130; t++) {
+        tickWorld(w, new Map([[0, right]]))
+        still = me.pos.x - me.prevPos.x < 0.002 ? still + 1 : 0
+        if (me.pos.x < 22) hung = Math.max(hung, still)
+      }
+      return { through: doors.filter((x) => me.pos.x > x + 1).length, hung }
+    }
+    expect(holdRight(CHAR_FOOT_OFFSET)).toEqual({ through: 3, hung: 0 })
+    // What the same aim got you when boots were drawn half a tile down: a face full of frame.
+    expect(holdRight(0.5)).toEqual({ through: 0, hung: expect.any(Number) })
+
+    // The picture: running for the last doorway, the shot on its way, the brood strung out behind it.
+    let seen = { me: 0, shot: 0, mites: [] as number[] }
+    let shotThrough = 0
+    watch(p, 260, (w) => {
+      const xs = (keep: (e: Entity) => boolean): number[] => w.entities.filter((e) => !e.dead && keep(e)).map((e) => e.pos.x)
+      const shots = xs((e) => e.kind === 'projectile')
+      const mites = xs((e) => e.archetype === 'sporeling')
+      if (w.tick === p.shot.tick) seen = { me: player(w).pos.x, shot: shots[0], mites }
+      for (const x of shots) if (x < 21 && player(w).pos.x > 22) shotThrough++
+    })
+    expect(seen.mites).toHaveLength(3)
+    expect(seen.me).toBeGreaterThan(seen.shot)
+    expect(seen.shot).toBeGreaterThan(Math.max(...seen.mites))
+    expect(Math.min(...seen.mites), 'one of them in the middle doorway').toBeLessThan(16)
+    expect(shotThrough, 'and shots go back through the last doorway').toBeGreaterThan(0)
   })
 
   it('wall-kill: all three die standing against the east bulkhead', () => {

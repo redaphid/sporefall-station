@@ -231,8 +231,8 @@ describe('an errand that is getting nowhere', () => {
 
   it('a save made mid-snag plays on exactly as the original does', () => {
     const w = doorway()
-    const e = spawnNpc(w, 'civilian', 20.68, 19.82) // the seed 1 scientist's post
-    send(e, 21.5, 21.5)
+    const e = spawnNpc(w, 'civilian', 20.33, 18.67) // on the way round the left post
+    send(e, 18.1, 24.1)
     for (let t = 0; t < 60 && !((e.ai!.stuck?.n ?? 0) > 5); t++) step(w)
     expect(e.ai!.stuck?.n, 'caught in the act').toBe(6)
     const twin = deserializeWorld(JSON.parse(JSON.stringify(serializeWorld(w))))

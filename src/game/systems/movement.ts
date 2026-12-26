@@ -1,6 +1,6 @@
 import type { Entity } from '../entity'
 import { isSolidTile } from '../levelgen/level'
-import { SIM_DT, type InputCmd } from '../types'
+import { SIM_DT, type InputCmd, type Vec2 } from '../types'
 import type { World } from '../world'
 import { wadeMult } from '../floorModifiers'
 import { groupSpeedMult } from './groupFx'
@@ -18,6 +18,9 @@ const FRICTION = 12 // knockback velocity decay per second
 const EPS = 1e-4
 /** Max displacement per collision sub-step; keeps the boundary snap exact. */
 const MAX_STEP = 0.25
+/** Of a push straight at the tip of a corner, the part that goes to one side of it.
+ * Nobody stands balanced on a corner. */
+const HEAD_ON = 0.2
 
 export const moveAndCollide = (
   e: Entity,
@@ -28,7 +31,68 @@ export const moveAndCollide = (
   const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / MAX_STEP))
   const sx = dx / steps
   const sy = dy / steps
-  for (let i = 0; i < steps; i++) stepAxes(e, sx, sy, blocked)
+  for (let i = 0; i < steps; i++) {
+    const { x, y } = e.pos
+    stepAxes(e, sx, sy, blocked)
+    if (e.pos.x === x + sx && e.pos.y === y + sy) continue
+    const p = roundCorner(x, y, e.radius, sx, sy, blocked)
+    if (!p || (p.x - e.pos.x) * sx + (p.y - e.pos.y) * sy <= 0) continue
+    e.pos.x = p.x
+    e.pos.y = p.y
+  }
+}
+
+/**
+ * Where a round body at (x, y) gets to when the tip of a corner is all that refuses
+ * its step. Taken one axis at a time, both are refused by that same point, and it used
+ * to hang there for as long as it was pushed: a door frame that held on to your sleeve.
+ * It rolls round the tip instead, by as much of the push as goes that way and never
+ * further. A flat wall is not a tip and neither is an inside corner; those hold, as
+ * they always have, and get no answer here.
+ */
+const roundCorner = (
+  x: number,
+  y: number,
+  r: number,
+  dx: number,
+  dy: number,
+  blocked: (tx: number, ty: number) => boolean,
+): Vec2 | undefined => {
+  let tip: Vec2 | undefined
+  const maxTx = Math.floor(Math.max(x, x + dx) + r)
+  const maxTy = Math.floor(Math.max(y, y + dy) + r)
+  for (let ty = Math.floor(Math.min(y, y + dy) - r); ty <= maxTy; ty++) {
+    for (let tx = Math.floor(Math.min(x, x + dx) - r); tx <= maxTx; tx++) {
+      if (!blocked(tx, ty)) continue
+      if (!circleOverlapsTile(x + dx, y, r, tx, ty) && !circleOverlapsTile(x, y + dy, r, tx, ty)) continue
+      const cx = Math.max(tx, Math.min(x, tx + 1))
+      const cy = Math.max(ty, Math.min(y, ty + 1))
+      if (cx === x || cy === y) return undefined // a flat face
+      if (tip && (tip.x !== cx || tip.y !== cy)) return undefined // wedged between two
+      tip = { x: cx, y: cy }
+    }
+  }
+  if (!tip) return undefined
+  const far = vlen(x - tip.x, y - tip.y)
+  const nx = (x - tip.x) / far
+  const ny = (y - tip.y) / far
+  const d = vlen(dx, dy)
+  // The push along the tangent (-ny, nx), and along the way in to the tip.
+  const lean = dy * nx - dx * ny
+  const side = Math.sign(Math.abs(lean) > 1e-9 ? lean : Math.abs(dx) >= Math.abs(dy) ? -ny * dx : nx * dy)
+  const round = side * Math.max(Math.abs(lean), d * HEAD_ON)
+  const into = Math.min(Math.max(0, -dx * nx - dy * ny), Math.sqrt(Math.max(0, d * d - round * round)))
+  const ox = nx * far - ny * round
+  const oy = ny * far + nx * round
+  const reach = Math.max(r + EPS, far - into) / vlen(ox, oy)
+  // Rolled right past the tip, it lies flush against the side it has come round to.
+  const p = {
+    x: tip.x + (oy * ny > 0 ? ox * reach : Math.sign(nx) * Math.max(r + EPS, Math.abs(ox * reach))),
+    y: tip.y + (ox * nx > 0 ? oy * reach : Math.sign(ny) * Math.max(r + EPS, Math.abs(oy * reach))),
+  }
+  // Somebody already inside the frame is not rolled out of it in one bound.
+  const bound = vlen(p.x - x, p.y - y) > d + 2 * EPS
+  return bound || !circleFits(p.x, p.y, r, blocked) ? undefined : p
 }
 
 const stepAxes = (

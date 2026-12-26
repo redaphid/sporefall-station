@@ -49,7 +49,7 @@ export const STATUS_SHADERS: Record<string, StatusShaderDef> = {
   frozen: { effect: 'frost', mod: 'frost', color: 0x9fe0ff },
   poisoned: { effect: 'poison', color: 0x8cff5a },
   wet: { effect: 'wet', color: 0x5aa8ff },
-  spore: { effect: 'poison', color: 0x9cff6a },
+  spore: { effect: 'poison', color: 0xb48ae0 },
 }
 
 /** The look any UNKNOWN status id gets: a neutral miasma so an unrecognised

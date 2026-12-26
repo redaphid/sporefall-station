@@ -96,8 +96,8 @@ export const createScreens = (
   const overlay = document.createElement('div')
   markUiChrome(overlay) // press-exempt UI chrome (chrome.ts)
   // KNOWN HAZARD — this overlay carries NO z-index, so it stacks at 0 while the
-  // in-game HUD layers sit at 55..72 (pad hint 55, pause 60, locator 65, boss
-  // bar 66, inspect card 69, boss card 70, mission chip 72). Every one of them
+  // in-game HUD layers sit at 55..72 (pad hint 55, locator 65, boss bar 66,
+  // inspect card 69, boss card 70, pause 71, mission chip 72). Every one of them
   // therefore paints ON TOP of the YOU DIED scrim. The boss bar and entrance
   // card are gated off in code below (bossModel.playerOutOfFight), which is what
   // fixes the reported bug; the REST of that list is still unguarded, and the
@@ -106,7 +106,7 @@ export const createScreens = (
   // the padding keeps this screen's content between them, and the loadout panel
   // gives up height (it scrolls) where a phone has too little.
   // Raising this to ~80 is the general fix and is deliberately NOT done here:
-  // it would also put the death screen above the PAUSE overlay (60), which is a
+  // it would also put the death screen above the PAUSE overlay (71), which is a
   // separate interaction to think through and test. Do it in its own change.
   overlay.style.cssText =
     'position:absolute;inset:0;background:#000a;display:none;flex-direction:column;align-items:center;' +

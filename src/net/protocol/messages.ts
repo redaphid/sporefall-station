@@ -14,6 +14,7 @@ import type { SealKeys } from '../../game/sealKeys'
 import { onDeathGrid } from '../../game/systems/deathBlow'
 import { INTERACT_RANGE } from '../../game/systems/interaction'
 import { objectInteract } from '../../game/systems/objects'
+import { isFoeRound } from '../../game/whoseShot'
 import type { EntityId, InputCmd, SimEvent, Vec2 } from '../../game/types'
 import { emptyInput } from '../../game/types'
 import { ByteReader, ByteWriter, decodeJson, encodeJson } from '../framing/codec'
@@ -568,6 +569,11 @@ const MOUNT_BIT = SnapFlags.DoorOpen
 /** And this one that it has already given what it had (`Entity.used`). */
 const USED_BIT = SnapFlags.DoorLocked
 
+/** A round locks nothing either, so on one that bit says that nobody in the party
+ * fired it (`Entity.foeShown`). A bundle that does not know this reads the bit on
+ * doors, NPCs and furnishings only, and draws every shot alike, as it always has. */
+const FOE_BIT = SnapFlags.DoorLocked
+
 /** A door neither falls down nor rolls, so on one those two bits say what seals
  * it (SEALS index + 1, low bit first; 0 = nothing but its lock). A bundle that
  * does not know this reads them on players only. Which keycard a biolock wants
@@ -619,8 +625,9 @@ const applyAttackFlags = (e: Entity, flags: number, tick: number): void => {
   else if (e.attackShown?.phase !== phase) e.attackShown = phaseAt(p, phase, tick)
 }
 
-/** Build the wire entity for one sim entity (host side). */
-export const toWireEntity = (e: Entity, tick: number): WireEntity => {
+/** Build the wire entity for one sim entity (host side). `byId`: the bodies it
+ * stands among, to look up who fired a round. */
+export const toWireEntity = (e: Entity, tick: number, byId?: ReadonlyMap<EntityId, Entity>): WireEntity => {
   let flags = 0
   if (e.playerCtl?.downed) flags |= SnapFlags.Downed
   if (e.status) {
@@ -637,6 +644,7 @@ export const toWireEntity = (e: Entity, tick: number): WireEntity => {
   if (e.kind === 'npc' && e.ai?.mode === 'aggro') flags |= ENGAGED_BIT
   if (e.kind === 'interactable' && e.mount === 'wall') flags |= MOUNT_BIT
   if (e.kind === 'interactable' && e.used) flags |= USED_BIT
+  if (byId && isFoeRound(e, (id) => byId.get(id))) flags |= FOE_BIT
   const we: WireEntity = {
     id: e.id,
     archetype: e.archetype,
@@ -695,6 +703,8 @@ export const applyWireEntity = (target: Entity | undefined, we: WireEntity, tick
   if (e.kind === 'npc') applyAttackFlags(e, we.flags, tick)
   if (e.kind === 'npc' && (we.flags & ENGAGED_BIT) !== 0) e.engagedShown = true
   else delete e.engagedShown
+  if (e.kind === 'projectile' && (we.flags & FOE_BIT) !== 0) e.foeShown = true
+  else delete e.foeShown
   if (e.kind === 'interactable' && (we.flags & MOUNT_BIT) !== 0) e.mount = 'wall'
   else delete e.mount
   if (e.kind === 'interactable') e.used = (we.flags & USED_BIT) !== 0

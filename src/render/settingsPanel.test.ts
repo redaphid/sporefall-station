@@ -13,6 +13,7 @@ import {
   resetButtonMapCacheForTest,
   setPadCapture,
 } from '../input/remap'
+import { CORNER_REACH } from '../ui/chrome'
 import { createSettingsPanel } from './settingsPanel'
 
 const mount = (): HTMLElement => {
@@ -57,6 +58,34 @@ describe('settings gear — press-exempt chrome', () => {
     expect(panel.style.display).toBe('block')
     gear.click()
     expect(panel.style.display).toBe('none')
+  })
+
+  it('a thumb that lands beside the gear still gets it, and the gear measures no bigger', () => {
+    createSettingsPanel(root, false, () => {}, THEMES)
+    const beside = gearOf(root).querySelector<HTMLElement>('[data-tap-pad]')!
+    beside.click()
+    expect(panelOf(root).style.display).toBe('block')
+    expect(gearOf(root).style.width).toBe('34px')
+    const [top, right, bottom, left] = CORNER_REACH.gear
+    expect(beside.style.cssText).toContain(`inset: ${-top}px ${-right}px ${-bottom}px ${-left}px`)
+    expect(Math.min(left + 34 + right, top + 34 + bottom)).toBeGreaterThanOrEqual(44)
+  })
+
+  it('the pause button reaches as far, and the two never reach for the same finger', () => {
+    const [top, right, bottom, left] = CORNER_REACH.pause
+    expect(Math.min(left + 34 + right, top + 34 + bottom)).toBeGreaterThanOrEqual(44)
+    expect(right + CORNER_REACH.gear[3]).toBeLessThanOrEqual(8)
+  })
+
+  it('the panel ends above the bottom of the screen, its padding counted, and rows grow for a finger only', () => {
+    createSettingsPanel(root, false, () => {}, THEMES)
+    const { boxSizing, maxHeight, top } = panelOf(root).style
+    expect(boxSizing).toBe('border-box')
+    expect(Number(maxHeight.match(/100% - (\d+)px/)![1])).toBeGreaterThan(parseFloat(top))
+    const css = document.getElementById('sf-settings-style')!.textContent!
+    expect(css.trim()).toMatch(/^@media \(pointer:coarse\)\{/)
+    expect(css).toContain('min-height:44px')
+    expect(panelOf(root).matches('.sf-settings')).toBe(true)
   })
 
   it('the theme picker is present with >1 theme and reports a change', () => {

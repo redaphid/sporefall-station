@@ -401,7 +401,7 @@ export class NetHostSession implements Session {
           floor: this.world.floor,
           alarm: this.world.alarm,
           lastInputSeq: p.lastInputSeq,
-          entities: shown.map((e) => ({ ...toWireEntity(e, this.world.tick), ...(p.strikers.has(e) ? { struck: true as const } : {}) })),
+          entities: shown.map((e) => ({ ...toWireEntity(e, this.world.tick, this.world.byId), ...(p.strikers.has(e) ? { struck: true as const } : {}) })),
         }),
       )
     }

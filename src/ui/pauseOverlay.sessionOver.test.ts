@@ -22,12 +22,13 @@ const viewOf = (state: 'alive' | 'dead' | 'gameOver'): RenderView => {
   return state === 'gameOver' ? { ...view, gameOver: true } : view
 }
 
-const overlayWith = (sessionOver?: () => boolean) => {
+const overlayWith = (sessionOver?: () => boolean, room?: string) => {
   const overlay = createPauseOverlay(document.body, {
     onResume: () => {},
     onMainMenu: () => {},
     title: () => 'HOST LEFT',
     ...(sessionOver ? { sessionOver } : {}),
+    room,
   })
   const el = document.querySelector<HTMLElement>('[data-role="pause-menu"]')!
   return { overlay, el }
@@ -60,5 +61,39 @@ describe('pause overlay when the session is over', () => {
     const over = overlayWith(() => true)
     over.overlay.update(true, viewOf('alive'))
     expect(over.el.style.background).not.toBe(translucent)
+  })
+})
+
+describe('the room code in the menu', () => {
+  const code = (el: HTMLElement): string | undefined => {
+    const line = el.querySelector<HTMLElement>('[data-role="pause-room"]')!
+    return line.style.display === 'none' ? undefined : line.textContent!
+  }
+
+  it('is there for as long as somebody could still use it', () => {
+    let over = false
+    const { overlay, el } = overlayWith(() => over, 'SGBL')
+    overlay.update(true, viewOf('alive'))
+    expect(code(el)).toBe('RoomSGBL')
+    expect(el.querySelector('[data-role="pause-room"] b')!.textContent, 'the code by itself, to read out').toBe('SGBL')
+    over = true
+    overlay.update(true, viewOf('alive'))
+    expect(code(el), 'the host has gone, and the room with them').toBeUndefined()
+  })
+
+  it('is not there where there is no room: alone, or over Bluetooth', () => {
+    for (const none of [undefined, '']) {
+      document.body.innerHTML = ''
+      const { overlay, el } = overlayWith(() => false, none)
+      overlay.update(true, viewOf('alive'))
+      expect(code(el)).toBeUndefined()
+    }
+  })
+
+  it('is print, not markup', () => {
+    const { overlay, el } = overlayWith(() => false, '<i>x</i>')
+    overlay.update(true, viewOf('alive'))
+    expect(code(el)).toBe('Room<i>x</i>')
+    expect(el.querySelector('i')).toBeNull()
   })
 })

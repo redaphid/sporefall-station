@@ -147,6 +147,14 @@ describe('asRecorded', () => {
     expect(asRecorded([shock, wet], [wet, wet])).toEqual([shock, wet])
   })
 
+  it('drops who took the exit only where the tape never said', () => {
+    const down: SimEvent = { type: 'floorChange', floor: 2 }
+    const led: SimEvent = { ...down, bySlot: 0 }
+    expect(asRecorded([down], [led])).toEqual([down])
+    expect(asRecorded([{ ...led, bySlot: 1 }], [led])).toEqual([led])
+    expect(asRecorded([down], [{ ...led, floor: 3 }])).toEqual([{ ...down, floor: 3 }])
+  })
+
   it('leaves everything else exactly as it is: extra events, fewer events, other kinds', () => {
     expect(asRecorded([], [death()])).toEqual([death()])
     expect(asRecorded([hit], [death()])).toEqual([death()])

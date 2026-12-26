@@ -8,7 +8,8 @@ import { weaponStack } from '../game/systems/inventory'
 import { DRAFT_TICKS, floorDraftOffer, OPENING_DRAFT_STREAM } from '../game/systems/draft'
 import type { InputSource } from '../input/input'
 import { withDraftPicks } from '../input/draftPick'
-import { handSecondsLeft } from '../ui/draftScreen'
+import { choosingText, stillChoosing } from '../ui/choosingTag'
+import { createHandTitle, FLOOR_TITLE, handSecondsLeft } from '../ui/draftScreen'
 import { decodeInput, encodeInput } from '../net/protocol/messages'
 import { MsgType, type PeerId, type Transport, type TransportEvent } from '../net/types'
 import { NetClientSession } from './netClient'
@@ -407,5 +408,77 @@ describe('a guest is told when the host starts over', () => {
     await step(host, bob, 30)
     host.restart()
     expect(host.peekView().startedOver).toBeUndefined()
+  })
+})
+
+// Bram has answered and is standing in a corridor with two people made of wax.
+describe('who is still choosing, on every phone', () => {
+  const crewOfThree = async () => {
+    const hub = new MockHub()
+    const host = new NetHostSession(SEED, 'Odile', makeInput().source, hub.hostTransport, 'normal')
+    const [bram, cleo] = ['Bram', 'Cleo'].map((name) => {
+      const picks = withDraftPicks(makeInput().source)
+      return { picks, ...hub.addClient(name, picks) }
+    })
+    await host.start()
+    for (const g of [bram, cleo]) {
+      await g.session.start()
+      g.connect()
+      await flush()
+    }
+    host.beginGame()
+    await flush()
+    const run = async (n: number): Promise<void> => {
+      for (let i = 0; i < n; i++) {
+        host.tick()
+        bram.session.tick()
+        cleo.session.tick()
+        await flush()
+      }
+    }
+    await run(3)
+    return { host, bram, cleo, run }
+  }
+  const reads = (s: NetClientSession | NetHostSession): string => {
+    const view = s.peekView()
+    const slots = stillChoosing(view, new Set([view.self!.playerCtl!.playerId])).map((e) => e.playerCtl!.playerId)
+    return slots.length ? choosingText(slots) : ''
+  }
+
+  it('each hears of the others, and stops hearing when they have chosen', async () => {
+    const { host, bram, cleo, run } = await crewOfThree()
+    descend(host)
+    await run(20)
+    expect([host, bram.session, cleo.session].map(reads), 'everybody has cards of their own').toEqual(['', '', ''])
+    bram.picks.pick(0)
+    await run(20)
+    expect([host, bram.session, cleo.session].map(reads)).toEqual(['', 'P1 and P3 are choosing cards', ''])
+    cleo.picks.pick(1)
+    await run(20)
+    expect([host, bram.session, cleo.session].map(reads)).toEqual(['', 'P1 is choosing a card', 'P1 is choosing a card'])
+    host.world.tick += DRAFT_TICKS
+    await run(20)
+    expect([host, bram.session, cleo.session].map(reads), 'time took the last card').toEqual(['', '', ''])
+    expect(bram.session.peekView().entities.filter((e) => e.playerCtl?.draft)).toEqual([])
+  })
+
+  it('and reads whose step it was, unless it was their own', async () => {
+    const { host, bram, cleo, run } = await crewOfThree()
+    const titles = [host, bram.session, cleo.session].map((s, slot) => {
+      const title = createHandTitle()
+      return () => title(s.renderView(), new Set([slot]), false)
+    })
+    // Bram, who only wanted to see what was behind the door.
+    const avatar = host.world.byId.get(host.peersBySlot.get(1)!.entityId!)!
+    host.world.mission.exitUnlocked = true
+    avatar.pos.x = avatar.prevPos.x = host.world.level.exit.x + 0.5
+    avatar.pos.y = avatar.prevPos.y = host.world.level.exit.y + 0.5
+    let last: string[] = []
+    for (let i = 0; i < 20; i++) {
+      await run(1)
+      // The host has no log here: its view carries the events of the last tick.
+      last = titles.map((t) => t())
+    }
+    expect(last).toEqual(['P2 FOUND THE EXIT — take one mod', FLOOR_TITLE, 'P2 FOUND THE EXIT — take one mod'])
   })
 })

@@ -1316,9 +1316,15 @@ export class NetClientSession implements Session {
       if (this.self.combat) this.self.combat.weapon = hud.weapon
       else this.self.combat = { weapon: hud.weapon, cooldown: 0 }
     }
-    // What a teammate has in their pocket, for the card a tap on them opens.
-    for (const { playerCtl } of this.entities.values())
-      if (playerCtl && playerCtl.playerId !== this.slot) playerCtl.cash = this.state.huds[playerCtl.playerId]?.cash ?? 0
+    // What a teammate has in their pocket, for the card a tap on them opens, and the
+    // hand they are still holding, for whoever wonders why they stand there.
+    for (const { playerCtl } of this.entities.values()) {
+      if (!playerCtl || playerCtl.playerId === this.slot) continue
+      const theirs = this.state.huds[playerCtl.playerId]
+      playerCtl.cash = theirs?.cash ?? 0
+      if (theirs?.draft) playerCtl.draft = theirs.draft
+      else delete playerCtl.draft
+    }
     // Our OWN player carries the FULL authoritative inventory the host streams us
     // (slots / activeSlot / per-weapon mods / ammo) so weapon switching, item use
     // and mod badges all work as a joiner. Until that first inventory arrives, fall

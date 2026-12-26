@@ -71,6 +71,9 @@ export interface RenderView {
   runEpoch: number
   /** The entity this device's player controls (camera target, HUD). */
   self?: Entity
+  /** Why the world stands still, on a guest whose host has stopped sending it.
+   * Absent while it moves. */
+  waiting?: string
   /** This floor's modifier as the HUD and renderer show it. Absent = clean floor. */
   modifier?: ModifierView
   /** Inert on-screen annotations to draw over the scene (see game/types.ts).
@@ -108,6 +111,10 @@ export interface Session {
   /** Leave the net session on purpose (Main menu). A host tells its peers it
    * left; a client hangs up. Solo has nothing to close and leaves it undefined. */
   close?(): Promise<void>
+  /** The screen is going dark, and the game with it. A client tells the host that
+   * nobody is holding the controls; elsewhere the world stops too, and nobody is
+   * left to tell. */
+  letGo?(): void
   /** Net sessions: the health of the link, for the online HUD chip. */
   linkStatus?(): LinkStatus
 }

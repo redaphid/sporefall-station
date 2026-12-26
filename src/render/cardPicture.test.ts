@@ -8,7 +8,7 @@
 // The real renderer draws real floors here with a labelled pack; the picture on
 // the card must be the very texture that is standing in the room.
 
-import { Texture } from 'pixi.js'
+import { Sprite, Texture } from 'pixi.js'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { HostSession } from '../app/hostSession'
 import { populateWorld } from '../game/populate'
@@ -88,13 +88,29 @@ describe('the picture on a card is the thing in the room', () => {
     expect(pictures('generator')).toEqual(new Set(['picture of generator']))
     expect(pictures('barrel')).toEqual(new Set(['picture of barrel', 'picture of coolant-tank']))
   })
-  it('a fire and a cloud of spores, which are not furniture but do hang about', async () => {
+  it('a fire, which is not furniture but does hang about', async () => {
     const w = floor(7, 1)
-    const { x, y } = w.level.spawn
-    igniteCell(w, x, y)
-    spawnSporeBurst(w, x, y)
-    const seen = (await tour([w])).filter((s) => ['fire', 'spore'].includes(s.plain))
-    expect(new Set(seen.map((s) => s.plain))).toEqual(new Set(['fire', 'spore']))
-    for (const { plain, drawn, card } of seen) expect([plain, drawn, card]).toEqual([plain, 'picture of flame', 'picture of flame'])
+    igniteCell(w, w.level.spawn.x, w.level.spawn.y)
+    const seen = (await tour([w])).filter((s) => s.plain === 'fire')
+    expect(seen.length).toBeGreaterThan(0)
+    for (const { drawn, card } of seen) expect([drawn, card]).toEqual(['picture of flame', 'picture of flame'])
+  })
+
+  it('a cloud of spores is a cloud, in the room and on its card, and nothing in it is a flame', async () => {
+    const w = floor(7, 1)
+    spawnSporeBurst(w, w.level.spawn.x, w.level.spawn.y)
+    const update = vi.spyOn(EntityViews.prototype, 'update')
+    const renderer = await createRenderer(document.body)
+    const session = new HostSession(1, { sample: emptyInput })
+    session.world = w
+    renderer.setLevel(w.level)
+    renderer.draw({ ...session.renderView(), self: undefined, entities: w.entities, level: w.level, floor: w.floor }, 1, 1 / 60)
+    const { root } = update.mock.contexts.at(-1) as unknown as EntityViews
+    const drawn = root.children.flatMap((c) => (c instanceof Sprite ? [c.texture.label] : []))
+    const cells = w.entities.filter((e) => e.archetype === 'spore')
+    expect(cells.length).toBeGreaterThan(1)
+    expect(drawn.filter((l) => l === 'spore-cloud').length).toBe(cells.length * 2)
+    expect(drawn).not.toContain('flame')
+    expect(renderer.entityThumb(buildInfoCard(cells[0]).artKey)).toBe('picture of spore-cloud')
   })
 })

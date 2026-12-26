@@ -251,6 +251,52 @@ describe('each New scenario plays the beat its card promises', () => {
     expect(through).toBe(3)
   })
 
+  it('spore-hatch: the hatch bursts, the doorway fills, and you are in it for the picture; then it thins out by itself', () => {
+    const p = entry('spore-hatch')
+    const cells = (w: World): string[] => w.entities.filter((e) => e.archetype === 'spore' && !e.dead).map((e) => `${Math.floor(e.pos.x)},${Math.floor(e.pos.y)}`)
+    let burst = -1
+    let atPicture: string[] = []
+    let me = ''
+    const w = watch(p, 320, (w) => {
+      if (burst < 0 && cells(w).length > 0) burst = w.tick
+      if (w.tick !== p.shot.tick) return
+      atPicture = cells(w)
+      me = `${Math.floor(player(w).pos.x)},${Math.floor(player(w).pos.y)}`
+      expect(w.entities.find((e) => e.door)!.door!.open).toBe(true)
+    })
+    expect(burst).toBeGreaterThan(0)
+    expect(burst).toBeLessThan(p.shot.tick - 30)
+    expect(atPicture.length).toBeGreaterThan(12)
+    expect(atPicture).toContain('9,5') // the doorway
+    expect(atPicture).toContain(me)
+    expect(cells(w)).toEqual([])
+    expect(w.entities.some((e) => e.archetype === 'fire')).toBe(false)
+  })
+
+  it('spore-hatch: run through it and lose about an eighth of your bar; were it the fire it used to look like, all of it', () => {
+    const through = (alight: boolean): number => {
+      const w = buildPlayWorld(entry('spore-hatch').start)
+      const [open, walk] = [makeBot(entry('spore-hatch').demo!), makeBot({ range: 0, route: [{ x: 13, y: 5.5 }] })]
+      for (const e of w.entities) if (e.ai) e.dead = true // nobody else has a hand in it
+      const me = player(w)
+      me.health = { hp: 1000, max: 1000, iframes: 0 }
+      for (let i = 0; i < 34; i++) tickWorld(w, new Map([[0, open(w)]]))
+      expect(me.health.hp).toBe(1000) // clear of your own blast
+      if (alight) for (const e of w.entities.filter((e) => e.spore)) Object.assign(e, { archetype: 'fire', spore: undefined, fire: { fuel: e.spore!.fuel } })
+      let lost = 0
+      for (let i = 0; i < 900; i++) {
+        const before = me.health.hp
+        tickWorld(w, new Map([[0, walk(w)]]))
+        lost += Math.max(0, before - me.health.hp)
+      }
+      expect(me.pos.x).toBeGreaterThan(12)
+      return lost
+    }
+    expect(through(false)).toBeGreaterThan(5)
+    expect(through(false)).toBeLessThan(24)
+    expect(through(true)).toBeGreaterThan(player(buildPlayWorld(entry('spore-hatch').start)).health!.max)
+  })
+
   it('crooked-doors: through all three doorways on a held stick, clipping every frame and hanging on none', () => {
     const p = entry('crooked-doors')
     const doors = [{ x: 8.5, y: 4.5 }, { x: 14.5, y: 8.5 }, { x: 20.5, y: 3.5 }]

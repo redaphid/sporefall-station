@@ -199,8 +199,9 @@ export const createScreens = (
   }
   installGamepadMenuNav(() => [restartBtn, newseedBtn, mainMenuBtn])
   const stats = overlay.querySelector<HTMLElement>('#stats')!
-  for (const el of [headline, stats, loadout.el, overlay.querySelector<HTMLElement>('#btnRow')!])
-    markHudBox(el, 'run-over')
+  // Each on its own, not as one group: on a small phone the room that is left for
+  // a teammate's arrow is beside the buttons, under the ends of the long line.
+  for (const el of [headline, stats, loadout.el, overlay.querySelector<HTMLElement>('#btnRow')!]) markHudBox(el)
 
   let bannerTimer: ReturnType<typeof setTimeout> | undefined
   const showBanner = (text: string): void => {

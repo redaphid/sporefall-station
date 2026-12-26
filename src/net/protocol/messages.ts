@@ -884,6 +884,15 @@ export const wireEvents = (events: readonly SimEvent[], host: Partial<HostKnows>
     return { ...at, blow: true, ...(v && { shove: [toTenth(v.x), toTenth(v.y)] }) }
   })
 
+/** Who went quiet, came back or left (app/crewWatch.ts). */
+export interface CrewNews {
+  /** Goes up with every line told, so a screen shows each one once. */
+  n: number
+  word: 'quiet' | 'back' | 'left'
+  /** Slots, lowest first. */
+  who: number[]
+}
+
 export interface StateMsg {
   floor: number
   missionText: string
@@ -911,6 +920,8 @@ export interface StateMsg {
    * older host. The client derives the tide/hunt display from it and its own
    * host-tick estimate, so it needs no per-tick traffic. */
   modifier?: FloorModifier
+  /** For as long as it is news. Optional for back-compat. */
+  crew?: CrewNews
   /** Per-slot HUD extras for each player's own display.
    *
    * `bandages` is a MISNOMER kept for wire compatibility: netHost.ts fills it

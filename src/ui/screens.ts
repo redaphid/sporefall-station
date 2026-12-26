@@ -1,4 +1,5 @@
 import { createEventReader } from '../app/eventLog'
+import type { CrewLineNews } from '../app/crewWatch'
 import type { RenderView } from '../app/session'
 import { cameraRect, onViewerStorey } from '../game/stairs'
 import { MODS } from '../game/data/mods'
@@ -273,6 +274,34 @@ export const createScreens = (
     if (!words || !el || el.style.opacity === '1' || bossCard.style.opacity === '1') return
     ;(runOver ? showToast : showBanner)(words, Infinity)
     waitSign = { el, words }
+  }
+  // News of a friend's phone, each line said once. It waits its turn behind whatever
+  // is up, and after five seconds of that it is no longer news. A newer line takes
+  // the place of the last one, on the screen too.
+  let crewHeard: number | undefined
+  let crewToSay: string | undefined
+  let crewTimer: ReturnType<typeof setTimeout> | undefined
+  let crewSign: { el: HTMLElement; words: string } | undefined
+  const sayCrew = (words: string): void => {
+    crewToSay = words
+    clearTimeout(crewTimer)
+    crewTimer = setTimeout(() => (crewToSay = undefined), 5000)
+  }
+  const updateCrew = (news: CrewLineNews | undefined, runOver: boolean): void => {
+    if (news && news.n !== crewHeard) sayCrew(news.text)
+    crewHeard = news?.n ?? crewHeard
+    const el = runOver ? toast : banner
+    if (crewSign && (crewSign.el.style.opacity !== '1' || crewSign.el.textContent !== crewSign.words)) crewSign = undefined
+    if (crewSign && crewSign.el !== el) {
+      // Down in the middle of the line, or up again: it goes along.
+      if (crewToSay === undefined) sayCrew(crewSign.words)
+      ;(crewSign.el === toast ? hideToast : hideBanner)()
+      crewSign = undefined
+    }
+    if (crewToSay === undefined || bossCard.style.opacity === '1' || (el.style.opacity === '1' && !crewSign)) return
+    ;(runOver ? showToast : showBanner)(crewToSay, 2600)
+    crewSign = { el, words: crewToSay }
+    crewToSay = undefined
   }
   /** A turned phone or a resized window lays the words out anew. */
   let screenKey = ''
@@ -554,6 +583,7 @@ export const createScreens = (
         }
       }
       if (view.waiting) updateWaiting(view.waiting, affordance.visible)
+      updateCrew(view.crewNews, affordance.visible)
       if (affordance.visible) {
         // Every frame: the clock runs, and teammates come, go down and get up.
         // Only a host or a solo player (who can restart) has the seconds.

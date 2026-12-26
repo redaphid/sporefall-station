@@ -787,8 +787,12 @@ interface SessionDeps {
  * mobile WebViews (and it fires for bfcache/backgrounding too, which is the case
  * that matters on a phone).
  */
-const stopTransportOnPagehide = (transport: Transport): void => {
-  window.addEventListener('pagehide', () => void transport.stop().catch(() => {}), { once: true })
+const stopTransportOnPagehide = (transport: Transport, goodbye?: () => void): void => {
+  const leave = (): void => {
+    goodbye?.()
+    void transport.stop().catch(() => {})
+  }
+  window.addEventListener('pagehide', leave, { once: true })
 }
 
 /** The local player's gun as the draft cards judge it, so a pick that would do
@@ -897,9 +901,9 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
     backToMenu: backToStartMenu,
   })
   if (!transport) return null
-  stopTransportOnPagehide(transport)
-  watchLinkPairs(transport)
   const session = new NetClientSession(deps.name, deps.input, transport, undefined, await placeIn(transport, deps.room))
+  stopTransportOnPagehide(transport, () => session.sayBye())
+  watchLinkPairs(transport)
 
   // The lobby is built BEFORE the connect attempt, not after it.
   //

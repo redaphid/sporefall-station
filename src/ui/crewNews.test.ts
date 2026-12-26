@@ -1,0 +1,175 @@
+// @vitest-environment happy-dom
+//
+// "P2 is back", on a screen that has other things to say. When there is news at all is
+// app/crewWatch.test.ts; who gets it is app/netCrewNews.test.ts; how it looks is
+// e2e/ws-crew-news.mjs.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { HOST_AWAY } from '../app/linkHealth'
+import type { RenderView } from '../app/session'
+import { makeEntity, type Entity } from '../game/entity'
+import type { SimEvent } from '../game/types'
+import { createScreens } from './screens'
+
+const QUIET = { n: 1, text: "P2's phone went quiet" }
+const BACK = { n: 2, text: 'P2 is back' }
+const FLOOR = { type: 'floorChange', floor: 3 } as SimEvent
+const BOSS = { type: 'bossReveal', entityId: 9, x: 1, y: 1, maxHp: 320 } as SimEvent
+
+const stage = () => {
+  const mount = document.createElement('div')
+  document.body.appendChild(mount)
+  const screens = createScreens(mount)
+  const me = makeEntity('player', 'player', 10, 10)
+  me.id = 1
+  me.health = { hp: 100, max: 100, iframes: 0 }
+  me.playerCtl = { playerId: 0 } as Entity['playerCtl']
+  let tick = 0
+  const draw = (over: Partial<RenderView> = {}): void =>
+    screens.update({
+      entities: [me],
+      events: [],
+      tick: ++tick,
+      runEpoch: 1,
+      level: { w: 40, h: 40, exit: { x: 5, y: 5 } },
+      floor: 1,
+      missionText: 'Purge the Alpha',
+      gameOver: false,
+      self: me,
+      ...over,
+    } as unknown as RenderView)
+  const up = (name: string): string | undefined => {
+    const el = mount.querySelector<HTMLElement>(`[data-role="${name}"]`)!
+    return el.style.opacity === '1' ? el.textContent! : undefined
+  }
+  /** Draw `over` for `ms`, ten frames a second. */
+  const play = (ms: number, over?: Partial<RenderView>): void => {
+    for (let t = 0; t < ms; t += 100) {
+      draw(over)
+      vi.advanceTimersByTime(100)
+    }
+    draw(over)
+  }
+  const goDown = (down: boolean): void => {
+    me.playerCtl!.downed = down ? ({ bleedTicks: 900, reviveProgress: 0 }) : undefined
+  }
+  return { draw, up, play, goDown }
+}
+
+describe('news of a friend', () => {
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => {
+    vi.useRealTimers()
+    document.body.replaceChildren()
+  })
+
+  it('is said once, however long it is news', () => {
+    const { draw, up, play } = stage()
+    draw({ crewNews: QUIET })
+    expect(up('banner')).toBe(QUIET.text)
+    play(2500, { crewNews: QUIET })
+    expect(up('banner')).toBe(QUIET.text)
+    play(200, { crewNews: QUIET })
+    expect(up('banner')).toBeUndefined()
+    play(5000, { crewNews: QUIET })
+    play(5000)
+    expect([up('banner'), up('toast')]).toEqual([undefined, undefined])
+  })
+
+  it('newer news takes its place on the spot, and has its whole time', () => {
+    const { draw, up, play } = stage()
+    play(2000, { crewNews: QUIET })
+    draw({ crewNews: BACK })
+    expect(up('banner')).toBe(BACK.text)
+    play(2400, { crewNews: BACK })
+    expect(up('banner')).toBe(BACK.text)
+    play(300, { crewNews: BACK })
+    expect(up('banner')).toBeUndefined()
+  })
+
+  it('waits for the news of the floor to be read', () => {
+    const { draw, up, play } = stage()
+    draw({ events: [FLOOR] })
+    play(2000, { crewNews: QUIET })
+    expect(up('banner')).toBe('FLOOR 3')
+    play(300, { crewNews: QUIET })
+    expect(up('banner')).toBe(QUIET.text)
+  })
+
+  it('is overtaken while it waits: only the last word is said', () => {
+    const { draw, up, play } = stage()
+    draw({ events: [FLOOR] })
+    play(1000, { crewNews: QUIET })
+    play(1500, { crewNews: BACK })
+    expect(up('banner')).toBe(BACK.text)
+    play(6000, { crewNews: BACK })
+    expect(up('banner')).toBeUndefined()
+  })
+
+  it('and gives way to it', () => {
+    const { draw, up, play } = stage()
+    draw({ crewNews: QUIET })
+    draw({ crewNews: QUIET, events: [FLOOR] })
+    expect(up('banner')).toBe('FLOOR 3')
+    play(3000, { crewNews: QUIET })
+    expect(up('banner')).toBeUndefined()
+  })
+
+  it('leaves the boss his entrance', () => {
+    const { draw, up, play } = stage()
+    draw({ events: [BOSS] })
+    draw({ crewNews: QUIET })
+    expect(up('boss-card')).toBeDefined()
+    expect(up('banner')).toBeUndefined()
+    let shown = false
+    for (let i = 0; i < 80 && !shown; i++) {
+      play(100, { crewNews: QUIET })
+      shown = up('banner') === QUIET.text
+      if (shown) expect(up('boss-card')).toBeUndefined()
+    }
+    expect(shown).toBe(true)
+  })
+
+  it('is dropped when the wait makes it old', () => {
+    const { up, play } = stage()
+    play(6000, { waiting: HOST_AWAY, crewNews: QUIET })
+    expect(up('banner')).toBe(HOST_AWAY)
+    for (let i = 0; i < 30; i++) {
+      play(100, { crewNews: QUIET })
+      expect(up('banner')).toBeUndefined()
+    }
+  })
+
+  it('on the floor it is read under the buttons, not across the headline', () => {
+    const { draw, up, goDown } = stage()
+    goDown(true)
+    draw({ crewNews: QUIET })
+    expect([up('banner'), up('toast')]).toEqual([undefined, QUIET.text])
+  })
+
+  it('goes where you go: down with you, and up again', () => {
+    const { draw, up, goDown, play } = stage()
+    draw({ crewNews: QUIET })
+    goDown(true)
+    draw({ crewNews: QUIET })
+    expect([up('banner'), up('toast')]).toEqual([undefined, QUIET.text])
+    goDown(false)
+    draw({ crewNews: QUIET })
+    expect([up('banner'), up('toast')]).toEqual([QUIET.text, undefined])
+    play(6000, { crewNews: QUIET })
+    expect([up('banner'), up('toast')]).toEqual([undefined, undefined])
+  })
+
+  it('going down in the middle of a line that was overtaken says the new one', () => {
+    const { draw, up, goDown } = stage()
+    draw({ crewNews: QUIET })
+    goDown(true)
+    draw({ crewNews: BACK })
+    expect([up('banner'), up('toast')]).toEqual([undefined, BACK.text])
+  })
+
+  it('a screen with no friends on it says nothing', () => {
+    const { up, play } = stage()
+    play(3000)
+    expect([up('banner'), up('toast')]).toEqual([undefined, undefined])
+  })
+})

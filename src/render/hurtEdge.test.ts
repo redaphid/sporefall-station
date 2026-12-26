@@ -1,13 +1,18 @@
 import { Container, type Sprite, Texture } from 'pixi.js'
 import { describe, expect, it } from 'vitest'
 import { mulberry32 } from '../game/rng'
-import { edgeAt, grainOf, HURT, HurtEdge } from './hurtEdge'
+import type { SimEvent } from '../game/types'
+import { edgeAt, grainOf, healthLost, HURT, HurtEdge, shareOf } from './hurtEdge'
 import { type SelfVitals, VIGNETTE_MAX } from './juice'
 
-// Deck Nine keeps one rule for its alarms: they may shout, they may not flicker.
+// Deck Nine keeps two rules for its alarms: they may shout but not flicker, and
+// nobody rings the big bell for a stubbed toe.
 
 const WELL: SelfVitals = { hpFrac: 0.9, downed: false, dead: false }
 const DYING: SelfVitals = { hpFrac: 0.02, downed: false, dead: false }
+/** A blow that takes a quarter of what you had, and the red it earns. */
+const BLOW = 0.25
+const redOf = (share: number): number => Math.min(VIGNETTE_MAX, (VIGNETTE_MAX * share) / HURT.dire)
 /** A very small phone: most of these are about when, not where. */
 const [W, H] = [80, 40]
 
@@ -15,8 +20,8 @@ const rig = () => {
   const root = new Container()
   const edge = new HurtEdge(root)
   const sprite = root.children[0] as Sprite
-  const frame = (blows = 0, dt = 1 / 60, vitals: SelfVitals | null = WELL, over = false, w = W, h = H): number => {
-    edge.update(blows, vitals, over, dt, w, h)
+  const frame = (share = 0, dt = 1 / 60, vitals: SelfVitals | null = WELL, over = false, w = W, h = H): number => {
+    edge.update(share, vitals, over, dt, w, h)
     return sprite.alpha
   }
   return { edge, sprite, frame }
@@ -44,10 +49,11 @@ describe('one blow', () => {
   it('shows on the very frame it lands, holds, and lets go inside a second', () => {
     const { frame } = rig()
     expect(frame()).toBe(0)
-    expect(frame(1)).toBe(HURT.blow)
+    expect(frame(BLOW)).toBeCloseTo(redOf(BLOW), 9)
     const after = Array.from({ length: 60 }, () => frame())
     const held = Math.floor(HURT.hold * 60) - 1
-    expect(after.slice(0, held).every((v) => v === HURT.blow)).toBe(true)
+    expect(Math.min(...after.slice(0, held))).toBeGreaterThan(redOf(BLOW) - 0.1)
+    expect(after[held + 9]).toBeLessThan(redOf(BLOW) - 0.3)
     after.forEach((v, i) => i && expect(v).toBeLessThanOrEqual(after[i - 1]))
     expect(after.at(-1)).toBe(0)
   })
@@ -55,35 +61,108 @@ describe('one blow', () => {
   it('takes the same time to let go on a phone that draws eight frames a second', () => {
     for (const fps of [8, 30, 144]) {
       const { frame } = rig()
-      frame(1, 1 / fps)
+      frame(BLOW, 1 / fps)
       let t = 0
       while (frame(0, 1 / fps) > 0) t += 1 / fps
-      expect(Math.abs(t - (HURT.hold + HURT.blow / HURT.fade))).toBeLessThanOrEqual(1 / fps + 1e-9)
+      expect(Math.abs(t - (HURT.hold + (redOf(BLOW) - HURT.hold * HURT.ease) / HURT.fade))).toBeLessThanOrEqual(1 / fps + 1e-9)
     }
   })
 
   it('goes deeper with the next, and no deeper than the cap however many land at once', () => {
     const { frame } = rig()
-    const first = frame(1)
-    expect(frame(1)).toBeGreaterThan(first)
-    expect(frame(40)).toBe(VIGNETTE_MAX)
+    const first = frame(0.1)
+    expect(frame(0.1)).toBeCloseTo(2 * first, 9)
+    expect(frame(1)).toBe(VIGNETTE_MAX)
+  })
+})
+
+describe('as deep as what it took', () => {
+  const once = (share: number, vitals: SelfVitals = WELL): number => rig().frame(share, 1 / 60, vitals)
+
+  it('barely there for a scratch, and as red as it gets for half of all you had', () => {
+    for (const share of [0.005, 0.02, 0.05]) {
+      expect(once(share)).toBeGreaterThan(0)
+      expect(once(share)).toBeLessThan(0.1)
+    }
+    expect(once(0.2)).toBeGreaterThan(0.3)
+    expect(once(0.5)).toBe(VIGNETTE_MAX)
+    let was = 0
+    for (let share = 0.01; share <= 1; share += 0.01) {
+      expect(once(share)).toBeGreaterThanOrEqual(was)
+      was = once(share)
+    }
+  })
+
+  it('the same bite is redder the less you have left', () => {
+    const left = [240, 120, 60, 20, 0].map((hp) => once(shareOf(8, hp)))
+    left.forEach((v, i) => i && expect(v).toBeGreaterThan(left[i - 1]))
+    expect(left[0]).toBeLessThan(0.1)
+    expect(left.at(-1)).toBe(VIGNETTE_MAX)
+  })
+
+  it('a minute of scratches on somebody who heals never gets loud', () => {
+    // Floor eleven: eight points off two hundred and forty, three times a second.
+    const { frame } = rig()
+    const reds = Array.from({ length: 3600 }, (_, i) => frame(i % 20 === 0 ? shareOf(8, 232) : 0))
+    expect(Math.max(...reds)).toBeLessThan(0.15)
+  })
+
+  it('but a beating does: a tenth of you three times a second is as red as it gets', () => {
+    const { frame } = rig()
+    const reds = Array.from({ length: 180 }, (_, i) => frame(i % 20 === 0 ? 0.1 : 0))
+    expect(Math.max(...reds)).toBe(VIGNETTE_MAX)
+  })
+
+  it('nearly dead, the smallest scratch shows as plainly as the pulse would have', () => {
+    const pulse = rig()
+    const peak = Math.max(...Array.from({ length: 120 }, () => pulse.frame(0, 1 / 60, DYING)))
+    expect(once(0.001, DYING)).toBeCloseTo(peak, 2)
+    // And a drizzle of them does not keep the pulse from being seen.
+    const { frame } = rig()
+    const reds = Array.from({ length: 300 }, (_, i) => frame(i % 9 === 0 ? 0.001 : 0, 1 / 60, DYING))
+    expect(Math.min(...reds)).toBeGreaterThan(peak - 0.1)
+  })
+
+  it('reads what a blow cost from the event, and nothing from events that cost nothing', () => {
+    const at = { x: 0, y: 0 }
+    const cost = (ev: SimEvent): number => healthLost(ev)
+    expect(cost({ type: 'hit', ...at, targetId: 1, amount: 22 })).toBe(22)
+    expect(cost({ type: 'hit', ...at, targetId: 1, amount: 22, took: 3 })).toBe(3)
+    expect(cost({ type: 'hit', ...at, targetId: 1, amount: 0 })).toBe(0)
+    expect(cost({ type: 'shock', ...at, targetId: 1, amount: 20 })).toBe(20)
+    expect(cost({ type: 'shock', ...at, targetId: 1 })).toBe(0)
+    expect(cost({ type: 'death', ...at, entityId: 1 })).toBeGreaterThan(0)
+    expect(cost({ type: 'explosion', ...at, radius: 2 })).toBe(0)
+  })
+
+  it('is a share whatever it is told', () => {
+    expect(shareOf(30, 90)).toBe(0.25)
+    expect(shareOf(0.1, 0)).toBe(1)
+    expect(shareOf(5, -3)).toBe(1)
+    for (const lost of [0, -4, Number.NaN]) expect(shareOf(lost, 50)).toBe(0)
+    expect(shareOf(0, 0)).toBe(0)
   })
 })
 
 describe('a beating', () => {
   it('is one long red, not a strobe: hit every five ticks, it never dims until they stop', () => {
-    const { frame } = rig()
-    const reds = Array.from({ length: 180 }, (_, i) => frame(i % 10 === 0 ? 1 : 0))
-    reds.forEach((v, i) => i && expect(v).toBeGreaterThanOrEqual(reds[i - 1]))
+    for (const share of [0.05, 0.1, BLOW, 1]) {
+      const { frame } = rig()
+      const reds = Array.from({ length: 180 }, (_, i) => frame(i % 10 === 0 ? share : 0))
+      let most = 0
+      for (const v of reds) expect((most = Math.max(most, v)) - v).toBeLessThan(0.05)
+    }
   })
 
   it('never blinks more than three times a second, at any rate, on any phone, dying or not', () => {
     for (const fps of [8, 20, 30, 60, 120]) {
       for (const vitals of [WELL, DYING]) {
-        for (let gap = 1; gap <= fps * 2; gap++) {
-          const { frame } = rig()
-          const reds = Array.from({ length: fps * 6 }, (_, i) => frame(i % gap === 0 ? 1 : 0, 1 / fps, vitals))
-          expect(worstSecond(reds, fps), `every ${gap} frames at ${fps} a second`).toBeLessThanOrEqual(3)
+        for (const share of [0.03, 0.07, 0.15, BLOW, 1]) {
+          for (let gap = 1; gap <= fps * 2; gap++) {
+            const { frame } = rig()
+            const reds = Array.from({ length: fps * 6 }, (_, i) => frame(i % gap === 0 ? share : 0, 1 / fps, vitals))
+            expect(worstSecond(reds, fps), `${share} every ${gap} frames at ${fps} a second`).toBeLessThanOrEqual(3)
+          }
         }
       }
     }
@@ -95,7 +174,8 @@ describe('a beating', () => {
     for (let run = 0; run < 400; run++) {
       const { frame } = rig()
       const often = rng.next() * 0.3
-      const reds = Array.from({ length: 600 }, () => frame(rng.next() < often ? rng.int(1, 3) : 0, 1 / 60, DYING))
+      const [vitals, worst] = run % 2 ? [WELL, 1] : [DYING, rng.next()]
+      const reds = Array.from({ length: 600 }, () => frame(rng.next() < often ? worst * rng.next() ** 2 : 0, 1 / 60, vitals))
       most = Math.max(most, worstSecond(reds, 60))
     }
     expect(most).toBeGreaterThan(0)
@@ -133,7 +213,7 @@ describe('nearly dead', () => {
   it('the blow that drops you still shows, and then nothing sticks (#52)', () => {
     for (const [vitals, over] of [[{ hpFrac: 0, downed: true, dead: false }, false], [{ hpFrac: 0, downed: false, dead: true }, false], [DYING, true], [null, false]] as const) {
       const { frame } = rig()
-      expect(frame(1, 1 / 60, vitals, over)).toBe(HURT.blow)
+      expect(frame(1, 1 / 60, vitals, over)).toBe(VIGNETTE_MAX)
       for (let i = 0; i < 60; i++) frame(0, 1 / 60, vitals, over)
       for (let i = 0; i < 120; i++) expect(frame(0, 1 / 60, vitals, over)).toBe(0)
     }

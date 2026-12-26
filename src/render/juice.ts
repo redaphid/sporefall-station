@@ -54,6 +54,8 @@ export const VIGNETTE_MAX = 0.65
 export const LOW_HP = 0.3
 /** A heart, at a run. Three a second is as fast as a whole screen may ever blink. */
 const PULSE_HZ = 2
+/** Seconds from one beat to the next. It is at its reddest halfway. */
+export const HEARTBEAT = 1 / PULSE_HZ
 
 /** Pulsing red intensity when hurt; exactly 0 at or above LOW_HP. `tSec` is how
  * long it has been beating: it starts from nothing. Result is in [0, VIGNETTE_MAX]. */

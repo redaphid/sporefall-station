@@ -299,6 +299,8 @@ export class NetClientSession implements Session {
    * rebuilds its world at tick 0).
    */
   private lastSnapTick = -1
+  /** We were still in the last run when the host began this one. */
+  private startedOver = false
   /** The host run epoch of our newest GameStart; snapshots must carry it. */
   private snapEpoch = -1
   /** Who is which player, and what everyone else is holding. */
@@ -740,6 +742,7 @@ export class NetClientSession implements Session {
           break
         }
         this.runEpoch++
+        if (!sameRun) this.startedOver = this.selfId >= 0 && !this.state.gameOver
         // A lobby start is always floor 1, but a LATE join drops us into a run
         // already in progress. Build the floor the host is actually on, or we
         // render floor 1's map — and the walls we collide against — until the
@@ -1348,6 +1351,7 @@ export class NetClientSession implements Session {
       floor: this.state.floor,
       missionText,
       ...(this.waiting() ? { waiting: HOST_AWAY } : {}),
+      startedOver: this.startedOver,
       // Ids are handed out again on the next floor, half a second before the news is.
       sealKeys: this.state.floor === this.floor ? this.state.sealKeys : undefined,
       missionComplete: this.state.missionComplete,

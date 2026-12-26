@@ -58,7 +58,7 @@ import {
   isFullscreen,
   shouldHideCursor,
 } from './ui/fullscreenModel'
-import { emptyInput, SIM_DT, SIM_RATE, type InputCmd } from './game/types'
+import { emptyInput, SIM_DT, type InputCmd } from './game/types'
 import { padAimReticles, pointerAim, type Aim, type ReticleAnchor } from './input/aim'
 import { anyPadActive, createGamepadCoop } from './input/gamepadCoop'
 import { withSharedPads } from './input/sharedPads'
@@ -116,7 +116,7 @@ import { createMissionPanel } from './ui/missionPanel'
 import { resolveLink } from './ui/missionModel'
 import { focusCameraTarget, focusPanRate, startFocus, tickFocus, type FocusState } from './ui/focusModel'
 import { projectToScreen } from './ui/locatorModel'
-import { createAnsweredHand, createDraftScreen, localDraft } from './ui/draftScreen'
+import { createAnsweredHand, createDraftScreen, handSecondsLeft, localDraft, OPENING_TITLE, STARTED_OVER_TITLE } from './ui/draftScreen'
 import type { DraftLoadout } from './game/systems/draft'
 import { withDraftPicks, type DraftPickSource } from './input/draftPick'
 import { weaponStack } from './game/systems/inventory'
@@ -1507,10 +1507,10 @@ const runLoop = (
         draftScreen.update(
           menuOpen() || view.gameOver ? null : draft.offer,
           draft.seats,
-          Math.ceil((draft.until - view.tick) / SIM_RATE),
+          handSecondsLeft(draft.until, view),
           draft.inPlay ? 'strip' : 'full',
           draftLoadout(view),
-          draft.opening,
+          draft.opening ? (view.startedOver ? STARTED_OVER_TITLE : OPENING_TITLE) : undefined,
         )
         // Twin-stick aim reticles: one per joined pad with a deflected right stick,
         // anchored to that pad's player entity. Presentation only.

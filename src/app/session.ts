@@ -74,6 +74,8 @@ export interface RenderView {
   /** Why the world stands still, on a guest whose host has stopped sending it.
    * Absent while it moves. */
   waiting?: string
+  /** Guests only: the host began this run with the last one still going. */
+  startedOver?: boolean
   /** This floor's modifier as the HUD and renderer show it. Absent = clean floor. */
   modifier?: ModifierView
   /** Inert on-screen annotations to draw over the scene (see game/types.ts).

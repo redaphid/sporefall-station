@@ -44,6 +44,7 @@ import { CrashView, wreckScale } from './droneCrashView'
 import { burstBlocks, dustBlocks, FAN, squashMatrix, type Block } from './slamFx'
 import { ellipseSupport, extentOf, holdClear, hullSupport, placeLying, scaledSupport, type Lie, type Support } from './keepClear'
 import { drawSkidDust, skidDust } from './skidDust'
+import { BlastLayer } from './blast'
 import { bakeAhead } from './cellClips'
 import { SporeLayer } from './sporeCloud'
 import { FIRE_LOOK, FireLayer } from './phosphorFire'
@@ -360,6 +361,8 @@ export class EntityViews {
   private ghosts: Ghost[] = []
   private readonly spores = new SporeLayer(this.root)
   private readonly fires = new FireLayer(this.root)
+  /** What has just gone off: the renderer says so (`spawn`), and holds it (`hold`). */
+  readonly blasts = new BlastLayer(this.root)
   private readonly tumble: boolean
   private readonly slam: boolean
   private indoor = false
@@ -851,7 +854,8 @@ export class EntityViews {
     this.updateGhosts(tick, t)
     this.spores.update(entities, tick, alpha, cut)
     this.fires.update(entities, tick, alpha, cut)
-    bakeAhead([this.fires.book, this.spores.book])
+    this.blasts.update(tick, cut)
+    bakeAhead([this.fires.book, this.spores.book, ...this.blasts.books])
   }
 
   /** Attach/update the wielder's held weapon: pack art only, one drawing per

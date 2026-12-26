@@ -12,6 +12,7 @@ import { portraitCrop, portraitTexture } from './portrait'
 import { WORLD_LAYER_ORDER, type WorldLayerName } from './worldLayers'
 import { BackbufferPipeline } from './backbuffer'
 import { BulletLayer } from './bullets'
+import { BLAST_LOOK } from './blast'
 import { blastTint } from './bulletVisuals'
 import { DistortionPool, packPrims, specsForEvents, sustainedSpecs, type UvProjector } from './distortion'
 import { resolveAnimTpfs, resolvePalette, resolveThemeId, type ThemeChain } from './theme'
@@ -615,7 +616,8 @@ export const createRenderer = async (
           } else if (ev.type === 'death') {
             effects.spawn('blood', ev.x, ev.y, view.tick)
           } else if (ev.type === 'explosion') {
-            effects.spawn('explosion', ev.x, ev.y, view.tick, blastTint(ev.element))
+            if (BLAST_LOOK === 'burst') entities.blasts.spawn(ev.x, ev.y, ev.radius, view.tick, blastTint(ev.element))
+            else effects.spawn('explosion', ev.x, ev.y, view.tick, blastTint(ev.element))
           } else if (ev.type === 'shatter') {
             effects.spawn('hit', ev.x, ev.y, view.tick, FROST_TINT)
           } else if (ev.type === 'shock') {
@@ -639,7 +641,8 @@ export const createRenderer = async (
             shakes.push(shakeForEvent(ev, isSelf))
             stops.push(hitstopForEvent(ev, isSelf))
             const t = tintForEvent(ev)
-            warm = Math.min(1, warm + t.warm)
+            // Only blasts are warm, and the light of ten is not ten times the light.
+            warm = Math.max(warm, t.warm)
             cold = Math.min(1, cold + t.cold)
             if (selfHurt) vignette = Math.min(VIGNETTE_MAX, vignette + 0.35)
           }
@@ -671,7 +674,10 @@ export const createRenderer = async (
       // flash lasts three ticks, and a blast's hold can outlast it.
       const frozen = hitstop > 0 && !contact
       minds.update(view) // before the freeze can skip a frame's events
-      if (frozen) hitstop = tickHitstop(hitstop)
+      if (frozen) {
+        hitstop = tickHitstop(hitstop)
+        entities.blasts.hold(view.tick)
+      }
       camera.update(frozen ? 0 : dt)
       if (!frozen) {
         entities.setSight({ view: viewRect, brownout: view.modifier?.kind === 'brownout' })

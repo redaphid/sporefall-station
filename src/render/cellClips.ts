@@ -54,6 +54,7 @@ export const bakeClip = ({ w, h, tones }: ClipFrame, table: readonly number[], l
       y1 = y + 1
     }
   }
+  if (x1 === 0) [x0, y0, x1, y1] = [0, 0, 1, 1] // an empty picture is still a picture
   const [cw, ch] = [x1 - x0, y1 - y0]
   const ink = table.map((c, tone) => [c >> 16, (c >> 8) & 255, c & 255, 255].map((v) => v * (alphas[tone] ?? 1)))
   const rgba = new Uint8Array(cw * ch * 4)

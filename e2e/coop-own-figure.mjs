@@ -2,17 +2,17 @@
  * A friend on a poor line, as they see themselves: a host page and a guest page
  * side by side. The friend is shoved twice where they stand, runs the length of
  * a wall with a shoulder to it, then walks and rolls about, and then does it again
- * with the throw button, which is a backflip once the last grenade is gone. Last
- * they push a crate about, and walk on the host's heels. It is the friend who is
- * tried here.
+ * with the throw button, which is a backflip once the last grenade is gone. Then
+ * they push a crate about, and walk on the host's heels. Last they back away from
+ * something only they can see, firing. It is the friend who is tried here.
  *
  * Both pages are the real build over ?transport=tabs, run in lockstep on a fake
  * clock: 60 frames to the second on any machine, one screenshot every other
  * frame. Every letter between them is held up a while, by a different amount
  * each time but the same amounts every run. It fails if the friend's own figure
  * ever jumps further than legs or a roll could take it, does not come to rest
- * where the host has it, tumbles when the host did not roll it, or stands inside
- * the crate or the host.
+ * where the host has it, tumbles when the host did not roll it, stands inside the
+ * crate or the host, or looks anywhere but where it aims.
  *
  *   BASE_URL=http://127.0.0.1:4990 node e2e/coop-own-figure.mjs
  *
@@ -103,14 +103,14 @@ const where = () => {
   const e = window.world.entities.find((b) => b.playerCtl?.playerId === 1)
   /** How deep the friend is in a crate or the host, on this screen. */
   const deep = Math.max(0, ...window.world.entities.map((b) => (b.archetype === 'crate' ? 0.75 : b.playerCtl && b !== e ? 0.7 : 0) - Math.hypot(b.pos.x - e.pos.x, b.pos.y - e.pos.y)))
-  return { x: e.pos.x, y: e.pos.y, tick: window.world.tick, deep, rolling: (e.playerCtl.roll?.untilTick ?? 0) > window.world.tick }
+  return { x: e.pos.x, y: e.pos.y, tick: window.world.tick, deep, look: e.facing, rolling: (e.playerCtl.roll?.untilTick ?? 0) > window.world.tick }
 }
 const shove = (x, y) => host.evaluate(([x, y]) => {
   window.world.entities.find((b) => b.playerCtl?.playerId === 1).vel = { x, y }
 }, [x, y])
 const down = (...keys) => async () => { for (const k of keys) await guest.keyboard.down(k) }
 const up = (...keys) => async () => { for (const k of keys) await guest.keyboard.up(k) }
-const [RUN, ROLLS, FLIPS, CRATE, FILE, LENGTH] = [5.5, 11, 17, 22, 28, 33]
+const [RUN, ROLLS, FLIPS, CRATE, FILE, BACK, LENGTH] = [5.5, 11, 17, 22, 28, 33, 38.5]
 /** What happens, by the second it happens in. */
 const scenes = [
   [0.5, () => shove(6, -3)],
@@ -152,10 +152,16 @@ const scenes = [
   [FILE + 1.5, () => host.keyboard.down('KeyA')],
   [FILE + 3.5, up('KeyA')],
   [FILE + 3.5, () => host.keyboard.up('KeyA')],
+  [BACK, () => guest.mouse.move(40, 230)],
+  [BACK + 0.5, down('KeyD', 'KeyJ')],
+  [BACK + 2, up('KeyD')],
+  [BACK + 2.2, () => guest.mouse.move(600, 230)],
+  [BACK + 2.4, down('KeyA')],
+  [BACK + 3.9, up('KeyA', 'KeyJ')],
 ]
 /** Two seconds and more after a shove or a stop, the friend is at rest. The tabs
  * link may take one of them to say so. */
-const RESTS = [2.9, RUN - 0.1, ROLLS - 0.1, FLIPS - 0.1, CRATE - 0.1, FILE - 0.1, LENGTH - 0.1]
+const RESTS = [2.9, RUN - 0.1, ROLLS - 0.1, FLIPS - 0.1, CRATE - 0.1, FILE - 0.1, BACK - 0.1, LENGTH - 0.1]
 
 const trail = []
 let film = 0
@@ -176,7 +182,7 @@ const longest = (from, to) => Math.max(...strides.filter((t) => t.s >= from && t
 // A step is 0.15 tiles and a step of a roll is 0.4. What is over is catching up.
 // Behind the host there is most of it: the friend leans on a back that, by the
 // time their phone hears so, has long set off.
-for (const [what, from, to, most] of [['stood and were shoved', 0, RUN, 0.25], ['ran along the wall', RUN, ROLLS, 0.25], ['rolled', ROLLS, FLIPS, 0.55], ['flipped', FLIPS, CRATE, 0.55], ['pushed a crate', CRATE, FILE, 0.25], ['walked behind the host', FILE, LENGTH, 0.3]]) {
+for (const [what, from, to, most] of [['stood and were shoved', 0, RUN, 0.25], ['ran along the wall', RUN, ROLLS, 0.25], ['rolled', ROLLS, FLIPS, 0.55], ['flipped', FLIPS, CRATE, 0.55], ['pushed a crate', CRATE, FILE, 0.25], ['walked behind the host', FILE, BACK, 0.3], ['backed away', BACK, LENGTH, 0.25]]) {
   const far = longest(from, to)
   console.log(`[figure] the longest step they took as they ${what}: ${far.toFixed(3)} tiles`)
   if (far > most) errors.push(`${far.toFixed(2)} tiles in one step as they ${what}`)
@@ -193,10 +199,15 @@ for (const [what, from, to] of [['rolled', ROLLS, FLIPS], ['flipped', FLIPS, CRA
   if (tumbles('host') !== 2) errors.push(`they ${what} ${tumbles('host')} times: badly staged`)
   if (tumbles('guest') !== tumbles('host')) errors.push(`they ${what} ${tumbles('guest')} times on their own phone, not ${tumbles('host')}`)
 }
-for (const [what, from, to] of [['pushed a crate', CRATE + 1, FILE], ['walked behind the host', FILE + 1.5, LENGTH]]) {
+for (const [what, from, to] of [['pushed a crate', CRATE + 1, FILE], ['walked behind the host', FILE + 1.5, BACK]]) {
   const [theirs, own] = ['host', 'guest'].map((who) => Math.max(...trail.filter((t) => t.s >= from && t.s < to).map((t) => t[who].deep)))
   console.log(`[figure] as they ${what} they were ${theirs.toFixed(2)} tiles inside it on the host's phone, ${own.toFixed(2)} on their own`)
   if (own > theirs + 0.25) errors.push(`${own.toFixed(2)} tiles inside, as they ${what}`)
+}
+for (const [what, from, to, aim] of [['walked right and shot left', BACK + 0.6, BACK + 2, Math.PI], ['walked left and shot right', BACK + 2.4, BACK + 3.9, 0]]) {
+  const askew = (who) => Math.max(...trail.filter((t) => t.s >= from && t.s < to).map((t) => Math.abs(Math.atan2(Math.sin(t[who].look - aim), Math.cos(t[who].look - aim)))))
+  console.log(`[figure] as they ${what} they looked ${askew('guest').toFixed(2)} radians off on their own phone, ${askew('host').toFixed(2)} on the host's`)
+  if (askew('guest') > 0.5) errors.push(`they looked ${askew('guest').toFixed(1)} radians off as they ${what}`)
 }
 const ran = Math.max(...trail.map((t) => t.host.x)) - trail[0].host.x
 if (ran < 5) errors.push(`they only got ${ran.toFixed(1)} tiles along: the walk is badly staged`)

@@ -185,13 +185,12 @@ export const flameFrame = (seed: number, f: number, half: Half, level = FULL): C
   return { w: W, h: H, midX: HALF_W, midY: UP, tones }
 }
 
-const baked = new Map<string, Texture>()
-/** One half of clip `variant` at frame `f`, drawn the first time it is asked for. */
-export const fireTexture = (variant: number, f: number, half: Half, level = FULL): Texture => {
-  const key = `${variant}:${f}:${half}:${level}`
-  let tex = baked.get(key)
-  if (!tex) baked.set(key, (tex = bakeClip(flameFrame(FLAME.seeds[variant], f, half, level), FLAME.tones, 'phosphor-fire', { [BED]: FLAME.bedAlpha, [CHAR]: FLAME.bedAlpha })))
-  return tex
+const baked: Texture[] = []
+/** One half of clip `variant` at frame `f`, drawn the first time it is asked for.
+ * Asked for twice a frame by every fire there is, so it is found by number. */
+export const fireTexture = (variant: number, f: number, half: Half, level: number = FULL): Texture => {
+  const at = ((variant * FLAME.frames + f) * FLAME.levels.length + level) * 2 + (half === 'front' ? 1 : 0)
+  return (baked[at] ??= bakeClip(flameFrame(FLAME.seeds[variant], f, half, level), FLAME.tones, 'phosphor-fire', { [BED]: FLAME.bedAlpha, [CHAR]: FLAME.bedAlpha }))
 }
 
 /** Which clip cell `id` plays at `tick`, which way round, and the frame of it. A
@@ -204,7 +203,7 @@ export const fireClip = (id: number, tick: number): { variant: number; frame: nu
 
 /** How high it burns, as an index into FLAME.levels. */
 export const fireLevel = (age: number, left: number): number =>
-  Math.min(age < FLAME.catches ? 1 : FULL, FLAME.sinks.filter((t) => left >= t).length)
+  Math.min(age < FLAME.catches ? 1 : FULL, left < FLAME.sinks[1] ? 0 : left < FLAME.sinks[0] ? 1 : FULL)
 
 /** Ticks a fire has left. A friend's phone is not told its fuel and counts from when
  * it first saw it: come late, and it looks bigger than it is, never smaller. That

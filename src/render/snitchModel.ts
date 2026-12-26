@@ -10,12 +10,13 @@
 //   - Where the body carries its `ai` (solo, host, a restored `?state=` world),
 //     the errand is read off it: goal `alert`, not told yet, scared of a player.
 //   - A guest's bodies carry no `ai`. The `aiGoal` events do cross the wire and
-//     say when an errand starts and ends, but not who it is ABOUT, and a settler
-//     reporting a stalker is doing the crew a favour. The scarer is worked out
-//     from what a guest does know: a settler that fled first named it (`aiGoal`
-//     flee), and one frightened without a scratch saw a player do it, since only
-//     a player's misdeed scares bystanders (relationships.commitMisdeed). One
-//     that was itself hurt could be running from anyone, and is left unmarked.
+//     say when an errand starts and ends, and who it is ABOUT (ErrandNews): a
+//     settler reporting a stalker is doing the crew a favour. A host from before
+//     they said so leaves the scarer to be worked out from what a guest does
+//     know: a settler that fled first named it (`aiGoal` flee), and one
+//     frightened without a scratch saw a player do it, since only a player's
+//     misdeed scares bystanders (relationships.commitMisdeed). One that was
+//     itself hurt could be running from anyone, and is left unmarked.
 
 import { createEventReader } from '../app/eventLog'
 import type { RenderView } from '../app/session'
@@ -23,6 +24,7 @@ import type { Entity } from '../game/entity'
 import { ALERT, FLEE } from '../game/systems/goalCodes'
 import { isMovementLocked } from '../game/systems/statusFx'
 import type { EntityId } from '../game/types'
+import type { ErrandNews } from '../net/protocol/messages'
 
 export interface SnitchUi {
   /** `guardId`: the warden being run to, when one is in view. */
@@ -62,8 +64,8 @@ const nearestWarden = (entities: readonly Entity[], to: Entity): EntityId | unde
 
 export const createSnitchTracker = (): SnitchTracker => {
   const read = createEventReader()
-  /** Who is on an errand to a warden, by the events alone. */
-  const errands = new Set<EntityId>()
+  /** Who is on an errand to a warden, by the events alone, and about whom. */
+  const errands = new Map<EntityId, EntityId | undefined>()
   const scarer = new Map<EntityId, EntityId | typeof UNSURE>()
   /** Who wore the bubble in the last frame, and where. */
   let worn = new Map<EntityId, { x: number; y: number }>()
@@ -98,7 +100,7 @@ export const createSnitchTracker = (): SnitchTracker => {
           errands.delete(ev.entityId)
           scarer.delete(ev.entityId)
         } else if (ev.type === 'aiGoal') {
-          if (ev.goal === ALERT) errands.add(ev.entityId)
+          if (ev.goal === ALERT) errands.set(ev.entityId, (ev as ErrandNews).about)
           else errands.delete(ev.entityId)
           if (ev.goal === FLEE && ev.targetId !== undefined) scarer.set(ev.entityId, ev.targetId)
           else if (ev.goal !== FLEE && ev.goal !== ALERT) scarer.delete(ev.entityId) // calm again
@@ -117,7 +119,7 @@ export const createSnitchTracker = (): SnitchTracker => {
         // tick and the errand carries on. `alerted` = this one is already told.
         if (e.ai) return e.ai.goal === ALERT && e.ai.alerted !== e.ai.fearId && isPlayer(e.ai.fearId)
         if (!errands.has(e.id)) return false
-        const by = scarer.get(e.id)
+        const by = errands.get(e.id) ?? scarer.get(e.id)
         return by === undefined || (by !== UNSURE && isPlayer(by))
       }
       const runs: SnitchUi['runs'] = []

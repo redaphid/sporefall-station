@@ -50,10 +50,10 @@ const telling = (w: World): number[] =>
 const worn = (ui: SnitchUi): number[] => ui.runs.map((r) => r.id)
 
 /** Land `blow`, run `n` ticks and keep every frame's ui. */
-const film = (w: World, seat: Seat, blow: () => void, n: number, stride = 1, each?: (ui: SnitchUi, view: ScreenView) => void): SnitchUi[] => {
+const film = (w: World, seat: Seat, blow: () => void, n: number, stride = 1, each?: (ui: SnitchUi, view: ScreenView) => void, hush = false): SnitchUi[] => {
   const tracker = createSnitchTracker()
   const reel: SnitchUi[] = []
-  const screen = watch(w, seat)
+  const screen = watch(w, seat, 1, hush)
   tracker.update(screen.view())
   screen.strike(blow)
   screen.run(
@@ -209,6 +209,43 @@ describe.each(SEATS)('the snitch, on the %s', (seat) => {
   })
 })
 
+describe.each(SEATS)('the one who was shot, on the %s', (seat) => {
+  it('runs to tell with a bubble on, for as long as it is on its way', () => {
+    const { w, player, victim } = deck()
+    let ran = 0
+    film(w, seat, () => shoot(w, victim, player), 300, 1, (ui) => {
+      expect(worn(ui).sort()).toEqual(telling(w).sort())
+      if (telling(w).includes(victim.id)) ran++
+    })
+    expect(ran).toBeGreaterThan(20)
+  })
+
+  it('shot again on the way, it does not take the bubble off', () => {
+    const { w, player, victim } = deck()
+    const tracker = createSnitchTracker()
+    const screen = watch(w, seat)
+    tracker.update(screen.view())
+    const look = (v: ScreenView): void => expect(worn(tracker.update(v)).sort()).toEqual(telling(w).sort())
+    screen.strike(() => shoot(w, victim, player))
+    screen.run(20, look)
+    expect(telling(w)).toContain(victim.id)
+    screen.strike(() => shoot(w, victim, player, 1))
+    screen.run(60, look)
+  })
+
+  it('bitten by a stalker, it is doing the crew a favour and wears nothing', () => {
+    const { w, victim } = deck()
+    const stalker = spawnNpc(w, 'stalker', 13.5, 10.5)
+    stalker.speed = 0
+    let fled = false
+    film(w, seat, () => shoot(w, victim, stalker), 200, 1, (ui, view) => {
+      expect(worn(ui)).not.toContain(victim.id)
+      fled ||= victim.ai?.goal === ALERT && view.tick > 0
+    })
+    expect(fled).toBe(true)
+  })
+})
+
 describe('what only one seat knows', () => {
   it('host: a shot settler that runs to report YOU is marked, and a world restored mid-run still is', () => {
     const { w, player, victim } = deck()
@@ -219,9 +256,9 @@ describe('what only one seat knows', () => {
     expect(worn(createSnitchTracker().update(watch(back, 'host').view()))).toContain(victim.id)
   })
 
-  it('guest: who hurt a shot settler is not on the wire, so it is left unmarked rather than guessed at', () => {
+  it('guest of a host that does not say who hurt a shot settler: left unmarked rather than guessed at', () => {
     const { w, player, victim, witness } = deck()
-    const reel = film(w, 'guest', () => shoot(w, victim, player), 12)
+    const reel = film(w, 'guest', () => shoot(w, victim, player), 12, 1, undefined, true)
     expect(telling(w)).toEqual(expect.arrayContaining([victim.id, witness.id]))
     expect(worn(reel[11])).toEqual([witness.id])
   })

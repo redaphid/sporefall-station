@@ -236,7 +236,7 @@ describe('phones that have not been updated', () => {
   it('costs a radio less than it did: a hit lands on the half-pixel, and that pays for the word', () => {
     const size = (evs: SimEvent[]): number => JSON.stringify(evs).length
     const raw: SimEvent = { type: 'hit', x: 14.283917465021, y: 9.7120034417762, targetId: 31, amount: 3 }
-    const [told] = wireEvents([raw], () => true)
+    const [told] = wireEvents([raw], { isBlow: () => true })
     expect(told).toMatchObject({ targetId: 31, amount: 3, blow: true })
     expect(size([told])).toBeLessThan(size([raw]))
     for (const axis of ['x', 'y'] as const) expect(Math.abs((told as typeof raw)[axis] - raw[axis])).toBeLessThanOrEqual(1 / 128)
@@ -245,8 +245,8 @@ describe('phones that have not been updated', () => {
   it('leaves the host`s own events alone, and says nothing when not asked', () => {
     const events: SimEvent[] = [{ type: 'hit', x: 1, y: 1, targetId: 3, amount: 2 }, { type: 'explosion', x: 1, y: 1, radius: 2 }]
     const before = structuredClone(events)
-    expect(wireEvents(events, (id) => id === 3)).toEqual([{ ...events[0], blow: true }, events[1]])
-    expect(wireEvents(events, (id) => id === 4)).toEqual(before)
+    expect(wireEvents(events, { isBlow: (id) => id === 3 })).toEqual([{ ...events[0], blow: true }, events[1]])
+    expect(wireEvents(events, { isBlow: (id) => id === 4 })).toEqual(before)
     expect(wireEvents(events)).toEqual(before)
     expect(events).toEqual(before)
   })

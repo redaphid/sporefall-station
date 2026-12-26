@@ -92,6 +92,13 @@ interface Ghost {
 
 const REJOIN_GRACE_TICKS = 90 * 30
 
+/** A phone in play talks many times a second. One this quiet has been put down,
+ * closed, or left in a tab behind the one asking. */
+const PUT_DOWN_MS = 1_500
+
+/** Told to the screen a player has left for another. */
+const ELSEWHERE = "You're playing on another screen"
+
 /**
  * Authoritative host: runs the sim, accepts joins pre-start,
  * fans out per-peer snapshots, applies remote inputs.
@@ -508,7 +515,14 @@ export class NetHostSession implements Session {
     const p = this.peers.get(peer)
     if (!p) return
     p.queue.stop()
-    this.peers.delete(peer)
+    this.park(p)
+    this.onLobbyChange?.(this.lobbyPlayers())
+    this.broadcastJson(MsgType.LobbyState, { players: this.lobbyPlayers() })
+  }
+
+  /** This line is done. Mid-run its player keeps the seat and the body a while. */
+  private park(p: PeerState): void {
+    this.peers.delete(p.peer)
     if (p.slot >= 0) this.peersBySlot.delete(p.slot)
     // Mid-game drop: park the avatar (stunned, invulnerable-ish via stun) and
     // remember the slot so the same player can rejoin within the grace window.
@@ -523,8 +537,6 @@ export class NetHostSession implements Session {
       const avatar = this.world.byId.get(p.entityId)
       if (avatar?.status) avatar.status.stun = REJOIN_GRACE_TICKS
     }
-    this.onLobbyChange?.(this.lobbyPlayers())
-    this.broadcastJson(MsgType.LobbyState, { players: this.lobbyPlayers() })
   }
 
   /** Bleed out ghosts whose grace window expired. */
@@ -535,6 +547,41 @@ export class NetHostSession implements Session {
       const avatar = this.world.byId.get(ghost.entityId)
       if (avatar) avatar.dead = true
     }
+  }
+
+  /** Give `p` the body its ticket names, or say why not. */
+  private comeBack(p: PeerState, { slot, token }: NonNullable<HelloMsg['rejoin']>): string | undefined {
+    // The line they left by can look open for a while after the phone has gone.
+    // While it still talks, whoever is on it keeps the place.
+    const before = this.peersBySlot.get(slot)
+    if (before && before.token === token) {
+      if (this.now() - before.lastHeardAt < PUT_DOWN_MS) return ELSEWHERE
+      this.refuse(before, ELSEWHERE)
+      this.park(before)
+    }
+    const ghost = this.ghosts.get(slot)
+    if (!ghost || ghost.token !== token) return 'rejoin window expired'
+    this.ghosts.delete(slot)
+    // The parked avatar is STUNNED, not invulnerable, so a patrol can finish
+    // it off while its owner is off the air. Handing the seat back anyway
+    // would reply Go with an entityId that no longer exists: the client
+    // enters `playing`, never sees itself in a snapshot, and sits there
+    // forever with no avatar, no movement and nothing on screen to explain
+    // it. Retire the dead ghost and say so — a plain Hello then late-joins
+    // with a working body, the same deal any other newcomer gets.
+    const parked = this.world.byId.get(ghost.entityId)
+    if (!parked || parked.dead) return 'your character did not survive — rejoin for a fresh one'
+    p.slot = slot
+    p.name = ghost.name
+    p.token = token
+    p.entityId = ghost.entityId
+    this.peersBySlot.set(slot, p)
+    if (parked.status) parked.status.stun = 0
+    p.queue.queueReliable(encodeJson(MsgType.Welcome, { slot, token }))
+    this.letIn(p, ghost.entityId)
+    this.onLobbyChange?.(this.lobbyPlayers())
+    this.broadcastJson(MsgType.LobbyState, { players: this.lobbyPlayers() })
+    return undefined
   }
 
   private onData(peer: PeerId, bytes: Uint8Array, datagram: boolean): void {
@@ -616,36 +663,12 @@ export class NetHostSession implements Session {
 
       // Mid-game rejoin: reclaim the ghost slot if the token matches.
       if (this.started && hello.rejoin) {
-        const ghost = this.ghosts.get(hello.rejoin.slot)
-        if (!ghost || ghost.token !== hello.rejoin.token) {
-          this.refuse(p, 'rejoin window expired')
+        const refusal = this.comeBack(p, hello.rejoin)
+        if (!refusal) return
+        if (!hello.rejoin.orNew) {
+          this.refuse(p, refusal)
           return
         }
-        // The parked avatar is STUNNED, not invulnerable, so a patrol can finish
-        // it off while its owner is off the air. Handing the seat back anyway
-        // would reply Go with an entityId that no longer exists: the client
-        // enters `playing`, never sees itself in a snapshot, and sits there
-        // forever with no avatar, no movement and nothing on screen to explain
-        // it. Retire the dead ghost and say so — a plain Hello then late-joins
-        // with a working body, the same deal any other newcomer gets.
-        const parked = this.world.byId.get(ghost.entityId)
-        if (!parked || parked.dead) {
-          this.ghosts.delete(ghost.slot)
-          this.refuse(p, 'your character did not survive — rejoin for a fresh one')
-          return
-        }
-        this.ghosts.delete(ghost.slot)
-        p.slot = ghost.slot
-        p.name = ghost.name
-        p.token = ghost.token
-        p.entityId = ghost.entityId
-        this.peersBySlot.set(p.slot, p)
-        if (parked.status) parked.status.stun = 0
-        p.queue.queueReliable(encodeJson(MsgType.Welcome, { slot: p.slot, token: p.token }))
-        this.letIn(p, ghost.entityId)
-        this.onLobbyChange?.(this.lobbyPlayers())
-        this.broadcastJson(MsgType.LobbyState, { players: this.lobbyPlayers() })
-        return
       }
 
       // Fresh late-join: the run is already going but a slot is open. Spawn a

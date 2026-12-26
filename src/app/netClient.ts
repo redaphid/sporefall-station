@@ -27,6 +27,7 @@ import {
   type EventsMsg,
   type GameStartMsg,
   type GoMsg,
+  type HelloMsg,
   type HitNews,
   type InventoryMsg,
   type LobbyStateMsg,
@@ -40,6 +41,7 @@ import {
 import { isKnownMsgType, MsgType, PROTOCOL_VERSION, type DropReason, type LinkPath, type Transport } from '../net/types'
 import { HOST_AWAY, LINK_COPY, linkHealth, PING_INTERVAL_MS, WAITING_AFTER_TICKS, type LinkStatus } from './linkHealth'
 import { createElbows, type Seen } from './elbows'
+import type { KeptPlace } from './keptPlace'
 import { createOwnHands } from './ownHands'
 import { createOwnRoll, type Heading, type RollPress } from './ownRoll'
 import type { RenderView, Session } from './session'
@@ -237,6 +239,10 @@ export class NetClientSession implements Session {
     return this.departure === 'host-left'
   }
   rejectReason = ''
+  /** No run on this screen any more, whatever ended it. */
+  get over(): boolean {
+    return this.phase === 'ended' || this.phase === 'rejected'
+  }
   slot = -1
   onPhaseChange?: (phase: ClientPhase) => void
   onLobbyChange?: (msg: LobbyStateMsg) => void
@@ -376,6 +382,9 @@ export class NetClientSession implements Session {
   }
 
   private rejoinToken = ''
+  /** Our Hello asked for the place the phone kept from an earlier visit, and the
+   * host has not answered yet. */
+  private claiming = false
 
   /** Clock reading of the newest byte from the host (online link health). */
   private lastHeardAt: number
@@ -387,6 +396,8 @@ export class NetClientSession implements Session {
     private localInput: InputSource,
     private transport: Transport,
     private now: () => number = () => performance.now(),
+    /** Where this phone keeps its place in the run between visits. */
+    private place?: KeptPlace,
   ) {
     this.lastHeardAt = now()
     transport.on((ev) => {
@@ -419,7 +430,7 @@ export class NetClientSession implements Session {
 
   private onDisconnected(reason: DropReason = 'error'): void {
     this.reader.reset() // a fresh link starts a fresh byte stream
-    if (this.departure) return // the end was announced; this drop is its echo
+    if (this.departure || this.phase === 'rejected') return // the end was announced; this drop is its echo
     // The host is gone for good (the relay saw its socket close without a Bye).
     if (reason === 'left') {
       this.departure = 'host-left'
@@ -493,7 +504,7 @@ export class NetClientSession implements Session {
       health: this.phase === 'playing' ? linkHealth(this.now() - this.lastHeardAt) : 'good',
       rttMs: this.rttMs,
       path: this.transport.pathOf?.('host'),
-      session: this.phase === 'reconnecting' ? 'reconnecting' : this.phase === 'ended' ? 'ended' : 'live',
+      session: this.phase === 'reconnecting' ? 'reconnecting' : this.over ? 'ended' : 'live',
     }
   }
 
@@ -508,9 +519,10 @@ export class NetClientSession implements Session {
 
   /** The net menu's title for this guest. Leaving on purpose is neutral, never
    * a lost connection. */
-  menuTitle(): 'MENU' | 'LEAVING…' | 'HOST LEFT' | 'CONNECTION LOST' {
+  menuTitle(): 'MENU' | 'LEAVING…' | 'HOST LEFT' | 'CONNECTION LOST' | 'DISCONNECTED' {
     if (this.departure === 'host-left' && this.phase === 'ended') return 'HOST LEFT'
     if (this.departure === 'we-left') return 'LEAVING…'
+    if (this.phase === 'rejected') return 'DISCONNECTED'
     return this.phase === 'ended' ? 'CONNECTION LOST' : 'MENU'
   }
 
@@ -592,16 +604,31 @@ export class NetClientSession implements Session {
     this.sentRecords = []
     this.sentTaps = []
     const rejoining = this.phase === 'reconnecting' && this.rejoinToken && this.slot >= 0
+    const kept = rejoining ? undefined : this.place?.ticket
+    this.claiming = kept !== undefined
     // A fresh link is a fresh handshake: new bytes, attempts back to zero, and
     // no stale "we already saw the run running" from the previous connection.
     this.helloBytes = encodeJson(MsgType.Hello, {
       v: PROTOCOL_VERSION,
       name: this.name,
       ...(rejoining ? { rejoin: { slot: this.slot, token: this.rejoinToken } } : {}),
-    })
+      ...(kept ? { rejoin: { ...kept, orNew: true } } : {}),
+    } satisfies HelloMsg)
     this.helloAttempts = 0
     this.sawSnapshot = false
     this.sendHello()
+  }
+
+  /** An older host turns away a claim it cannot honour. Ask again as anyone
+   * would. Online it hangs up on us as well, so that takes a new link. */
+  private askAsNew(): void {
+    if (this.transport.medium !== 'online') {
+      this.onConnected()
+      return
+    }
+    this.queue.stop()
+    this.reader.reset()
+    void this.transport.reconnect?.().catch(() => this.setPhase('ended'))
   }
 
   private onMessage(msg: Uint8Array): void {
@@ -625,6 +652,8 @@ export class NetClientSession implements Session {
         const welcome = decodeJson<WelcomeMsg>(msg)
         this.slot = welcome.slot
         this.rejoinToken = welcome.token
+        this.place?.keep(welcome)
+        this.claiming = false // answered: from here on a no is a no
         // During a rejoin the host follows up with GameStart+Go; stay out of lobby.
         //
         // A Welcome can now arrive a SECOND time — the host re-answers a retried
@@ -638,6 +667,11 @@ export class NetClientSession implements Session {
         break
       }
       case MsgType.Reject:
+        if (this.claiming) {
+          this.place?.forget()
+          this.askAsNew()
+          break
+        }
         this.rejectReason = decodeJson<{ reason: string }>(msg).reason
         this.setPhase('rejected')
         break
@@ -645,6 +679,7 @@ export class NetClientSession implements Session {
         // The relay may have reported the host gone first; the end is already
         // shown, so a late Bye changes nothing.
         if (this.phase === 'ended' && this.departure === 'host-left') break
+        this.place?.forget()
         this.departure = 'host-left'
         this.setPhase('ended')
         break
@@ -1271,9 +1306,11 @@ export class NetClientSession implements Session {
         ? LINK_COPY[this.transport.medium].reconnecting
         : this.phase === 'ended' && this.departure === 'host-left'
           ? 'The host left the game'
-          : this.phase === 'ended' && this.selfId >= 0
-            ? LINK_COPY[this.transport.medium].lost
-            : this.state.missionText
+          : this.phase === 'rejected'
+            ? this.rejectReason
+            : this.phase === 'ended' && this.selfId >= 0
+              ? LINK_COPY[this.transport.medium].lost
+              : this.state.missionText
     return {
       entities: [...this.entities.values()],
       events,

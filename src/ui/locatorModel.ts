@@ -23,6 +23,8 @@ export interface Teammate {
   x: number
   y: number
   downed: boolean
+  /** Still holding a hand of cards. */
+  choosing?: boolean
   /** Storeys above (+) or below (-) the viewer; x/y are then the teammate's
    * position re-expressed on the viewer's storey. Absent = same storey. */
   dz?: number
@@ -50,6 +52,7 @@ export interface LocatorMarker {
   color: string
   label: string
   downed: boolean
+  choosing: boolean
   /** Visible on-screen → name caret at (sx,sy); off-screen → edge arrow at (sx,sy). */
   onScreen: boolean
   /** Screen px: the caret anchor when on-screen, the edge-pinned arrow when off. */
@@ -146,7 +149,7 @@ export const locatorMarkers = (self: { x: number; y: number }, teammates: readon
     const dz = t.dz ?? 0
     // Off-storey: the storey badge rides the label ("P2 ▲1").
     const label = dz === 0 ? playerLabel(t.playerId) : `${playerLabel(t.playerId)} ${storeyBadge(dz)}`
-    markers.push({ playerId: t.playerId, color, label, downed: t.downed, ...m, dz })
+    markers.push({ playerId: t.playerId, color, label, downed: t.downed, choosing: !!t.choosing, ...m, dz })
   }
   // Alive first, downed last → downed carets/arrows render on top (higher priority).
   markers.sort((a, b) => Number(a.downed) - Number(b.downed))

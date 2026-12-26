@@ -58,7 +58,7 @@ import {
   isFullscreen,
   shouldHideCursor,
 } from './ui/fullscreenModel'
-import { emptyInput, SIM_DT, SIM_RATE, type InputCmd } from './game/types'
+import { emptyInput, SIM_DT, type InputCmd } from './game/types'
 import { padAimReticles, pointerAim, type Aim, type ReticleAnchor } from './input/aim'
 import { anyPadActive, createGamepadCoop } from './input/gamepadCoop'
 import { withSharedPads } from './input/sharedPads'
@@ -116,7 +116,8 @@ import { createMissionPanel } from './ui/missionPanel'
 import { resolveLink } from './ui/missionModel'
 import { focusCameraTarget, focusPanRate, startFocus, tickFocus, type FocusState } from './ui/focusModel'
 import { projectToScreen } from './ui/locatorModel'
-import { cardHands, cardHint, createAnsweredHand, createDraftScreen, localDraft } from './ui/draftScreen'
+import { createChoosingTag } from './ui/choosingTag'
+import { cardHands, cardHint, createAnsweredHand, createDraftScreen, createHandTitle, handSecondsLeft, localDraft } from './ui/draftScreen'
 import type { DraftLoadout } from './game/systems/draft'
 import { withDraftPicks, type DraftPickSource } from './input/draftPick'
 import { weaponStack } from './game/systems/inventory'
@@ -392,6 +393,7 @@ const boot = async (): Promise<void> => {
     seed,
     room: online ? onlineRelayRoom(online) : room,
     online,
+    onRoomOpen: (code) => (online = code),
     name,
     input,
     coop,
@@ -739,6 +741,7 @@ const boot = async (): Promise<void> => {
     draftPicks,
     menuGate,
     played ? own : undefined,
+    online,
   )
 }
 
@@ -777,6 +780,8 @@ interface SessionDeps {
   room: string
   /** Set when the player picked "Play online": the code of the relay room. */
   online?: RoomCode
+  /** Told the code the room opened under. Somebody may have held the first one tried. */
+  onRoomOpen: (code: RoomCode) => void
   name: string
   input: InputSource
   coop: ReturnType<typeof createGamepadCoop>
@@ -869,6 +874,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
         backToMenu: backToStartMenu,
       })
       if (!hosted) return null
+      deps.onRoomOpen(hosted.code)
       session = hosted.session
     } else {
       // `?transport=ws&room=` is the dev path onto the relay under a named room.
@@ -1155,6 +1161,8 @@ const runLoop = (
   menuGate: { open: boolean } = { open: false },
   /** What the local player's hands are doing. Absent when nobody holds the game. */
   own?: OwnHands,
+  /** The code of the online room this run is played in. */
+  room?: RoomCode,
 ): void => {
   const lessons = createLessons(loadDone())
   const firstSteps = createFirstSteps(uiMount, lessons.done)
@@ -1162,6 +1170,8 @@ const runLoop = (
   // A net client hears its hand closed only on the next 2 Hz state message, so
   // after a tap the local seat is hidden until then (createAnsweredHand).
   const answered = createAnsweredHand()
+  const handTitle = createHandTitle()
+  const choosingTag = createChoosingTag(uiMount)
   const draftScreen = createDraftScreen(uiMount, (index) => {
     const view = session.peekView()
     const hand = view.self?.playerCtl?.draft
@@ -1348,6 +1358,7 @@ const runLoop = (
           // Once a client's session has ended there is no run to go back to.
           canResume: () => !(session instanceof NetClientSession && session.over),
           sessionOver: () => session instanceof NetClientSession && session.over,
+          room,
         }),
     weaponThumb: renderer.weaponThumb,
   })
@@ -1526,12 +1537,13 @@ const runLoop = (
         draftScreen.update(
           menuOpen() || view.gameOver ? null : draft.offer,
           draft.seats,
-          Math.ceil((draft.until - view.tick) / SIM_RATE),
+          handSecondsLeft(draft.until, view),
           draft.inPlay ? 'strip' : 'full',
           draftLoadout(view),
-          draft.opening,
+          handTitle(view, localIds, draft.opening),
           cardHint(cardHands(draft.seats, me?.playerCtl?.playerId, padIds, hands), takeButton()),
         )
+        choosingTag.update(view, localIds, menuOpen() || renderer.settingsUi.isOpen() ? undefined : cameraSource())
         // Twin-stick aim reticles: one per joined pad with a deflected right stick,
         // anchored to that pad's player entity. Presentation only.
         const anchors: ReticleAnchor[] = []

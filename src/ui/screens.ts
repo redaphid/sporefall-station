@@ -15,6 +15,7 @@ import { buildLoadout, selfModVerdict } from './loadoutModel'
 import { installGamepadMenuNav } from './gamepadMenu'
 import { NEWS_BOTTOM, NEWS_LINE, NEWS_SIZE, NEWS_WIDTH } from './bigNews'
 import { createReviveDial } from './reviveDial'
+import { createStartOverAsk } from './startOver'
 import { createTwoPressGroup, MAIN_MENU_ARMED_LABEL, MAIN_MENU_LABEL } from './twoPress'
 import { ANNOUNCE_MS, modifierKey, modifierStripText, modifierToast } from './modifierModel'
 import { createSealHint } from './sealHintModel'
@@ -143,9 +144,13 @@ export const createScreens = (
   const whatGotYou = createWhatGotYouPanel(entityThumb)
   middleRow.append(reviveDial.el, loadout.el, whatGotYou.el)
 
+  const stats = overlay.querySelector<HTMLElement>('#stats')!
+  const btnRow = overlay.querySelector<HTMLElement>('#btnRow')!
+  const quitGroup = createTwoPressGroup()
+  const startOver = createStartOverAsk(btnRow, stats, () => quitGroup.disarmAll())
   const newseedBtn = overlay.querySelector<HTMLButtonElement>('#newseed')!
   if (onNewSeed) {
-    newseedBtn.addEventListener('click', () => {
+    startOver.wire(newseedBtn, () => {
       overlay.style.display = 'none'
       onNewSeed()
     })
@@ -174,7 +179,7 @@ export const createScreens = (
   if (onRestart) {
     // Host/solo own "play again": rebuild the run in place — NO page reload, so a
     // co-op BLE connection survives and clients resume over the same link.
-    restartBtn.addEventListener('click', () => {
+    startOver.wire(restartBtn, () => {
       overlay.style.display = 'none'
       onRestart()
     })
@@ -191,7 +196,6 @@ export const createScreens = (
   // report no offsetParent) and skips the disabled/hidden client variants.
   // Main menu ends the run for everyone at this table, so it takes two presses
   // (twoPress.ts) like the pause menu's copy.
-  const quitGroup = createTwoPressGroup()
   const mainMenuBtn = document.createElement('button')
   if (onMainMenu) {
     mainMenuBtn.textContent = MAIN_MENU_LABEL
@@ -199,13 +203,12 @@ export const createScreens = (
     mainMenuBtn.style.cssText = newseedBtn.style.cssText
     mainMenuBtn.style.display = ''
     quitGroup.wire(mainMenuBtn, MAIN_MENU_ARMED_LABEL, onMainMenu)
-    overlay.querySelector<HTMLElement>('#btnRow')!.appendChild(mainMenuBtn)
+    btnRow.appendChild(mainMenuBtn)
   }
-  installGamepadMenuNav(() => [restartBtn, newseedBtn, mainMenuBtn])
-  const stats = overlay.querySelector<HTMLElement>('#stats')!
+  installGamepadMenuNav(() => [restartBtn, newseedBtn, mainMenuBtn, ...startOver.answers])
   // Each on its own, not as one group: on a small phone the room that is left for
   // a teammate's arrow is beside the buttons, under the ends of the long line.
-  for (const el of [headline, stats, loadout.el, overlay.querySelector<HTMLElement>('#btnRow')!]) markHudBox(el)
+  for (const el of [headline, stats, loadout.el, btnRow]) markHudBox(el)
 
   /** Where an announcement stands, as laid out: measured when it is made, and when
    * the screen has changed under it (restandNews), not on every frame. A
@@ -465,7 +468,7 @@ export const createScreens = (
         // (their local position on OUR storey) with a ▲/▼ badge — never at the
         // gutter between atlas slots (stairs.ts onViewerStorey).
         const at = view.self ? onViewerStorey(view.level, view.self.pos.x, e.pos) : { ...e.pos, dz: 0 }
-        teammates.push({ playerId: e.playerCtl.playerId, x: at.x, y: at.y, downed: !!e.playerCtl.downed, dz: at.dz })
+        teammates.push({ playerId: e.playerCtl.playerId, x: at.x, y: at.y, downed: !!e.playerCtl.downed, choosing: !!e.playerCtl.draft, dz: at.dz })
       }
     }
     // Solo (no teammates) or no camera to project with → clear and bail cheaply.
@@ -489,18 +492,18 @@ export const createScreens = (
     
     // Cheap change-detection (like the HUD): skip DOM writes when nothing moved.
     const boxes = markers.length ? hudBoxes(mount) : []
-    const goal = markers.length ? standsAt(mount, 'goal') : undefined
+    const print = markers.length ? ['goal', 'choosing'].flatMap((who) => standsAt(mount, who) ?? []) : []
     const news = markers.length ? NEWS.flatMap((who) => standsAt(mount, who) ?? []) : []
     const key = markers
-      .map((m) => `${m.playerId}:${m.label}:${m.onScreen ? 'o' : 'e'}${Math.round(m.sx)},${Math.round(m.sy)}:${m.angle.toFixed(2)}:${m.dist}:${m.color}`)
-      .concat([...boxes, ...news, ...(goal ? [goal] : [])].map((b) => `${b.left},${b.top},${b.right},${b.bottom}`))
+      .map((m) => `${m.playerId}:${m.label}:${m.choosing}:${m.onScreen ? 'o' : 'e'}${Math.round(m.sx)},${Math.round(m.sy)}:${m.angle.toFixed(2)}:${m.dist}:${m.color}`)
+      .concat([...boxes, ...news, ...print].map((b) => `${b.left},${b.top},${b.right},${b.bottom}`))
       .join('|')
     if (key === lastLocator) return
     lastLocator = key
     // An arrow that steps aside does not step onto the player it belongs to.
     const me = projectToScreen(view.self.pos.x, view.self.pos.y, { ...cam, ...cameraRect(view.level, view.self.pos.x) })
     const body = { left: me.x - 20, top: me.y - 44, right: me.x + 20, bottom: me.y + 16 }
-    positionMarkers(locator, locatorEls, markers, cam, { hud: boxes, goal, body, hidden: (b) => underNews(mount, b) })
+    positionMarkers(locator, locatorEls, markers, cam, { hud: boxes, print, body, hidden: (b) => underNews(mount, b) })
   }
 
   let shownReason: RestartReason | null = null
@@ -583,12 +586,13 @@ export const createScreens = (
         }
       }
       if (view.waiting) updateWaiting(view.waiting, affordance.visible)
+      startOver.update(view, affordance.visible)
       updateCrew(view.crewNews, affordance.visible)
       if (affordance.visible) {
         // Every frame: the clock runs, and teammates come, go down and get up.
         // Only a host or a solo player (who can restart) has the seconds.
         const next = view.gameOver ? undefined : downedText(view, !!onRestart)
-        const line = next ?? `Made it to floor ${view.floor} · ${view.self?.playerCtl?.cash ?? 0} scrip collected`
+        const line = startOver.line ?? next ?? `Made it to floor ${view.floor} · ${view.self?.playerCtl?.cash ?? 0} scrip collected`
         if (stats.textContent !== line) stats.textContent = line
         // The strip may wrap, so it is measured.
         const strip = modStrip.offsetHeight
@@ -611,7 +615,8 @@ interface LocatorEl {
 /** What the teammates' arrows have to find room around. */
 interface Around {
   hud: readonly Box[]
-  goal: Box | undefined
+  /** The goal's arrow, and the words over a friend who is choosing. */
+  print: readonly Box[]
   body: Box
   hidden: (box: Box) => boolean
 }
@@ -644,10 +649,10 @@ const positionMarkers = (
   pool: Map<number, LocatorEl>,
   markers: readonly LocatorMarker[],
   screen: { screenW: number; screenH: number },
-  { hud, goal, body, hidden }: Around,
+  { hud, print, body, hidden }: Around,
 ): void => {
   const live = new Set<number>()
-  const taken: Box[] = goal ? [goal] : []
+  const taken: Box[] = [...print]
   // A friend who is down is found first, then the rest in their usual order, so
   // nobody's arrow changes places because somebody else's did.
   for (const m of [...markers].sort((a, b) => Number(b.downed) - Number(a.downed) || a.playerId - b.playerId)) {
@@ -662,7 +667,7 @@ const positionMarkers = (
     el.root.style.zIndex = m.downed ? '2' : '1'
     // Rotate the ➤ toward them with a live world-distance readout.
     el.arrow.style.transform = `rotate(${m.angle}rad)`
-    say(el.tag, `${m.label}${m.downed ? ' DOWN' : ''} · ${m.dist}m`)
+    say(el.tag, `${m.label}${m.downed ? ' DOWN' : m.choosing ? ' CHOOSING' : ''} · ${m.dist}m`)
     // Placed last: the tag sets the size, and the size decides where it fits.
     const half = { w: el.root.offsetWidth / 2, h: el.root.offsetHeight / 2 }
     const own = m.onScreen ? { x: m.sx, y: m.sy } : arrowAnchor(m.angle, screen.screenW, screen.screenH, half, hud)

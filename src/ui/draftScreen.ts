@@ -11,8 +11,12 @@
 // undimmed strip along the bottom edge that lets clicks through to the world,
 // so the player who picked can see the fight they were returned to.
 
+import { createEventReader } from '../app/eventLog'
+import type { RenderView } from '../app/session'
 import { draftCards, type DraftCard, type DraftLoadout } from '../game/systems/draft'
 import type { Entity } from '../game/entity'
+import { SIM_RATE } from '../game/types'
+import { playerLabel } from '../render/playerIdentity'
 import { markUiChrome } from './chrome'
 import type { Hands } from './firstStepsModel'
 
@@ -72,6 +76,12 @@ export const localDraft = (
   return out
 }
 
+/** Whole seconds before an open hand is taken for you. `until` is a tick on the
+ * host's clock, so it is read against that one: a guest's own `tick` counts from when
+ * the phone joined, through every run since. */
+export const handSecondsLeft = (until: number, view: { tick: number; simTick?: number }): number =>
+  Math.max(0, Math.ceil((until - (view.simTick ?? view.tick)) / SIM_RATE))
+
 /** How long a tap may hide the hand it answered. Longer than a net client's
  * wait for the next 2 Hz state message, far shorter than the hand's own 20 s. */
 export const ANSWER_HIDE_TICKS = 60
@@ -106,6 +116,25 @@ export const createAnsweredHand = (): AnsweredHand => {
 
 export const FLOOR_TITLE = 'FLOOR CLEARED — take one mod for your weapon'
 export const OPENING_TITLE = 'LANDFALL — take one mod for your weapon'
+/** For the friends of a host who ended a run they were still in: it says who. Kept
+ * short of the menu button on the smallest phone. */
+export const STARTED_OVER_TITLE = `${playerLabel(0)} STARTED OVER — take one mod`
+
+/** For everyone who did not take that step: whose it was. */
+const foundTitle = (slot: number): string => `${playerLabel(slot)} FOUND THE EXIT — take one mod`
+
+/** The line over a hand. The whole crew changes floor on one player's step into the
+ * exit, and the rest were in the middle of something. `local`: who plays on this
+ * screen; nobody is told what their own feet did. */
+export const createHandTitle = (): ((view: RenderView, local: ReadonlySet<number>, opening: boolean) => string) => {
+  const read = createEventReader()
+  let way: { floor: number; bySlot?: number } | undefined
+  return (view, local, opening) => {
+    for (const ev of read(view)) if (ev.type === 'floorChange') way = ev
+    if (opening) return view.startedOver ? STARTED_OVER_TITLE : OPENING_TITLE
+    return way?.floor === view.floor && way.bySlot !== undefined && !local.has(way.bySlot) ? foundTitle(way.bySlot) : FLOOR_TITLE
+  }
+}
 
 /** What holds the game at this screen: `couch` is more than one kind at once. */
 export type CardHands = Hands | 'pad' | 'couch'
@@ -141,7 +170,7 @@ export interface DraftScreen {
     secondsLeft: number,
     layout?: DraftLayout,
     loadout?: DraftLoadout,
-    opening?: boolean,
+    title?: string,
     hint?: string,
   ): void
   readonly visible: boolean
@@ -185,14 +214,14 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
   let timer: HTMLDivElement | null = null
   let foot: HTMLDivElement | null = null
 
-  const build = (cards: readonly DraftCard[], opening: boolean): void => {
+  const build = (cards: readonly DraftCard[], heading: string): void => {
     root.replaceChildren()
     const panel = document.createElement('div')
     panelEl = panel
 
     const title = document.createElement('div')
     titleEl = title
-    title.textContent = opening ? OPENING_TITLE : FLOOR_TITLE
+    title.textContent = heading
     title.style.cssText = 'font:800 22px system-ui;color:#ffd75e;text-shadow:0 2px 6px #000;text-align:center'
     panel.appendChild(title)
 
@@ -329,7 +358,7 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
     get layout() {
       return layout
     },
-    update(offer, seats, secondsLeft, next = 'full', loadout, opening = false, hint = cardHint('couch', 'A')) {
+    update(offer, seats, secondsLeft, next = 'full', loadout, title = FLOOR_TITLE, hint = cardHint('couch', 'A')) {
       if (!offer || offer.length === 0 || seats.length === 0) {
         if (shownKey) {
           root.style.display = 'none'
@@ -339,11 +368,10 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
         return
       }
       const cards = draftCards(offer, loadout)
-      const heading = opening ? OPENING_TITLE : FLOOR_TITLE
-      if (titleEl && titleEl.textContent !== heading) titleEl.textContent = heading
+      if (titleEl && titleEl.textContent !== title) titleEl.textContent = title
       const key = cards.map((c) => `${c.id}:${c.verdict?.kind ?? 'live'}:${c.warn ?? ''}`).join(',')
       if (key !== shownKey) {
-        build(cards, opening)
+        build(cards, title)
         shownKey = key
         applyLayout(next)
       } else if (next !== layout) applyLayout(next)

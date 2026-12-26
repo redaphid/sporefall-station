@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
 import type { Entity } from '../game/entity'
-import { ANSWER_HIDE_TICKS, cardHands, cardHint, createAnsweredHand, createDraftScreen, FLOOR_TITLE, localDraft, type CardHands } from './draftScreen'
+import type { RenderView } from '../app/session'
+import type { SimEvent } from '../game/types'
+import { ANSWER_HIDE_TICKS, cardHands, cardHint, createAnsweredHand, createDraftScreen, createHandTitle, FLOOR_TITLE, handSecondsLeft, localDraft, OPENING_TITLE, STARTED_OVER_TITLE, type CardHands } from './draftScreen'
 
 const OFFER = ['pierce', 'frost', 'overload']
 
@@ -62,11 +64,26 @@ describe('draft screen', () => {
 
   it('titles an opening hand as a landfall pick and flips back on a floor hand', () => {
     const { screen, el } = mount()
-    screen.update(OFFER, [{ playerId: 0, cursor: 0 }], 12, 'full', undefined, true)
+    screen.update(OFFER, [{ playerId: 0, cursor: 0 }], 12, 'full', undefined, OPENING_TITLE)
     expect(el.textContent).toContain('LANDFALL')
-    screen.update(OFFER, [{ playerId: 0, cursor: 0 }], 11, 'full', undefined, false)
+    screen.update(OFFER, [{ playerId: 0, cursor: 0 }], 11)
     expect(el.textContent).toContain('FLOOR CLEARED')
     expect(el.textContent).not.toContain('LANDFALL')
+  })
+
+  it('tells the friends of a host who gave up on the run who that was', () => {
+    const { screen, el } = mount()
+    screen.update(OFFER, [{ playerId: 1, cursor: 0 }], 12, 'full', undefined, STARTED_OVER_TITLE)
+    expect(el.textContent).toContain('P1 STARTED OVER — take one mod')
+  })
+
+  it('counts on the host\'s clock where there is one, up to the last second and never below it', () => {
+    expect(handSecondsLeft(600, { tick: 45 })).toBe(19)
+    expect(handSecondsLeft(600, { tick: 9000, simTick: 45 })).toBe(19)
+    expect(handSecondsLeft(2400, { tick: 75, simTick: 1845 })).toBe(19)
+    expect(handSecondsLeft(600, { tick: 0, simTick: 599 })).toBe(1)
+    expect(handSecondsLeft(600, { tick: 0, simTick: 600 })).toBe(0)
+    expect(handSecondsLeft(600, { tick: 0, simTick: 900 })).toBe(0)
   })
 
   it('shrinks the cards on a phone-height stage, and back when it grows', () => {
@@ -148,7 +165,7 @@ describe('how to take a card, said to the hands that are asking', () => {
 
   it('changes on the open hand when the phone is handed over, without dealing the cards again', () => {
     const { screen, el, cards } = mount()
-    const show = (hint: string): void => screen.update(OFFER, seats(0), 12, 'full', undefined, true, hint)
+    const show = (hint: string): void => screen.update(OFFER, seats(0), 12, 'full', undefined, OPENING_TITLE, hint)
     show(cardHint('thumbs', 'A'))
     const before = cards()
     expect(el.textContent).toContain('Tap a card to take it')
@@ -157,8 +174,66 @@ describe('how to take a card, said to the hands that are asking', () => {
     expect(el.textContent).not.toContain('Tap a card')
     expect(cards()).toEqual(before)
     // And on the next hand, dealt afresh.
-    screen.update(['magnum'], seats(0), 12, 'full', undefined, false, cardHint('keys', 'A'))
+    screen.update(['magnum'], seats(0), 12, 'full', undefined, FLOOR_TITLE, cardHint('keys', 'A'))
     expect(el.textContent).toContain('SPACE takes it')
+  })
+})
+
+describe('createHandTitle: whose step it was', () => {
+  const FOUND = 'P3 FOUND THE EXIT — take one mod'
+  const ME = new Set([1])
+  /** A phone's frames: each may bring the next batch of news, kept for a while. */
+  const phone = (local: ReadonlySet<number> = ME) => {
+    const title = createHandTitle()
+    const eventLog: { tick: number; events: SimEvent[] }[] = []
+    let tick = 0
+    return (floor: number, news: SimEvent[] = [], opening = false, over: Partial<RenderView> = {}): string => {
+      tick++
+      if (news.length) eventLog.push({ tick, events: news })
+      return title({ floor, tick, eventLog, events: [], ...over } as unknown as RenderView, local, opening)
+    }
+  }
+  const down = (floor: number, bySlot?: number): SimEvent => ({ type: 'floorChange', floor, ...(bySlot !== undefined && { bySlot }) })
+
+  it('is told to everyone else, for as long as the hand is up', () => {
+    const frame = phone()
+    expect(frame(2, [down(2, 2)])).toBe(FOUND)
+    for (let i = 0; i < 900; i++) expect(frame(2)).toBe(FOUND)
+  })
+
+  it('and not to the one who took it, on their phone or their couch', () => {
+    expect(phone(new Set([2]))(2, [down(2, 2)])).toBe(FLOOR_TITLE)
+    expect(phone(new Set([0, 2]))(2, [down(2, 2)])).toBe(FLOOR_TITLE)
+    expect(phone(new Set())(2, [down(2, 2)])).toBe(FOUND)
+  })
+
+  it('names P1 too: nobody is nobody', () => {
+    expect(phone()(2, [down(2, 0)])).toBe('P1 FOUND THE EXIT — take one mod')
+  })
+
+  it('says no name where none was given: an older host, or a floor nobody walked to', () => {
+    expect(phone()(2, [down(2)])).toBe(FLOOR_TITLE)
+    expect(phone()(2)).toBe(FLOOR_TITLE)
+  })
+
+  it('reads the news whenever it comes, before the cards or after', () => {
+    const early = phone()
+    early(1, [down(2, 2)]) // the news is here, the floor is not yet
+    expect(early(2)).toBe(FOUND)
+    const late = phone()
+    expect(late(2)).toBe(FLOOR_TITLE)
+    expect(late(2, [down(2, 2)])).toBe(FOUND)
+  })
+
+  it('does not credit an old step with a new floor, nor carry it into the next run', () => {
+    const frame = phone()
+    frame(2, [down(2, 2)])
+    expect(frame(3)).toBe(FLOOR_TITLE)
+    expect(frame(3, [down(3, 0)])).toBe('P1 FOUND THE EXIT — take one mod')
+    expect(frame(3, [down(4, 0), down(4, 2)])).toBe(FLOOR_TITLE)
+    expect(frame(4)).toBe(FOUND)
+    expect(frame(1, [], true)).toBe(OPENING_TITLE)
+    expect(frame(1, [], true, { startedOver: true })).toBe(STARTED_OVER_TITLE)
   })
 })
 

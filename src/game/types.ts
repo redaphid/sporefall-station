@@ -163,7 +163,9 @@ export type SimEvent =
    * per floor, on the same tick as `missionComplete`. This is the loud one: the
    * klaxon, the banner and the alarm wash all hang off it. */
   | { type: 'stationAlert'; focusId: EntityId; doorsOpened: number; hunters: number }
-  | { type: 'floorChange'; floor: number }
+  /** The crew is on the next floor. `bySlot`: the player who stood in the exit and
+   * took everybody along. A jump that nobody walked (a scenario's) names no one. */
+  | { type: 'floorChange'; floor: number; bySlot?: number }
   /** A player took `modId` from their floor-draft hand onto `weapon` (`none` if
    * they had no gun to hold it). `timedOut` = the hand ran out of time and took
    * the card under the cursor. */

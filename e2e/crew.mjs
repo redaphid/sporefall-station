@@ -32,7 +32,7 @@ const errs = []
 const open = []
 
 /** One phone: its pages share storage and locks. */
-const phone = async (name, site = BASE, film) => {
+export const phone = async (name, site = BASE, film) => {
   const ctx = await browser.newContext({
     viewport: SIZE,
     hasTouch: true,

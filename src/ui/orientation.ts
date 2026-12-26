@@ -50,6 +50,18 @@
  * the other handedness, it is the one `ROTATION` constant plus its table row.
  */
 
+/**
+ * CSS for anything on the stage that scrolls under a finger.
+ *
+ * On a turned stage a finger that scrolls a list up moves ACROSS the glass, and
+ * the browser goes by the glass twice before it thinks of the turn: a
+ * `touch-action` of `pan-y` alone refuses the pan, and an `overflow-x` of
+ * `hidden` (or `clip`) throws its movement away. The list then sits there, on
+ * upright phones only. So both directions are open. Nothing on the stage is
+ * wider than its box, so there is nothing to scroll sideways to.
+ */
+export const FINGER_SCROLL = 'overflow:auto;touch-action:pan-x pan-y'
+
 /** Clockwise rotation applied to the whole stage, in degrees. */
 export type StageRotation = 0 | 90
 

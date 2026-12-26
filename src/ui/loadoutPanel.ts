@@ -11,6 +11,7 @@
 
 import type { LoadoutModel, LoadoutStat } from './loadoutModel'
 import { markUiChrome } from './chrome'
+import { FINGER_SCROLL } from './orientation'
 
 export interface LoadoutPanel {
   el: HTMLElement
@@ -81,7 +82,7 @@ export const createLoadoutPanel = (weaponThumb?: WeaponThumb): LoadoutPanel => {
   const el = document.createElement('div')
   markUiChrome(el)
   el.style.cssText =
-    'width:min(340px,86vw);max-height:52vh;overflow-y:auto;overflow-x:hidden;box-sizing:border-box;' +
+    `width:min(340px,86vw);max-height:52vh;${FINGER_SCROLL};box-sizing:border-box;` +
     'background:linear-gradient(180deg,#141822f2,#0c0f16f2);border:1px solid #ffffff1f;border-radius:14px;' +
     'padding:14px 14px 16px;color:#e7e7ee;font:13px system-ui;text-align:left;' +
     'box-shadow:0 12px 40px #000a, inset 0 1px 0 #ffffff14;-webkit-overflow-scrolling:touch'

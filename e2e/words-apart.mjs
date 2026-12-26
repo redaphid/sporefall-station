@@ -77,7 +77,7 @@ const clashes = (words) => {
 }
 const SETTLE = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))
 
-const browser = await chromium.launch({ executablePath: process.env.PW_CHROME || undefined, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+const browser = await chromium.launch({ executablePath: process.env.PW_CHROME || process.env.E2E_CHROMIUM || undefined, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
 for (const { label, safe, ...ctxOpts } of SCREENS) {
   if (only && !label.includes(only)) continue
   console.log(label)

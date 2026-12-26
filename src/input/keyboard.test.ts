@@ -6,7 +6,7 @@
 // the continuous aimX/aimY — this proves the keyboard now FEEDS it a continuous
 // aim rather than a compass-quantized one.
 
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createKeyboard } from './keyboard'
 import type { Aim } from './aim'
 
@@ -69,5 +69,23 @@ describe('keyboard aim', () => {
     const kb = createKeyboard(() => null)
     press('KeyW')
     expect(aimDeg(kb.sample())).toBeCloseTo(270, 5) // north = -90° = 270°
+  })
+})
+
+describe('the screen goes dark with a key held', () => {
+  it('wakes with nothing held, and the next press counts', () => {
+    const kb = createKeyboard()
+    press('KeyD')
+    press('Space')
+    expect(kb.sample()).toMatchObject({ moveX: 1, attack: true })
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+    vi.restoreAllMocks()
+    expect(kb.sample()).toMatchObject({ moveX: 0, attack: false })
+    document.dispatchEvent(new Event('visibilitychange'))
+    press('KeyA')
+    expect(kb.sample().moveX).toBe(-1)
+    release('KeyA')
+    release('Space')
   })
 })

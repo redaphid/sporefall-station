@@ -100,7 +100,7 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
   // plant) silently drops out inside the tracker; a clean quick release taps,
   // a clean 400ms hold long-presses. The stick claim is never cancelled, so
   // inspect steals no input in either direction.
-  let press = createPressTracker() // recreated on hide (see setVisible)
+  let press = createPressTracker() // recreated on hide (see release)
   let inspectCb: ((mode: 'tap' | 'longpress', stageX: number, stageY: number) => void) | undefined
   let pressTimer: ReturnType<typeof setTimeout> | undefined
   controls.addEventListener('pointerdown', (ev) => {
@@ -369,6 +369,24 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
     }
   }
 
+  /** Let go of everything held: vector → 0, capture released, art hidden, and the
+   * pinch tracker wiped, so a half-tracked ghost finger can't pair into a phantom
+   * pinch later. Already-latched button edges are NOT cleared: those presses
+   * happened while the controls were live, so they still deliver once. */
+  const release = (): void => {
+    for (const reg of stickRegs) reg.cancel()
+    tracker.reset()
+    // Same story for the inspect press: its pointerup will never arrive, so drop
+    // any half-tracked press and its pending long-press timer. A stale entry would
+    // wrongly disqualify the next fresh press.
+    clearTimeout(pressTimer)
+    press = createPressTracker()
+  }
+  // A thumb lifted from a locked screen is never heard to lift.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') release()
+  })
+
   let shown = true
   return {
     setInspectHandler(cb): void {
@@ -377,22 +395,9 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
     setVisible(visible: boolean): void {
       if (visible === shown) return
       shown = visible
-      if (!visible) {
-        // Hiding mid-gesture: a finger may be captured on a stick RIGHT NOW,
-        // and once the wrapper is display:none its pointerup will never reach
-        // us. Release every in-flight claim (vector → 0, capture released, art
-        // hidden) so no input sticks, and wipe the pinch tracker so a
-        // half-tracked ghost finger can't pair into a phantom pinch later.
-        // Already-latched button edges are NOT cleared: those presses happened
-        // while the controls were live, so they still deliver once.
-        for (const reg of stickRegs) reg.cancel()
-        tracker.reset()
-        // Same story for the inspect press: its pointerup will never arrive,
-        // so drop any half-tracked press and its pending long-press timer —
-        // a stale entry would wrongly disqualify the next fresh press.
-        clearTimeout(pressTimer)
-        press = createPressTracker()
-      }
+      // Hiding mid-gesture: a finger may be captured on a stick RIGHT NOW, and
+      // once the wrapper is display:none its pointerup will never reach us.
+      if (!visible) release()
       // One toggle on the wrapper covers sticks + buttons + hotbar; a hidden
       // wrapper is hit-test-inert, so taps in former stick zones flow through
       // to the canvas underneath (inspect, annotations) instead of being

@@ -204,7 +204,8 @@ export const createScreens = (
   // a teammate's arrow is beside the buttons, under the ends of the long line.
   for (const el of [headline, stats, loadout.el, overlay.querySelector<HTMLElement>('#btnRow')!]) markHudBox(el)
 
-  /** Where an announcement stands, as laid out: measured once, when it is made. A
+  /** Where an announcement stands, as laid out: measured when it is made, and when
+   * the screen has changed under it (restandNews), not on every frame. A
    * browser puts an offset at the box's corner before the transform that centres it. */
   const standNews = (el: HTMLElement, who: (typeof NEWS)[number], up = 0.5): void => {
     const [w, h] = [el.offsetWidth, el.offsetHeight]
@@ -217,12 +218,12 @@ export const createScreens = (
     banner.style.opacity = '0'
     stand(mount, 'banner')
   }
-  const showBanner = (text: string): void => {
+  const showBanner = (text: string, ms = 2200): void => {
     banner.textContent = text
     banner.style.opacity = '1'
     standNews(banner, 'banner')
     clearTimeout(bannerTimer)
-    bannerTimer = setTimeout(hideBanner, 2200)
+    if (ms < Infinity) bannerTimer = setTimeout(hideBanner, ms)
   }
   /** News of the floor. It has the middle of the screen, unless the boss is just
    * being introduced: then it is told below, where the toasts are. */
@@ -244,15 +245,42 @@ export const createScreens = (
     'width:max-content;max-width:calc(100% - 24px);text-wrap:balance'
   mount.appendChild(toast)
   let toastTimer: ReturnType<typeof setTimeout> | undefined
+  const hideToast = (): void => {
+    clearTimeout(toastTimer)
+    toast.style.opacity = '0'
+    stand(mount, 'toast')
+  }
   const showToast = (text: string, ms = 1800): void => {
     toast.textContent = text
     toast.style.opacity = '1'
     standNews(toast, 'toast', 0)
     clearTimeout(toastTimer)
-    toastTimer = setTimeout(() => {
-      toast.style.opacity = '0'
-      stand(mount, 'toast')
-    }, ms)
+    if (ms < Infinity) toastTimer = setTimeout(hideToast, ms)
+  }
+
+  // Why the world stands still, said for as long as it does: in the middle of the
+  // screen, or under the buttons of the run-over screen. It waits for news that is
+  // up already, and goes the moment the world moves, unless news has replaced it.
+  let waitSign: { el: HTMLElement; words: string } | undefined
+  const updateWaiting = (words: string | undefined, runOver: boolean): void => {
+    const el = words ? (runOver ? toast : banner) : undefined
+    if (waitSign && waitSign.el !== el) {
+      if (waitSign.el.textContent === waitSign.words) (waitSign.el === toast ? hideToast : hideBanner)()
+      waitSign = undefined
+    }
+    if (!words || !el || el.style.opacity === '1' || bossCard.style.opacity === '1') return
+    ;(runOver ? showToast : showBanner)(words, Infinity)
+    waitSign = { el, words }
+  }
+  /** A turned phone or a resized window lays the words out anew. */
+  let screenKey = ''
+  const restandNews = (): void => {
+    const key = `${window.innerWidth}x${window.innerHeight}`
+    if (key === screenKey) return
+    screenKey = key
+    if (banner.style.opacity === '1') standNews(banner, 'banner')
+    if (toast.style.opacity === '1') standNews(toast, 'toast', 0)
+    if (bossCard.style.opacity === '1') standNews(bossCard, 'boss-card')
   }
   const sealHint = createSealHint(themeDisplayName)
   const worldHint = createWorldHint(themeDisplayName)
@@ -434,6 +462,8 @@ export const createScreens = (
   return {
     update(drawn: RenderView): void {
       const view: RenderView = { ...drawn, events: readEvents(drawn) }
+      restandNews()
+      if (!view.waiting) updateWaiting(undefined, false) // before the news, which may want its place
       if (view.tick !== lastEventTick) {
         lastEventTick = view.tick
         // Suppressed while the local player is out of the fight: in co-op a
@@ -505,6 +535,7 @@ export const createScreens = (
           quitGroup.disarmAll()
         }
       }
+      if (view.waiting) updateWaiting(view.waiting, affordance.visible)
       if (affordance.visible) {
         // Every frame: the clock runs, and teammates come, go down and get up.
         // Only a host or a solo player (who can restart) has the seconds.

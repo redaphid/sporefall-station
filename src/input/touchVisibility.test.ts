@@ -4,7 +4,7 @@
 // gesture must release cleanly (no stuck movement, no phantom pinch), and the
 // hidden wrapper must be hit-test-inert so taps flow to the canvas beneath.
 
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTouch, type TouchInput } from './touch'
 import type { ZoomSink } from '../render/zoomModel'
 
@@ -115,6 +115,52 @@ describe('adversarial: pad activates mid-drag', () => {
     touch.setVisible(false)
     expect(touch.sample().interact).toBe(true) // delivered
     expect(touch.sample().interact).toBe(false) // once
+  })
+})
+
+describe('the phone locks mid-drag: nobody hears the thumb lift', () => {
+  const screenGoes = (state: 'hidden' | 'visible'): void => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state)
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+  let root: HTMLElement
+  let touch: TouchInput
+  beforeEach(() => {
+    root = mount()
+    touch = createTouch(root)
+  })
+  afterEach(() => void vi.restoreAllMocks())
+
+  it('wakes with no thumb on either stick, and the controls still there', () => {
+    const [left, right] = [zone(root, 'left'), zone(root, 'right')]
+    down(left, 1, 100, 100)
+    move(left, 1, 160, 100)
+    down(right, 2, 300, 100)
+    move(right, 2, 380, 100)
+    expect(touch.sample()).toMatchObject({ moveX: 1, attack: true })
+    screenGoes('hidden')
+    screenGoes('visible')
+    expect(touch.sample()).toMatchObject({ moveX: 0, moveY: 0, aimX: 0, aimY: 0, attack: false })
+    expect(wrapper(root).style.display).not.toBe('none')
+  })
+
+  it('and the first new thumb counts at once', () => {
+    const z = zone(root, 'left')
+    down(z, 1, 100, 100)
+    move(z, 1, 160, 100)
+    screenGoes('hidden')
+    screenGoes('visible')
+    down(z, 1, 200, 200)
+    move(z, 1, 200, 140)
+    expect(touch.sample().moveY).toBeLessThan(-0.9)
+  })
+
+  it('lit again is not dark: a thumb already down when the news comes stays down', () => {
+    const z = zone(root, 'left')
+    down(z, 1, 100, 100)
+    move(z, 1, 160, 100)
+    screenGoes('visible')
+    expect(touch.sample().moveX).toBeGreaterThan(0.9)
   })
 })
 

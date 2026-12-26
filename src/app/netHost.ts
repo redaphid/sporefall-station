@@ -9,8 +9,9 @@ import { revealInForce } from '../game/systems/mireclaw'
 import { createWorld, stationAlerted, tickWorld, type RunMode, type World } from '../game/world'
 import type { Entity } from '../game/entity'
 import { modifierView } from '../game/floorModifiers'
+import { FLASH_TICKS } from '../game/systems/combat'
 import { sealKeys } from '../game/sealKeys'
-import type { InputCmd } from '../game/types'
+import type { EntityId, InputCmd } from '../game/types'
 import type { InputSource } from '../input/input'
 import { SendQueue, type Join } from '../net/channel/sendQueue'
 import { decodeJson, encodeJson } from '../net/framing/codec'
@@ -212,6 +213,7 @@ export class NetHostSession implements Session {
     const go: GoMsg = { startTick: this.world.tick, entityIds: { [p.slot]: entityId } }
     p.queue.queueReliable(encodeJson(MsgType.GameStart, this.gameStartMsg()))
     p.queue.queueReliable(encodeJson(MsgType.Go, go))
+    p.queue.queueReliable(encodeJson(MsgType.State, this.stateMsg()))
     const events = [revealInForce(this.world), blackoutInForce(this.world)].filter((ev) => ev !== undefined)
     if (events.length > 0) p.queue.queueReliable(encodeJson(MsgType.Events, { tick: this.world.tick, events }))
   }
@@ -255,6 +257,7 @@ export class NetHostSession implements Session {
     const go: GoMsg = { startTick: this.world.tick, entityIds }
     this.broadcastJson(MsgType.GameStart, start)
     this.broadcastJson(MsgType.Go, go)
+    this.broadcastJson(MsgType.State, this.stateMsg())
   }
 
   /**
@@ -286,7 +289,7 @@ export class NetHostSession implements Session {
     this.expireGhosts()
 
     if (this.world.events.length > 0) {
-      this.broadcastJson(MsgType.Events, { tick: this.world.tick, events: wireEvents(this.world.events) }, joinEvents)
+      this.broadcastJson(MsgType.Events, { tick: this.world.tick, events: wireEvents(this.world.events, this.struckNow) }, joinEvents)
     }
     this.watchBlows()
     if (this.world.tick % SNAPSHOT_INTERVAL_TICKS === 0) this.sendSnapshots()
@@ -323,6 +326,11 @@ export class NetHostSession implements Session {
       this.debugInventorySends++
     }
   }
+
+  /** Was this body struck on the tick just run? A burn hurts it and leaves no
+   * flash; the flash of an earlier blow may still be on it. */
+  private readonly struckNow = (id: EntityId): boolean =>
+    this.world.byId.get(id)?.status?.hitFlashUntil === this.world.tick - 1 + FLASH_TICKS
 
   /** Note who struck or fired this tick. The sign is the one the host's own
    * renderer goes by (render/animTracker.ts): a cooldown that ROSE. */

@@ -87,16 +87,17 @@ describe('what arrives', () => {
     }
   })
 
-  it('every other event, and the tick around it, goes out untouched; the host keeps its own copy', () => {
+  it('a hit is moved by the same hair; every other event, and the tick around it, goes out untouched; the host keeps its own copy', () => {
     const tick: SimEvent[] = [
       { type: 'hit', x: 34.78232323514269, y: 1 / 3, targetId: 146, amount: 14 },
       { ...fell, force: 0 },
       { type: 'explosion', x: 0.1, y: 0.2, radius: 2.2 },
+      { type: 'doorToggle', entityId: 7, open: true },
     ]
     const kept = structuredClone(tick)
     const sent = wireEvents(tick)
-    expect(sent[0]).toBe(tick[0])
-    expect(sent[2]).toBe(tick[2])
+    expect(sent[0]).toEqual({ type: 'hit', x: 34.78125, y: 0.328125, targetId: 146, amount: 14 })
+    for (const i of [2, 3]) expect(sent[i]).toBe(tick[i])
     expect(sent[1]).toEqual({ ...fell, x: 34.78125, y: 61.28125, force: 0 })
     expect(tick).toEqual(kept)
   })

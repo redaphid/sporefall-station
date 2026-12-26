@@ -22,7 +22,8 @@ import { vlen } from '../simMath'
 import { cos, sin } from '../simTrig'
 
 const IFRAME_TICKS = 5
-const FLASH_TICKS = 3
+/** Ticks a struck body stays white, counted from the tick that struck it. */
+export const FLASH_TICKS = 3
 const THROW_COOLDOWN = 20
 
 // NPC corpses no longer drop their weapon. The player carries ONE permanent

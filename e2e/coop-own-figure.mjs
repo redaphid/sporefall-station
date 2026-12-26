@@ -102,23 +102,24 @@ const shove = (x, y) => host.evaluate(([x, y]) => {
 }, [x, y])
 const down = (...keys) => async () => { for (const k of keys) await guest.keyboard.down(k) }
 const up = (...keys) => async () => { for (const k of keys) await guest.keyboard.up(k) }
+const [RUN, ROLLS, LENGTH] = [5.5, 11, 17]
 /** What happens, by the second it happens in. */
 const scenes = [
   [0.5, () => shove(6, -3)],
-  [1.7, () => shove(-5, 3)],
-  [3.0, down('KeyD', 'KeyS')],
-  [6.0, up('KeyD', 'KeyS')],
-  [6.8, down('KeyA', 'KeyW')],
-  [7.0, up('KeyW')],
-  [7.4, () => guest.keyboard.press('KeyF')],
-  [8.6, up('KeyA')],
-  [8.6, down('KeyD')],
-  [9.0, () => guest.keyboard.press('KeyF')],
-  [10.0, up('KeyD')],
+  [3, () => shove(-5, 3)],
+  [RUN, down('KeyD', 'KeyS')],
+  [RUN + 3, up('KeyD', 'KeyS')],
+  [ROLLS, down('KeyA', 'KeyW')],
+  [ROLLS + 0.2, up('KeyW')],
+  [ROLLS + 0.6, () => guest.keyboard.press('KeyF')],
+  [ROLLS + 1.8, up('KeyA')],
+  [ROLLS + 1.8, down('KeyD')],
+  [ROLLS + 2.2, () => guest.keyboard.press('KeyF')],
+  [ROLLS + 3.2, up('KeyD')],
 ]
-const LENGTH = 11.5
-/** Half a second and more after a shove or a stop, the friend is at rest. */
-const RESTS = [1.6, 2.9, 6.7, 11.4]
+/** Two seconds and more after a shove or a stop, the friend is at rest. The tabs
+ * link may take one of them to say so. */
+const RESTS = [2.9, RUN - 0.1, ROLLS - 0.1, LENGTH - 0.1]
 
 const trail = []
 let film = 0
@@ -137,7 +138,7 @@ const strides = trail.slice(2).map((t, i) => ({ s: t.s, d: Math.hypot(t.guest.x 
 const longest = (from, to) => Math.max(...strides.filter((t) => t.s >= from && t.s < to).map((t) => t.d))
 // A step is 0.15 tiles and a step of a roll is 0.4. What is over is catching up,
 // or two steps that fell together.
-for (const [what, from, to, most] of [['stood and was shoved', 0, 3, 0.35], ['ran along the wall', 3, 6.8, 0.35], ['rolled', 6.8, LENGTH, 0.85]]) {
+for (const [what, from, to, most] of [['stood and were shoved', 0, RUN, 0.35], ['ran along the wall', RUN, ROLLS, 0.35], ['rolled', ROLLS, LENGTH, 0.85]]) {
   const far = longest(from, to)
   console.log(`[figure] the furthest they moved in two frames as they ${what}: ${far.toFixed(3)} tiles`)
   if (far > most) errors.push(`${far.toFixed(2)} tiles in two frames as they ${what}`)

@@ -248,6 +248,46 @@ describe('the banner is a caption anyone can read', () => {
     }
   })
 
+  // Down, the line that says who can get you up runs under this corner, 109px from the
+  // top at its highest. Whatever the link has to say ends above it.
+  it('knocked down, neither a red verdict nor a long note reaches the line about getting up', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const red = captureWithRewind(0xbad)
+    ;(red.world.entities[0] as { pos: { x: number } }).pos.x += 0.25
+    red.meta.build = 'W'.repeat(9000)
+    /** A style as written, with the run-over screen up (1) or not (0). */
+    const css = (el: Element, up: 0 | 1): string => el.getAttribute('style')!.replaceAll('var(--sf-run-over, 0)', String(up))
+    const rows = (el: Element, up: 0 | 1): number => {
+      const [, base, more, times] = css(el, up).match(/-webkit-line-clamp:\s*calc\((-?\d+) \+ (-?\d+) \* (\d)\)/)!
+      return Number(base) + Number(more) * Number(times)
+    }
+    for (const el of [bannerIn(runReplay(red).mount)!, landed('log\n'.repeat(500)).el]) {
+      const words = el.lastElementChild!
+      expect(css(el, 1)).toContain('max-height:calc((1 - 1) * min(50% - 39px, 248px) + 1 * 98px)')
+      expect(css(el, 1)).toContain('+ 1 * (var(--sf-safe-top, 0px) + 10px))')
+      // Two rows of headline and these, at 15px a row, with the padding.
+      expect(4 + 2 * 15 + rows(words, 1) * 15 + 4).toBeLessThanOrEqual(98)
+      expect(rows(words, 0)).toBeGreaterThanOrEqual(3)
+    }
+  })
+
+  it('a red verdict gives the likely cause first, so it is never what gets cut', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const payload = captureWithRewind(0xfeed)
+    payload.rewind!.world.rng += 1
+    payload.meta.build = '1241+'
+    const el = bannerIn(runReplay(payload).mount)!
+    const [cause, tick, field] = el.lastElementChild!.textContent!.split('\n')
+    expect(cause).toMatch(/^captured on build 1241\+, you are on .+ — likely the cause$/)
+    expect(tick).toMatch(/^first drifted at tick \d+$/)
+    expect(field).toMatch(/^first difference: /)
+    // The headline's second half folds away on the run-over screen, and only there.
+    const aside = el.querySelector('span')!
+    expect(el.textContent).toMatch(/^⚠ REPLAY DIVERGED — this link does not reproduce the sender's state\n/)
+    expect(aside.textContent).toBe(" — this link does not reproduce the sender's state")
+    expect(aside.getAttribute('style')).toContain('calc((1 - var(--sf-run-over, 0)) * 12px)')
+  })
+
   it('stays five seconds for a note, three for none, then leaves the page', () => {
     vi.useFakeTimers()
     try {

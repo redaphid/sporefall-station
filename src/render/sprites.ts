@@ -53,6 +53,7 @@ import { drawnFacing, drewAt, holstered, observeClear, stowPose, type ClearMemor
 import { ThreatField, type Sight } from './threats'
 import { IncomingLayer } from './incoming'
 import { drawLane, kickDust, windupLane } from './windupFx'
+import { isBehind, observeWallHit, shovesIn, wallHitBlocks, type Drawn, type WallHit, type WallMemory } from './wallHit'
 import {
   ARCHETYPE_SCALE,
   CHAR_PX,
@@ -176,6 +177,12 @@ interface View {
   dust?: Graphics
   /** The lane a wind-up marks on the floor (windupFx.ts). */
   lane?: Graphics
+  /** The walls it is up against, and the last one it was thrown at (wallHit.ts). */
+  wall?: WallMemory
+  /** The burst off that wall, while it is in the air, and the body as it was
+   * drawn when it got there. */
+  thud?: Graphics
+  met?: { hit: WallHit; drawn: Drawn }
 }
 
 /** A projectile at its latest sighting, kept a while after it vanished: the
@@ -375,8 +382,12 @@ export class EntityViews {
   )
   private readonly tumble: boolean
   private readonly slam: boolean
+  private readonly wallHits: boolean
   private indoor = false
   private solid: IsSolid = () => false
+  /** Shut doors stop a body as walls do: which tiles, as of which tick. */
+  private shut = { tick: -1, tiles: new Set<string>() }
+  private readonly stops: IsSolid = (tx, ty) => this.solid(tx, ty) || this.shut.tiles.has(`${tx},${ty}`)
   private level?: Level
   private rounds = new Map<number, SeenRound>()
 
@@ -396,10 +407,11 @@ export class EntityViews {
 
   /** `tumble`: a kill throws the body (displayBody.ts); off, the ghost
    * topples where it stood, as it always did. `slam`: a thrown body that hits
-   * a wall hard slams, crumples and slumps (#173); off, it stops at the wall. */
+   * a wall hard slams, crumples and slumps (#173); off, it stops at the wall.
+   * `wallHits`: so does a living one, on its feet (wallHit.ts). */
   constructor(
     private art: ArtRegistry,
-    opts: { tumble?: boolean; slam?: boolean; skid?: boolean; alert?: boolean; roomClear?: boolean } = {},
+    opts: { tumble?: boolean; slam?: boolean; skid?: boolean; alert?: boolean; roomClear?: boolean; wallHits?: boolean } = {},
   ) {
     this.root.sortableChildren = true
     this.tumble = opts.tumble ?? false
@@ -407,6 +419,7 @@ export class EntityViews {
     this.skid = opts.skid ?? true
     this.alert = opts.alert ?? false
     this.roomClear = opts.roomClear ?? false
+    this.wallHits = opts.wallHits ?? false
   }
 
   /** Switch the skid on or off live (the `skidStop` feature flag). */
@@ -616,9 +629,16 @@ export class EntityViews {
     const since = this.prevFloor === floor && this.prevTick >= 0 && tick >= this.prevTick ? this.prevTick : tick - 1
     const fromEvents = eventStarts(eventLog, since, tick)
     const noticed = this.alert ? noticesIn(eventLog, since, tick, entities) : undefined
+    const shoves = this.wallHits ? shovesIn(eventLog, since, tick) : undefined
 
     const cut = !sceneContinuous(this.prevTick, this.prevFloor, tick, floor)
     if (this.roomClear) this.threats.observe(entities, tick, cut ? -1 : this.prevTick, eventLog, this.level, this.sight)
+
+    if (this.wallHits && this.shut.tick !== tick) {
+      this.shut.tick = tick
+      this.shut.tiles.clear()
+      for (const d of entities) if (d.door?.open === false && !d.dead) this.shut.tiles.add(`${Math.floor(d.pos.x)},${Math.floor(d.pos.y)}`)
+    }
 
     if (this.tumble) this.seeRounds(entities, tick)
     this.incoming.update(entities, eventLog, tick, t, cut)
@@ -708,6 +728,9 @@ export class EntityViews {
       const snap = this.alert ? view.anim.snap : undefined
       const attack = character ? shownAttack(e) : undefined
       const blow = character ? view.anim.blow : undefined
+      if (this.wallHits && character)
+        view.wall = observeWallHit(cut ? undefined : view.wall, e, tick, this.stops, attack !== undefined && attack.phase !== 'recover', hurtStart(e.status?.hitFlashUntil), shoves?.get(e.id))
+      const met = this.metWall(view, ARCHETYPE_SCALE[e.archetype] ?? 1)
       const motion: MotionPose =
         character && !rolling
           ? composeMotion({
@@ -724,6 +747,7 @@ export class EntityViews {
               drawn: drawsState(charSet, facing, anim.state),
               skid,
               snap,
+              ...(met ? { wall: met.hit, half: met.drawn.half } : {}),
               ...(attack ? { end: attack.until, blow: true, hitAt: hurtStart(e.status?.hitFlashUntil) } : {}),
             })
           : IDENTITY_POSE
@@ -832,6 +856,7 @@ export class EntityViews {
         view.dust.zIndex = depthKey(e.kind, dust.y) + (dust.behind ? -0.01 : 0.01)
       } else this.drop(view, 'dust')
       this.updateLane(view, e, attack, entities, t)
+      this.updateThud(view, e.id, tick)
 
       // --- Layer 3: the held weapon — a hand-anchored sprite that swings on
       // attack (melee) or recoils (ranged) and re-tints from its mods. Rolling
@@ -1099,13 +1124,39 @@ export class EntityViews {
     drawLane(view.lane, windupLane(blow, e.facing, blowReach(e, p), p.lane, t, (tx, ty) => this.solid(tx, ty) || shut(tx, ty)))
   }
 
+  /** The wall this body has been thrown at, and its measure as it got there: the
+   * edge on the wall must not shift with every frame of a stagger. */
+  private metWall(view: View, bulk: number): View['met'] {
+    const hit = view.wall?.hit
+    if (!hit) return (view.met = undefined)
+    if (view.met?.hit.at === hit.at) return (view.met = { ...view.met, hit })
+    const frame = view.frame ?? view.sprite.texture
+    const reach = this.reachOf(frame)
+    const half = hit.nx !== 0 ? reach(0, view.flip, -hit.nx, 0) : Math.max(reach(0, view.flip, 1, 0), reach(0, view.flip, -1, 0))
+    return (view.met = { hit, drawn: { half: half * bulk, tall: (frame.height / 2 + reach(0, view.flip, 0, -1)) * bulk } })
+  }
+
+  /** The burst off the wall a living body was thrown at. */
+  private updateThud(view: View, id: number, tick: number): void {
+    const blocks = view.met ? wallHitBlocks(view.met.hit, tick, id, view.met.drawn) : []
+    if (!blocks.length) {
+      this.drop(view, 'thud')
+      return
+    }
+    view.thud ??= this.root.addChild(new Graphics())
+    view.thud.clear()
+    for (const b of blocks) view.thud.rect(b.x, b.y, b.w, b.h).fill({ color: b.color, alpha: b.alpha })
+    view.thud.zIndex = view.sprite.zIndex + (view.met && isBehind(view.met.hit) ? -0.01 : 0.01)
+  }
+
   /** Drop a view's effect graphics. Idempotent. */
   private dropFx(view: View): void {
     this.drop(view, 'dust')
     this.drop(view, 'lane')
+    this.drop(view, 'thud')
   }
 
-  private drop(view: View, k: 'dust' | 'lane'): void {
+  private drop(view: View, k: 'dust' | 'lane' | 'thud'): void {
     const g = view[k]
     if (!g) return
     this.root.removeChild(g)

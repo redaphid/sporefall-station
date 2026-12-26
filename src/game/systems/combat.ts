@@ -25,6 +25,10 @@ import { cos, sin } from '../simTrig'
 const IFRAME_TICKS = 5
 /** Ticks a struck body stays white, counted from the tick that struck it. */
 export const FLASH_TICKS = 3
+
+/** A blow that leaves a body faster than this, tiles a second, has thrown it.
+ * A round shoves at 3, which only rocks one. */
+export const THROWN = 3.5
 /** What a throw costs: so long until the next one, and so much longer until the gun
  * can fire. */
 export const THROW_COOLDOWN = 20

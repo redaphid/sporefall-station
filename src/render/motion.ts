@@ -42,6 +42,7 @@ import type { AnimStateName } from './animState'
 import { STATE_TICKS } from './animState'
 import { walkBob } from './anim'
 import { SNAP, snapStretch, type Snap } from './alertSnap'
+import { WALL_HIT, wallHitPose, type WallHit } from './wallHit'
 
 /** Which way a body topples when it dies: +1 clockwise, fixed per entity. */
 export const toppleSide = (id: number): 1 | -1 => (id % 2 === 0 ? 1 : -1)
@@ -189,6 +190,10 @@ export interface MotionInput {
   skid?: SkidMotion
   /** The double take this body is in (alertSnap.ts). Omitted = no such term. */
   snap?: Snap
+  /** The wall it was thrown at, and when (wallHit.ts), and how far the drawn body
+   * reaches from its middle to that wall, px. Omitted = no such term. */
+  wall?: WallHit
+  half?: number
   /** `attack` is the live part of a committed blow: a full spring out of the
    * wind-up that settles into the `recover` sag, instead of the light lunge. */
   blow?: boolean
@@ -403,6 +408,21 @@ export const composeMotion = (m: MotionInput): MotionPose => {
     const k = snapStretch(m.snap, m.t)
     p.sy *= 1 + k
     p.sx *= 1 - k * SNAP.widen
+  }
+
+  // Thrown at a wall and still standing: pressed flat to it, then off it again.
+  if (m.wall !== undefined && m.state !== 'roll' && m.state !== 'death' && m.state !== 'windup') {
+    const w = wallHitPose(m.wall, m.t)
+    if (w !== undefined) {
+      const { nx, ny } = m.wall
+      const wide = 1 + WALL_HIT.spread * w.q
+      p.sx *= nx !== 0 ? 1 - w.q : wide
+      p.sy *= nx !== 0 ? wide : 1 - w.q * WALL_HIT.upright
+      // It narrows about its middle: the edge on the wall stays on the wall.
+      p.dx -= nx * w.q * (m.half ?? 0)
+      p.rot += nx * w.off * WALL_HIT.recoil
+      p.dy += ny * w.off * WALL_HIT.step
+    }
   }
 
   // Skid to a stop: lean back against the run around the planted feet, braced.

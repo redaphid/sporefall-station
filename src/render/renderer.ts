@@ -49,6 +49,7 @@ import { createSettingsPanel } from './settingsPanel'
 import { Sound } from './sound'
 import { EntityViews } from './sprites'
 import { DEATH_TUMBLE, WALL_SLAM } from './displayBody'
+import { WALL_HITS } from './wallHit'
 import { StatusFxLayer } from './statusShaders'
 import { SteamLayer } from './steamPuff'
 import { TilemapView } from './tilemap'
@@ -195,6 +196,7 @@ export const createRenderer = async (
   const entities = new EntityViews(art, {
     tumble: DEATH_TUMBLE,
     slam: WALL_SLAM,
+    wallHits: WALL_HITS,
     skid: flagOn(flags, 'skidStop'),
     roomClear: flagOn(flags, 'skidStop'),
     alert: flagOn(flags, 'alertSnap'),

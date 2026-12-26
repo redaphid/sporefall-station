@@ -21,6 +21,7 @@ import { destroyObject, spawnObject } from '../game/systems/objects'
 import { walledRoom, worldFromRows } from '../game/testkit'
 import { emptyInput } from '../game/types'
 import { createWorld, tickWorld, type World } from '../game/world'
+import { isIndoorLevel } from '../render/indoorSkin'
 import { themedName, validateManifest } from '../render/theme'
 import type { Transport } from '../net/types'
 import { buildInfoCard, cardCtx, type InfoCard } from './inspectModel'
@@ -123,6 +124,19 @@ describe('a creature card says whether it will come for you', () => {
     }
   })
 
+  it('a friend is not told what one is thinking, but is told what its kind does', () => {
+    const [w, stranger] = [worldFromRows(walledRoom(14, 14)), (e: Entity): Entity => ({ ...e, ai: undefined })]
+    const p = visitor(w, 4, 7)
+    for (const [i, archetype] of Object.keys(NPCS).entries()) {
+      const e = spawnNpc(w, archetype, 2 + (i % 10), 9)
+      for (const hostile of [true, false]) {
+        w.hostile = hostile
+        const [known, heard] = [e, stranger(e)].map((x) => rows(cardOf(w, x, p))['Toward you'])
+        expect(heard, `${archetype}, hostile: ${hostile}`).toBe(known === 'Hostile' ? 'Hostile' : undefined)
+      }
+    }
+  })
+
   it('a sleeper is lying dormant until it is not', () => {
     const w = worldFromRows(walledRoom(14, 14))
     const p = visitor(w, 4, 7)
@@ -169,6 +183,20 @@ describe('on real floors, Use does what the card says', () => {
     for (const e of w.entities) if (e.ai) e.ai.dormant = true
     return { w, p: visitor(w, w.level.spawn.x, w.level.spawn.y) }
   }
+
+  it('a door is called what it is drawn as: a hatch on the decks, wood outside', () => {
+    const seen = new Set<string>()
+    for (let seed = 1; seed <= 12; seed++)
+      for (const floor of [1, 2, 3]) {
+        const { w, p } = quietFloor(seed, floor)
+        const door = w.entities.find((e) => e.door)
+        if (!door) continue
+        const { title } = buildInfoCard(door, cardCtx({ self: p, level: w.level }), nameFor)
+        expect(title, `${seed}/${floor}`).toBe(isIndoorLevel(w.level) ? 'Bulkhead Hatch' : 'Wooden Door')
+        seen.add(title)
+      }
+    expect([...seen].sort()).toEqual(['Bulkhead Hatch', 'Wooden Door'])
+  })
 
   it('every door, generator and dispenser, pressed twice', () => {
     const met = new Set<string>()

@@ -295,6 +295,13 @@ describe('themedName', () => {
   it('falls back to the default theme', () => expect(themedName('mutant', chain)).toBe('Mutant'))
   it('falls back to title-cased archetype', () => expect(themedName('door.open', chain)).toBe('Door Open'))
   it('empty chain title-cases', () => expect(themedName('vending-machine', [])).toBe('Vending Machine'))
+  it('a thing of the station decks has a name of its own, or goes by its plain one', () => {
+    const wood: ThemeChain = [theme('swamp', { names: { door: 'Plank Door' } })]
+    expect(themedName('indoor:door', [theme('ship', { names: { door: 'Plank Door', 'indoor:door': 'Hatch' } })])).toBe('Hatch')
+    expect(themedName('indoor:door', wood)).toBe('Plank Door')
+    expect(themedName('indoor:crate', [theme('swamp', { names: { crate: 'Cargo Pod' } })])).toBe('Cargo Pod')
+    expect(themedName('indoor:crate', [])).toBe(themedName('crate', []))
+  })
 })
 
 describe('prettyArchetype', () => {

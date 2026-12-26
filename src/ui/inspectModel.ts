@@ -18,6 +18,7 @@ import { dispositionToward, initialPlayerHate, determineRel } from '../game/syst
 import { weaponStack } from '../game/systems/inventory'
 import { hasKeycard, pickTicks } from '../game/systems/interaction'
 import { SIM_RATE } from '../game/types'
+import { indoorArtKey, isIndoorLevel } from '../render/indoorSkin'
 import { selfModVerdict } from './loadoutModel'
 import { sealHintText, sealOf } from './sealHintModel'
 
@@ -62,18 +63,22 @@ export interface InfoCardCtx {
   self?: Entity
   /** Where the cards to sealed hatches went (RenderView.sealKeys). */
   sealKeys?: SealKeys
+  /** On a station deck, where some things are another make (indoorSkin.ts): a
+   * hatch, where there is a wooden door outside. */
+  indoor?: boolean
 }
 
 /** The type line under the title, for the kinds whose sim name is engine talk. */
 export const KIND_LABEL: Record<string, string> = { npc: 'NPC', interactable: 'Object', fire: 'Hazard' }
 
 /** What the frame knows that a card needs. */
-export const cardCtx = (view: Pick<RenderView, 'self' | 'missionTargetId' | 'hostile' | 'sealKeys'>): InfoCardCtx => ({
+export const cardCtx = (view: Pick<RenderView, 'self' | 'missionTargetId' | 'hostile' | 'sealKeys' | 'level'>): InfoCardCtx => ({
   selfId: view.self?.id,
   self: view.self,
   missionTargetId: view.missionTargetId,
   hostile: view.hostile,
   sealKeys: view.sealKeys,
+  indoor: isIndoorLevel(view.level),
 })
 
 /** Title-case an archetype key like `door.wood` → `Door Wood`. */
@@ -261,7 +266,7 @@ const pressPhrase = (e: Entity, self: Entity | undefined): string | undefined =>
 export const buildInfoCard = (e: Entity, ctx: InfoCardCtx = {}, nameFor: (archetype: string) => string = pretty): InfoCard => {
   const rows: InfoRow[] = []
   const card: InfoCard = {
-    title: e.pickup ? (MODS[e.pickup.itemId]?.name ?? itemName(e.pickup.itemId)) : nameFor(e.archetype),
+    title: e.pickup ? (MODS[e.pickup.itemId]?.name ?? itemName(e.pickup.itemId)) : nameFor(indoorArtKey(e.archetype, ctx.indoor ?? false)),
     kind: e.kind,
     archetype: e.archetype,
     artKey: e.door ? (e.door.open ? 'door.open' : e.door.locked ? 'door.locked' : 'door') : e.archetype,
@@ -295,7 +300,7 @@ export const buildInfoCard = (e: Entity, ctx: InfoCardCtx = {}, nameFor: (archet
     // come to think of the local player.
     const opinion = ctx.selfId !== undefined ? dispositionToward(e, ctx.selfId) : determineRel(initialPlayerHate(e.ai.faction))
     rows.push({ label: 'Toward you', value: comesForPlayers(e.archetype, hostile) ? 'Hostile' : opinion })
-  }
+  } else if (def && comesForPlayers(e.archetype, hostile)) rows.push({ label: 'Toward you', value: 'Hostile' }) // its whole kind is
   if (temper) rows.push({ label: 'Nature', value: temper })
   if (e.ai) {
     // Which pluggable brain is running (non-default only — 'basic' is implied).

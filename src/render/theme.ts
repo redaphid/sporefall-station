@@ -12,6 +12,7 @@ import { ANIM_STATES, cadenceOf, DEFAULT_TPF, MAX_ANIM_FRAMES, type AnimStateNam
 import { WEAPONS } from '../game/data/items'
 import { MODS } from '../game/data/mods'
 import { OBJECTS } from '../game/data/objects'
+import { parseIndoorArtKey } from './indoorSkin'
 
 // The hi-res Sporefall Station pack (artScale 2 — themeLoader bakes it at
 // double texture density over the same logical sizes) is the default theme.
@@ -559,13 +560,15 @@ export const prettyArchetype = (s: string): string =>
     .join(' ')
 
 /** Themed display name for an archetype: active theme → default theme → the
- * object table's own name (`sporeNode` is a Spore Node) → pretty. */
+ * object table's own name (`sporeNode` is a Spore Node) → pretty. An `indoor:`
+ * key (indoorSkin.ts) with no name of its own goes by the plain one. */
 export const themedName = (archetype: string, chain: ThemeChain): string => {
   for (const theme of chain) {
     const n = theme.manifest.names[archetype]
     if (n !== undefined) return n
   }
-  return OBJECTS[archetype]?.name ?? prettyArchetype(archetype)
+  const indoor = parseIndoorArtKey(archetype)
+  return indoor ? themedName(indoor.base, chain) : (OBJECTS[archetype]?.name ?? prettyArchetype(archetype))
 }
 
 /** Ticks-per-frame for an animation state: first theme in the chain that sets

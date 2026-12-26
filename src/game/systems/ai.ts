@@ -385,7 +385,12 @@ const applyGoal = (w: World, e: Entity, goal: Goal): void => {
   if (ai.mode === 'aggro' || ai.mode === 'flee' || ai.mode === 'seek') {
     ai.targetId = undefined
     ai.lastKnownTargetPos = undefined
+    ai.scanUntil = w.tick + SCAN_TICKS // it stops and looks round before it does anything else
   }
+  // Only a body on its feet is going anywhere. Where it was off to before a fight, a
+  // fright or a hold-up is forgotten: kept, it is neither walked to nor replaced, and
+  // the body stands on the spot for good.
+  if (ai.mode !== 'wander' && ai.mode !== 'patrol') ai.waypoint = undefined
   if (!ai.guard && !ai.waypoint && w.rng.chance(0.3)) {
     const tx = ai.home.x + w.rng.int(-WANDER_RADIUS, WANDER_RADIUS)
     const ty = ai.home.y + w.rng.int(-WANDER_RADIUS, WANDER_RADIUS)

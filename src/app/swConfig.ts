@@ -31,6 +31,9 @@ export const SW_GLOB_PATTERNS: readonly string[] = [
   'scenes.html',
   'manifest.webmanifest',
   'assets/**/*.{js,css}',
+  // The default art without its recipes (src/render/lightPack.ts). The files below
+  // stay: they answer for whatever the pack cannot.
+  'assets/art-*.bin',
   'icons/**/*.{png,svg,ico}',
   // The Test scenarios cards' pictures (src/playable): small, and the list
   // must look right offline too.
@@ -39,6 +42,11 @@ export const SW_GLOB_PATTERNS: readonly string[] = [
   'themes/swampspace-hires/**/*.{json,png,webp}',
   'themes/swampspace/**/*.{json,png,webp}',
 ]
+
+/** The biggest file the worker will keep. Workbox stops at 2 MiB; the light art is
+ * nearly 3. Anything bigger than this fails the build, as it should: every installed
+ * player downloads the whole list. */
+export const SW_MAX_FILE_BYTES = 4 * 1024 * 1024
 
 /** Deep links and home-screen launches are navigations — serve the shell. */
 export const SW_NAVIGATE_FALLBACK = 'index.html'

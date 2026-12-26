@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { emptyInput, type InputCmd } from '../game/types'
 import type { InputSource } from '../input/input'
 import { frameMessage } from '../net/framing/chunkedStream'
+import { encodeJson } from '../net/framing/codec'
 import { encodeSnapshot, type WireEntity } from '../net/protocol/messages'
-import { type PeerId, type Transport, type TransportEvent } from '../net/types'
+import { MsgType, type PeerId, type Transport, type TransportEvent } from '../net/types'
 import { NetClientSession } from './netClient'
 import { NetHostSession } from './netHost'
 
@@ -381,5 +382,91 @@ describe('velocity inference cannot be fooled', () => {
     const pts = r.run(9)
     for (const p of pts) expect(p.x).toBeCloseTo(20, 9)
     for (const p of pts) expect(p.y).toBeCloseTo(20, 9)
+  })
+})
+
+describe('a line that STUTTERS tells the same story, only unevenly', () => {
+  /**
+   * A snapshot says when it was true; when it lands is the line's business. Two
+   * that left three ticks apart and landed one apart were read as a teammate
+   * running at three times their speed, and the drawing ran on ahead of them, as
+   * much as four tiles, then slunk back. By the host's clock they walk.
+   */
+  const PER = 4.5 / SIM_HZ
+  interface Line {
+    /** Ticks the nth snapshot spends on the way. */
+    trip: (n: number) => number
+    lost?: (n: number) => boolean
+  }
+  /** Host and guest tick together from `from`; `x` is where the walker is at a
+   * tick. Returns where they were drawn and where they were. */
+  const ride = async (r: Rig, x: (t: number) => number, { trip, lost }: Line, ticks: number, clock = 0) => {
+    const due = new Map<number, number[]>()
+    for (let n = 1; n * 3 <= ticks; n++) {
+      if (lost?.(n)) continue
+      const at = n * 3 + trip(n)
+      due.set(at, [...(due.get(at) ?? []), n * 3])
+    }
+    const out: { drawn: number; truth: number }[] = []
+    for (let t = 1; t <= ticks; t++) {
+      for (const stamp of due.get(t) ?? []) await r.send(clock + stamp, [wire(REMOTE, x(stamp), 20)])
+      out.push({ drawn: r.run(1)[0].x, truth: x(t) })
+    }
+    return out
+  }
+  const walk = (t: number): number => 20 + PER * t
+  const dice = (n: number, sides: number): number => ((n * 48271) % 2147483647) % sides
+
+  it.each<[string, Line]>([
+    ['every other snapshot dawdles', { trip: (n) => (n % 2 ? 4 : 1) }],
+    ['two land in one tick', { trip: (n) => (n % 2 ? 4 : 1) - (n % 4 === 1 ? 0 : 1) }],
+    ['they come in threes', { trip: (n) => [7, 4, 1][n % 3] }],
+    ['by the dice', { trip: (n) => 1 + dice(n, 4) }],
+    ['by the dice, and one in six lost', { trip: (n) => 1 + dice(n, 4), lost: (n) => n % 6 === 3 }],
+  ])('%s: a walker is drawn walking, and never ahead of themselves', async (_name, line) => {
+    const seen = (await ride(await rig(), walk, line, 120)).slice(24)
+    for (const { drawn, truth } of seen) {
+      expect(drawn - truth).toBeLessThan(0.05)
+      expect(truth - drawn).toBeLessThan(PER * 11)
+    }
+    const steps = seen.slice(1).map((p, i) => p.drawn - seen[i].drawn)
+    expect(Math.min(...steps), 'never backwards').toBeGreaterThan(0)
+    expect(Math.max(...steps)).toBeLessThan(PER * 2)
+  })
+
+  it('one who stops dead is not drawn sliding far on, and settles where they stand', async () => {
+    const stop = 45
+    const seen = await ride(await rig(), (t) => walk(Math.min(t, stop)), { trip: (n) => [7, 4, 1][n % 3] }, 90)
+    const at = walk(stop)
+    expect(Math.max(...seen.slice(9).map((p) => p.drawn))).toBeLessThan(at + PER * 3)
+    expect(Math.abs(seen.at(-1)!.drawn - at)).toBeLessThan(0.04)
+  })
+
+  it('a slower line from here on is learnt, not fought', async () => {
+    const seen = await ride(await rig(), walk, { trip: (n) => (n < 15 ? 1 : 6) }, 150)
+    const steps = seen.slice(100).map((p, i, all) => (i ? p.drawn - all[i - 1].drawn : PER))
+    expect(Math.min(...steps)).toBeGreaterThan(PER * 0.8)
+    expect(Math.max(...steps)).toBeLessThan(PER * 1.2)
+  })
+
+  it('a phone that dozed off for two seconds does not wake to a sprint', async () => {
+    const r = await rig()
+    await ride(r, walk, { trip: () => 1 }, 60)
+    // Sixty ticks of the host's go by without one of ours.
+    const seen = await ride(r, (t) => walk(t + 120), { trip: () => 1 }, 60, 120)
+    const steps = seen.slice(9).map((p, i, all) => (i ? p.drawn - all[i - 1].drawn : PER))
+    expect(Math.max(...steps)).toBeLessThan(PER * 1.5)
+    for (const { drawn, truth } of seen.slice(9)) expect(drawn - truth).toBeLessThan(0.05)
+  })
+
+  it('a new run, with the host`s clock back at nought, is walked from the first step', async () => {
+    const r = await rig()
+    await ride(r, walk, { trip: () => 1 }, 90)
+    r.bob.inject(encodeJson(MsgType.GameStart, { epoch: 0, seed: 77, players: [], floor: 1 }))
+    r.bob.inject(encodeJson(MsgType.Go, { startTick: 0, entityIds: { 1: r.selfId } }))
+    await flush()
+    const stop = 12
+    const seen = await ride(r, (t) => walk(Math.min(t, stop)), { trip: () => 1 }, 30)
+    expect(Math.max(...seen.slice(4).map((p) => p.drawn))).toBeLessThan(walk(stop) + PER * 2.5)
   })
 })

@@ -18,6 +18,12 @@ const BARE: ReadonlyMap<string, Pick<Row, 'name' | 'glyph'>> = new Map([
   ['electrified', { name: 'Live water', glyph: '⚡' }],
 ])
 
+/** What a status is called in the hands of whoever put it on you. */
+const HELD: ReadonlyMap<string, Pick<Row, 'name' | 'art' | 'glyph'>> = new Map([
+  ['burning', { name: 'fire', art: 'fire', glyph: '🔥' }],
+  ['electrified', { name: 'spark', glyph: '⚡' }],
+])
+
 export interface Row {
   name: string
   hp: number
@@ -44,7 +50,10 @@ export const rowsFor = (culprits: readonly Culprit[], names: Names): Row[] => {
   return worst.map(({ by, byPlayer, hp, last }) => {
     const row = { hp, last }
     if (byPlayer !== undefined) {
-      const name = byPlayer === names.selfId ? 'Your own blast' : (names.teammate(byPlayer) ?? 'A teammate')
+      const who = names.teammate(byPlayer) ?? 'A teammate'
+      const held = by === undefined ? undefined : HELD.get(by)
+      if (held) return { ...row, ...held, name: `${who}'s ${held.name}` }
+      const name = byPlayer === names.selfId ? 'Your own blast' : who
       return { ...row, name, art: by, glyph: '💥' }
     }
     if (by === undefined) return { ...row, name: 'Somebody long gone', glyph: '👻' }

@@ -133,6 +133,10 @@ Closing the game and joining again works the same way: the phone keeps its slot
 and token in storage (`src/app/keptPlace.ts`), one tab at a time, so the same
 friend gets their own body back (`e2e/ws-come-back.mjs`).
 
+The crew is told, once: a phone silent for four seconds "went quiet", one that quit
+"left the run", and either "is back" when it is (`src/app/crewWatch.ts`,
+`e2e/ws-crew-news.mjs`).
+
 ## Known gaps / next up
 
 - BLE transports + reconnect are code-complete but not yet verified on physical

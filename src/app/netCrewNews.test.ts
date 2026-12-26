@@ -1,0 +1,211 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { emptyInput } from '../game/types'
+import { encodeJson } from '../net/framing/codec'
+import type { StateMsg } from '../net/protocol/messages'
+import { MsgType } from '../net/types'
+import { Hub } from '../net/transport/testRelay'
+import { WsTransport } from '../net/transport/wsTransport'
+import type { Ticket } from './keptPlace'
+import { linkChip } from './linkHealth'
+import { NetClientSession } from './netClient'
+import { NetHostSession } from './netHost'
+import type { Session } from './session'
+
+// Cleo hosts, P1 to the station. Bram (P2) has the bad phone, Odile (P3) stands next
+// to where he was. What each of them reads, over the relay's own planner.
+
+let clock = 0
+const still = { sample: () => emptyInput() }
+const open: (() => void)[] = []
+
+const boarding = async (friends: string[]) => {
+  const hub = new Hub()
+  const line = new WsTransport('host', 'AF98', 'ws://relay/ws', hub.connect)
+  const host = new NetHostSession(3, 'Cleo', still, line, 'normal', () => clock)
+  await host.start()
+  open.push(() => void line.stop())
+  const join = async (name: string, ticket?: Ticket) => {
+    const wire = new WsTransport('client', 'AF98', 'ws://relay/ws', hub.connect)
+    const me = new NetClientSession(name, still, wire, () => clock, ticket && { ticket, keep: () => {}, forget: () => {} })
+    await me.start()
+    open.push(() => void wire.stop())
+    await vi.advanceTimersByTimeAsync(50)
+    /** The phone is switched off: no goodbye. */
+    const die = (): Promise<void> => {
+      me.sayBye = () => {}
+      return me.close()
+    }
+    return Object.assign(me, { die })
+  }
+  const crew: Awaited<ReturnType<typeof join>>[] = []
+  for (const name of friends) crew.push(await join(name))
+  host.beginGame()
+  for (const e of host.world.entities) if (e.ai) e.dead = true
+  /** Every line each screen was given to read, in order. */
+  const read = new Map<Session, string[]>()
+  const heard = new Map<Session, number>()
+  const run = async (seconds: number, ...awake: Session[]): Promise<void> => {
+    for (let t = 0; t < seconds * 10; t++) {
+      clock += 100
+      for (const s of awake) {
+        for (let i = 0; i < 3; i++) s.tick()
+        const line = s.renderView().crewNews
+        if (!line || line.n === heard.get(s)) continue
+        heard.set(s, line.n)
+        read.set(s, [...(read.get(s) ?? []), line.text])
+      }
+      await vi.advanceTimersByTimeAsync(100)
+    }
+  }
+  return { host, crew, run, join, reads: (s: Session) => read.get(s) ?? [], chip: () => linkChip(host.linkStatus()).text }
+}
+
+beforeEach(() => {
+  clock = 0
+  vi.useFakeTimers()
+})
+afterEach(() => {
+  for (const close of open.splice(0)) close()
+  vi.useRealTimers()
+})
+
+describe('what the crew hears about a phone', () => {
+  it('nothing, while everyone plays', async () => {
+    const { host, crew, run, reads } = await boarding(['Bram', 'Odile'])
+    await run(120, host, ...crew)
+    for (const s of [host, ...crew]) expect(reads(s)).toEqual([])
+  })
+
+  it('a phone in a pocket: the host and the other friend read of it, and that it is back; its owner reads nothing', async () => {
+    const { host, crew, run, reads } = await boarding(['Bram', 'Odile'])
+    const [bram, odile] = crew
+    await run(2, host, bram, odile)
+    await run(20, host, odile)
+    expect(reads(host)).toEqual(["P2's phone went quiet"])
+    expect(reads(odile)).toEqual(["P2's phone went quiet"])
+    await run(20, host, bram, odile)
+    expect(reads(host)).toEqual(["P2's phone went quiet", 'P2 is back'])
+    expect(reads(odile)).toEqual(["P2's phone went quiet", 'P2 is back'])
+    expect(reads(bram)).toEqual([])
+  })
+
+  it('Main menu: left, not quiet, and said once', async () => {
+    const { host, crew, run, reads } = await boarding(['Bram', 'Odile'])
+    const [bram, odile] = crew
+    await run(2, host, bram, odile)
+    await bram.close()
+    await run(3, host, odile)
+    expect(reads(odile)).toEqual([])
+    await run(150, host, odile)
+    expect(reads(odile)).toEqual(['P2 left the run'])
+    expect(reads(host)).toEqual(reads(odile))
+  })
+
+  it('a goodbye does not cost the place, and the return is told', async () => {
+    const { host, crew, run, join, reads } = await boarding(['Bram', 'Odile'])
+    const [bram, odile] = crew
+    await run(2, host, bram, odile)
+    const body = host.peersBySlot.get(1)!.entityId
+    const token = host.peersBySlot.get(1)!.token
+    await bram.close()
+    await run(30, host, odile)
+    const again = await join('Bram', { slot: 1, token })
+    await run(5, host, odile, again)
+    expect(host.peersBySlot.get(1)!.entityId).toBe(body)
+    expect(reads(odile)).toEqual(['P2 left the run', 'P2 is back'])
+  })
+
+  it('a goodbye from someone who was never let in changes nothing', async () => {
+    const { host, crew, run, reads } = await boarding(['Bram'])
+    const door = host as unknown as { onPeerConnected(peer: string): void; onData(peer: string, bytes: Uint8Array, datagram: boolean): void }
+    door.onPeerConnected('a hand on the airlock')
+    door.onData('a hand on the airlock', encodeJson(MsgType.Bye, {}), true)
+    await run(30, host, ...crew)
+    expect(reads(host)).toEqual([])
+  })
+
+  it('a phone switched off: quiet, and gone when its place is', async () => {
+    const { host, crew, run, reads } = await boarding(['Bram', 'Odile'])
+    const [bram, odile] = crew
+    await run(2, host, bram, odile)
+    await bram.die()
+    await run(80, host, odile)
+    expect(reads(odile)).toEqual(["P2's phone went quiet"])
+    await run(20, host, odile)
+    expect(reads(odile)).toEqual(["P2's phone went quiet", 'P2 left the run'])
+    expect(reads(host)).toEqual(reads(odile))
+    await run(120, host, odile)
+    expect(reads(host)).toHaveLength(2)
+  })
+
+  it('asleep first, the line lost after: one silence, told once', async () => {
+    const { host, crew, run, reads } = await boarding(['Bram', 'Odile'])
+    const [bram, odile] = crew
+    await run(2, host, bram, odile)
+    await run(3, host, odile)
+    await bram.die()
+    await run(2, host, odile)
+    expect(reads(host)).toEqual(["P2's phone went quiet"])
+    await run(60, host, odile)
+    expect(reads(host)).toHaveLength(1)
+  })
+
+  it('the news is gone from the wire when it is old, and a run without news sends no word of it', async () => {
+    const { host, crew, run } = await boarding(['Bram', 'Odile'])
+    const state = (): StateMsg => (host as unknown as { stateMsg(): StateMsg }).stateMsg()
+    await run(2, host, ...crew)
+    expect('crew' in state()).toBe(false)
+    await run(5, host, crew[1])
+    expect(state().crew).toMatchObject({ word: 'quiet', who: [1] })
+    await run(6, host, crew[1])
+    expect('crew' in state()).toBe(false)
+  })
+
+  it('run it back with one of them away: the new run says so afresh, and nobody "left"', async () => {
+    const { host, crew, run, reads } = await boarding(['Bram', 'Odile'])
+    const [bram, odile] = crew
+    await run(2, host, bram, odile)
+    await run(10, host, odile)
+    host.restart()
+    await run(10, host, odile)
+    await run(10, host, bram, odile)
+    expect(reads(odile)).toEqual(["P2's phone went quiet", "P2's phone went quiet", 'P2 is back'])
+  })
+
+  it('a friend who has yet to give a name is nobody to miss', async () => {
+    const { host, crew, run, reads } = await boarding(['Bram'])
+    ;(host as unknown as { onPeerConnected(peer: string): void }).onPeerConnected('a hand on the airlock')
+    await run(60, host, ...crew)
+    expect(reads(host)).toEqual([])
+  })
+})
+
+describe("the host's chip", () => {
+  it('names the friend whose line it is, and never says the host is reconnecting', async () => {
+    const { host, crew, run, chip } = await boarding(['Bram', 'Odile'])
+    const [bram, odile] = crew
+    await run(3, host, bram, odile)
+    expect(chip()).toMatch(/ms$/)
+    await run(3, host, bram)
+    expect(chip()).toBe('P3: weak line')
+    await run(4, host, bram)
+    expect(chip()).toBe('P3 went quiet')
+    await run(1, host, bram, odile)
+    expect(chip()).toMatch(/ms$/)
+  })
+
+  it('two friends silent at once may be its own line: it names nobody', async () => {
+    const { host, crew, run, chip } = await boarding(['Bram', 'Odile'])
+    await run(3, host, ...crew)
+    await run(8, host)
+    expect(chip()).toBe('Weak connection')
+  })
+
+  it('a friend whose page is closed is off the chip at once', async () => {
+    const { host, crew, run, chip } = await boarding(['Bram', 'Odile'])
+    await run(3, host, ...crew)
+    await crew[0].close()
+    await run(20, host, crew[1])
+    expect(chip()).toMatch(/ms$/)
+  })
+})

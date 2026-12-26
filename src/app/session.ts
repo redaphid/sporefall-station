@@ -1,4 +1,5 @@
 import type { TickEvents } from './eventLog'
+import type { CrewLineNews } from './crewWatch'
 import type { LinkStatus } from './linkHealth'
 import type { Entity } from '../game/entity'
 import type { ModifierView } from '../game/floorModifiers'
@@ -74,6 +75,8 @@ export interface RenderView {
   /** Why the world stands still, on a guest whose host has stopped sending it.
    * Absent while it moves. */
   waiting?: string
+  /** A friend's phone went quiet, came back or left, while it is news. */
+  crewNews?: CrewLineNews
   /** This floor's modifier as the HUD and renderer show it. Absent = clean floor. */
   modifier?: ModifierView
   /** Inert on-screen annotations to draw over the scene (see game/types.ts).

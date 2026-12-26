@@ -88,8 +88,9 @@ export const dial = async (page, code) => {
 }
 const inPlay = (page) => page.waitForFunction(() => window.__sporefall?.phase === 'playing' && window.__sporefall.peekView().self, null, { timeout: 60000 })
 
-/** A room with Odile hosting and Bram in it, on a quiet floor, Bram with things to lose. */
-export const room = async ({ hostSite, friendSite, film } = {}) => {
+/** A room with Odile hosting and Bram in it, on a quiet floor, Bram with things to
+ * lose. `third` names one more to stand by. */
+export const room = async ({ hostSite, friendSite, film, third } = {}) => {
   const odile = await phone('Odile', hostSite, film && `${film}-host`)
   const host = await odile.open()
   await host.getByRole('button', { name: 'Host online game' }).tap()
@@ -98,9 +99,16 @@ export const room = async ({ hostSite, friendSite, film } = {}) => {
   const bram = await phone('Bram', friendSite, film && `${film}-friend`)
   const page = await bram.open()
   await dial(page, code)
-  await host.waitForFunction(() => document.querySelectorAll('#players > *').length === 2, null, { timeout: 60000 })
+  const aboard = (n) => host.waitForFunction((n) => document.querySelectorAll('#players > *').length === n, n, { timeout: 60000 })
+  await aboard(2)
+  const standby = third && (await (await phone(third, friendSite)).open())
+  if (standby) {
+    await dial(standby, code)
+    await aboard(3)
+  }
   await host.getByRole('button', { name: 'Start game' }).tap()
   await inPlay(page)
+  if (standby) await inPlay(standby)
   await host.evaluate(() => {
     for (const e of world.entities) {
       if (e.ai) e.dead = true
@@ -111,7 +119,7 @@ export const room = async ({ hostSite, friendSite, film } = {}) => {
     }
   })
   await sleep(1200)
-  return { host, code, bram, page, old: await seen(page) }
+  return { host, code, bram, page, third: standby, old: await seen(page) }
 }
 /** Who this screen says it is, and what it says they carry. */
 export const seen = (page) =>
@@ -124,6 +132,34 @@ export const settled = async (page) => {
   await inPlay(page)
   await sleep(1200)
   return seen(page)
+}
+/** Stop everything on Bram's page, as sleep does. Returns the way to wake it. */
+export const pocket = async (r, { cut = false } = {}) => {
+  await r.page.evaluate(() => {
+    const s = window.__sporefall
+    const said = s.onPhaseChange
+    window.phases = []
+    s.onPhaseChange = (p) => {
+      window.phases.push(p)
+      said?.(p)
+    }
+  })
+  const cdp = await r.bram.ctx.newCDPSession(r.page)
+  await cdp.send('Debugger.enable')
+  const dark = new Promise((stopped) => cdp.once('Debugger.paused', stopped))
+  void r.page
+    .evaluate((cut) => {
+      window.putBehind(true)
+      if (cut) window.cutLines()
+      debugger
+    }, cut)
+    .catch(() => {})
+  await dark
+  return async () => {
+    await cdp.send('Debugger.resume')
+    await cdp.send('Debugger.disable')
+    await r.page.evaluate(() => window.putBehind(false))
+  }
 }
 /** The host's ninety seconds, gone by. */
 export const expire = (host) => host.evaluate(() => void (world.tick += 2800))

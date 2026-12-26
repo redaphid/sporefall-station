@@ -12,7 +12,6 @@ import type { RenderView } from '../app/session'
 import { itemName } from '../game/data/items'
 import type { Entity } from '../game/entity'
 import type { KeyFate } from '../game/sealKeys'
-import { SPECIAL_NAME } from '../game/player'
 import { hasKeycard } from '../game/systems/interaction'
 import type { SimEvent } from '../game/types'
 
@@ -31,14 +30,13 @@ const KEY_STEP: Record<SealKind, (nameOf: (archetype: string) => string, keyId?:
   overgrown: (nameOf) => `Overgrown. Kill its ${nameOf('sporeNode')}`,
 }
 
-/** Names the special, not "a grenade": only the special's blast breaches a
- * door (combat.detonate); a thrown Grenade item's blast does not. */
+/** "A grenade" is either one: the one you were issued, or one off the floor. */
 export const sealHintText = (kind: SealKind, nameOf: (archetype: string) => string, keyId?: string, key?: KeyFate): string => {
   const card = keyId ? lowerFirst(itemName(keyId)) : 'keycard'
-  if (key === 'gone') return `Sealed, and its ${card} is gone. Blast it with your ${SPECIAL_NAME} special`
+  if (key === 'gone') return `Sealed, and its ${card} is gone. Blast it with a grenade`
   const step = key === 'held' ? `Sealed. A teammate has the ${card}` : KEY_STEP[kind](nameOf, keyId)
   // After "shoot the Generator", "it" would be the Generator.
-  return `${step}, or blast ${kind === 'power' ? 'the hatch' : 'it'} with your ${SPECIAL_NAME} special`
+  return `${step}, or blast ${kind === 'power' ? 'the hatch' : 'it'} with a grenade`
 }
 
 /** The seal on a shut door, if it has one. A plain lock is not a seal. */

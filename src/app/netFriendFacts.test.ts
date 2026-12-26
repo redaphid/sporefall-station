@@ -183,11 +183,11 @@ describe('what a friend`s phone says about the thing in front of them', () => {
     const CARD = { sealKind: 'keycard', keyId: 'keycard.wing2' } as const
     const key = (w: World): Entity => w.entities.find((e) => e.pickup)!
     for (const [door, lose, words] of [
-      [CARD, (w: World) => void (key(w).dead = true), 'Sealed, and its keycard is gone. Blast it with your Grenade special'],
+      [CARD, (w: World) => void (key(w).dead = true), 'Sealed, and its keycard is gone. Blast it with a grenade'],
       [CARD, (w: World, h: Entity) => {
         key(w).dead = true
         h.loadout!.inventory.push({ itemId: CARD.keyId, qty: 1 })
-      }, 'Sealed. A teammate has the keycard, or blast it with your Grenade special'],
+      }, 'Sealed. A teammate has the keycard, or blast it with a grenade'],
     ] as const) {
       const { world, friend, put, play, told } = await atTheSeal(door)
       lose(world, world.entities.find((e) => e.playerCtl)!)

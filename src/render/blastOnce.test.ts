@@ -8,15 +8,18 @@ import type { Container, Sprite } from 'pixi.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { coopRig, FRAME } from '../app/earshotTestkit'
 import { defaultSettings, saveSettings } from '../app/settings'
+import { MODS } from '../game/data/mods'
 import { walledRoom, worldFromRows } from '../game/testkit'
 import type { SimEvent } from '../game/types'
+import { blastTint } from './bulletVisuals'
 
 vi.mock('pixi.js', async (load) => (await import('./rendererTestkit')).fakePixi(await load()))
 vi.mock('./themeLoader', async () => (await import('./rendererTestkit')).fakeThemeLoader)
 
 type Boom = Extract<SimEvent, { type: 'explosion' }>
 const RADII = [1.1, 1.6, 1.7, 1.8, 2, 2.2, 2.4]
-const COLOURS = [undefined, 'fire', 'frost', 'shock', 'poison'] as Boom['element'][]
+/** Plain, and every element a blast can carry: a new one is played here too. */
+const COLOURS = [undefined, ...Object.keys(MODS).filter((id) => blastTint(id) !== undefined)]
 
 /** A phone that bakes one picture to a drawn frame, however little is asked of it. */
 beforeEach(() => {
@@ -57,7 +60,7 @@ const filmed = async (booms: Boom[], after: number, frames: number) => {
     d.readers.push((view) => {
       if (level !== view.level) renderer.setLevel((level = view.level))
       renderer.draw(view, 0, FRAME)
-      const lit = all(app.stage).filter((c) => (c as Sprite).texture?.label === 'blast') as Sprite[]
+      const lit = all(app.stage).filter((c) => 'texture' in c && (c as Sprite).texture.label === 'blast') as Sprite[]
       light.push(lit.reduce((sum, s) => sum + lightOf(s), 0))
     })
     return light
@@ -93,6 +96,8 @@ it('and so does a second one of another size, while the first is still going', a
   const { host, guest } = await filmed(booms, 3, 60)
   expect([relit(host), relit(guest)]).toEqual([-1, -1])
 })
+
+it('there are colours to play', () => expect(COLOURS).toEqual(expect.arrayContaining([undefined, 'frost', 'incendiary', 'shock'])))
 
 it('the check itself knows a second flash when it sees one', () => {
   expect(relit([0, 0, 9, 9, 5, 3, 0, 0])).toBe(-1)

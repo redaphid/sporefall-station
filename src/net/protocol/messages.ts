@@ -825,6 +825,10 @@ export const joinEvents = (waiting: Uint8Array, next: Uint8Array): Uint8Array | 
  * a host from before there was anything to say. */
 export interface HitNews {
   blow?: true
+  /** And the speed it left the body with, tiles a second, if it threw it. Bodies
+   * on a guest have none: they are drawn from one snapshot towards the next, and
+   * by those a throw that a wall cut short was a short walk. */
+  shove?: [vx: number, vy: number]
 }
 
 /** What the news of a new `alert` goal tells a guest besides: whom the settler
@@ -844,14 +848,18 @@ export interface PackNews {
 /** What the host looks up to say so (app/hostKnows.ts). */
 export interface HostKnows {
   isBlow(targetId: EntityId): boolean
+  /** How fast a blow has just thrown this body, if it did. */
+  shoveOf(targetId: EntityId): Vec2 | undefined
   scarerOf(id: EntityId): EntityId | undefined
   whereIs(id: EntityId): Vec2 | undefined
   packOf(groupId: number): EntityId[]
 }
 
+const toTenth = (v: number): number => Math.round(v * 10) / 10 || 0
+
 /** One tick's events as the host sends them. JSON as they are, but a hit says if
- * it was a blow, an alarmed settler who alarmed it and where help is, a pack who
- * is in it, and
+ * it was a blow and where it threw the body, an alarmed settler who alarmed it
+ * and where help is, a pack who is in it, and
  * hits and deaths happen on the half-pixel grid the display body falls on: that
  * saves more than the words cost. */
 export const wireEvents = (events: readonly SimEvent[], host: Partial<HostKnows> = {}): (SimEvent & HitNews & ErrandNews & PackNews)[] =>
@@ -868,7 +876,9 @@ export const wireEvents = (events: readonly SimEvent[], host: Partial<HostKnows>
     }
     if (ev.type !== 'hit' && ev.type !== 'death') return ev
     const at = { ...ev, x: onDeathGrid(ev.x), y: onDeathGrid(ev.y) }
-    return at.type === 'hit' && host.isBlow?.(at.targetId) ? { ...at, blow: true } : at
+    if (at.type !== 'hit' || !host.isBlow?.(at.targetId)) return at
+    const v = host.shoveOf?.(at.targetId)
+    return { ...at, blow: true, ...(v && { shove: [toTenth(v.x), toTenth(v.y)] }) }
   })
 
 export interface StateMsg {

@@ -11,7 +11,8 @@ import { wireEvents, type HostKnows } from './messages'
 
 const bytes = (events: readonly SimEvent[]): number => encodeJson(MsgType.Events, { tick: 4021, events }).length
 const host: HostKnows = {
-  isBlow: () => false,
+  isBlow: (id) => id === 3 || id === 4,
+  shoveOf: (id) => (id === 3 ? { x: -11.98, y: 0.04 } : undefined),
   scarerOf: (id) => (id === 210 ? 401 : undefined),
   whereIs: (id) => (id === 77 ? { x: 21.4, y: 44.9 } : undefined),
   packOf: (g) => (g === 7 ? [311, 312, 313, 314] : []),
@@ -40,6 +41,13 @@ describe('the few words the host adds', () => {
       expect(wireEvents([ev], host)).toEqual([{ ...ev, pack: [311, 312, 313, 314] }])
       expect(bytes(wireEvents([ev], host)) - bytes([ev])).toBe(25)
     }
+  })
+
+  it('how fast a blow threw a body, for under two dozen, and for nothing if it did not', () => {
+    const hit = (targetId: number): SimEvent => ({ type: 'hit', x: 3.5, y: 4.5, targetId, amount: 22 })
+    expect(wireEvents([hit(3), hit(4), hit(5)], host)).toEqual([{ ...hit(3), blow: true, shove: [-12, 0] }, { ...hit(4), blow: true }, hit(5)])
+    expect(bytes(wireEvents([hit(3)], host)) - bytes(wireEvents([hit(4)], host).map((e) => ({ ...e, targetId: 3 })))).toBe(16)
+    expect(JSON.stringify(wireEvents([hit(3)], { ...host, shoveOf: () => ({ x: -0.01, y: 7 }) }))).toContain('"shove":[0,7]')
   })
 
   it('nothing it does not know, and nothing about any other errand', () => {

@@ -4,8 +4,9 @@
 // own navigator suppression is exercised in gamepadMenu.test.ts).
 
 import { describe, expect, it, vi } from 'vitest'
-import { pickMode, showJoinUnsupported, type SettingsControl } from './menu'
+import { createLobbyUi, FULL_HOUSE, pickMode, showJoinUnsupported, type SettingsControl } from './menu'
 import { JOIN_UNSUPPORTED } from '../app/joinTransport'
+import { MAX_PLAYERS } from '../net/types'
 
 const mount = (): HTMLElement => {
   document.body.innerHTML = ''
@@ -147,5 +148,51 @@ describe('showJoinUnsupported: a device that cannot join says so', () => {
     showJoinUnsupported(root, { title: '<b>x</b>', detail: '<img src=x onerror=alert(1)>' }, () => {})
     expect(root.querySelector('img')).toBeNull()
     expect(root.textContent).toContain('<img src=x onerror=alert(1)>')
+  })
+})
+
+describe('the lobby', () => {
+  const crew = (n: number) => Array.from({ length: n }, (_, slot) => ({ slot, name: `Hand ${slot + 1}` }))
+  const lobby = (isHost: boolean) => {
+    const root = mount()
+    const ui = createLobbyUi(root, isHost)
+    return { ui, says: () => root.querySelector('#status')!.textContent }
+  }
+
+  it('waits for players until there is nobody left to wait for, and again when one leaves', () => {
+    const { ui, says } = lobby(true)
+    ui.setPlayers(crew(1))
+    ui.setStatus('Waiting for players…')
+    for (let n = 1; n < MAX_PLAYERS; n++) {
+      ui.setPlayers(crew(n))
+      expect(says(), `${n} here`).toBe('Waiting for players…')
+    }
+    ui.setPlayers(crew(MAX_PLAYERS))
+    expect(says()).toBe(FULL_HOUSE)
+    ui.setPlayers(crew(MAX_PLAYERS - 1))
+    expect(says()).toBe('Waiting for players…')
+  })
+
+  it('a line that comes while the room is full waits its turn', () => {
+    const { ui, says } = lobby(true)
+    ui.setPlayers(crew(MAX_PLAYERS))
+    ui.setStatus('Friends join with this code from Play online')
+    expect(says()).toBe(FULL_HOUSE)
+    ui.setPlayers(crew(2))
+    expect(says()).toBe('Friends join with this code from Play online')
+  })
+
+  it('trouble is told to a full room too', () => {
+    const { ui, says } = lobby(true)
+    ui.setPlayers(crew(MAX_PLAYERS))
+    void ui.offerBack('The radio is off')
+    expect(says()).toBe('The radio is off')
+  })
+
+  it('a friend in a full room is still waiting for the host', () => {
+    const { ui, says } = lobby(false)
+    ui.setStatus('Connected — waiting for host to start')
+    ui.setPlayers(crew(MAX_PLAYERS))
+    expect(says()).toBe('Connected — waiting for host to start')
   })
 })

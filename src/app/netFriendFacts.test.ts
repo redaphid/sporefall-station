@@ -130,7 +130,7 @@ describe('what a friend`s phone says about the thing in front of them', () => {
           if (e.archetype !== 'boss' || mine.hp) expect(mine.hp, say).toEqual(his.hp)
           if (!h.ai) expect(mine.tagline, say).toBe(his.tagline)
           const only = (label: string) => (c: typeof mine): string | undefined => c.rows.find((r) => r.label === label)?.value
-          for (const label of ['Faction', 'Nature', 'Weapon', 'Item', 'Mod', 'Rarity', 'Door', 'Pick time', 'Dispenses', 'Interact', 'State'])
+          for (const label of ['Faction', 'Toward you', 'Nature', 'Weapon', 'Item', 'Mod', 'Rarity', 'Door', 'Pick time', 'Dispenses', 'Interact', 'State'])
             expect(only(label)(mine), `${say}: ${label}`).toBe(only(label)(his))
         }
       }

@@ -14,6 +14,8 @@
 //   • every menu button's box lies fully inside the viewport
 //   • the element the browser hit-tests at each button's centre IS that button
 //   • every button is at least 44x44 CSS px (thumb target)
+//   • a press anywhere on a button is a press on that button: the gear's own
+//     square, and the wider square a thumb gets, lie on none of them
 //   • the menu does not overflow sideways
 //
 // Run: ./e2e/run-start-menu-fit.sh   (own port + own-server verification)
@@ -35,6 +37,9 @@ const VIEWPORTS = [
   { label: '412x915-portrait', width: 412, height: 915, phone: true },
   { label: '844x390-landscape', width: 844, height: 390, phone: true },
   { label: '640x360-landscape', width: 640, height: 360, phone: true },
+  { label: '600x320-landscape', width: 600, height: 320, phone: true },
+  { label: '568x320-landscape', width: 568, height: 320, phone: true },
+  { label: '500x320-landscape', width: 500, height: 320, phone: true },
   // Tiny: a landscape phone with the URL bar AND the nav bar showing. Does not
   // need to fit unscrolled, but every button must still be reachable.
   { label: '568x280-landscape-cramped', width: 568, height: 280, phone: true, mayScroll: true },
@@ -49,7 +54,7 @@ mkdirSync(OUT, { recursive: true })
 // No GPU: this suite only measures the DOM menu, and on some hosts (WSL) the
 // headless GPU process takes the whole browser down the moment pixi asks for a
 // context. Software-only keeps the run about layout, not about the host's GPU.
-const browser = await chromium.launch({ args: ['--disable-gpu', '--disable-software-rasterizer'] })
+const browser = await chromium.launch({ executablePath: process.env.PW_CHROME || process.env.E2E_CHROMIUM || undefined, args: ['--disable-gpu', '--disable-software-rasterizer'] })
 
 /** The start menu's own buttons (not the settings panel's, which also lives on #ui). */
 const MENU_BUTTONS = `() => {
@@ -81,6 +86,16 @@ const measure = (page) =>
           right: r.right,
           bottom: r.bottom,
           hitOk: !!hit && (hit === b || b.contains(hit)),
+          // Every fourth pixel of it, but for the round corners.
+          stolen: (() => {
+            const by = new Set()
+            for (let x = r.left + 8; x < r.right - 7; x += 4)
+              for (let y = r.top + 8; y < r.bottom - 7; y += 4) {
+                const at = document.elementFromPoint(x, y)
+                if (at && at !== b && !b.contains(at)) by.add(at.closest('[aria-label]')?.getAttribute('aria-label') ?? (at.textContent.trim().slice(0, 20) || at.tagName))
+              }
+            return [...by]
+          })(),
         }
       }),
     }
@@ -133,6 +148,7 @@ for (const vp of VIEWPORTS) {
           `${b.right.toFixed(0)},${b.bottom.toFixed(0)} in ${m.vw}x${m.vh}`,
       )
     if (!b.hitOk) fail(`${vp.label}: "${b.text}" is not the element hit-tested at its centre`)
+    if (b.stolen.length > 0) fail(`${vp.label}: part of "${b.text}" is under ${b.stolen.join(', ')}`)
     if (b.w < MIN_TARGET || b.h < MIN_TARGET) fail(`${vp.label}: "${b.text}" target ${b.w}x${b.h} < ${MIN_TARGET}`)
   }
   if (m.menuOverflowX > 0.5) fail(`${vp.label}: menu overflows sideways by ${m.menuOverflowX}px`)

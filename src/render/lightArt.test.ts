@@ -77,6 +77,29 @@ describe('the art loader', () => {
     expect(t.opts.source.opts).toMatchObject({ alphaMode: 'premultiply-alpha-on-upload' })
   })
 
+  it('says when a picture is in, so that nobody queues behind one that is not', async () => {
+    let more: () => void = () => {}
+    let at = 0
+    const body = new ReadableStream<Uint8Array>({
+      async pull(c) {
+        if (at > 0) await new Promise<void>((go) => (more = go))
+        c.enqueue(pack.subarray(at, (at = at ? pack.length : pack.length - 100)))
+        if (at === pack.length) c.close()
+      },
+    })
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, status: 200, body })))
+    const art = (await import('./lightArt')).artSource('/', true, 'p')
+    const heard: string[] = []
+    for (const p of [C, A, 'themes/mine/x.png']) void art.arrived?.(p).then(() => heard.push(p))
+    await new Promise((r) => setTimeout(r, 5))
+    expect(heard).toEqual([A, 'themes/mine/x.png'])
+    more()
+    await new Promise((r) => setTimeout(r, 5))
+    expect(heard).toEqual([A, 'themes/mine/x.png', C])
+    // Files are not waited for: each is a download of its own.
+    expect((await import('./lightArt')).artSource('/', false, 'p').arrived).toBeUndefined()
+  })
+
   it('back to the default theme from another: nothing is fetched or decoded twice', async () => {
     const fetch = serve(pack)
     vi.stubGlobal('fetch', fetch)

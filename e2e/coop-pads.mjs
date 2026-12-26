@@ -79,16 +79,15 @@ await host.getByRole('button', { name: 'Start game' }).click()
 await until(host, 'the host world', () => window.world?.tick > 30)
 await until(friend, 'the friend world', () => window.world?.entities?.length > 1)
 
-const start = await host.evaluate(() => Date.now())
-for (const p of [host, friend]) await p.clock.pauseAt(Math.max(start, await p.evaluate(() => Date.now())) + 1000)
+// One clock for both pages: they share a context, and to run it for each in turn
+// is to run it twice.
+await context.clock.pauseAt((await host.evaluate(() => Date.now())) + 1000)
 let film = 0
 /** Run both phones on for `s` seconds, filming. */
 const roll = async (s) => {
   for (let i = 0; i < s * 60; i++) {
-    for (const p of [host, friend]) {
-      await p.clock.runFor(1000 / 60)
-      await sleep(4)
-    }
+    await context.clock.runFor(1000 / 60)
+    await sleep(8)
     if (i % (60 / FPS) !== 0) continue
     const at = String(film++).padStart(5, '0')
     await Promise.all([host.screenshot({ path: join(shots, `host-${at}.png`) }), friend.screenshot({ path: join(shots, `friend-${at}.png`) })])
@@ -112,8 +111,8 @@ const hold = async (page, b, s, i = 0) => {
 }
 
 await roll(0.5)
-// The opening hand. A push on the pad has to show on the card within a blink,
-// on the friend's phone too, though it is the host's sim that moves it.
+// The opening hand. A push on the pad has to show on the card before you push
+// again, on the friend's phone too, though it is the host's sim that moves it.
 const hand = (page, id) => page.evaluate((n) => window.world.entities.find((e) => e.playerCtl?.playerId === n)?.playerCtl.draft, id)
 const mods = (id) => host.evaluate((n) => window.world.entities.find((e) => e.playerCtl?.playerId === n).loadout.inventory.flatMap((s) => (s.mods ?? []).map((m) => m.id)), id)
 for (const [who, page, me] of [['the host', host, 0], ['the friend', friend, 1]]) {
@@ -121,8 +120,13 @@ for (const [who, page, me] of [['the host', host, 0], ['the friend', friend, 1]]
   const { offer, cursor } = (await hand(page, me)) ?? {}
   check(offer?.length > 1 && cursor === 0, `${who} is dealt a hand (${offer}), and joining takes no card`)
   await page.evaluate((b) => window.__pads.hold(0, b), RIGHT)
-  await roll(0.2)
-  check((await hand(page, me))?.cursor === 1, `${who}'s pad lights the second card in a fifth of a second`)
+  let took = 0
+  while (took < 60 && (await hand(page, me))?.cursor !== 1) {
+    await roll(1 / 60)
+    took++
+  }
+  // The friend's push goes to the host and back, over a link slower than any phone's.
+  check(took <= (me === 0 ? 6 : 24), `${who}'s pad lights the second card in ${(took / 60).toFixed(2)} s`)
   await page.evaluate((b) => window.__pads.drop(0, b), RIGHT)
   await roll(0.2)
   await hold(page, A, 0.15)

@@ -47,7 +47,7 @@ Leave `CHARSET_ALIAS.boss = 'mutant'` in place as the fallback.
 | | |
 |---|---|
 | Manifest keys | `char.boss.<dir>-idle` and `char.boss.<dir>-step`, `dir` ∈ `s, se, e, ne, n` (10 files minimum) |
-| Canvas | 48×48 logical, **feet-anchored** (the body sits its feet half a tile below centre) |
+| Canvas | 48×48 logical, **feet-anchored** (the body sits its feet a quarter of a tile below centre) |
 | `swampspace-hires` | same logical size authored at 96×96 — that pack declares `artScale: 2` |
 | West half | mirrored from the east half at runtime; do **not** author w/sw/nw |
 | Optional | the `char.boss.<dir>-<state>-<n>` state grammar (walk/attack/death) if the pipeline gets that far |

@@ -17,6 +17,7 @@ import type { InputCmd } from '../game/types'
 import { fakeArt, fakeWeapons, hiveScene, trace, type Frame, type Scene, type TraceOpts } from './animTestkit'
 import { SKID_GATE, trackAnim, type AnimMemory } from './animTracker'
 import { composeMotion, MOTION, skidEnvelope, skidSlide, type MotionInput } from './motion'
+import { charFootPx } from './anim'
 import { DUST, skidDust } from './skidDust'
 import { EntityViews } from './sprites'
 
@@ -429,7 +430,7 @@ describe('the dust', () => {
     expect(skidDust(skid, 7, 100)).toEqual([])
     expect(skidDust(skid, 7, 100 + DUST.ticks)).toEqual([])
     const feetX = 10 * 32
-    const feetY = 10.5 * 32
+    const feetY = charFootPx(10, 32)
     for (let s = 1; s < DUST.ticks; s++) {
       const puffs = skidDust(skid, 7, 100 + s)
       expect(puffs).toHaveLength(DUST.puffs.stride)
@@ -449,7 +450,7 @@ describe('the dust', () => {
       const l = Math.hypot(x, y)
       const puffs = skidDust({ ...skid, dirX: x / l, dirY: y / l }, 7, 106)
       const cx = puffs.reduce((n, p) => n + p.x, 0) / puffs.length - 320
-      const cy = puffs.reduce((n, p) => n + p.y + DUST.rise, 0) / puffs.length - 336
+      const cy = puffs.reduce((n, p) => n + p.y + DUST.rise, 0) / puffs.length - charFootPx(10, 32)
       expect(cx * x + cy * y).toBeGreaterThan(0)
     }
   })
@@ -512,7 +513,7 @@ describe('it reads on a phone (the owner-review numbers)', () => {
       for (let s = 1; s < DUST.ticks; s++) {
         for (const p of skidDust({ at: 0, dirX: x / l, dirY: y / l, x: 10, y: 10, speed: 4.5 }, 3, s)) {
           const ex = (p.x - 320) / (0.22 * 32 + 1)
-          const ey = (p.y - 336) / (0.22 * 32 * 0.52 + 1)
+          const ey = (p.y - charFootPx(10, 32)) / (0.22 * 32 * 0.52 + 1)
           expect(ex * ex + ey * ey, `puff at ${p.x},${p.y} sits on the ring`).toBeGreaterThan(1)
           expect(2 * p.r + 1).toBeGreaterThanOrEqual(5)
           expect(2 * p.r + 1).toBeLessThanOrEqual(7)

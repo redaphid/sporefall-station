@@ -1,5 +1,5 @@
 import { Container, Sprite } from 'pixi.js'
-import { onceFrame } from './anim'
+import { beltY, onceFrame } from './anim'
 import { TILE_PX, type ArtRegistry, type EffectKey } from './art'
 
 interface Active {
@@ -34,7 +34,9 @@ export class EffectsLayer {
     if (tint !== undefined) sprite.tint = tint
     // Glows pop with additive blend; blood is opaque and sits under the actors.
     sprite.blendMode = key === 'blood' ? 'normal' : 'add'
-    sprite.position.set(x * TILE_PX, y * TILE_PX)
+    // Blood and blasts are on the floor; a spark is on the body it came off.
+    const at = key === 'blood' || key === 'explosion' ? y : beltY(y)
+    sprite.position.set(x * TILE_PX, at * TILE_PX)
     sprite.zIndex = key === 'blood' ? y - 1000 : y + 2000
     this.root.addChild(sprite)
     this.active.push({ sprite, key, startTick: tick })

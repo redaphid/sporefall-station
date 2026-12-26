@@ -16,6 +16,7 @@
 
 import type { Entity } from '../game/entity'
 import { shownActivity } from '../game/systems/activities'
+import { beltY } from './anim'
 
 /** A card in flight from a player's hand to the table. */
 export interface FlipFx {
@@ -45,7 +46,7 @@ const FLIGHT = 16
 const HAND = 0.35
 /** A seat is a chair one tile from its table, so the table is 1 tile ahead. */
 const TABLE = 0.95
-/** How far above a body's feet its head badge floats, tiles. */
+/** How far above a body's belt its head badge floats, tiles. */
 const BADGE_RISE = 1.75
 
 export const activityFx = (entities: readonly Entity[], tick: number): ActivityFxUi => {
@@ -56,22 +57,23 @@ export const activityFx = (entities: readonly Entity[], tick: number): ActivityF
     if (!shown) continue
     const fx = Math.cos(e.facing)
     const fy = Math.sin(e.facing)
+    const belt = beltY(e.pos.y)
     // Players at one table lay their cards in turn rather than all at once.
     const t = (tick + e.id * 13) % CARD_BEAT
     if (shown.kind === 'cards') {
-      ui.fans.push({ x: e.pos.x + fx * HAND, y: e.pos.y + fy * HAND, angle: e.facing })
+      ui.fans.push({ x: e.pos.x + fx * HAND, y: belt + fy * HAND, angle: e.facing })
       if (!shown.playing) {
-        ui.badges.push({ x: e.pos.x, y: e.pos.y - BADGE_RISE, width: 1, faceUp: false })
+        ui.badges.push({ x: e.pos.x, y: belt - BADGE_RISE, width: 1, faceUp: false })
         continue
       }
       ui.piles.push({ x: e.pos.x + fx * TABLE, y: e.pos.y + fy * TABLE, angle: e.facing + (e.id % 5) * 0.4 })
       const turn = Math.min(1, t / FLIGHT)
-      ui.badges.push({ x: e.pos.x, y: e.pos.y - BADGE_RISE, width: Math.abs(Math.cos(Math.PI * turn)), faceUp: turn >= 0.5 })
+      ui.badges.push({ x: e.pos.x, y: belt - BADGE_RISE, width: Math.abs(Math.cos(Math.PI * turn)), faceUp: turn >= 0.5 })
       if (t < FLIGHT + 10) {
         const d = HAND + (TABLE - HAND) * turn
         ui.flips.push({
           x: e.pos.x + fx * d,
-          y: e.pos.y + fy * d,
+          y: belt + (e.pos.y - belt) * turn + fy * d,
           angle: e.facing,
           width: Math.abs(Math.cos(Math.PI * turn)),
           faceUp: turn >= 0.5,
@@ -82,7 +84,7 @@ export const activityFx = (entities: readonly Entity[], tick: number): ActivityF
       if (t % 6 < 3) ui.sparks.push({ x: e.pos.x + fx * 0.6, y: e.pos.y + fy * 0.6, alpha: t % 12 < 6 ? 1 : 0.6 })
     } else if (shown.kind === 'rest' && shown.playing) {
       const p = t / CARD_BEAT
-      ui.snores.push({ x: e.pos.x + 0.2 + p * 0.3, y: e.pos.y - BADGE_RISE + 0.4 - p * 0.6, alpha: 1 - p })
+      ui.snores.push({ x: e.pos.x + 0.2 + p * 0.3, y: belt - BADGE_RISE + 0.4 - p * 0.6, alpha: 1 - p })
     }
   }
   return ui

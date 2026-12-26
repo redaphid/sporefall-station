@@ -148,7 +148,7 @@ const FIGHT_TICKS = 45
 /** Near enough, in tiles, for a fallen friend's marks to meet the tag. */
 const FALLEN_RANGE = 5
 /** How far whoever stands in a doorway sticks up out of it, in tiles. */
-const A_HEAD = 0.35
+const A_HEAD = 0.6
 /** A guest's own pick ends on an event; if that is lost, this long after it was due. */
 const PICK_GRACE_TICKS = 15
 
@@ -225,7 +225,7 @@ export const createUseHint = (): UseHint => {
       if (settled < wants) return { intent, tag: undefined }
       // Level with the thing, or north of it, the player's own head is where the
       // tag would hang.
-      below = self.pos.y < target.pos.y + (below ? 0.35 : 0.15)
+      below = self.pos.y < target.pos.y + (below ? 0.6 : 0.4)
       return {
         intent,
         tag: {

@@ -197,12 +197,19 @@ export const coopRig = async (opts: CoopRigOptions = {}) => {
     await settle()
   }
 
+  /** A guest builds its rooms from the seed, and `makeWorld` may have drawn others.
+   * It gets the plan of those: without it, it walks through their walls. */
+  const handOverThePlan = (): void => {
+    if (opts.makeWorld && hostSession.world) Object.assign(guestSession, { level: structuredClone(hostSession.world.level) })
+  }
+
   /** Plug the wire in and say hello until the talking stops. */
   const join = async (): Promise<void> => {
     up = true
     toHost!({ type: 'peerConnected', peer: guestPeer })
     toGuest!({ type: 'peerConnected', peer: 'host' })
     for (let i = 0; i < 3; i++) await deliver()
+    handOverThePlan()
   }
 
   /** The guest walks out of radio range, and what was in the air is gone. */
@@ -220,6 +227,7 @@ export const coopRig = async (opts: CoopRigOptions = {}) => {
   if (!opts.late) await join()
   hostSession.beginGame()
   await deliver()
+  handOverThePlan()
 
   const host = device(hostSession)
   const guest = device(guestSession)

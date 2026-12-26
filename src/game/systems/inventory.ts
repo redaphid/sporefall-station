@@ -232,5 +232,9 @@ const consumeActive = (w: World, e: Entity): boolean => {
   return true
 }
 
+/** Is there anything in the bag that `useHeld` would find a use for? */
+export const hasUsable = (ld: Loadout): boolean =>
+  firstThrowableSlot(ld) >= 0 || CONSUMABLES[ld.inventory[ld.activeSlot]?.itemId] !== undefined
+
 /** The Use/Throw action: consume the held consumable, else lob a throwable. */
 export const useHeld = (w: World, e: Entity): boolean => consumeActive(w, e) || throwActive(w, e)

@@ -11,7 +11,7 @@ import { FLASH_TICKS } from '../game/systems/combat'
 import { circleFits, moveAndCollide } from '../game/systems/movement'
 import { isRolling, ROLL_SPEED } from '../game/systems/roll'
 import { isMovementLocked } from '../game/systems/statusFx'
-import { SIM_DT, type InputCmd, type SimEvent } from '../game/types'
+import { SIM_DT, type InputCmd, type SimEvent, type Vec2 } from '../game/types'
 import type { InputSource } from '../input/input'
 import { SendQueue } from '../net/channel/sendQueue'
 import { createRoster, type RosterMsg } from '../net/protocol/roster'
@@ -39,7 +39,9 @@ import {
 } from '../net/protocol/messages'
 import { isKnownMsgType, MsgType, PROTOCOL_VERSION, type DropReason, type LinkPath, type Transport } from '../net/types'
 import { LINK_COPY, linkHealth, PING_INTERVAL_MS, type LinkStatus } from './linkHealth'
-import { createOwnRoll, type Heading } from './ownRoll'
+import { createElbows, type Seen } from './elbows'
+import { createOwnHands } from './ownHands'
+import { createOwnRoll, type Heading, type RollPress } from './ownRoll'
 import type { RenderView, Session } from './session'
 
 /**
@@ -65,14 +67,22 @@ import type { RenderView, Session } from './session'
 const SMOOTH = 0.3 // fraction of the remaining error a remote entity closes per tick
 /**
  * Projectiles keep the OLD, tighter, unprojected chase. They fly at 7-9 tiles/s
- * (`data/items.ts`), so a 400 ms gap already carries them 3.6 tiles — past
- * `SNAP_DIST` — and they honestly teleport. Projecting them would instead slide
- * them fast PAST the impact point, on the one entity class whose exact position
+ * (`data/items.ts`), and bullets at twice that. Projecting them would slide them
+ * fast PAST the impact point, on the one entity class whose exact position
  * is about to matter, and they are too short-lived for a two-snapshot velocity
  * estimate to be worth much anyway.
  */
 const SMOOTH_PROJECTILE = 0.45
 const SNAP_DIST = 2.5
+/**
+ * Past SNAP_DIST somebody either was moved, or moved while the letters were lost:
+ * a roll is 4.8 tiles in 12 ticks. The letter says how long the step took. At a
+ * speed something in this station can reach (tiles a tick; the fastest bullet
+ * does about 0.7), it went there, and is drawn going. Beyond LEAP_DIST the way
+ * would be a sprint, so there they are put, as anyone is who was moved.
+ */
+const LEAP_SPEED = 0.8
+const LEAP_DIST = 6
 /**
  * Our own avatar walks by our own guess, for as long as the host's word bears it
  * out. Now and then it does not: shoved, stopped by a body, or steered by a
@@ -309,8 +319,10 @@ export class NetClientSession implements Session {
   /** Inputs whose step the host has yet to take, each with the predicted stair
    * lock AFTER it ran — so a reconcile can resume the lock exactly where the last
    * step taken left it. */
-  private pendingInputs: { seq: number; cmd: InputCmd; lock: boolean; roll?: Heading }[] = []
+  private pendingInputs: { seq: number; cmd: InputCmd; lock: boolean }[] = []
   private readonly ownRoll = createOwnRoll()
+  private readonly ownHands = createOwnHands()
+  private readonly elbows = createElbows((tx, ty) => this.blocked(tx, ty))
   /** From where our avatar is to where it is drawn. */
   private readonly lag = { x: 0, y: 0 }
   /** How far the host's clock ran ahead of our newest input, at each of the last
@@ -844,6 +856,7 @@ export class NetClientSession implements Session {
     // Lift before comparing, or every input looks unacked after 36 minutes.
     this.lastAckedSeq = liftAckedSeq(this.inputSeq, snap.lastInputSeq)
     const seen = new Set<number>()
+    let own: WireEntity | undefined
     for (const we of snap.entities) {
       seen.add(we.id)
       if (this.blowsTold) we.flags &= ~SnapFlags.HitFlash
@@ -870,7 +883,7 @@ export class NetClientSession implements Session {
       // mismatched id must leave us unbound rather than piloting the scenery.
       if (we.id === this.selfId && e.playerCtl) {
         this.self = e
-        this.reconcile(we, snap.tick)
+        own = we
       } else {
         const prev = this.targets.get(we.id)
         this.targets.set(we.id, {
@@ -894,6 +907,8 @@ export class NetClientSession implements Session {
         this.targets.delete(id)
       }
     }
+    // Last, for our steps go by where everything else is now.
+    if (own) this.reconcile(own, snap.tick)
     // Every living player is in every snapshot (netHost.sendSnapshots, pass 1),
     // and the host takes the dead out of the world. So a snapshot without us is
     // the only word we get. Without it we walked on as a ghost.
@@ -926,9 +941,10 @@ export class NetClientSession implements Session {
     // back down, and one from after it never climbs twice.
     this.stairLock = this.ackedLock
     this.stepOutOfWall()
-    const rolls = this.ownRoll.told(this.lastAckedSeq, (we.flags & SnapFlags.Rolling) !== 0)
+    this.elbows.rewind(this.self!)
+    this.ownRoll.told(this.lastAckedSeq, (we.flags & SnapFlags.Rolling) !== 0)
     for (const pending of this.pendingInputs) {
-      this.stepSelf(pending.cmd, rolls ? pending.roll : undefined)
+      this.stepSelf(pending.cmd, this.ownRoll.at(pending.seq))
       pending.lock = this.stairLock
     }
     this.ownRoll.show(this.self!, this.inputSeq, this.tickCount)
@@ -971,6 +987,14 @@ export class NetClientSession implements Session {
     return false
   }
 
+  /** Whether one could go straight from `a` to `b`. */
+  private wayIsClear(a: Vec2, b: Vec2): boolean {
+    const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * 4)
+    for (let i = 1; i < n; i++)
+      if (this.blocked(Math.floor(a.x + ((b.x - a.x) * i) / n), Math.floor(a.y + ((b.y - a.y) * i) / n))) return false
+    return true
+  }
+
   private canRoll(): boolean {
     const self = this.self
     return !!self && !self.dead && !self.playerCtl?.downed && !self.playerCtl?.draft && !isMovementLocked(self)
@@ -982,7 +1006,19 @@ export class NetClientSession implements Session {
     if (!self || self.dead || self.playerCtl?.downed || self.playerCtl?.draft) return
     if (!roll && isMovementLocked(self) && !isRolling(self, this.tickCount)) return
     const len = Math.hypot(cmd.moveX, cmd.moveY)
-    if (len < 0.01 && !roll) return
+    if (len >= 0.01 || roll) this.walkSelf(self, cmd, len, roll)
+    this.elbows.step(self, this.entities.values(), this.seen)
+  }
+
+  private seen = (id: number): Seen | undefined => {
+    const t = this.targets.get(id)
+    if (!t) return undefined
+    const [x, y] = [t.x - t.px, t.y - t.py]
+    const walks = t.span > 0 && Math.hypot(x, y) <= SNAP_DIST
+    return { at: t, going: walks ? { x: x / t.span, y: y / t.span } : { x: 0, y: 0 } }
+  }
+
+  private walkSelf(self: Entity, cmd: InputCmd, len: number, roll?: Heading): void {
     const norm = len > 1 ? 1 / len : 1
     // Class speeds vary ±1; mispredictions get reconciled. Wading in a bog-tide
     // flood is predicted, though: it is a steady 35% cut, not a blip.
@@ -1038,10 +1074,12 @@ export class NetClientSession implements Session {
     // Setting off, turning, stopping and rolling do not wait their turn: told a
     // tick late, the host walks us a step further than we went.
     const last = this.sentRecords[this.sentRecords.length - 1]?.cmd
-    const urgent = cmd.roll || Math.hypot(cmd.moveX - (last?.moveX ?? 0), cmd.moveY - (last?.moveY ?? 0)) > SHARP_TURN
-    let rollSent = false
+    const throwPress = this.pendingEdges.throwItem ? this.ownHands.press(cmd, this.localInv) : undefined
+    this.ownHands.did(cmd, this.localInv)
+    const urgent = cmd.roll || (cmd.throwItem && !last?.throwItem) || Math.hypot(cmd.moveX - (last?.moveX ?? 0), cmd.moveY - (last?.moveY ?? 0)) > SHARP_TURN
+    let press: RollPress | undefined
     if ((urgent || this.tickCount % 2 === 0) && this.queue) {
-      rollSent = this.pendingEdges.roll
+      press = this.pendingEdges.roll ? 'roll' : throwPress === 'throw' ? undefined : throwPress
       const out: InputCmd = { ...cmd, hotbar: this.pendingHotbar }
       delete out.modSwap
       if (this.pendingModSwap !== undefined) out.modSwap = this.pendingModSwap
@@ -1073,7 +1111,7 @@ export class NetClientSession implements Session {
       e.prevPos.x = e.pos.x
       e.prevPos.y = e.pos.y
     }
-    const roll = this.ownRoll.step(cmd, rollSent && this.canRoll(), this.self?.facing ?? 0)
+    const roll = this.ownRoll.step(cmd, this.canRoll() ? press : undefined, this.self?.facing ?? 0)
     if (this.self) {
       const { pos } = this.self
       pos.x -= this.lag.x
@@ -1085,7 +1123,7 @@ export class NetClientSession implements Session {
       pos.y += this.lag.y
       this.ownRoll.show(this.self, cmd.seq, this.tickCount)
     }
-    this.pendingInputs.push({ seq: cmd.seq, cmd, lock: this.stairLock, roll })
+    this.pendingInputs.push({ seq: cmd.seq, cmd, lock: this.stairLock })
     if (this.pendingInputs.length > 60) this.pendingInputs.shift()
 
     // Everyone else eases toward their snapshot target, projected forward along
@@ -1110,16 +1148,23 @@ export class NetClientSession implements Session {
       }
       const dx = tx - e.pos.x
       const dy = ty - e.pos.y
-      if (Math.hypot(dx, dy) > SNAP_DIST) {
+      const far = Math.hypot(dx, dy)
+      const went = Math.hypot(stepX, stepY) <= span * LEAP_SPEED && far <= LEAP_DIST
+      if (far > SNAP_DIST && !(went && this.wayIsClear(e.pos, { x: tx, y: ty }))) {
         e.pos.x = tx
         e.pos.y = ty
         e.prevPos.x = tx
         e.prevPos.y = ty
       } else {
-        const k = e.kind === 'projectile' ? SMOOTH_PROJECTILE : SMOOTH
+        const k = (e.kind === 'projectile' ? SMOOTH_PROJECTILE : SMOOTH) * Math.min(1, SNAP_DIST / far)
         e.pos.x += dx * k
         e.pos.y += dy * k
       }
+      const seen = this.self && !this.self.dead && this.seen(id)
+      if (!seen) continue
+      const { x, y } = this.elbows.makeRoom(this.self!, e, seen)
+      e.pos.x += x
+      e.pos.y += y
     }
   }
 

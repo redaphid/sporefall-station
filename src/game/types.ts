@@ -239,8 +239,8 @@ export type SimEvent =
    * really gained, summed over the tick's rounds, never a clamped or zero heal
    * and never regen or a revive. */
   | { type: 'lifesteal'; entityId: EntityId; amount: number }
-  /** A siege gun lobbed a shell from x,y that comes down at tx,ty in `ticks`. */
-  | { type: 'lob'; entityId: EntityId; x: number; y: number; tx: number; ty: number; ticks: number }
+  /** A siege gun lobbed `shell` from x,y; it comes down at tx,ty in `ticks`. */
+  | { type: 'lob'; entityId: EntityId; shell: EntityId; x: number; y: number; tx: number; ty: number; ticks: number }
   /** A sapper planted a charge on door `doorId` (at x,y) that blows in `fuse` ticks. */
   | { type: 'sapperCharge'; entityId: EntityId; doorId: EntityId; x: number; y: number; fuse: number }
   /** A hound pack spotted `targetId` and began to encircle it. */

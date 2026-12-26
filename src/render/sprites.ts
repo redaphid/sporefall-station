@@ -51,6 +51,7 @@ import { FIRE_LOOK, FireLayer } from './phosphorFire'
 import { stowShift, tuckIn, turned } from './holster'
 import { drawnFacing, drewAt, holstered, observeClear, stowPose, type ClearMemory } from './roomClear'
 import { ThreatField, type Sight } from './threats'
+import { IncomingLayer } from './incoming'
 import { drawLane, kickDust, windupLane } from './windupFx'
 import {
   ARCHETYPE_SCALE,
@@ -191,6 +192,8 @@ interface SeenRound {
 
 /** Depth of a mark painted on the floor: under every standing thing. */
 const FLOOR_MARK_Z = -1
+/** Depth of what is up in the air: over every standing thing. */
+const SKY_Z = 1e6
 
 /** Ticks a vanished round stays in memory. */
 const ROUND_MEMORY_TICKS = 30
@@ -363,6 +366,8 @@ export class EntityViews {
   private readonly fires = new FireLayer(this.root)
   /** What has just gone off: the renderer says so (`spawn`), and holds it (`hold`). */
   readonly blasts = new BlastLayer(this.root)
+  /** Siege shells, over the walls and everybody's heads. */
+  private readonly incoming = new IncomingLayer(this.root, () => this.art.entity('grenade'), { floor: FLOOR_MARK_Z, sky: SKY_Z })
   private readonly tumble: boolean
   private readonly slam: boolean
   private indoor = false
@@ -611,12 +616,14 @@ export class EntityViews {
     if (this.roomClear) this.threats.observe(entities, tick, cut ? -1 : this.prevTick, eventLog, this.level, this.sight)
 
     if (this.tumble) this.seeRounds(entities, tick)
+    this.incoming.update(entities, eventLog, tick, t, cut)
     for (const e of entities) {
       if (e.dead) continue
       // Bullets ('projectile' archetype) draw in the procedural BulletLayer,
       // composed from their weapon-mod provenance. Grenades/thrown items keep
       // their entity sprite here.
       if (e.kind === 'projectile' && e.archetype === 'projectile') continue
+      if (this.incoming.holds(e.id)) continue
       if (e.archetype === 'spore') continue // a cloud has no body: sporeCloud.ts
       if (e.kind === 'fire' && FIRE_LOOK === 'licks') continue // nor has a fire: phosphorFire.ts
       // Doors render differently open vs closed vs LOCKED (padlock art) —

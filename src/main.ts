@@ -814,7 +814,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
     // themselves — see toHostLabel — which needs no advertisement bytes and works
     // against hosts running older builds too.
     dbg.log(`host: mode start, native=${native}, name="${deps.name}"`)
-    const lobby = createLobbyUi(deps.uiMount, true)
+    const lobby = createLobbyUi(deps.uiMount, true, backToStartMenu)
     // Bring a host session up on `transport`. Start is only offered once this
     // succeeds, so a host that is not on the air never looks like one.
     const goLive = async (transport: Transport): Promise<NetHostSession> => {
@@ -856,7 +856,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
       try {
         session = await goLive(transport)
       } catch (err) {
-        lobby.setStatus(hostFailureMessage(err))
+        void lobby.offerBack(hostFailureMessage(err)).then(backToStartMenu)
         return null
       }
       lobby.setStatus('Waiting for players…')
@@ -902,7 +902,9 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
   // Ordering is safe: both are opaque `inset:0` overlays in the same mount, so the
   // later-appended pick-a-host screen paints ON TOP of this one and hands over to
   // it when it removes itself.
-  const lobby = createLobbyUi(deps.uiMount, false)
+  const lobby = createLobbyUi(deps.uiMount, false, backToStartMenu)
+  /** The end of the road: say why, and hand over the way back. */
+  const giveUp = (why: string): void => void lobby.offerBack(why).then(backToStartMenu)
 
   if (transport instanceof BleClientTransport) {
     // BLE needs an explicit pick-a-host step before the lobby.
@@ -929,14 +931,14 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
             dbg.log(`join: SCAN FAILED — ${err instanceof Error ? err.message : String(err)}`)
             onError(joinFailureMessage(err))
           })
-      })
+      }, backToStartMenu)
       await scanCtl.stop?.()
       lobby.setStatus('Connecting over Bluetooth…')
       await transport.connect(deviceId)
     } catch (err) {
       console.error('join: start/connect failed', err)
       dbg.log(`join: JOIN FAILED — ${err instanceof Error ? err.message : String(err)}`)
-      lobby.setStatus(joinFailureMessage(err))
+      giveUp(joinFailureMessage(err))
       // Hand the radio back: a failed join must not leave us scanning forever.
       await scanCtl.stop?.().catch(() => {})
       await transport.stop().catch(() => {})
@@ -952,7 +954,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
       await transport.connect()
     } catch (err) {
       console.error(err)
-      lobby.setStatus('Bluetooth connection failed — reload to retry')
+      giveUp('Bluetooth connection failed — move closer and join again')
       return null
     }
   }
@@ -967,17 +969,17 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
       else if (phase === 'starting') lobby.setStatus('Surfacing the colony…')
       else if (phase === 'playing') resolve(true)
       else if (phase === 'rejected') {
-        lobby.setStatus(`Rejected: ${session.rejectReason}`)
+        giveUp(`Rejected: ${session.rejectReason}`)
         resolve(false)
       } else if (phase === 'ended') {
-        lobby.setStatus(session.hostLeft ? 'Host left' : 'Host disconnected')
+        giveUp(session.hostLeft ? 'Host left' : 'Host disconnected')
         resolve(false)
       } else if (phase === 'unreachable') {
         // The join handshake is retried now (netClient.ts), but a retry that
         // never lands must still END somewhere the player can see. This is the
         // Bluetooth link being up while the host never answers — the case that
         // used to sit on "Looking for a host…" until the phone was force-quit.
-        lobby.setStatus(LINK_COPY[transport.medium].unreachable)
+        giveUp(LINK_COPY[transport.medium].unreachable)
         resolve(false)
       }
     }
@@ -987,7 +989,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
   } catch (err) {
     console.error('join: start failed', err)
     dbg.log(`join: START FAILED — ${err instanceof Error ? err.message : String(err)}`)
-    lobby.setStatus(joinFailureMessage(err))
+    giveUp(joinFailureMessage(err))
     return null
   }
   const ok = await ready

@@ -124,6 +124,40 @@ describe('a frame bakes no more than its share', () => {
   })
 })
 
+// A shell came down on a phone that was still drawing its fires, and the picture of
+// the bang was drawn while the bang was on. A blast does not wait to be ready.
+describe('what plays once cannot be lent, so it is not left to the last', () => {
+  it('is baked in the order it plays, both halves and every size of a picture together', () => {
+    const { book, baked, clock } = rig({ once: true, variants: 1, frames: 10 }, () => BAKE_MS * 3)
+    while (!book.done) bakeAhead([book], clock)
+    expect(baked.map((p) => p.frame)).toEqual(Array.from({ length: 40 }, (_, i) => Math.floor(i / 4)))
+    expect(new Set(baked.map((p) => JSON.stringify(p))).size).toBe(40)
+  })
+
+  it('before what can be, even with that on screen and wanting its own', () => {
+    const [fire, blast] = [rig({ levels: 3 }, () => 5), rig({ once: true, variants: 1 }, () => 5)]
+    const clock = (): number => fire.time.now + blast.time.now
+    fire.book.open()
+    const opened = fire.baked.length
+    for (let i = 0; i < 1 * 8 * 2 * 2; i++) {
+      expect(fire.baked).toHaveLength(opened)
+      fire.lend(2, 5, 'front', 1)
+      bakeAhead([fire.book, blast.book], clock)
+      expect(blast.baked).toHaveLength(i + 1)
+    }
+    bakeAhead([fire.book, blast.book], clock)
+    expect(blast.book.done).toBe(true)
+    expect(fire.baked).toHaveLength(opened + 1)
+  })
+
+  it('and the fires are all there in the end', () => {
+    const [fire, blast] = [rig(), rig({ once: true, variants: 1 })]
+    const clock = (): number => fire.time.now + blast.time.now
+    for (let i = 0; i < 1000 && !(fire.book.done && blast.book.done); i++) bakeAhead([fire.book, blast.book], clock)
+    expect([fire.baked.length, blast.baked.length]).toEqual([ALL, 32])
+  })
+})
+
 describe('whoever asks early is lent the nearest page', () => {
   it('once open, never a blank and never a page baked on the spot', () => {
     const { book, baked, lend } = rig()
@@ -176,7 +210,7 @@ describe('the first fire, and the first hatch', () => {
     const left = (): number => books[0].left + books[1].left
     const from = left()
     const w = worldFromRows(walledRoom(12, 12), { seed: 4 })
-    trace({ w, focus: [spawnPlayer(w, 0, 5.5, 5.5)], before: () => {}, n: 12 }, fakeArt())
+    trace({ w, focus: [spawnPlayer(w, 0, 5.5, 5.5)], before: () => {}, n: 60 }, fakeArt())
     expect(left()).toBeLessThan(from)
     expect(left()).toBeGreaterThan(from / 2)
   })

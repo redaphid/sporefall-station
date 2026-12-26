@@ -54,7 +54,7 @@ export const LINK_COPY: Record<LinkMedium, { reconnecting: string; lost: string;
   bluetooth: {
     reconnecting: 'Bluetooth dropped — reconnecting…',
     lost: 'Bluetooth connection lost',
-    unreachable: 'Host never answered — move closer and reload to retry',
+    unreachable: 'Host never answered — move closer and join again',
   },
   online: {
     reconnecting: 'Connection lost — reconnecting…',
@@ -64,6 +64,6 @@ export const LINK_COPY: Record<LinkMedium, { reconnecting: string; lost: string;
   local: {
     reconnecting: 'Host tab went quiet — reconnecting…',
     lost: 'Lost the host tab',
-    unreachable: 'Host tab never answered — reload to retry',
+    unreachable: 'Host tab never answered — join again',
   },
 }

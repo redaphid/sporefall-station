@@ -92,6 +92,10 @@ export interface ClipSet {
   frames: number
   /** Heights it comes in, the last of them the full one. */
   levels: number
+  /** It plays through once instead of round and round, so there is never a page to
+   * lend: whoever needs one waits for it. Baked before any that can be lent, and in
+   * the order it is played. */
+  once?: boolean
   bake: (variant: number, frame: number, half: Half, level: number) => Texture
 }
 
@@ -110,6 +114,7 @@ export class ClipBook {
 
   constructor(private readonly set: ClipSet) {
     const frames: number[] = []
+    if (set.once) for (let f = 0; f < set.frames; f++) frames.push(f)
     for (let stride = set.frames; stride >= 1; stride = Math.floor(stride / 2)) {
       for (let f = 0; f < set.frames; f += stride) if (!frames.includes(f)) frames.push(f)
     }
@@ -136,6 +141,11 @@ export class ClipBook {
   open(): void {
     if (this.set.variants === 0) return
     for (const half of HALVES) this.exact(0, 0, half, this.set.levels - 1)
+  }
+
+  /** There is no lending from it: see ClipSet. */
+  get once(): boolean {
+    return this.set.once === true
   }
 
   /** The very page, baked now if it has to be. */
@@ -181,14 +191,14 @@ export class ClipBook {
 export const BAKE_MS = 2
 
 /** Bake a little of what is not baked yet: one page, and as many more as fit in
- * `BAKE_MS`, going by what the last one cost. What is on screen goes first, and
- * otherwise whichever is furthest behind. */
+ * `BAKE_MS`, going by what the last one cost. First what cannot be lent, then what
+ * is on screen, and otherwise whichever is furthest behind. */
 export const bakeAhead = (books: readonly ClipBook[], clock: () => number = () => performance.now()): void => {
   const start = clock()
   for (let now = start; ; ) {
     const todo = books.filter((b) => !b.done)
     if (todo.length === 0) break
-    const first = todo.some((b) => b.wanted) ? todo.filter((b) => b.wanted) : todo
+    const first = [todo.filter((b) => b.once), todo.filter((b) => b.wanted), todo].find((some) => some.length > 0)!
     first.reduce((a, b) => (b.left > a.left ? b : a)).bakeNext()
     const cost = clock() - now
     now += cost

@@ -1,9 +1,11 @@
 import { APP_VERSION, otaBundleVersion } from '../app/version'
 import { markUiChrome } from './chrome'
+import { BACK_LABEL, createPage, padOnPage, pageButton, pageDiv } from './fullPage'
 import { formatReleaseNotes } from './releaseNotes'
 import { installGamepadMenuNav } from './gamepadMenu'
 import { FINGER_SCROLL } from './orientation'
 import { openTestScenarios } from './testScenarios'
+import { createTwoPressGroup } from './twoPress'
 
 export type GameMode = 'solo' | 'host' | 'join' | 'online'
 
@@ -189,16 +191,16 @@ export type JoinTransportChoice = 'ble' | 'tabs'
  * handler because Chrome's requestDevice needs a user gesture; a cancelled
  * chooser keeps the picker open so the player can retry or fall back to tabs.
  */
-export const pickJoinTransport = (mount: HTMLElement, requestBleDevice: () => Promise<void>): Promise<JoinTransportChoice> =>
+export const pickJoinTransport = (
+  mount: HTMLElement,
+  requestBleDevice: () => Promise<void>,
+  onLeave: () => void,
+): Promise<JoinTransportChoice> =>
   new Promise((resolve) => {
-    const overlay = document.createElement('div')
-    markUiChrome(overlay) // press-exempt UI chrome (chrome.ts)
-    overlay.style.cssText =
-      'position:absolute;inset:0;background:#0b0b12;display:flex;flex-direction:column;align-items:center;' +
-      'justify-content:center;gap:10px;pointer-events:auto;color:#eee;font:16px system-ui'
-    overlay.innerHTML = `<div style="font:800 22px system-ui">JOIN VIA</div>
-      <div id="status" style="opacity:.7;min-height:1.2em"></div>`
-    const statusEl = overlay.querySelector<HTMLElement>('#status')!
+    const { page: overlay, column } = createPage('join-via')
+    const statusEl = pageDiv('text')
+    statusEl.style.minHeight = '1.2em'
+    column.append(pageDiv('title', 'JOIN VIA'), statusEl)
     const buttons: HTMLButtonElement[] = []
     const addButton = (label: string, blurb: string, onClick: () => void): void => {
       const b = document.createElement('button')
@@ -208,7 +210,7 @@ export const pickJoinTransport = (mount: HTMLElement, requestBleDevice: () => Pr
       b.innerHTML = `${label} <span style="opacity:.6;font-weight:400;font-size:13px"><br>${blurb}</span>`
       b.addEventListener('click', onClick)
       buttons.push(b)
-      overlay.appendChild(b)
+      column.append(b)
     }
     let stopNav: () => void = () => {}
     addButton('Bluetooth (phone host)', 'Pick a nearby phone hosting a game', () => {
@@ -233,7 +235,12 @@ export const pickJoinTransport = (mount: HTMLElement, requestBleDevice: () => Pr
       overlay.remove()
       resolve('tabs')
     })
-    stopNav = installGamepadMenuNav(() => buttons)
+    const actions = pageDiv('actions')
+    const back = pageButton(BACK_LABEL, onLeave)
+    actions.append(back)
+    column.append(actions)
+    buttons.push(back)
+    stopNav = installGamepadMenuNav(() => buttons, padOnPage(onLeave))
     mount.appendChild(overlay)
   })
 
@@ -244,87 +251,64 @@ export const showJoinUnsupported = (
   message: { title: string; detail: string },
   onBack: () => void,
 ): void => {
-  const overlay = document.createElement('div')
-  markUiChrome(overlay) // press-exempt UI chrome (chrome.ts)
-  overlay.dataset.role = 'join-unsupported'
-  overlay.style.cssText =
-    'position:absolute;inset:0;background:#0b0b12;display:flex;flex-direction:column;align-items:center;' +
-    'justify-content:center;gap:14px;padding:0 16px;pointer-events:auto;color:#eee;font:16px system-ui;text-align:center'
-  const title = document.createElement('div')
-  title.style.cssText = 'font:800 22px system-ui'
-  title.textContent = message.title
-  const detail = document.createElement('div')
-  detail.style.cssText = 'max-width:min(360px,85vw);line-height:1.4;opacity:.85'
-  detail.textContent = message.detail
-  const back = document.createElement('button')
-  back.textContent = 'Back to menu'
-  back.style.cssText =
-    'font:600 16px system-ui;padding:12px 18px;border-radius:10px;border:2px solid #ffffff2e;' +
-    'background:#ffffff10;color:#eee;cursor:pointer;margin-top:6px'
-  const stopNav = installGamepadMenuNav(() => [back])
-  back.addEventListener('click', () => {
+  const { page, column } = createPage('join-unsupported')
+  const back = pageButton(BACK_LABEL, () => {
     stopNav()
     onBack()
   })
-  overlay.append(title, detail, back)
-  mount.appendChild(overlay)
+  const actions = pageDiv('actions')
+  actions.append(back)
+  const stopNav = installGamepadMenuNav(() => [back])
+  column.append(pageDiv('title', message.title), pageDiv('text', message.detail), actions)
+  mount.append(page)
 }
 
-/** BLE join: list hosts as they're discovered; resolves with the chosen deviceId. */
+/** BLE join: list hosts as they're discovered; resolves with the chosen deviceId.
+ * The way back is there from the start: with nobody hosting, a scan has no end. */
 export const pickHost = (
   mount: HTMLElement,
   startScan: (onFound: (h: { deviceId: string; name: string }) => void, onError: (message: string) => void) => void,
+  onLeave: () => void,
 ): Promise<string> =>
   new Promise((resolve) => {
-    const overlay = document.createElement('div')
-    markUiChrome(overlay) // press-exempt UI chrome (chrome.ts)
-    overlay.style.cssText =
-      'position:absolute;inset:0;background:#0b0b12;display:flex;flex-direction:column;align-items:center;' +
-      'justify-content:center;gap:10px;pointer-events:auto;color:#eee;font:16px system-ui'
-    overlay.innerHTML = `<div style="font:800 22px system-ui">NEARBY GAMES</div>
-      <div id="scan-status" style="opacity:.7;max-width:min(320px,80vw);text-align:center">Scanning over Bluetooth…</div>
-      <div id="hosts" style="display:flex;flex-direction:column;gap:8px;min-width:min(300px,75vw)"></div>`
-    const hostsEl = overlay.querySelector<HTMLElement>('#hosts')!
-    const statusEl = overlay.querySelector<HTMLElement>('#scan-status')!
-    mount.appendChild(overlay)
+    const { page, column } = createPage('nearby-games')
+    const statusEl = pageDiv('text', 'Scanning over Bluetooth…')
+    statusEl.id = 'scan-status'
+    const hostsEl = pageDiv('list')
+    hostsEl.id = 'hosts'
+    const back = pageButton(BACK_LABEL, onLeave)
+    back.id = 'scan-back'
+    const actions = pageDiv('actions')
+    actions.append(back)
+    column.append(pageDiv('title', 'NEARBY GAMES'), statusEl, hostsEl, actions)
+    mount.append(page)
     const seen = new Set<string>()
-    const stopNav = installGamepadMenuNav(() => Array.from(hostsEl.querySelectorAll('button')))
+    let failed = false
+    // Someone mashing A while the scan runs must not leave by it; B does that.
+    const stopNav = installGamepadMenuNav(
+      () => [...hostsEl.querySelectorAll('button'), ...(failed ? [back] : [])],
+      padOnPage(onLeave),
+    )
     startScan(
       (h) => {
         if (seen.has(h.deviceId)) return
         seen.add(h.deviceId)
-        const b = document.createElement('button')
-        b.textContent = h.name
-        b.style.cssText =
-          'font:600 16px system-ui;padding:12px 18px;border-radius:10px;border:2px solid #ffffff2e;' +
-          'background:#ffffff10;color:#eee;cursor:pointer'
-        b.addEventListener('click', () => {
-          stopNav()
-          overlay.remove()
-          resolve(h.deviceId)
-        })
-        hostsEl.appendChild(b)
+        hostsEl.append(
+          pageButton(h.name, () => {
+            stopNav()
+            page.remove()
+            resolve(h.deviceId)
+          }),
+        )
       },
-      // A scan that rejects used to go nowhere, so this overlay said "Scanning
-      // over Bluetooth…" until the phone was force-quit — which to anyone watching
-      // looks like the GAME is broken, not a setting. This is the only screen up
-      // at that moment (the lobby is behind it), so the bad news goes here.
-      //
-      // Reload is the honest way back: this promise can no longer resolve, and a
-      // reload re-runs the permission request and the BLE init from scratch and
-      // lands on the start menu.
+      // A scan that rejects used to go nowhere, so this page said "Scanning over
+      // Bluetooth…" until the phone was force-quit, which to anyone watching looks
+      // like the GAME is broken, not a setting. This is the only page up at that
+      // moment (the lobby is behind it), so the bad news goes here.
       (message) => {
+        failed = true
         statusEl.textContent = message
         statusEl.style.opacity = '1'
-        if (hostsEl.querySelector('#scan-back')) return
-        const back = document.createElement('button')
-        back.id = 'scan-back'
-        back.textContent = 'Back to menu'
-        back.style.cssText =
-          'font:600 16px system-ui;padding:12px 18px;border-radius:10px;border:2px solid #ffffff2e;' +
-          'background:#ffffff10;color:#eee;cursor:pointer'
-        back.addEventListener('click', () => location.reload())
-        hostsEl.appendChild(back)
       },
     )
   })
@@ -344,68 +328,65 @@ export interface LobbyUi {
   close(): void
 }
 
-const LOBBY_BUTTON_CSS =
-  'font:700 17px system-ui;padding:12px 30px;border-radius:10px;border:0;cursor:pointer;margin-top:8px'
+/** The host's way back takes two presses: there may be six friends in the room. */
+const STOP_HOSTING_LABEL = 'Stop hosting? Press again'
 
-export const createLobbyUi = (mount: HTMLElement, isHost: boolean): LobbyUi => {
-  const overlay = document.createElement('div')
-  markUiChrome(overlay) // press-exempt UI chrome (chrome.ts)
-  overlay.dataset.role = 'lobby'
-  overlay.style.cssText =
-    'position:absolute;inset:0;background:#0b0b12;display:flex;flex-direction:column;align-items:center;' +
-    'justify-content:center;gap:12px;pointer-events:auto;color:#eee;font:16px system-ui;text-align:center'
-  overlay.innerHTML = `
-    <div style="font:800 22px system-ui">${isHost ? 'HOSTING' : 'LOBBY'}</div>
-    <div id="room-code" style="font:800 44px ui-monospace,monospace;letter-spacing:8px;color:#7fd17f;display:none"></div>
-    <div id="status" style="opacity:.7;max-width:min(360px,85vw)"></div>
-    <div id="players" style="display:flex;flex-direction:column;gap:6px;min-width:min(300px,75vw)"></div>
-    <div id="actions" style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center"></div>
-  `
-  const codeEl = overlay.querySelector<HTMLElement>('#room-code')!
-  const playersEl = overlay.querySelector<HTMLElement>('#players')!
-  const statusEl = overlay.querySelector<HTMLElement>('#status')!
-  const actionsEl = overlay.querySelector<HTMLElement>('#actions')!
+/** `onLeave`: go back to the menu. Offered for as long as the lobby is up. */
+export const createLobbyUi = (mount: HTMLElement, isHost: boolean, onLeave?: () => void): LobbyUi => {
+  const { page, column } = createPage('lobby')
+  const codeEl = document.createElement('div')
+  codeEl.id = 'room-code'
+  codeEl.style.cssText =
+    'font:800 clamp(30px,12cqh,44px)/1.1 ui-monospace,monospace;letter-spacing:8px;color:#7fd17f;display:none'
+  const statusEl = pageDiv('text')
+  statusEl.id = 'status'
+  const playersEl = pageDiv('list')
+  playersEl.id = 'players'
+  const actionsEl = pageDiv('actions')
+  actionsEl.id = 'actions'
+  column.append(pageDiv('title', isHost ? 'HOSTING' : 'LOBBY'), codeEl, statusEl, playersEl, actionsEl)
 
+  const leaveButton = (): HTMLButtonElement[] => {
+    if (!onLeave) return []
+    const b = pageButton(BACK_LABEL, isHost ? undefined : onLeave)
+    if (isHost) createTwoPressGroup().wire(b, STOP_HOSTING_LABEL, onLeave)
+    return [b]
+  }
   let stopNav: () => void = () => {}
-  /** Replace the action row and hand the pad to it. */
-  const showActions = (buttons: HTMLButtonElement[]): void => {
+  let closed = false
+  /** Replace the action row. The pad walks `walk`; B presses the row's way back. */
+  const showActions = (buttons: HTMLButtonElement[], walk = buttons): void => {
+    // A host can still go missing in mid-run. This page is long gone by then, and
+    // its B button must not come back from the dead.
+    if (closed) return
     stopNav()
     actionsEl.replaceChildren(...buttons)
-    stopNav = buttons.length > 0 ? installGamepadMenuNav(() => buttons) : () => {}
+    const back = buttons.at(-1)
+    stopNav = back ? installGamepadMenuNav(() => walk, padOnPage(() => back.click())) : () => {}
   }
-  const button = (label: string, colors: string, onClick: () => void): HTMLButtonElement => {
-    const b = document.createElement('button')
-    b.textContent = label
-    b.style.cssText = `${LOBBY_BUTTON_CSS};${colors}`
-    b.addEventListener('click', onClick)
-    return b
-  }
+  /** Nothing to do but wait. A mashed A does not leave; B, a tap or a click does. */
+  const showWaiting = (): void => showActions(leaveButton(), [])
+  showWaiting()
 
   // Build/OTA version readout, so you can tell at a glance which build a phone is
   // running (esp. after an over-the-air update). Shows the baked-in code version
-  // immediately, then appends the live OTA bundle id once the plugin answers.
+  // immediately, then appends the live OTA bundle id once the plugin answers. In the
+  // corner: under a full lobby the middle is taken.
   const ver = document.createElement('div')
   ver.style.cssText =
-    'position:absolute;bottom:10px;left:50%;transform:translateX(-50%);opacity:.5;font:600 12px system-ui;pointer-events:none'
+    'position:absolute;bottom:max(8px,var(--sf-safe-bottom,0px));left:max(12px,var(--sf-safe-left,0px));z-index:2;' +
+    'opacity:.5;font:600 12px system-ui;pointer-events:none'
   ver.textContent = `build ${APP_VERSION}`
-  overlay.appendChild(ver)
+  page.append(ver)
   void otaBundleVersion().then((b) => {
     if (b) ver.textContent = `build ${APP_VERSION} · ota ${b}`
   })
 
-  mount.appendChild(overlay)
+  mount.append(page)
 
   return {
     setPlayers(players): void {
-      // Names come off the wire from other players: text, never markup.
-      playersEl.replaceChildren(
-        ...players.map((p) => {
-          const row = document.createElement('div')
-          row.style.cssText = 'background:#ffffff12;border-radius:8px;padding:8px 12px'
-          row.textContent = `P${p.slot + 1} · ${p.name}`
-          return row
-        }),
-      )
+      playersEl.replaceChildren(...players.map((p) => pageDiv('row', `P${p.slot + 1} · ${p.name}`)))
     },
     setStatus(text): void {
       statusEl.textContent = text
@@ -417,33 +398,31 @@ export const createLobbyUi = (mount: HTMLElement, isHost: boolean): LobbyUi => {
     waitForStart: () =>
       new Promise((resolve) => {
         if (!isHost) return
-        showActions([button('Start game', 'background:#7fd17f;color:#0b0b12', () => resolve())])
+        showActions([pageButton('Start game', () => resolve(), true), ...leaveButton()])
       }),
     offerRetry: (message) =>
       new Promise((resolve) => {
         statusEl.textContent = message
         const pick = (choice: 'retry' | 'back') => (): void => {
-          showActions([])
+          showWaiting()
           resolve(choice)
         }
-        showActions([
-          button('Retry', 'background:#7fd17f;color:#0b0b12', pick('retry')),
-          button('Back to menu', 'background:#ffffff10;color:#eee;border:2px solid #ffffff2e', pick('back')),
-        ])
+        showActions([pageButton('Retry', pick('retry'), true), pageButton(BACK_LABEL, pick('back'))])
       }),
     offerBack: (message) =>
       new Promise((resolve) => {
         statusEl.textContent = message
         showActions([
-          button('Back to menu', 'background:#ffffff10;color:#eee;border:2px solid #ffffff2e', () => {
-            showActions([])
+          pageButton(BACK_LABEL, () => {
+            showWaiting()
             resolve()
           }),
         ])
       }),
     close: () => {
+      closed = true
       stopNav()
-      overlay.remove()
+      page.remove()
     },
   }
 }

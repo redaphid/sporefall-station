@@ -28,8 +28,12 @@ const worstSecond = (reds: readonly number[], fps: number): number => {
   const turns: number[] = []
   let [lo, hi, going] = [reds[0], reds[0], 0]
   reds.forEach((v, i) => {
-    if (going <= 0 && v - lo >= 0.1) [going, hi] = [1, v], turns.push(i)
-    else if (going >= 0 && hi - v >= 0.1) [going, lo] = [-1, v], turns.push(i)
+    const up = going <= 0 && v - lo >= 0.1
+    if (up || (going >= 0 && hi - v >= 0.1)) {
+      going = up ? 1 : -1
+      lo = hi = v
+      turns.push(i)
+    }
     lo = Math.min(lo, v)
     hi = Math.max(hi, v)
   })

@@ -38,6 +38,20 @@ describe('the rows', () => {
     expect(said(by(undefined, 9))).toBe('Somebody long gone')
   })
 
+  it('a friend`s fire is not just fire', () => {
+    expect(
+      rowsFor([by('player', 60, { byPlayer: 8 }), by('burning', 24, { byPlayer: 8, last: true }), by('electrified', 20, { byPlayer: 9 })], names),
+    ).toEqual([
+      { name: 'P2', art: 'player', glyph: '💥', hp: 60, last: false },
+      { name: "P2's fire", art: 'fire', glyph: '🔥', hp: 24, last: true },
+      { name: "A teammate's spark", glyph: '⚡', hp: 20, last: false },
+    ])
+  })
+
+  it('a hazard this build has no word for, from a friend: the friend', () => {
+    expect(rowsFor([by('glitter', 5, { byPlayer: 8 })], names)).toMatchObject([{ name: 'P2', art: 'glitter' }])
+  })
+
   it('a crowd: the worst, and whoever landed the last blow', () => {
     const crowd = [by('brute', 60), by('warden', 50), by('robot', 40), by('mutant', 30), by('sporeling', 1, { last: true })]
     expect(rowsFor(crowd, names).map((r) => r.name)).toEqual(['BRUTE', 'WARDEN', 'SPORELING'])

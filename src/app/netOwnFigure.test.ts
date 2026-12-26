@@ -531,3 +531,128 @@ describe('a dodge roll', () => {
     expect(p.friend.predictionCorrections).toBe(before)
   })
 })
+
+// Out of grenades, the throw button is a backflip. Everyone finds out the same way.
+describe('a backflip off the throw button', () => {
+  const walk = { moveX: 0.6, moveY: 0.8 }
+  const once = (at: number, o: Partial<InputCmd> = {}) => (t: number) => ({ ...walk, ...(t === at ? { throwItem: true, ...o } : {}) })
+  /** A friend whose bag is down to `grenades`, and whose phone has heard. */
+  const down = async (line: Line, keys: (t: number) => Partial<InputCmd>, grenades = 0, luck = 1) => {
+    const p = await corridor(line, keys, luck)
+    p.body.loadout!.inventory = [{ itemId: 'rivetDriver', qty: 1 }, ...(grenades ? [{ itemId: 'grenade', qty: grenades }] : [])]
+    p.body.loadout!.activeSlot = 0
+    return p
+  }
+
+  it('starts on the press, long before the host can have heard it', async () => {
+    for (const at of [30, 31]) {
+      const p = await down({ lag: 12, jitter: 0, loss: 0 }, once(at))
+      await p.play(at)
+      p.strides()
+      p.tumbling.length = 0
+      await p.play(5)
+      const [, press, second, ...rolling] = p.strides()
+      expect(biggest([press, second]), 'on the press itself the legs still walk').toBeLessThan(WALK)
+      expect(biggest(rolling.map((s) => Math.abs(s - ROLL / 2))), `pressed on tick ${at}`).toBeLessThan(0.02)
+      expect(p.tumbling).toEqual(Array(10).fill(true))
+      expect(p.body.playerCtl!.roll).toBeUndefined()
+    }
+  })
+
+  it('goes the way the host flips them, however late the stick turns and wherever they aim', async () => {
+    const turns: [string, (t: number) => Partial<InputCmd>][] = [
+      ['a flick', (t) => (t < 30 ? walk : t < 32 ? { moveX: -1 } : {})],
+      ['a turn on the heel', (t) => ({ moveX: t < 30 ? 1 : -1 })],
+      ['a still thumb', () => ({ aimX: -0.6, aimY: 0.8 })],
+      ['a walk aimed behind', () => ({ moveY: 1, aimX: 0, aimY: -1 })],
+    ]
+    for (const [name, stick] of turns) {
+      for (const at of [30, 31]) {
+        const p = await down(CLEAN, (t) => ({ ...stick(t), throwItem: t === at }))
+        await p.play(30)
+        p.strides()
+        await p.play(40)
+        expect(biggest(p.strides()), `${name}, on tick ${at}`).toBeLessThan((ROLL / 2) * 1.25)
+        expect(p.gap(), `${name}, on tick ${at}`).toBeLessThan(0.36)
+      }
+    }
+  })
+
+  it('is one smooth tumble on a clean line, and ends where the host ends it', async () => {
+    const p = await down(CLEAN, (t) => (t < 31 ? walk : t < 33 ? { moveX: -1, throwItem: t === 31 } : {}))
+    await p.play(31)
+    p.strides()
+    p.tumbling.length = 0
+    await p.play(40)
+    expect(biggest(p.strides())).toBeLessThan((ROLL / 2) * 1.25)
+    expect(p.tumbling.filter(Boolean)).toHaveLength(ROLL_TICKS * 2)
+    expect(p.tumbling.lastIndexOf(true)).toBe(ROLL_TICKS * 2 - 1)
+    expect(p.gap()).toBeLessThan(ROUNDING)
+  })
+
+  it('after flip on a bad line, never throws them after themselves', async () => {
+    let [mine, theirs] = [0, 0]
+    for (let luck = 1; luck <= 4; luck++) {
+      const p = await down(BAD, (t) => ({ ...about(20)(t), throwItem: t % 60 === 24 }), 0, luck)
+      p.host.tick()
+      await p.play(20)
+      p.strides()
+      await p.play(400, () => {
+        if (p.body.playerCtl!.roll) theirs++
+      })
+      mine += p.tumbling.filter(Boolean).length
+      expect(biggest(p.strides()), `luck ${luck}`).toBeLessThan(ROLL * 0.75)
+    }
+    expect(theirs).toBeGreaterThan(0)
+    expect(mine).toBe(4 * 7 * ROLL_TICKS * 2)
+  })
+
+  it('waits for the last grenade to be gone', async () => {
+    for (const line of [CLEAN, BAD]) {
+      const p = await down(line, (t) => ({ ...about(20)(t), throwItem: t % 60 === 24 }), 2)
+      const flips: number[] = []
+      for (let k = 0; k < 4; k++) {
+        p.strides()
+        p.tumbling.length = 0
+        await p.play(60)
+        expect(biggest(p.strides()), `press ${k + 1}`).toBeLessThan(ROLL * 0.75)
+        flips.push(p.tumbling.filter(Boolean).length)
+      }
+      expect(flips).toEqual([0, 0, ROLL_TICKS * 2, ROLL_TICKS * 2])
+    }
+  })
+
+  it('is not promised while the gun is still warm', async () => {
+    // Leaning on the trigger, the button does nothing at all.
+    const p = await down(BAD, (t) => ({ ...about(20)(t), attack: true, throwItem: t % 7 === 3 && t % 18 !== 0 }))
+    let theirs = 0
+    await p.play(200, () => {
+      if (p.body.playerCtl!.roll) theirs++
+    })
+    expect(p.tumbling.filter(Boolean).length).toBeLessThanOrEqual(theirs)
+  })
+
+  it('that the phone did not see coming is believed at once, and paid for: no second one for free', async () => {
+    // A shot, and a tap just as the gun cools: only the host can tell which came first.
+    let caught = 0
+    for (let after = 14; after < 24; after++) {
+      const at = 40 + after
+      const p = await down({ lag: 3, jitter: 0, loss: 0 }, (t) => ({ ...walk, attack: t === 40, throwItem: t === at, roll: t === at + ROLL_TICKS + 8 }))
+      let theirs = 0
+      await p.play(at)
+      p.strides()
+      p.tumbling.length = 0
+      await p.play(50, () => {
+        if ((p.body.playerCtl!.roll?.untilTick ?? 0) > p.host.world.tick) theirs++
+      })
+      const mine = p.tumbling.filter(Boolean).length
+      if (theirs > 0) caught++
+      // One tumble, short of the frames before the host's word came, and not a second.
+      expect(mine, `${after} ticks after the shot, host ${theirs}`).toBeLessThanOrEqual(ROLL_TICKS * 2)
+      expect(mine, `${after} ticks after the shot, host ${theirs}`).toBeGreaterThanOrEqual(ROLL_TICKS * 2 - 12)
+      expect(biggest(p.strides()), `${after} ticks after the shot`).toBeLessThan(ROLL * 3)
+      expect(p.gap()).toBeLessThan(0.75)
+    }
+    expect(caught).toBe(10)
+  })
+})

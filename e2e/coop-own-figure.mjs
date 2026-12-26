@@ -1,15 +1,16 @@
 /**
  * A friend on a poor line, as they see themselves: a host page and a guest page
  * side by side. The friend is shoved twice where they stand, runs the length of
- * a wall with a shoulder to it, then walks and rolls about. It is the friend who
- * is tried here; the host only stands and watches.
+ * a wall with a shoulder to it, then walks and rolls about, and then does it again
+ * with the throw button, which is a backflip once the last grenade is gone. It is
+ * the friend who is tried here; the host only stands and watches.
  *
  * Both pages are the real build over ?transport=tabs, run in lockstep on a fake
  * clock: 60 frames to the second on any machine, one screenshot every other
  * frame. Every letter between them is held up a while, by a different amount
  * each time but the same amounts every run. It fails if the friend's own figure
- * ever jumps further than legs or a roll could take it, or does not
- * come to rest where the host has it.
+ * ever jumps further than legs or a roll could take it, does not come to rest
+ * where the host has it, or tumbles when the host did not roll it.
  *
  *   BASE_URL=http://127.0.0.1:4990 node e2e/coop-own-figure.mjs
  *
@@ -98,14 +99,14 @@ for (let i = 0; i < 90; i++) await step()
 
 const where = () => {
   const e = window.world.entities.find((b) => b.playerCtl?.playerId === 1)
-  return { x: e.pos.x, y: e.pos.y }
+  return { x: e.pos.x, y: e.pos.y, rolling: (e.playerCtl.roll?.untilTick ?? 0) > window.world.tick }
 }
 const shove = (x, y) => host.evaluate(([x, y]) => {
   window.world.entities.find((b) => b.playerCtl?.playerId === 1).vel = { x, y }
 }, [x, y])
 const down = (...keys) => async () => { for (const k of keys) await guest.keyboard.down(k) }
 const up = (...keys) => async () => { for (const k of keys) await guest.keyboard.up(k) }
-const [RUN, ROLLS, LENGTH] = [5.5, 11, 17]
+const [RUN, ROLLS, FLIPS, LENGTH] = [5.5, 11, 17, 22]
 /** What happens, by the second it happens in. */
 const scenes = [
   [0.5, () => shove(6, -3)],
@@ -119,10 +120,21 @@ const scenes = [
   [ROLLS + 1.8, down('KeyD')],
   [ROLLS + 2.2, () => guest.keyboard.press('KeyF')],
   [ROLLS + 3.2, up('KeyD')],
+  [ROLLS + 4, () => host.evaluate(() => {
+    const { loadout } = window.world.entities.find((b) => b.playerCtl?.playerId === 1)
+    loadout.inventory = loadout.inventory.filter((s) => s.itemId !== 'grenade')
+  })],
+  [FLIPS, down('KeyA')],
+  [FLIPS + 0.4, () => guest.keyboard.press('KeyG')],
+  [FLIPS + 1.1, () => guest.keyboard.press('KeyF')], // too soon: still out of breath
+  [FLIPS + 1.8, up('KeyA')],
+  [FLIPS + 1.8, down('KeyD')],
+  [FLIPS + 2.2, () => guest.keyboard.press('KeyG')],
+  [FLIPS + 3.1, up('KeyD')],
 ]
 /** Two seconds and more after a shove or a stop, the friend is at rest. The tabs
  * link may take one of them to say so. */
-const RESTS = [2.9, RUN - 0.1, ROLLS - 0.1, LENGTH - 0.1]
+const RESTS = [2.9, RUN - 0.1, ROLLS - 0.1, FLIPS - 0.1, LENGTH - 0.1]
 
 const trail = []
 let film = 0
@@ -141,7 +153,7 @@ const strides = trail.slice(2).map((t, i) => ({ s: t.s, d: Math.hypot(t.guest.x 
 const longest = (from, to) => Math.max(...strides.filter((t) => t.s >= from && t.s < to).map((t) => t.d))
 // A step is 0.15 tiles and a step of a roll is 0.4. What is over is catching up,
 // or two steps that fell together.
-for (const [what, from, to, most] of [['stood and were shoved', 0, RUN, 0.35], ['ran along the wall', RUN, ROLLS, 0.35], ['rolled', ROLLS, LENGTH, 0.85]]) {
+for (const [what, from, to, most] of [['stood and were shoved', 0, RUN, 0.35], ['ran along the wall', RUN, ROLLS, 0.35], ['rolled', ROLLS, FLIPS, 0.85], ['flipped', FLIPS, LENGTH, 0.85]]) {
   const far = longest(from, to)
   console.log(`[figure] the furthest they moved in two frames as they ${what}: ${far.toFixed(3)} tiles`)
   if (far > most) errors.push(`${far.toFixed(2)} tiles in two frames as they ${what}`)
@@ -151,6 +163,12 @@ for (const at of RESTS) {
   const off = Math.hypot(t.guest.x - t.host.x, t.guest.y - t.host.y)
   console.log(`[figure] ${at}s, at rest: ${off.toFixed(3)} tiles from where the host has them`)
   if (off > 0.07) errors.push(`${off.toFixed(2)} tiles off, ${at}s in`)
+}
+for (const [what, from, to] of [['rolled', ROLLS, FLIPS], ['flipped', FLIPS, LENGTH]]) {
+  const tumbles = (who) => trail.filter((t, i) => t.s >= from && t.s < to && t[who].rolling && !trail[i - 1][who].rolling).length
+  console.log(`[figure] they ${what} ${tumbles('host')} times on the host's phone, ${tumbles('guest')} on their own`)
+  if (tumbles('host') !== 2) errors.push(`they ${what} ${tumbles('host')} times: badly staged`)
+  if (tumbles('guest') !== tumbles('host')) errors.push(`they ${what} ${tumbles('guest')} times on their own phone, not ${tumbles('host')}`)
 }
 const ran = Math.max(...trail.map((t) => t.host.x)) - trail[0].host.x
 if (ran < 5) errors.push(`they only got ${ran.toFixed(1)} tiles along: the walk is badly staged`)

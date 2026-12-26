@@ -216,7 +216,7 @@ const reflectionRows = (e: Entity): InfoRow[] => {
 const areaPhrase = (t: (typeof THROWABLES)[string]): string => {
   const a = t.onLand
   if (a.kind === 'fire') return 'Starts a fire where it lands'
-  if (a.kind === 'explode') return `Explodes where it lands (${a.damage} damage)`
+  if (a.kind === 'explode') return `Explodes where it lands (${a.damage} damage)${a.breach ? '. Opens any hatch' : ''}`
   return `Inflicts ${pretty(a.status)} where it lands`
 }
 

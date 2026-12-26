@@ -63,9 +63,9 @@ const idle = {}
 
 describe('sealed-door hint on a press', () => {
   it.each([
-    [{ sealKind: 'keycard' } as const, 'Sealed. Find the essence lab keycard, or blast it with your Grenade special'],
-    [{ sealKind: 'power' } as const, 'Sealed. Hack or shoot the Generator, or blast the hatch with your Grenade special'],
-    [{ overgrown: true } as const, 'Overgrown. Kill its Spore Node, or blast it with your Grenade special'],
+    [{ sealKind: 'keycard' } as const, 'Sealed. Find the essence lab keycard, or blast it with a grenade'],
+    [{ sealKind: 'power' } as const, 'Sealed. Hack or shoot the Generator, or blast the hatch with a grenade'],
+    [{ overgrown: true } as const, 'Overgrown. Kill its Spore Node, or blast it with a grenade'],
   ])('%o names what opens it', (seal, text) => {
     const { w, p } = corridor(seal)
     const hint = createSealHint(nameOf)
@@ -128,7 +128,7 @@ describe('sealed-door hint on walking into the door', () => {
       if (text) shown.push(text)
     }
     expect(p.pos.x, 'the shut hatch stopped the walk').toBeLessThan(DOOR_X)
-    expect(shown).toEqual(['Overgrown. Kill its Spore Node, or blast it with your Grenade special'])
+    expect(shown).toEqual(['Overgrown. Kill its Spore Node, or blast it with a grenade'])
   })
 
   it('shows again after the player steps away and comes back, once the cooldown is up', () => {
@@ -156,7 +156,7 @@ describe('sealed-door hint on walking into the door', () => {
     const hint = createSealHint(nameOf)
     let text: string | undefined
     for (let t = 0; t < 40 && !text; t++) text = step(w, p, hint, walk)
-    expect(text).toBe('Sealed. Find the essence lab keycard, or blast it with your Grenade special')
+    expect(text).toBe('Sealed. Find the essence lab keycard, or blast it with a grenade')
   })
 
   it('stays quiet against a plain locked door', () => {
@@ -188,7 +188,7 @@ describe('the toast and the hotbar name the same keycard', () => {
   ])('%s: the toast says "find the %s", the hotbar "%s"', (keyId, onToast, name) => {
     const { w, p, door } = corridor({ sealKind: 'keycard' }, keyId)
     const hint = createSealHint(nameOf)
-    expect(step(w, p, hint, press)).toBe(`Sealed. Find the ${onToast}, or blast it with your Grenade special`)
+    expect(step(w, p, hint, press)).toBe(`Sealed. Find the ${onToast}, or blast it with a grenade`)
     pickUp(w, p, keyId)
     expect(hotbarLabel(p, keyId)).toBe(name)
     expect(hotbarSlots(p.loadout!.inventory, -1).map((s) => `${s.label} ${s.qty}`)).toEqual([`${name} 1`])
@@ -201,15 +201,15 @@ describe('the toast and the hotbar name the same keycard', () => {
     const { w, p, door } = corridor({ sealKind: 'keycard' })
     delete door.door!.keyId
     const hint = createSealHint(nameOf)
-    expect(step(w, p, hint, press)).toBe('Sealed. Find the keycard, or blast it with your Grenade special')
+    expect(step(w, p, hint, press)).toBe('Sealed. Find the keycard, or blast it with a grenade')
   })
 })
 
 // Nobody should search a floor for a card that is in a friend's pocket.
 describe('the card is not where the hint used to send you', () => {
-  const GONE = 'Sealed, and its essence lab keycard is gone. Blast it with your Grenade special'
-  const HELD = 'Sealed. A teammate has the essence lab keycard, or blast it with your Grenade special'
-  const FIND = 'Sealed. Find the essence lab keycard, or blast it with your Grenade special'
+  const GONE = 'Sealed, and its essence lab keycard is gone. Blast it with a grenade'
+  const HELD = 'Sealed. A teammate has the essence lab keycard, or blast it with a grenade'
+  const FIND = 'Sealed. Find the essence lab keycard, or blast it with a grenade'
   const asked = (w: World, p: Entity): string | undefined => step(w, p, createSealHint(nameOf), press)
   /** The hatch, and a teammate who got to the card first. */
   const beaten = () => {

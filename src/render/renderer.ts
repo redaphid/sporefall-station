@@ -30,18 +30,16 @@ import { VerbMarkerLayer } from './verbMarkerLayer'
 import { createMinds } from './minds'
 import { createHaptics } from './haptics'
 import { nativeHapticDriver } from './hapticsDriver'
+import { HurtEdge } from './hurtEdge'
 import {
   addHitstop,
   alertWash,
   burst,
   decayTint,
-  decayVignette,
   hitstopForEvent,
-  lowHealthVignette,
   shakeForEvent,
   tickHitstop,
   tintForEvent,
-  VIGNETTE_MAX,
 } from './juice'
 import { createPickTracker } from './pickModel'
 import { drawPickRing } from './pickRing'
@@ -398,8 +396,8 @@ export const createRenderer = async (
   const sound = new Sound()
 
   // --- Screen-space post overlays (drawn on the stage, above the shaken world).
-  // Cheap full-screen tints: red damage/low-health vignette + warm/cold element
-  // wash. A single ColorMatrixFilter adds a bloom-ish grade only on 'high'.
+  // Cheap full-screen tints: the station's red alarm + warm/cold element wash,
+  // and your own blood at the edges. A single ColorMatrixFilter adds a bloom-ish grade only on 'high'.
   const overlay = (blend: 'normal' | 'add', tint: number): Sprite => {
     const s = new Sprite(Texture.WHITE)
     s.tint = tint
@@ -409,7 +407,8 @@ export const createRenderer = async (
     app.stage.addChild(s)
     return s
   }
-  const damageOverlay = overlay('normal', 0xd11a1a)
+  const alertOverlay = overlay('normal', 0xd11a1a)
+  const hurtEdge = new HurtEdge(app.stage)
   const warmOverlay = overlay('add', 0xff7a1a)
   const coldOverlay = overlay('add', 0x3aa0ff)
   // Storey change: a short fade up from black as the view flips storeys.
@@ -523,7 +522,6 @@ export const createRenderer = async (
   const readEvents = createEventReader()
   // Juice state carried across frames.
   let hitstop = 0
-  let vignette = 0
   let warm = 0
   let cold = 0
   let elapsed = 0
@@ -594,6 +592,8 @@ export const createRenderer = async (
       const juicing = fx !== 'off'
       /** This frame shows a hit heavy enough to stop on. */
       let contact = false
+      /** Blows that landed on the local player since the last frame. */
+      let blows = 0
       // Event-driven juice: sparks/gibs, camera shake, hitstop, element tint, and
       // haptics. Draw runs every frame; new events come only with a new tick.
       if (view.tick !== lastEventTick) {
@@ -608,7 +608,7 @@ export const createRenderer = async (
             view.self != null &&
             (('targetId' in ev && ev.targetId === view.self.id) ||
               ('entityId' in ev && ev.entityId === view.self.id))
-          // A red vignette flash only when it's the local player getting hurt.
+          // Red at the edges only when it's the local player getting hurt.
           const selfHurt = isSelf && (ev.type === 'hit' || ev.type === 'death')
           // Spark/gib layer + element-flavoured recolour.
           if (ev.type === 'hit') {
@@ -644,7 +644,7 @@ export const createRenderer = async (
             // Only blasts are warm, and the light of ten is not ten times the light.
             warm = Math.max(warm, t.warm)
             cold = Math.min(1, cold + t.cold)
-            if (selfHurt) vignette = Math.min(VIGNETTE_MAX, vignette + 0.35)
+            if (selfHurt) blows++
           }
         }
         camera.shake(burst(shakes, ticks))
@@ -748,14 +748,13 @@ export const createRenderer = async (
         sceneBg.setSize(app.screen.width, app.screen.height)
       }
 
-      // --- Screen post: damage/low-health vignette + element wash + grade.
-      vignette = decayVignette(vignette, dt)
+      // --- Screen post: your own blood, the alarm, element wash + grade.
       warm = juicing ? decayTint(warm, dt) : 0
       cold = juicing ? decayTint(cold, dt) : 0
       // Sustained low-health pulse — gated OFF while the local player is downed/
       // dead or the run is over, so a 0-hp body never sticks the screen red under
-      // the (missing) restart overlay. The one-shot damage flash (`vignette`)
-      // still lands on the killing blow, then decays. See juice.lowHealthVignette.
+      // the (missing) restart overlay. The red of the killing blow still lands,
+      // then lets go. See juice.lowHealthVignette.
       const self = view.self
       const vitals =
         self?.health && self.health.max > 0
@@ -765,23 +764,18 @@ export const createRenderer = async (
               dead: !!self.dead,
             }
           : null
-      // STATION ALERT wash rides the same red overlay as damage/low-health and
-      // loses to both via `Math.max`, so the alarm can never mask a hit landing
-      // or a critical-health warning. Suppressed at game-over with the rest of
-      // the juice, so a lost run isn't left pulsing under the restart overlay.
-      const red = juicing
-        ? Math.max(
-            vignette,
-            lowHealthVignette(vitals, view.gameOver, elapsed),
-            view.gameOver ? 0 : alertWash(!!view.alert, elapsed),
-          )
-        : 0
+      // STATION ALERT is the whole room's, faint and slow, under your own red.
+      // Suppressed at game-over with the rest of the juice, so a lost run isn't
+      // left pulsing under the restart overlay.
+      const alarm = juicing && !view.gameOver ? alertWash(!!view.alert, elapsed) : 0
       const sw = app.screen.width
       const sh = app.screen.height
+      if (juicing) hurtEdge.update(blows, vitals, view.gameOver, dt, sw, sh)
+      else hurtEdge.clear()
       storeyFade = Math.max(0, storeyFade - dt / STOREY_FADE_S)
       for (const [ov, a] of [
         [storeyFadeOverlay, storeyFade],
-        [damageOverlay, red],
+        [alertOverlay, alarm],
         [warmOverlay, warm * 0.35],
         [coldOverlay, cold * 0.3],
       ] as const) {

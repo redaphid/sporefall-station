@@ -25,6 +25,7 @@ import { playerOutOfFight } from './bossModel'
 import { markUiChrome } from './chrome'
 import { hudBoxes, markHudBox, markLooseBox, TOP_COLUMN_WIDTH } from './hudRoom'
 import type { CameraSource } from './screens'
+import { say } from './say'
 
 export interface MissionPanel {
   update(view: RenderView): void
@@ -198,7 +199,7 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
     // A player who is down goes nowhere, and the run-over screen has the middle.
     const m = target && self && cam && !playerOutOfFight(view) ? pointMarker(self.pos, target, cam) : undefined
     if (m && m.onScreen) {
-      caret.textContent = `${badge}${isExit ? '🏁' : '🎯'}`
+      say(caret, `${badge}${isExit ? '🏁' : '🎯'}`)
       caret.style.display = 'block'
       caret.style.left = `${Math.round(m.sx)}px`
       caret.style.top = `${Math.round(m.sy - 18)}px`
@@ -208,7 +209,7 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
     if (m && !m.onScreen) {
       edge.style.display = 'flex'
       edgeArrow.style.transform = `rotate(${m.angle}rad)`
-      edgeLabel.textContent = `${badge ? `${badge} ` : ''}${isExit ? `LAUNCH BAY · ${m.dist}m` : `🎯 ${m.dist}m`}`
+      say(edgeLabel, `${badge ? `${badge} ` : ''}${isExit ? `LAUNCH BAY · ${m.dist}m` : `🎯 ${m.dist}m`}`)
       // Placed last: the label sets the size, and the size decides where it fits.
       const half = { w: edge.offsetWidth / 2, h: edge.offsetHeight / 2 }
       const at = arrowAnchor(m.angle, cam!.screenW, cam!.screenH, half, hudBoxes(mount))

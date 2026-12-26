@@ -45,7 +45,7 @@ const until = async (page, fn, what, ms = 60000) => {
 }
 
 const browser = await chromium.launch({
-  executablePath: process.env.PW_CHROME || undefined,
+  executablePath: process.env.PW_CHROME || process.env.E2E_CHROMIUM || undefined,
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows'],
 })
 const ctx = await browser.newContext({ viewport: { width: 740, height: 360 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })

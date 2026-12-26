@@ -193,7 +193,7 @@ const openLink = async (ctx, payload, holdRunning) => {
 
 // PW_CHROME: a browser other than the one this playwright version downloads.
 const browser = await chromium.launch({
-  executablePath: process.env.PW_CHROME || undefined,
+  executablePath: process.env.PW_CHROME || process.env.E2E_CHROMIUM || undefined,
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 })
 for (const s of SCREENS) {

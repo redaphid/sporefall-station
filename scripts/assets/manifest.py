@@ -46,8 +46,10 @@ NAMES = {
     "vending": "Nutrient Dispenser",
     "tv": "Console",
     "toilet": "Hydro Recycler",
-    "door": "Bulkhead Hatch",
-    "door.open": "Open Hatch",
+    "door": "Wooden Door",
+    "door.open": "Open Door",
+    "indoor:door": "Bulkhead Hatch",
+    "indoor:door.open": "Open Hatch",
     "fire": "Phosphor Fire",
     "exit": "Launch Bay",
 }

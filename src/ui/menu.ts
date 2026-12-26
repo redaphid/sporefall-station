@@ -1,4 +1,5 @@
 import { APP_VERSION, otaBundleVersion } from '../app/version'
+import { MAX_PLAYERS } from '../net/types'
 import { markUiChrome } from './chrome'
 import { BACK_LABEL, createPage, padOnPage, pageButton, pageDiv } from './fullPage'
 import { formatReleaseNotes } from './releaseNotes'
@@ -32,7 +33,8 @@ export interface SettingsControl {
  * overflowed at BOTH ends, and a centred flex overflow at the top can never be
  * scrolled back, so "Solo run" was simply gone. Now:
  *   • sizes scale with box height (clamp + cqh), buttons never under 48px;
- *   • a short, wide box puts the buttons in a 2x2 grid;
+ *   • a short, wide box puts the buttons in a 2x2 grid, narrow enough to leave
+ *     the corner to the gear (settingsPanel.ts) and its wider tap;
  *   • padding respects the stage-space safe-area insets (--sf-safe-*,
  *     orientation.ts), so a notch on either physical edge is honoured;
  *   • if it STILL doesn't fit (tiny box, huge font setting) the overlay scrolls,
@@ -57,7 +59,7 @@ const START_MENU_CSS = `
 .sf-start__notes{display:flex;flex-direction:column;align-items:center;gap:2px;max-width:min(320px,100%);
   font:400 clamp(11px,3.2cqh,12px)/1.35 system-ui;color:#ffffff80;text-align:center}
 @container (max-height:560px) and (min-width:480px){
-  .sf-start__buttons{grid-template-columns:repeat(2,minmax(0,1fr));width:min(520px,100%)}
+  .sf-start__buttons{grid-template-columns:repeat(2,minmax(0,1fr));width:min(520px,100% - 68px)}
   .sf-start__notes{max-width:min(520px,100%)}
 }
 `
@@ -331,6 +333,9 @@ export interface LobbyUi {
 /** The host's way back takes two presses: there may be six friends in the room. */
 const STOP_HOSTING_LABEL = 'Stop hosting? Press again'
 
+/** What a host reads once there is nobody left to wait for. */
+export const FULL_HOUSE = "Everyone's here. The room is full"
+
 /** `onLeave`: go back to the menu. Offered for as long as the lobby is up. */
 export const createLobbyUi = (mount: HTMLElement, isHost: boolean, onLeave?: () => void): LobbyUi => {
   const { page, column } = createPage('lobby')
@@ -384,12 +389,29 @@ export const createLobbyUi = (mount: HTMLElement, isHost: boolean, onLeave?: () 
 
   mount.append(page)
 
+  let status = ''
+  let full = false
+  const showStatus = (): void => {
+    statusEl.textContent = full ? FULL_HOUSE : status
+  }
+  /** Trouble is told whoever is here. */
+  const tellTrouble = (message: string): void => {
+    full = false
+    status = message
+    showStatus()
+  }
+
   return {
     setPlayers(players): void {
+      if (isHost && full !== players.length >= MAX_PLAYERS) {
+        full = !full
+        showStatus()
+      }
       playersEl.replaceChildren(...players.map((p) => pageDiv('row', `P${p.slot + 1} · ${p.name}`)))
     },
     setStatus(text): void {
-      statusEl.textContent = text
+      status = text
+      showStatus()
     },
     setRoomCode(code): void {
       codeEl.textContent = code
@@ -402,7 +424,7 @@ export const createLobbyUi = (mount: HTMLElement, isHost: boolean, onLeave?: () 
       }),
     offerRetry: (message) =>
       new Promise((resolve) => {
-        statusEl.textContent = message
+        tellTrouble(message)
         const pick = (choice: 'retry' | 'back') => (): void => {
           showWaiting()
           resolve(choice)
@@ -411,7 +433,7 @@ export const createLobbyUi = (mount: HTMLElement, isHost: boolean, onLeave?: () 
       }),
     offerBack: (message) =>
       new Promise((resolve) => {
-        statusEl.textContent = message
+        tellTrouble(message)
         showActions([
           pageButton(BACK_LABEL, () => {
             showWaiting()

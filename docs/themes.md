@@ -432,7 +432,10 @@ For each sprite key, resolution walks a **theme chain**: `[active theme, settlem
    nothing renders blank.
 
 Names: `active.names[archetype]` → `settlement.names[archetype]` → title-cased
-archetype key (`door.open` → "Door Open"). Palette scalars (`background`,
+archetype key (`door.open` → "Door Open"). On the station decks (floors 3+) a
+thing with art of its own there may have a name of its own too: `indoor:door` is
+the hatch, `door` the wooden one outside. Without it, it goes by the plain name.
+Palette scalars (`background`,
 `uiAccent`, `floorTint`) and per-key `tiles`/`entities` colors resolve the same
 way: active → settlement → built-in constant. `anim` cadences too: active theme's
 `anim.<state>` → settlement's → the engine default.

@@ -50,7 +50,7 @@ const spawnShot = await snap(p1, 'swampspace-spawn')
 const propInfo = await p1.evaluate(() => {
   const w = window.__world
   const me = w.entities.find((e) => e.playerCtl && !e.dead)
-  // Preference order: furniture first, then doors (themed "Bulkhead Hatch") —
+  // Preference order: furniture first, then doors —
   // some floors (e.g. seed 424242) spawn no crates/barrels at all.
   const PROPS = ['crate', 'barrel', 'vending', 'tv', 'toilet', 'door']
   const prop = PROPS.map((k) => w.entities.find((e) => !e.dead && e.archetype === k)).find(Boolean)

@@ -4,7 +4,7 @@
 // it is not that other thing that comes out of the hatches.
 
 import { Container, type Sprite } from 'pixi.js'
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { coopRig } from '../app/earshotTestkit'
 import { type Entity, makeEntity } from '../game/entity'
 import { FIRE_FUEL, igniteCell } from '../game/systems/fire'
@@ -219,6 +219,11 @@ const height = (s: Sprite): number => {
 }
 
 describe('FireLayer', () => {
+  // As it is a few seconds into a floor. Before that: cellClips.test.ts.
+  beforeAll(() => {
+    for (const v of FLAME.seeds.keys()) for (const f of FRAMES) for (const h of HALVES) for (const l of FLAME.levels.keys()) fireTexture(v, f, h, l)
+  })
+
   const rig = () => {
     const root = new Container()
     return { root, layer: new FireLayer(root) }

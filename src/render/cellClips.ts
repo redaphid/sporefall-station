@@ -45,18 +45,27 @@ export const hash = (a: number, k: number): number => {
  * solid. */
 export const bakeClip = ({ w, h, tones }: ClipFrame, table: readonly number[], label: string, alphas: Readonly<Record<number, number>> = {}): Texture => {
   let [x0, y0, x1, y1] = [w, h, 0, 0]
-  tones.forEach((tone, i) => {
-    if (tone === 0) return
-    const [x, y] = [i % w, Math.floor(i / w)]
-    ;[x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x + 1), Math.max(y1, y + 1)]
-  })
+  for (let y = 0, i = 0; y < h; y++) {
+    for (let x = 0; x < w; x++, i++) {
+      if (tones[i] === 0) continue
+      if (x < x0) x0 = x
+      if (x >= x1) x1 = x + 1
+      if (y < y0) y0 = y
+      y1 = y + 1
+    }
+  }
   const [cw, ch] = [x1 - x0, y1 - y0]
+  const ink = table.map((c, tone) => [c >> 16, (c >> 8) & 255, c & 255, 255].map((v) => v * (alphas[tone] ?? 1)))
   const rgba = new Uint8Array(cw * ch * 4)
-  for (let i = 0; i < cw * ch; i++) {
-    const tone = tones[(y0 + Math.floor(i / cw)) * w + x0 + (i % cw)]
-    if (tone === 0) continue
-    const [c, a] = [table[tone], alphas[tone] ?? 1]
-    rgba.set([(c >> 16) * a, ((c >> 8) & 255) * a, (c & 255) * a, 255 * a], i * 4)
+  for (let y = 0, o = 0; y < ch; y++) {
+    for (let x = 0, i = (y0 + y) * w + x0; x < cw; x++, i++, o += 4) {
+      if (tones[i] === 0) continue
+      const c = ink[tones[i]]
+      rgba[o] = c[0]
+      rgba[o + 1] = c[1]
+      rgba[o + 2] = c[2]
+      rgba[o + 3] = c[3]
+    }
   }
   return new Texture({
     source: new BufferImageSource({
@@ -76,6 +85,117 @@ export const bakeClip = ({ w, h, tones }: ClipFrame, table: readonly number[], l
   })
 }
 
+/** How many of each there are to bake, and how to bake one. */
+export interface ClipSet {
+  variants: number
+  frames: number
+  /** Heights it comes in, the last of them the full one. */
+  levels: number
+  bake: (variant: number, frame: number, half: Half, level: number) => Texture
+}
+
+/** Every frame of one sort of hazard. A floor catches fire all at once, and forty
+ * cells asking for forty pictures in one tick is a phone that stops dead just when
+ * you should be running: so they are baked ahead (bakeAhead), and whoever asks
+ * early is lent the nearest there is. */
+export class ClipBook {
+  private readonly pages: (Texture | undefined)[] = []
+  /** What is still to do, first things last: a few frames of everything before all
+   * the frames of anything. */
+  private readonly todo: number[] = []
+  private readonly size: number
+  /** Somebody was lent another page than the one they asked for. */
+  wanted = false
+
+  constructor(private readonly set: ClipSet) {
+    const frames: number[] = []
+    for (let stride = set.frames; stride >= 1; stride = Math.floor(stride / 2)) {
+      for (let f = 0; f < set.frames; f += stride) if (!frames.includes(f)) frames.push(f)
+    }
+    for (const f of frames) {
+      for (let level = set.levels - 1; level >= 0; level--) {
+        for (let v = 0; v < set.variants; v++) for (const half of HALVES) this.todo.push(this.at(v, f, half, level))
+      }
+    }
+    this.todo.reverse()
+    this.size = this.todo.length
+  }
+
+  /** The share of it that is still to do. */
+  get left(): number {
+    return this.done ? 0 : this.todo.length / this.size
+  }
+
+  private at(variant: number, frame: number, half: Half, level: number): number {
+    return ((variant * this.set.frames + frame) * this.set.levels + level) * 2 + (half === 'front' ? 1 : 0)
+  }
+
+  /** Bake the first page of either half, while the floor is loading: from then on
+   * there is always something to lend. */
+  open(): void {
+    if (this.set.variants === 0) return
+    for (const half of HALVES) this.exact(0, 0, half, this.set.levels - 1)
+  }
+
+  /** The very page, baked now if it has to be. */
+  exact(variant: number, frame: number, half: Half, level: number): Texture {
+    return (this.pages[this.at(variant, frame, half, level)] ??= this.set.bake(variant, frame, half, level))
+  }
+
+  /** The page, or the nearest that is baked. Never one of a lower level: low means
+   * that it is nearly over, and people walk on the strength of it. */
+  lend(variant: number, frame: number, half: Half, level: number): Texture {
+    const page = this.pages[this.at(variant, frame, half, level)]
+    if (page) return page
+    this.wanted = true
+    const { variants, frames, levels } = this.set
+    for (let l = level; l < levels; l++) {
+      for (let v = 0; v < variants; v++) {
+        for (let d = 0; d <= frames / 2; d++) {
+          for (const f of [frame + d, frame - d + frames]) {
+            const near = this.pages[this.at((variant + v) % variants, f % frames, half, l)]
+            if (near) return near
+          }
+        }
+      }
+    }
+    return this.exact(variant, frame, half, level)
+  }
+
+  get done(): boolean {
+    while (this.todo.length > 0 && this.pages[this.todo.at(-1)!]) this.todo.pop()
+    return this.todo.length === 0
+  }
+
+  /** Bake the next page nobody has yet. */
+  bakeNext(): void {
+    if (this.done) return
+    const page = this.todo.pop()!
+    const [half, level, frame] = [page % 2, Math.floor(page / 2) % this.set.levels, Math.floor(page / 2 / this.set.levels) % this.set.frames]
+    this.exact(Math.floor(page / 2 / this.set.levels / this.set.frames), frame, HALVES[half], level)
+  }
+}
+
+/** Milliseconds of one drawn frame that go on baking. */
+export const BAKE_MS = 2
+
+/** Bake a little of what is not baked yet: one page, and as many more as fit in
+ * `BAKE_MS`, going by what the last one cost. What is on screen goes first, and
+ * otherwise whichever is furthest behind. */
+export const bakeAhead = (books: readonly ClipBook[], clock: () => number = () => performance.now()): void => {
+  const start = clock()
+  for (let now = start; ; ) {
+    const todo = books.filter((b) => !b.done)
+    if (todo.length === 0) break
+    const first = todo.some((b) => b.wanted) ? todo.filter((b) => b.wanted) : todo
+    first.reduce((a, b) => (b.left > a.left ? b : a)).bakeNext()
+    const cost = clock() - now
+    now += cost
+    if (now + cost - start > BAKE_MS) break
+  }
+  for (const b of books) b.wanted = false
+}
+
 /** A cell on screen, at `t`. */
 export interface CellNow {
   id: number
@@ -90,6 +210,7 @@ export interface CellNow {
 
 /** One sort of hazard, as the layer below needs to know it. */
 export interface CellKind {
+  book: ClipBook
   holds: (e: Entity) => boolean
   /** How long one has been going when you walk in on it, in ticks. */
   headStart: number
@@ -125,7 +246,14 @@ export class CellLayer {
   constructor(
     private readonly root: Container,
     private readonly kind: CellKind,
-  ) {}
+  ) {
+    kind.book.open()
+  }
+
+  /** Its pictures, for whoever bakes them ahead. */
+  get book(): ClipBook {
+    return this.kind.book
+  }
 
   /** `cut`: another world, floor or an earlier tick. What was in the air stays
    * there, and what is in the air here has been for a while. */

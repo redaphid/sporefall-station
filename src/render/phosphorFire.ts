@@ -15,7 +15,7 @@ import type { Container, Texture } from 'pixi.js'
 import type { Entity } from '../game/entity'
 import { FIRE_FUEL } from '../game/systems/fire'
 import { TILE_PX } from './art'
-import { bakeClip, CellLayer, hash, screenAt, type CellKind, type ClipFrame, type Half } from './cellClips'
+import { bakeClip, CellLayer, ClipBook, hash, screenAt, type CellKind, type ClipFrame, type Half } from './cellClips'
 
 /** The one line to change to have the pack's drawn flame back ('diamonds'). */
 export const FIRE_LOOK = 'licks' as 'licks' | 'diamonds'
@@ -93,21 +93,42 @@ const girthAt = (v: number): number => {
 /** How far below its foot a tongue rounds off, of its height. */
 const FOOT = 0.07
 
+const REACH = (TILE_PX / 2) * G
+/** How far each pixel of the bed lies in from its nibbled edge, by seed: the edge
+ * does not move, and it is most of the work. */
+const rims = new Map<number, Float64Array>()
+const rimOf = (seed: number): Float64Array => {
+  const known = rims.get(seed)
+  if (known) return known
+  // A bite is a few pixels long: some take two world pixels off the edge, some none.
+  const bite = (side: number, along: number, long: number): number => hash(seed, 2000 + side * 100 + Math.floor((along + REACH) / long) + long * 1000)
+  const eaten = (side: number, along: number): number => FLAME.bedRag * bite(side, along, 5) * bite(side + 2, along, 2)
+  const along = Array.from({ length: REACH * 2 }, (_, i) => i - REACH)
+  const [left, right, top, bottom] = [0, 1, 4, 5].map((side) => along.map((at) => eaten(side, at)))
+  const rim = new Float64Array((REACH * 2) ** 2)
+  along.forEach((y, j) =>
+    along.forEach((x, i) => {
+      const inX = (REACH - Math.abs(x + 0.5)) * FLAME.px - (x < 0 ? left : right)[j]
+      const inY = (REACH - Math.abs(y + 0.5)) * FLAME.px - (y < 0 ? top : bottom)[i]
+      rim[j * REACH * 2 + i] = Math.min(inX, inY)
+    }),
+  )
+  rims.set(seed, rim)
+  return rim
+}
+
 /** The floor that is alight: all of the cell and never past it, scorched and nibbled
  * at the rim, glowing in patches that crawl towards the middle. */
 const layBed = (tones: Uint8Array, seed: number, at: number): void => {
-  const reach = (TILE_PX / 2) * G
-  // A bite is a few pixels long: some take two world pixels off the edge, some none.
-  const bite = (side: number, along: number, long: number): number => hash(seed, 2000 + side * 100 + Math.floor((along + reach) / long) + long * 1000)
-  for (let y = -reach; y < reach; y++) {
-    for (let x = -reach; x < reach; x++) {
-      const [fromX, fromY] = [reach - Math.abs(x + 0.5), reach - Math.abs(y + 0.5)].map((d) => d * FLAME.px)
-      const inX = fromX - FLAME.bedRag * bite(x < 0 ? 0 : 1, y, 5) * bite(x < 0 ? 2 : 3, y, 2)
-      const inY = fromY - FLAME.bedRag * bite(y < 0 ? 4 : 5, x, 5) * bite(y < 0 ? 6 : 7, x, 2)
-      const inside = Math.min(inX, inY)
+  const rim = rimOf(seed)
+  const phase = TAU * (at + hash(seed, 3000))
+  for (let y = -REACH, i = 0; y < REACH; y++) {
+    const wave = 2 * Math.sin(y * 0.19)
+    for (let x = -REACH; x < REACH; x++, i++) {
+      const inside = rim[i]
       if (inside <= 0) continue
-      const glow = Math.sin(TAU * (at + hash(seed, 3000)) + x * 0.23 + 2 * Math.sin(y * 0.19)) * 0.25 + (inside - FLAME.rim) / 3
-      tones[(UP + y) * W + HALF_W + x] = glow > screenAt(x + reach, y + reach) ? BED : CHAR
+      const glow = Math.sin(phase + x * 0.23 + wave) * 0.25 + (inside - FLAME.rim) / 3
+      tones[(UP + y) * W + HALF_W + x] = glow > screenAt(x + REACH, y + REACH) ? BED : CHAR
     }
   }
 }
@@ -167,11 +188,14 @@ export const flameFrame = (seed: number, f: number, half: Half, level = FULL): C
       }
     }
   })
-  for (let i = 0; i < tones.length; i++) {
-    if (cold[i] === 1) continue
-    const heat = 1 - cold[i] + (screenAt(i % W, Math.floor(i / W)) - 0.5) * 0.07
-    const tone = FLAME.heat.filter((from) => heat > from).length
-    if (tone > 0) tones[i] = tone
+  for (let y = 0, i = 0; y < H; y++) {
+    for (let x = 0; x < W; x++, i++) {
+      if (cold[i] === 1) continue
+      const heat = 1 - cold[i] + (screenAt(x, y) - 0.5) * 0.07
+      let tone = 0
+      while (tone < FLAME.heat.length && heat > FLAME.heat[tone]) tone++
+      if (tone > 0) tones[i] = tone
+    }
   }
 
   for (let k = 0; half === 'behind' && k < FLAME.sparks; k++) {
@@ -185,13 +209,14 @@ export const flameFrame = (seed: number, f: number, half: Half, level = FULL): C
   return { w: W, h: H, midX: HALF_W, midY: UP, tones }
 }
 
-const baked: Texture[] = []
-/** One half of clip `variant` at frame `f`, drawn the first time it is asked for.
- * Asked for twice a frame by every fire there is, so it is found by number. */
-export const fireTexture = (variant: number, f: number, half: Half, level: number = FULL): Texture => {
-  const at = ((variant * FLAME.frames + f) * FLAME.levels.length + level) * 2 + (half === 'front' ? 1 : 0)
-  return (baked[at] ??= bakeClip(flameFrame(FLAME.seeds[variant], f, half, level), FLAME.tones, 'phosphor-fire', { [BED]: FLAME.bedAlpha, [CHAR]: FLAME.bedAlpha }))
-}
+const FIRE_BOOK = new ClipBook({
+  variants: FIRE_LOOK === 'licks' ? FLAME.seeds.length : 0,
+  frames: FLAME.frames,
+  levels: FLAME.levels.length,
+  bake: (variant, f, half, level) => bakeClip(flameFrame(FLAME.seeds[variant], f, half, level), FLAME.tones, 'phosphor-fire', { [BED]: FLAME.bedAlpha, [CHAR]: FLAME.bedAlpha }),
+})
+/** One half of clip `variant` at frame `f`, drawn now if it has not been yet. */
+export const fireTexture = (variant: number, f: number, half: Half, level: number = FULL): Texture => FIRE_BOOK.exact(variant, f, half, level)
 
 /** Which clip cell `id` plays at `tick`, which way round, and the frame of it. A
  * room is lit a row at a time, so ids in order must not make a pattern. */
@@ -211,6 +236,7 @@ export const fireLevel = (age: number, left: number): number =>
 export const fuelLeft = (e: Pick<Entity, 'fire'>, age: number): number => e.fire?.fuel ?? FIRE_FUEL - age
 
 const FIRES: CellKind = {
+  book: FIRE_BOOK,
   holds: (e) => FIRE_LOOK === 'licks' && e.archetype === 'fire',
   headStart: FLAME.catches,
   lingers: FLAME.out,
@@ -219,7 +245,7 @@ const FIRES: CellKind = {
   look: ({ id, e, tick, age, gone }, half) => {
     const { variant, frame, mirror } = fireClip(id, tick)
     return {
-      texture: fireTexture(variant, frame, half, gone > 0 ? 0 : fireLevel(age, fuelLeft(e, age))),
+      texture: FIRE_BOOK.lend(variant, frame, half, gone > 0 ? 0 : fireLevel(age, fuelLeft(e, age))),
       alpha: 1 - gone,
       scale: FLAME.px,
       mirror,

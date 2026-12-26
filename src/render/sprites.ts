@@ -44,6 +44,7 @@ import { CrashView, wreckScale } from './droneCrashView'
 import { burstBlocks, dustBlocks, FAN, squashMatrix, type Block } from './slamFx'
 import { ellipseSupport, extentOf, holdClear, hullSupport, placeLying, scaledSupport, type Lie, type Support } from './keepClear'
 import { drawSkidDust, skidDust } from './skidDust'
+import { bakeAhead } from './cellClips'
 import { SporeLayer } from './sporeCloud'
 import { FIRE_LOOK, FireLayer } from './phosphorFire'
 import { stowShift, tuckIn, turned } from './holster'
@@ -850,6 +851,7 @@ export class EntityViews {
     this.updateGhosts(tick, t)
     this.spores.update(entities, tick, alpha, cut)
     this.fires.update(entities, tick, alpha, cut)
+    bakeAhead([this.fires.book, this.spores.book])
   }
 
   /** Attach/update the wielder's held weapon: pack art only, one drawing per

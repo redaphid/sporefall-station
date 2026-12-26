@@ -11,7 +11,7 @@
 
 import type { Container, Texture } from 'pixi.js'
 import { TILE_PX } from './art'
-import { bakeClip, CellLayer, hash, screenAt, type CellKind, type ClipFrame, type Half } from './cellClips'
+import { bakeClip, CellLayer, ClipBook, hash, screenAt, type CellKind, type ClipFrame, type Half } from './cellClips'
 
 /** THE tunable table, in world pixels and sim ticks. */
 export const CLOUD = {
@@ -93,15 +93,25 @@ export const cloudFrame = (seed: number, f: number, half: Half): ClipFrame => {
   }).sort((a, b) => a.foot - b.foot)
   // The haze first, thickest over the middle of the cell and gone before its edge,
   // which bulges and dips: a round one on every tile adds up to a straight border.
-  const lobe = (turns: number, i: number): number =>
-    Math.sin((hash(seed, 700 + i) + 0.1 * Math.sin((at01 + hash(seed, 710 + i)) * Math.PI * 2)) * Math.PI * 2 + turns)
+  const [two, three, seven] = [0, 1, 2].map((i) => (hash(seed, 700 + i) + 0.1 * Math.sin((at01 + hash(seed, 710 + i)) * Math.PI * 2)) * Math.PI * 2)
+  const size = CLOUD.haze * girth * G
+  const [least, most] = [size * (1 - CLOUD.ragged), size * (1 + CLOUD.ragged)]
   for (let y = 0; half === 'behind' && y < H; y++) {
+    const dy = (y - UP) / 0.92
     for (let x = 0; x < W; x++) {
-      const [dx, dy] = [x - HALF_W, (y - UP) / 0.92]
-      const a = Math.atan2(dy, dx)
-      const reach = CLOUD.haze * girth * G * (1 + CLOUD.ragged * (0.5 * lobe(2 * a, 0) + 0.3 * lobe(3 * a, 1) + 0.2 * lobe(7 * a, 2)))
-      const d = (dx * dx + dy * dy) / (reach * reach)
-      if (d < 1 && screenAt(x, y) < CLOUD.veil * Math.min(1, (1 - d) * 1.5)) px[y * W + x] = SHADE
+      const dx = x - HALF_W
+      // The part of the way out, squared, at which this pixel of the screen gives up.
+      const ends = 1 - screenAt(x, y) / (CLOUD.veil * 1.5)
+      if (screenAt(x, y) >= CLOUD.veil) continue
+      const far = dx * dx + dy * dy
+      if (far >= ends * most * most) continue
+      if (far >= ends * least * least) {
+        // Only here does it matter how the edge bulges.
+        const a = Math.atan2(dy, dx)
+        const reach = size * (1 + CLOUD.ragged * (0.5 * Math.sin(two + 2 * a) + 0.3 * Math.sin(three + 3 * a) + 0.2 * Math.sin(seven + 7 * a)))
+        if (far >= ends * reach * reach) continue
+      }
+      px[y * W + x] = SHADE
     }
   }
   // Back to front, each a ball with the light on its upper left: a heap of them
@@ -134,14 +144,14 @@ export const cloudFrame = (seed: number, f: number, half: Half): ClipFrame => {
   return { w: W, h: H, midX: HALF_W, midY: UP, tones: px }
 }
 
-const baked = new Map<string, Texture>()
-/** One half of clip `variant` at frame `f`, drawn the first time it is asked for. */
-export const cloudTexture = (variant: number, f: number, half: Half): Texture => {
-  const key = `${variant}:${f}:${half}`
-  let tex = baked.get(key)
-  if (!tex) baked.set(key, (tex = bakeClip(cloudFrame(CLOUD.seeds[variant], f, half), CLOUD.tones, 'spore-cloud')))
-  return tex
-}
+const CLOUD_BOOK = new ClipBook({
+  variants: CLOUD.seeds.length,
+  frames: CLOUD.frames,
+  levels: 1,
+  bake: (variant, f, half) => bakeClip(cloudFrame(CLOUD.seeds[variant], f, half), CLOUD.tones, 'spore-cloud'),
+})
+/** One half of clip `variant` at frame `f`, drawn now if it has not been yet. */
+export const cloudTexture = (variant: number, f: number, half: Half): Texture => CLOUD_BOOK.exact(variant, f, half, 0)
 
 /** Which clip cell `id` plays at `tick`, and the frame of it. */
 export const cloudClip = (id: number, tick: number): { variant: number; frame: number } => ({
@@ -156,6 +166,7 @@ export const cloudDrift = (id: number): { x: number; y: number } => ({
 })
 
 const SPORES: CellKind = {
+  book: CLOUD_BOOK,
   holds: (e) => e.archetype === 'spore',
   headStart: CLOUD.grow,
   lingers: CLOUD.fade,
@@ -165,7 +176,7 @@ const SPORES: CellKind = {
     const here = Math.min(1, Math.max(0, age / CLOUD.grow))
     const { variant, frame } = cloudClip(id, tick)
     return {
-      texture: cloudTexture(variant, frame, half),
+      texture: CLOUD_BOOK.lend(variant, frame, half, 0),
       alpha: CLOUD.alpha * here * (1 - gone),
       // It wells up from the floor, and spreads as it thins.
       scale: CLOUD.px * (0.55 + 0.45 * here + 0.25 * gone),

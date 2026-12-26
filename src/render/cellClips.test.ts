@@ -150,6 +150,34 @@ describe('what plays once cannot be lent, so it is not left to the last', () => 
     expect(fire.baked).toHaveLength(opened + 1)
   })
 
+  it('what was asked for is what is baked, and then the rest, every one of them once', () => {
+    const { book, baked, lend } = rig()
+    book.open()
+    lend(2, 5, 'front', 0)
+    lend(1, 7, 'behind', 1)
+    book.bakeNext()
+    expect(baked.at(-1)).toEqual({ variant: 1, frame: 7, half: 'behind', level: 1 })
+    expect(lend(1, 7, 'behind', 1)).toEqual({ variant: 1, frame: 7, half: 'behind', level: 1 })
+    book.bakeNext() // nobody has asked since
+    expect(baked.at(-1)).toMatchObject({ frame: 0 })
+    for (let i = 0; !book.done; i++) {
+      lend(i % 3, (i * 5) % 8, i % 2 ? 'front' : 'behind', i % 2)
+      book.bakeNext()
+    }
+    expect(baked).toHaveLength(ALL)
+    expect(new Set(baked.map((p) => JSON.stringify(p))).size).toBe(ALL)
+  })
+
+  it('and if somebody else drew it in the meantime, the next one is', () => {
+    const { book, baked, lend } = rig()
+    book.open()
+    lend(1, 7, 'behind', 1)
+    book.exact(1, 7, 'behind', 1)
+    book.bakeNext()
+    expect(baked).toHaveLength(4)
+    expect(baked.at(-1)).toMatchObject({ frame: 0 })
+  })
+
   it('who wanted one a frame ago has to want it again', () => {
     const { book, clock, lend } = rig()
     book.open()

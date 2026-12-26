@@ -111,6 +111,8 @@ export class ClipBook {
   private readonly size: number
   /** Somebody was lent another page than the one they asked for. */
   wanted = false
+  /** The one they asked for last. */
+  private asked?: number
 
   constructor(private readonly set: ClipSet) {
     const frames: number[] = []
@@ -159,9 +161,11 @@ export class ClipBook {
   /** The page, or the nearest that is baked. Never one of a lower level: low means
    * that it is nearly over, and people walk on the strength of it. */
   lend(variant: number, frame: number, half: Half, level: number): Texture {
-    const page = this.pages[this.at(variant, frame, half, level)]
+    const at = this.at(variant, frame, half, level)
+    const page = this.pages[at]
     if (page) return page
     this.wanted = true
+    this.asked = at
     const { variants, frames, levels } = this.set
     for (let l = level; l < levels; l++) {
       for (let v = 0; v < variants; v++) {
@@ -181,10 +185,11 @@ export class ClipBook {
     return this.todo.length === 0
   }
 
-  /** Bake the next page nobody has yet. */
+  /** Bake a page: the one somebody on screen went without, or the next that nobody
+   * has yet. */
   bakeNext(): void {
     if (this.done) return
-    const page = this.todo.pop()!
+    const page = this.asked !== undefined && !this.pages[this.asked] ? this.asked : this.todo.pop()!
     const [half, level, frame] = [page % 2, Math.floor(page / 2) % this.set.levels, Math.floor(page / 2 / this.set.levels) % this.set.frames]
     this.exact(Math.floor(page / 2 / this.set.levels / this.set.frames), frame, HALVES[half], level)
   }

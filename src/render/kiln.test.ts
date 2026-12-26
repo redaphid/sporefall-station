@@ -135,6 +135,41 @@ describe('the kiln burns what is left over', () => {
   })
 })
 
+describe('a phone that never rests, with a fire on screen', () => {
+  /** Frames until a fire that is up from the start has every picture of its own. */
+  const smooth = (watched: boolean): number => {
+    const { frame, book } = phone(() => 16.6, () => 3)
+    book.open()
+    let [n, run] = [0, 0]
+    until(() => run >= 8, () => {
+      book.wanted = false
+      if (watched || n > 2000) for (const half of ['behind', 'front'] as const) book.lend(1, n % 8, half, 1)
+      run = watched && !book.wanted ? run + 1 : 0
+      if (!watched && book.done) run = 8
+      frame()
+      n++
+    })
+    return n
+  }
+
+  it('does not leave it in borrowed pictures: they come sooner, and its own come first', () => {
+    // Sixteen of them, out of the ninety-six there are.
+    expect(smooth(true)).toBeLessThan(smooth(false) / 6)
+  })
+
+  it('but still not one a frame', () => {
+    const { frame, book } = phone(() => 16.6, () => 3)
+    book.open()
+    const pages: number[] = []
+    for (let n = 0; n < 20; n++) {
+      book.lend(n % 3, (n * 5) % 8, 'front', n % 2) // another picture every time
+      pages.push(frame().pages)
+    }
+    expect(pages.filter((p) => p > 0).length).toBeLessThanOrEqual(10)
+    expect(pages.filter((p) => p > 0).length).toBeGreaterThan((20 * FRAME) / KILN.patience + 2)
+  })
+})
+
 describe('asking for time', () => {
   it('once, however many frames go by before there is any', () => {
     const { book } = phone(() => 0, () => 1)
@@ -178,7 +213,7 @@ describe('what goes in first', () => {
     expect(baked.every((p) => p.startsWith('blast'))).toBe(true)
     baked.length = 0
     for (let i = 0; i < 12; i++) {
-      fire.lend(2, 5, 'front', 1) // drawn this frame, and not ready: lent
+      fire.lend(i % 3, 7 - (i % 8), 'front', 0) // on screen in this frame, and not ready: lent
       frame(books)
     }
     expect(baked.length).toBeGreaterThan(5)

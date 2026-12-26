@@ -19,6 +19,8 @@ export const KILN = {
   /** Milliseconds without a moment to spare after which one page is baked anyway:
    * a phone that never rests still gets there. */
   patience: 100,
+  /** The same, while something on screen goes about in a borrowed picture. */
+  hurry: 30,
   /** Milliseconds of the spare time that are left alone. */
   margin: 1,
   /** What is left of the cost of a page after a frame that could not afford it. */
@@ -53,6 +55,6 @@ export class Kiln {
       }
       if (this.cost === before) this.cost *= KILN.hope
       for (const b of books) b.wanted = false
-    }, { timeout: KILN.patience })
+    }, { timeout: books.some((b) => b.wanted) ? KILN.hurry : KILN.patience })
   }
 }

@@ -121,6 +121,13 @@ describe('which clip a cell plays', () => {
     expect(looks.size).toBe(12)
   })
 
+  it('drawn smaller than its own pixels it blends them, never skips them: a plain screen gets smoke too, not slabs', () => {
+    for (const half of HALVES) {
+      const { style } = cloudTexture(0, 0, half).source
+      expect([half, style.minFilter, style.magFilter]).toEqual([half, 'linear', 'nearest'])
+    }
+  })
+
   it('a picture is drawn once, trimmed, and still stands where the whole frame would', () => {
     const tex = cloudTexture(1, 5, 'front')
     expect(cloudTexture(1, 5, 'front')).toBe(tex)

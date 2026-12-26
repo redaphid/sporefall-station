@@ -161,7 +161,16 @@ const bake = ({ w, h, tones }: CloudFrame): Texture => {
     if (tone > 0) rgba.set([c >> 16, (c >> 8) & 255, c & 255, 255], i * 4)
   }
   return new Texture({
-    source: new BufferImageSource({ resource: rgba, width: cw, height: ch, format: 'rgba8unorm', scaleMode: 'nearest' }),
+    source: new BufferImageSource({
+      resource: rgba,
+      width: cw,
+      height: ch,
+      format: 'rgba8unorm',
+      magFilter: 'nearest',
+      // Drawn smaller than its own pixels (a plain screen with the shaders off),
+      // nearest would keep every second one and lose the dither: slabs, not smoke.
+      minFilter: 'linear',
+    }),
     orig: new Rectangle(0, 0, w, h),
     trim: new Rectangle(x0, y0, cw, ch),
     label: 'spore-cloud',

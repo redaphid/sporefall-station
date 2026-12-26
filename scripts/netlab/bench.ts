@@ -20,7 +20,7 @@ interface RoleOpts {
   p2p: boolean
   seed: number
   iceTimeoutMs?: number
-  /** Guest script: `w` walks, `a` taps attack, `r` rolls. Default `wa`: the client does not predict a roll, so rolls snap on any link. */
+  /** Guest script: `w` walks, `a` taps attack, `r` rolls. Default `wa`: a roll runs at three times a walk and drowns out the rest. */
   script?: string
 }
 

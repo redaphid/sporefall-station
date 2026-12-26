@@ -271,11 +271,30 @@ the Pacific (+110 ms, 1.5% loss) and P2P on a clean LAN.
   tick, and they merge into one attack.
 - **Rubber-banding is noisy.** Two runs of the same row differ by up to
   40 corrections a minute, so read only large differences.
-  Corrections grow with latency on both paths. Walking alone produces none on
-  a clean link. A likely cause (inferred, not proven) is that the host repeats
-  the last input while the next is late, and the guest then replays that
-  input again on top. Rolls are not predicted at all and snap on any link;
-  the bench leaves them out.
+  Corrections grew with latency on both paths, though walking alone produced
+  none on a clean link. The cause, since found and fixed: the host repeats the
+  last input while the next is late, and the guest then replayed that input
+  again on top. It now goes by the host's clock (see below). Rolls were not
+  predicted at all then and snapped on any link; the bench left them out.
+
+### A guest's own figure
+
+What a guest sees of themselves is their own guess, borne out or corrected at
+each snapshot (`NetClientSession.reconcile`). Four rules keep it from jumping:
+
+- **Replay by the host's clock, not by its receipts.** The host takes one step a
+  tick, heard or not, so its tick says which of our inputs it has already
+  walked. The quickest letter of the last half second says how far its clock
+  runs ahead of ours.
+- **Step out of the wall first.** Positions travel in 1/32 tiles, which puts
+  whoever touches a wall a hair inside it, and from in there no step along it
+  is allowed.
+- **Never move the figure to the truth, move the drawing.** The figure goes on
+  from where the host has it; what is drawn lags behind and catches up in small
+  steps. Moving the figure itself dragged it into door jambs.
+- **Begin a roll on the press** (`src/app/ownRoll.ts`) and give it back if the
+  host says no. Setting off, turning, stopping and rolling are sent at once
+  rather than on the every-other-tick turn, so both ends take them alike.
 
 ### TURN, if wanted later
 

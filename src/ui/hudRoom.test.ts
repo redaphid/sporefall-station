@@ -224,9 +224,9 @@ describe('knocked down, with a friend still walking the deck', () => {
 
   it('on your feet nothing is greyed out: hemmed in, the arrow stays where it always did', () => {
     const screens = createScreens(mount, undefined, camera)
-    const pane = add(PANE)
+    const panes = [add(PANE), add({ left: 900, top: 0, right: W, bottom: H })]
     const plain = ROUND.map((angle) => arrowAt(screens, angle, player(1, 100, 100)))
-    markVeiled(pane)
+    panes.forEach(markVeiled)
     expect(ROUND.map((angle) => arrowAt(screens, angle, player(1, 100, 100)))).toEqual(plain)
   })
 

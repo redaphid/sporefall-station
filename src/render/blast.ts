@@ -76,11 +76,13 @@ const floorOf = (level: number, R: number): Uint8Array => {
   for (let y = 0, i = 0; y < R * 2; y++) {
     for (let x = 0; x < R * 2; x++, i++) {
       const [dx, dy] = [x + 0.5 - R, y + 0.5 - R]
-      const d = Math.hypot(dx, dy)
+      const d = Math.sqrt(dx * dx + dy * dy)
       if (d > R) continue
-      const along = (Math.atan2(dy, dx) + Math.PI) * R
-      const bite = d < R - 3 ? 0 : 3 * hash(level, 40_000 + Math.floor(along / 5)) * hash(level, 50_000 + Math.floor(along / 2))
-      if (d <= R - bite) out[i] = d > BLAST.rim * R ? AMBER : BED
+      if (d >= R - 3) {
+        const along = (Math.atan2(dy, dx) + Math.PI) * R
+        if (d > R - 3 * hash(level, 40_000 + Math.floor(along / 5)) * hash(level, 50_000 + Math.floor(along / 2))) continue
+      }
+      out[i] = d > BLAST.rim * R ? AMBER : BED
     }
   }
   floors.set(level, out)
@@ -262,9 +264,15 @@ const bookOf = (element?: number): ClipBook => {
     variants: BLAST_LOOK === 'burst' ? 1 : 0,
     frames: BLAST.at.length,
     levels: BLAST.sizes.length,
+    once: true,
     bake: (_, f, half, level) => bakeClip(drawnOnce(level, f, half), tones, 'blast', SMOKY),
   })
   book.open()
+  // What every picture is cut from, while the floor is loading and not after.
+  BLAST.sizes.forEach((_, level) => {
+    floorOf(level, reachOf(level))
+    curlOf(level, reachOf(level))
+  })
   books.set(element, book)
   return book
 }

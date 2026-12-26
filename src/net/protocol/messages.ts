@@ -13,7 +13,7 @@ import type { SealKeys } from '../../game/sealKeys'
 import { onDeathGrid } from '../../game/systems/deathBlow'
 import { INTERACT_RANGE } from '../../game/systems/interaction'
 import { objectInteract } from '../../game/systems/objects'
-import type { InputCmd, SimEvent } from '../../game/types'
+import type { EntityId, InputCmd, SimEvent } from '../../game/types'
 import { emptyInput } from '../../game/types'
 import { ByteReader, ByteWriter, decodeJson, encodeJson } from '../framing/codec'
 import { MsgType } from '../types'
@@ -800,10 +800,21 @@ export const joinEvents = (waiting: Uint8Array, next: Uint8Array): Uint8Array | 
   return encodeJson(MsgType.Events, { tick: first.tick, events: [...first.events, ...events] })
 }
 
+/** What a hit tells a guest besides: whether it was a blow, which turns the body
+ * white and makes it flinch, or a burn, which does not. An older host says
+ * neither. */
+export interface HitNews {
+  blow?: boolean
+}
+
 /** One tick's events as the host sends them. JSON as they are, but a death's
- * position is cut to the grid the display body falls on. */
-export const wireEvents = (events: readonly SimEvent[]): SimEvent[] =>
-  events.map((ev) => (ev.type === 'death' ? { ...ev, x: onDeathGrid(ev.x), y: onDeathGrid(ev.y) } : ev))
+ * position is cut to the grid the display body falls on, and a hit says whether
+ * it was a blow. */
+export const wireEvents = (events: readonly SimEvent[], isBlow?: (targetId: EntityId) => boolean): (SimEvent & HitNews)[] =>
+  events.map((ev) => {
+    if (ev.type === 'death') return { ...ev, x: onDeathGrid(ev.x), y: onDeathGrid(ev.y) }
+    return ev.type === 'hit' && isBlow ? { ...ev, blow: isBlow(ev.targetId) } : ev
+  })
 
 export interface StateMsg {
   floor: number

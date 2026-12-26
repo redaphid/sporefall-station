@@ -39,7 +39,7 @@ import {
   type WireSnapshot,
 } from '../net/protocol/messages'
 import { isKnownMsgType, MsgType, PROTOCOL_VERSION, type DropReason, type LinkPath, type Transport } from '../net/types'
-import { HOST_AWAY, LINK_COPY, linkHealth, PING_INTERVAL_MS, WAITING_AFTER_TICKS, type LinkStatus } from './linkHealth'
+import { HOST_AWAY, LINK_COPY, linkHealth, PING_INTERVAL_MS, STALLED_AFTER_MS, WAITING_AFTER_TICKS, type LinkStatus } from './linkHealth'
 import { createElbows, type Seen } from './elbows'
 import type { KeptPlace } from './keptPlace'
 import { createOwnHands } from './ownHands'
@@ -177,11 +177,15 @@ export type ClientPhase =
   /** Gave up on the join handshake: the link is up but the host never answered. */
   | 'unreachable'
 
-const RECONNECT_ATTEMPTS = 30
+const RECONNECT_ATTEMPTS = 45
 const RECONNECT_SPACING_MS = 2000
-/** Online: a reconnect that has heard nothing from the host for this long gives
- * up. Covers a host whose socket the relay still holds but nobody answers. */
-export const RECONNECT_GIVE_UP_MS = 60_000
+/** How long to look for a lost host: as long as it keeps our place. */
+export const RECONNECT_GIVE_UP_MS = 90_000
+/** The most one tick can add to that. Ticks stop while a phone sleeps, and time
+ * asleep is not time spent looking. */
+const LOOKED_MS = 1000
+/** What the line gets to say something after we wake, before it counts as dead. */
+export const WAKING_MS = 1000
 
 /**
  * JOIN HANDSHAKE RETRANSMISSION.
@@ -388,6 +392,11 @@ export class NetClientSession implements Session {
 
   /** Clock reading of the newest byte from the host (online link health). */
   private lastHeardAt: number
+  private lastTickAt: number
+  /** This search for a lost host: which one it is, and how long it has gone on. */
+  private search = 0
+  private trying = false
+  private lookedMs = 0
   private lastPingAt = Number.NEGATIVE_INFINITY
   private rttMs: number | null = null
 
@@ -399,7 +408,7 @@ export class NetClientSession implements Session {
     /** Where this phone keeps its place in the run between visits. */
     private place?: KeptPlace,
   ) {
-    this.lastHeardAt = now()
+    this.lastHeardAt = this.lastTickAt = now()
     transport.on((ev) => {
       if (ev.type === 'peerConnected') this.onConnected()
       else if (ev.type === 'peerDisconnected') this.onDisconnected(ev.reason)
@@ -440,17 +449,27 @@ export class NetClientSession implements Session {
     // Mid-game drop with a rejoin token and a reconnect-capable transport:
     // keep trying quietly; the host holds our avatar for 90s.
     if (this.phase === 'playing' && this.rejoinToken && this.transport.reconnect) {
-      this.setPhase('reconnecting')
-      void this.reconnectLoop()
+      this.lookForHost()
       return
     }
     if (this.phase !== 'reconnecting') this.setPhase('ended')
+    else if (!this.trying) void this.reconnectLoop(++this.search) // it came up, and died before the host could answer
   }
 
-  private async reconnectLoop(): Promise<void> {
-    for (let attempt = 0; attempt < RECONNECT_ATTEMPTS && this.phase === 'reconnecting'; attempt++) {
+  private lookForHost(): void {
+    this.setPhase('reconnecting')
+    this.lookedMs = 0
+    void this.reconnectLoop(++this.search)
+  }
+
+  /** One search at a time. On a line that comes and goes the last one may still
+   * be asleep between tries, and two would hang up on each other. */
+  private async reconnectLoop(search: number): Promise<void> {
+    const looking = (): boolean => this.phase === 'reconnecting' && this.search === search
+    this.trying = true
+    for (let attempt = 0; attempt < RECONNECT_ATTEMPTS && looking(); attempt++) {
       await new Promise((r) => setTimeout(r, RECONNECT_SPACING_MS))
-      if (this.phase !== 'reconnecting') return
+      if (!looking()) return
       try {
         await this.transport.reconnect!()
         // Some transports resolve before the link is confirmed — give the
@@ -458,13 +477,16 @@ export class NetClientSession implements Session {
         // (The relay says 'nohost' outright when the host left, and the
         // transport reports that as a `left` drop, which ends the run.)
         await new Promise((r) => setTimeout(r, 1000))
-        if (this.phase !== 'reconnecting') return
-        if (this.transport.peers().length > 0) return // peerConnected handler sent the rejoin Hello
+        if (!looking()) return
+        if (this.transport.peers().length > 0) {
+          this.trying = false // peerConnected handler sent the rejoin Hello
+          return
+        }
       } catch {
         // radio still gone — try again
       }
     }
-    if (this.phase === 'reconnecting') this.setPhase('ended')
+    if (looking()) this.setPhase('ended')
   }
 
   async start(): Promise<void> {
@@ -472,29 +494,35 @@ export class NetClientSession implements Session {
   }
 
   /**
-   * Online only: ping the host, and treat silence as a dead link. A socket can
+   * Give up on a host we have looked for long enough.
+   *
+   * Online, also ping it, and treat silence as a dead link. A socket can
    * stay open with nothing flowing (a phone switching networks), and the host
    * streams snapshots and Pongs, so STALLED_AFTER_MS of quiet means reconnect.
    * Bluetooth keeps its own drop detection and is left alone.
    */
   private watchLink(): void {
-    // Nothing to watch once the end was announced (Bye, or we quit).
-    if (this.transport.medium !== 'online' || this.departure) return
     const t = this.now()
-    const silent = t - this.lastHeardAt
+    const sinceTick = t - this.lastTickAt
+    this.lastTickAt = t
+    // Nothing to watch once the end was announced (Bye, or we quit).
+    if (this.departure) return
     if (this.phase === 'reconnecting') {
-      if (silent >= RECONNECT_GIVE_UP_MS) this.setPhase('ended')
+      this.lookedMs += Math.min(sinceTick, LOOKED_MS)
+      if (this.lookedMs >= RECONNECT_GIVE_UP_MS) this.setPhase('ended')
       return
     }
-    if (this.phase !== 'playing') return
+    if (this.transport.medium !== 'online' || this.phase !== 'playing') return
+    // Just woken: the silence was ours. What the host said meanwhile is on its way.
+    if (sinceTick >= STALLED_AFTER_MS) this.lastHeardAt = Math.max(this.lastHeardAt, t - STALLED_AFTER_MS + WAKING_MS)
+    const silent = t - this.lastHeardAt
     if (this.queue && t - this.lastPingAt >= PING_INTERVAL_MS) {
       this.lastPingAt = t
       const ping: PingMsg = this.rttMs === null ? { t } : { t, rtt: Math.round(this.rttMs) }
       this.queue.queueProbe(encodeJson(MsgType.Ping, ping))
     }
     if (linkHealth(silent) === 'stalled' && this.rejoinToken && this.transport.reconnect) {
-      this.setPhase('reconnecting')
-      void this.reconnectLoop()
+      this.lookForHost()
     }
   }
 

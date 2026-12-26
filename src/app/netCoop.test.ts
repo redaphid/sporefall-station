@@ -559,7 +559,7 @@ describe('offline co-op — ghost slots & rejoin', () => {
     await flush()
     bad.send(encodeJson(MsgType.Hello, { v: PROTOCOL_VERSION, name: 'Imposter', rejoin: { slot, token: 'not-the-token' } }))
     await flush()
-    expect(findMsg<{ reason: string }>(bad.received(), MsgType.Reject)?.reason).toMatch(/rejoin|expired|window/i)
+    expect(findMsg<{ reason: string }>(bad.received(), MsgType.Reject)?.reason).toMatch(/too long/i)
 
     // The rightful owner can still reclaim it.
     const good = hub.addRawCentral()
@@ -588,7 +588,7 @@ describe('offline co-op — ghost slots & rejoin', () => {
     await flush()
     late.send(encodeJson(MsgType.Hello, { v: PROTOCOL_VERSION, name: 'Bob', rejoin: { slot, token } }))
     await flush()
-    expect(findMsg<{ reason: string }>(late.received(), MsgType.Reject)?.reason).toMatch(/rejoin|expired|window/i)
+    expect(findMsg<{ reason: string }>(late.received(), MsgType.Reject)?.reason).toMatch(/too long/i)
   })
 
   it('does not let a fresh late-joiner steal a ghost slot', async () => {

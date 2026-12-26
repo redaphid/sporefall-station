@@ -195,7 +195,7 @@ describe('the line drops', () => {
     await play(4)
     expect(people()).toEqual([h])
     expect(friend.phase).toBe('rejected')
-    expect(friend.rejectReason).toContain('your character did not survive')
+    expect(friend.rejectReason).toContain('You died while away')
   })
 })
 

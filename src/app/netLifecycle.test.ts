@@ -382,7 +382,7 @@ describe('connection lifecycle — ghost expiry at the 90s boundary', () => {
     await flush()
 
     expect(findMsg<WelcomeMsg>(back.received(), MsgType.Welcome)).toBeUndefined()
-    expect(findMsg<{ reason: string }>(back.received(), MsgType.Reject)?.reason).toMatch(/rejoin|expired|window/i)
+    expect(findMsg<{ reason: string }>(back.received(), MsgType.Reject)?.reason).toMatch(/too long/i)
   })
 
   it('sweeps the expired avatar out of the world one tick later', async () => {

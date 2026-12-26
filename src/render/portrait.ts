@@ -4,14 +4,18 @@
 
 import type { Texture } from 'pixi.js'
 import type { ArtRegistry } from './art'
+import { FIRE_LOOK, fireTexture } from './phosphorFire'
 import { cloudTexture } from './sporeCloud'
 
 /** Mid-clip, when a lone cell's billows are at their fullest. */
 const FULL_CLOUD = 6
+/** A flame caught with its middle tongue up. */
+const TALL_FLAME = 4
 
 /** The texture a card shows for an art key: a character's front view, or for
  * anything else what the world draws. */
 export const portraitTexture = (art: Pick<ArtRegistry, 'characterSet' | 'entity' | 'flameFrames'>, artKey: string): Texture => {
+  if (artKey === 'fire' && FIRE_LOOK === 'licks') return fireTexture(0, TALL_FLAME, 'behind')
   if (artKey === 'fire') return art.flameFrames()[0] ?? art.entity(artKey)
   if (artKey === 'spore') return cloudTexture(0, FULL_CLOUD, 'behind')
   const set = art.characterSet(artKey)

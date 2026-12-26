@@ -11,6 +11,7 @@ import { expectWorldEqual } from '../game/testkit'
 import { emptyInput, type SimEvent } from '../game/types'
 import { tickWorld, type World } from '../game/world'
 import { CHAR_FOOT_OFFSET } from '../render/anim'
+import { fireLevel } from '../render/phosphorFire'
 import { makeBot } from '../scenes/bot'
 import { createFallReader, type Culprit } from '../ui/whatGotYou'
 import { ENTRY_FILES, findPlayable, PLAYABLES } from './registry'
@@ -295,6 +296,51 @@ describe('each New scenario plays the beat its card promises', () => {
     expect(through(false)).toBeGreaterThan(5)
     expect(through(false)).toBeLessThan(24)
     expect(through(true)).toBeGreaterThan(player(buildPlayWorld(entry('spore-hatch').start)).health!.max)
+  })
+
+  it('burning-low: they come through the fire at you, one of them is in it for the picture, and none gets to you', () => {
+    const p = entry('burning-low')
+    const alight = (w: World): Set<string> => new Set(w.entities.filter((e) => e.fire && !e.dead).map((e) => `${Math.floor(e.pos.x)},${Math.floor(e.pos.y)}`))
+    const inIt = new Set<string>()
+    let atPicture: string[] = []
+    let [out, crossedAt] = [-1, -1]
+    const w = watch(p, 420, (w) => {
+      const cells = alight(w)
+      if (cells.size === 0 && out < 0) out = w.tick
+      if (crossedAt < 0 && player(w).pos.x > 8) crossedAt = w.tick
+      const there = w.entities.filter((e) => e.ai && !e.dead && cells.has(`${Math.floor(e.pos.x)},${Math.floor(e.pos.y)}`)).map((e) => e.archetype)
+      for (const who of there) inIt.add(who)
+      if (w.tick === p.shot.tick) atPicture = there
+    })
+    expect([...inIt].sort()).toEqual(['brute', 'mutant', 'sporeling'])
+    expect(atPicture).toEqual(['brute'])
+    expect(out).toBeGreaterThan(p.shot.tick + 100)
+    expect(crossedAt).toBeGreaterThan(out)
+    expect(player(w).pos.x).toBeGreaterThan(12)
+    expect(player(w).health!.hp).toBe(player(w).health!.max)
+  })
+
+  it('burning-low: nearly out is not out: step in a second early and it takes your whole bar; wait for the dark and it takes nothing', () => {
+    /** What it costs to stand at the edge of it until `from`, and then walk through. */
+    const cost = (from: number): number => {
+      const w = buildPlayWorld(entry('burning-low').start)
+      for (const e of w.entities) if (e.ai) e.dead = true
+      const me = player(w)
+      const [wait, go] = [7.4, 13].map((x) => makeBot({ range: 0, route: [{ x, y: 4.5 }] }))
+      let lost = 0
+      for (let i = 0; i < 900; i++) {
+        const before = me.health!.hp
+        tickWorld(w, new Map([[0, (w.tick < from ? wait : go)(w)]]))
+        lost += Math.max(0, before - me.health!.hp)
+      }
+      expect(me.pos.x).toBeGreaterThan(12)
+      return lost
+    }
+    const fuel = buildPlayWorld(entry('burning-low').start).entities.find((e) => e.fire)!.fire!.fuel
+    expect(fireLevel(100, 30), 'the picture a second before the end').toBe(0)
+    const all = player(buildPlayWorld(entry('burning-low').start)).health!.max
+    for (const early of [200, 60, 30, 6]) expect(cost(fuel - early), `${early} ticks early`).toBe(all)
+    expect(cost(fuel)).toBe(0)
   })
 
   it('crooked-doors: through all three doorways on a held stick, clipping every frame and hanging on none', () => {

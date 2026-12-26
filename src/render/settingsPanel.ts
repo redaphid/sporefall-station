@@ -31,7 +31,7 @@ import {
   setPadCapture,
   type PadAction,
 } from '../input/remap'
-import { markUiChrome } from '../ui/chrome'
+import { CORNER_REACH, markUiChrome, widenTap } from '../ui/chrome'
 import { markHudBox } from '../ui/hudRoom'
 import { enterFullscreen, exitFullscreen } from '../ui/fullscreenModel'
 import { installGamepadMenuNav, type GamepadMenuNavOptions, type MenuNavControl } from '../ui/gamepadMenu'
@@ -50,6 +50,23 @@ export interface SettingsPanel {
 export interface ThemeOption {
   id: string
   name: string
+}
+
+/** For a finger every row is a thumb tall. A mouse keeps the short list. */
+const SETTINGS_CSS = `
+@media (pointer:coarse){
+  .sf-settings :is(select,button,input[type=range],label:has(>input[type=checkbox])){box-sizing:border-box;min-height:44px}
+  .sf-settings [data-remap-reset]{min-width:44px}
+  .sf-settings input[type=checkbox]{flex:none;width:20px;height:20px}
+}`
+const STYLE_ID = 'sf-settings-style'
+
+const installSettingsStyle = (): void => {
+  if (document.getElementById(STYLE_ID)) return
+  const style = document.createElement('style')
+  style.id = STYLE_ID
+  style.textContent = SETTINGS_CSS
+  document.head.append(style)
 }
 
 export const createSettingsPanel = (
@@ -78,12 +95,15 @@ export const createSettingsPanel = (
     'position:absolute;right:10px;top:10px;z-index:74;width:34px;height:34px;border-radius:8px;' +
     'border:1px solid #0008;background:#222c;color:#eee;font-size:18px;cursor:pointer;pointer-events:auto;' +
     'touch-action:manipulation'
+  widenTap(gear, CORNER_REACH.gear)
 
+  installSettingsStyle()
   const panel = document.createElement('div')
+  panel.className = 'sf-settings'
   markUiChrome(panel)
   panel.style.cssText =
-    'position:absolute;right:10px;top:52px;z-index:74;display:none;min-width:236px;max-width:300px;' +
-    'max-height:calc(100% - 64px);overflow-y:auto;padding:12px 14px;' +
+    'position:absolute;right:10px;top:52px;z-index:74;display:none;box-sizing:border-box;min-width:266px;max-width:330px;' +
+    'max-height:calc(100% - 62px - var(--sf-safe-bottom, 0px));overflow-y:auto;padding:12px 14px;' +
     'background:#1a1a22ee;color:#eee;font:13px system-ui;border:1px solid #0008;border-radius:10px;' +
     'box-shadow:0 6px 24px #0008;pointer-events:auto;touch-action:manipulation'
 

@@ -4,6 +4,9 @@
 //     pause button
 //   • the card of the mission's boss, the longest there is: on screen, its ✕ and
 //     its locate button a thumb wide, and a finger on the ✕ closes it
+//   • the two buttons in the corner: a thumb that lands a little beside one still
+//     gets it, and never the other
+//   • the settings: every row a thumb tall, and a finger gets down to Close, whole
 //
 // Run: ./e2e/run-thumb-room.sh   (own port + own-server verification)
 // Screenshots land in $E2E_OUT/thumb-room/.
@@ -71,6 +74,44 @@ const cardNow = () => {
   const rect = (e) => (e ? (({ left, top, right, bottom, width, height }) => ({ left, top, right, bottom, width, height }))(e.getBoundingClientRect()) : null)
   return { up: card.style.display !== 'none', card: rect(card), close: rect(card.querySelector('[data-inspect-close]')), locate: rect(card.querySelector('[data-inspect-mission]')) }
 }
+/** How far a finger may stray from the middle of a button and still get it. */
+const reachOf = (selector) => {
+  const button = document.querySelector(selector)
+  const r = button.getBoundingClientRect()
+  const [x, y] = [(r.left + r.right) / 2, (r.top + r.bottom) / 2]
+  const run = (dx, dy) => {
+    let n = 0
+    while (document.elementFromPoint(x + dx * (n + 1), y + dy * (n + 1))?.closest('button') === button) n++
+    return n
+  }
+  return { wide: run(-1, 0) + run(1, 0) + 1, tall: run(0, -1) + run(0, 1) + 1 }
+}
+
+/** The settings as they lie on the glass, and the rows too low for a thumb. */
+const settingsNow = () => {
+  const close = document.querySelector('[data-role="settings-close"]')
+  const panel = close.parentElement
+  const turned = innerHeight > innerWidth
+  const inside = (r) => r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight
+  const row = (e) => (e.type === 'checkbox' ? e.closest('label') : e)
+  const low = [...panel.querySelectorAll('button, select, input')].map((e) => [e, row(e).getBoundingClientRect()]).filter(([, r]) => Math.min(r.width, r.height) < 43.5)
+  const p = panel.getBoundingClientRect()
+  const c = close.getBoundingClientRect()
+  return {
+    open: panel.style.display !== 'none', turned, whole: inside(p), closeWhole: inside(c) && Math.min(p.bottom - c.bottom, c.left - p.left) > 4,
+    middle: [(p.left + p.right) / 2, (p.top + p.bottom) / 2], close: [(c.left + c.right) / 2, (c.top + c.bottom) / 2],
+    low: low.length ? [`${low.length} rows are too low, the first ${low[0][1].width | 0}x${low[0][1].height | 0}`] : [],
+  }
+}
+
+/** One finger, up for whoever holds the phone: across the glass when the stage is turned. */
+const swipeUp = async (cdp, [x, y], turned) => {
+  const to = (k) => [{ x: x + (turned ? 9 * k : 0), y: y - (turned ? 0 : 9 * k) }]
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: to(0) })
+  for (let k = 1; k <= 10; k++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: to(k) })
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+}
+
 const middle = (r) => [(r.left + r.right) / 2, (r.top + r.bottom) / 2]
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM })
@@ -89,6 +130,37 @@ for (const { label, safe, ...opts } of SCREENS) {
     window.me = () => world.entities.find((e) => e.playerCtl)
     for (const e of world.entities) if (e.ai) sporefall.verb(`kill ${e.id}`)
   })
+
+  const tap = (at) => page.touchscreen.tap(...at)
+  const corner = []
+  for (const name of ['Pause', 'Settings']) {
+    const { wide, tall } = await page.evaluate(reachOf, `[aria-label="${name}"]`)
+    if (Math.min(wide, tall) < THUMB) corner.push(`${name} takes a finger in ${wide}x${tall}`)
+  }
+  report(`${label}, the two buttons in the corner`, corner)
+
+  await tap(await page.evaluate(() => {
+    const r = document.querySelector('[aria-label="Settings"]').getBoundingClientRect()
+    return [(r.left + r.right) / 2, (r.top + r.bottom) / 2]
+  }))
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: join(OUT, `${label}-settings.png`) })
+  let set = await page.evaluate(settingsNow)
+  const wrong = [...(set.open ? [] : ['a tap does not open them']), ...(set.whole ? [] : ['they run off the screen']), ...(opts.isMobile ? set.low : [])]
+  const cdp = await context.newCDPSession(page)
+  for (let i = 0; i < 30 && !set.closeWhole; i++) {
+    await swipeUp(cdp, set.middle, set.turned)
+    await page.waitForTimeout(60)
+    set = await page.evaluate(settingsNow)
+  }
+  await page.waitForTimeout(500) // let the last swipe coast to a stop
+  set = await page.evaluate(settingsNow)
+  await page.screenshot({ path: join(OUT, `${label}-settings-end.png`) })
+  if (!set.closeWhole) wrong.push('a finger never gets to the whole of Close')
+  await tap(set.close)
+  await page.waitForTimeout(300)
+  if ((await page.evaluate(settingsNow)).open) wrong.push('Close does not close them')
+  report(`${label}, the settings`, wrong)
 
   // Every mod there is, three to a hand, spread so that long words meet long words by chance.
   const bad = []
@@ -113,7 +185,6 @@ for (const { label, safe, ...opts } of SCREENS) {
     Object.assign(world.mission, { kind: 'assassinate', targetEntityId: b.id, bossRevealed: true })
   })
   await page.waitForTimeout(4500) // the entrance card has its moment first
-  const tap = (at) => page.touchscreen.tap(...at)
   await tap(await page.evaluate(() => {
     const b = world.entities.findLast((e) => e.archetype === 'boss')
     const r = document.querySelector('#stage').getBoundingClientRect()

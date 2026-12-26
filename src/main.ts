@@ -6,7 +6,7 @@ import { NetClientSession } from './app/netClient'
 import { NetHostSession } from './app/netHost'
 import type { RenderView, Session } from './app/session'
 import { pickNewSeed } from './app/newSeed'
-import { markUiChrome } from './ui/chrome'
+import { CORNER_REACH, markUiChrome, widenTap } from './ui/chrome'
 import { hostFailureMessage } from './app/hostError'
 import { joinFailureMessage } from './app/joinError'
 import { openJoinTransport } from './app/openJoinTransport'
@@ -1344,6 +1344,7 @@ const runLoop = (
     'position:absolute;right:52px;top:10px;z-index:74;width:34px;height:34px;border-radius:8px;' +
     'border:1px solid #0008;background:#222c;color:#eee;font-size:16px;cursor:pointer;pointer-events:auto;' +
     'touch-action:manipulation'
+  widenTap(pauseBtn, CORNER_REACH.pause)
   pauseBtn.addEventListener('click', () => setPaused(true))
   uiMount.appendChild(pauseBtn)
   const showPadHint = createPadHint(uiMount)

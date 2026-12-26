@@ -20,7 +20,7 @@
 import type { RenderView } from '../app/session'
 import { cameraRect, onViewerStorey, storeyBadge } from '../game/stairs'
 import { isLate, missionObjectives, missionChipLines, missionChipText, resolveLink, type Objective, type ObjectiveLink } from './missionModel'
-import { arrowAnchor, boxAround, pointMarker, type CameraState } from './locatorModel'
+import { arrowAnchor, boxAround, pointMarker, underHud, type CameraState } from './locatorModel'
 import { playerOutOfFight } from './bossModel'
 import { markUiChrome } from './chrome'
 import { hudBoxes, markHudBox, markLooseBox, stand, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
@@ -56,9 +56,15 @@ const injectCss = (): void => {
   const style = document.createElement('style')
   style.textContent =
     '@keyframes sporefall-focus-pulse{0%{transform:scale(.85);opacity:.95}50%{transform:scale(1.15);opacity:.55}100%{transform:scale(.85);opacity:.95}}' +
-    '@keyframes sporefall-target-bob{0%{transform:translate(-50%,-100%) translateY(0)}50%{transform:translate(-50%,-100%) translateY(-4px)}100%{transform:translate(-50%,-100%) translateY(0)}}'
+    '@keyframes sporefall-target-bob{0%{transform:translate(-50%,-100%) translateY(0)}50%{transform:translate(-50%,-100%) translateY(-' +
+    BOB +
+    'px)}100%{transform:translate(-50%,-100%) translateY(0)}}'
   document.head.appendChild(style)
 }
+
+/** The mark's foot stands this far over what it marks, and it bobs up this far from there. */
+const LIFT = 18
+const BOB = 4
 
 export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = {}): MissionPanel => {
   injectCss()
@@ -203,6 +209,9 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
 
   // ---- markers: the current objective gets a persistent locator; the
   // currently-focused link (entity OR point) gets the pulsing ring.
+  /** The goal is in view, but behind the HUD. */
+  let behind = false
+  let caretHalf: { w: number; h: number } | undefined
   const updateMarkers = (view: RenderView): void => {
     const camRaw = opts.cameraSource?.()
     const self = view.self
@@ -224,21 +233,33 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
     const clock = !isExit && view.bloom ? `${view.bloom.secondsLeft}s` : ''
     // A player who is down goes nowhere, and the run-over screen has the middle.
     const m = target && self && cam && !playerOutOfFight(view) ? pointMarker(self.pos, target, cam) : undefined
-    if (m && m.onScreen) {
-      say(caret, `${badge}${isExit ? '🏁' : '🎯'}${clock && ` ${clock}`}`)
+    const hud = m ? hudBoxes(mount) : []
+    let inView = !!m && m.onScreen
+    if (m && inView) {
       caret.style.display = 'block'
+      const words = `${badge}${isExit ? '🏁' : '🎯'}${clock && ` ${clock}`}`
+      if (words !== caret.textContent || !caretHalf) {
+        say(caret, words)
+        caretHalf = { w: caret.offsetWidth / 2, h: caret.offsetHeight / 2 }
+      }
       caret.style.left = `${Math.round(m.sx)}px`
-      caret.style.top = `${Math.round(m.sy - 18)}px`
-    } else {
-      caret.style.display = 'none'
-    }
-    if (m && !m.onScreen) {
+      caret.style.top = `${Math.round(m.sy - LIFT)}px`
+      // In view, but behind the readouts: a mark there is print over print. The
+      // arrow does it from beside them, pointing in.
+      const roam = { w: caretHalf.w, h: caretHalf.h + BOB / 2 }
+      behind = underHud(boxAround({ x: m.sx, y: m.sy - LIFT - roam.h }, roam), hud, behind)
+      if (behind) inView = false
+    } else behind = false
+    if (!inView) caret.style.display = 'none'
+    if (m && !inView) {
+      const from = m.onScreen ? { x: m.sx, y: m.sy } : undefined
+      const angle = from ? Math.atan2(from.y - cam!.screenH / 2, from.x - cam!.screenW / 2) : m.angle
       edge.style.display = 'flex'
-      edgeArrow.style.transform = `rotate(${m.angle}rad)`
+      edgeArrow.style.transform = `rotate(${angle}rad)`
       say(edgeLabel, `${badge ? `${badge} ` : ''}${isExit ? `LAUNCH BAY · ${m.dist}m` : `🎯 ${m.dist}m${clock && ` · ${clock}`}`}`)
       // Placed last: the label sets the size, and the size decides where it fits.
       const half = { w: edge.offsetWidth / 2, h: edge.offsetHeight / 2 }
-      const at = arrowAnchor(m.angle, cam!.screenW, cam!.screenH, half, hudBoxes(mount))
+      const at = arrowAnchor(angle, cam!.screenW, cam!.screenH, half, hud, from)
       edge.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px) translate(-50%,-50%)`
       const box = boxAround(at, half)
       edge.style.opacity = underNews(mount, box) ? '0' : '1'

@@ -9,6 +9,8 @@
 //   • the objective arrow, sent all the way round the screen edge, touches none
 //     of them, nor the corner buttons, the alarm lamps, the touch buttons or the
 //     touch hotbar
+//   • the goal, brought into view and put under every part of the screen, always
+//     has one mark, and that mark touches none of them either
 //   • a toast touches none of them, nor the player
 //   • the banner of a `?state=` link, in every state it has, touches none of them,
 //     nor the player, and a tap goes through it; the same with the player down
@@ -110,10 +112,12 @@ const HELPERS = (insets) => {
     Object.assign(mate.prevPos, mate.pos)
   }
   // The mission target circles the player from far away, one bearing per call.
-  window.pointAt = (rad) => {
+  window.pointAt = (rad) => window.goalAt(Math.cos(rad) * 128, Math.sin(rad) * 128)
+  // The target, so many tiles from the player.
+  window.goalAt = (dx, dy) => {
     const p = window.me().pos
-    const x = p.x + Math.cos(rad) * 128
-    const y = p.y + Math.sin(rad) * 128
+    const x = p.x + dx
+    const y = p.y + dy
     // Once the mission is done the arrow points at the exit, with a wider label.
     if (world.mission.complete) world.level.exit = { x, y }
     const t = world.entities.find((e) => e.id === world.mission.targetEntityId)
@@ -138,6 +142,35 @@ const arrowRound = async (page, { width, height }) => {
     if (now.arrow.l < 0 || now.arrow.t < 0 || now.arrow.r > width || now.arrow.b > height) hit.push('the screen edge')
   }
   if (seen < 20) hit.push(`only ${seen}/24 arrows seen`)
+  return hit
+}
+
+/** What the goal's mark touched while the goal was put under every part of the screen:
+ * it stands on the goal, or an arrow beside the HUD points in at it. */
+const goalAcross = async (page, { width, height }) => {
+  const hit = []
+  const marks = () =>
+    ['target', 'edge'].flatMap((m) => {
+      const r = document.querySelector(`[data-mission-marker="${m}"]`)?.getBoundingClientRect()
+      // Whole pixels: half a one is not print over print.
+      return r && r.width > 0 ? [{ m, l: r.left + 1, t: r.top + 1, r: r.right - 1, b: r.bottom - 1 }] : []
+    })
+  let swapped = 0
+  const [w, h] = [Math.max(width, height) / 32, Math.min(width, height) / 32]
+  for (let dy = -h / 2 + 0.5; dy < h / 2; dy += 1.5)
+    for (let dx = -w / 2 + 0.5; dx < w / 2; dx += 1.5) {
+      if (Math.hypot(dx, dy) < 3) continue // on the player, who may then pick it up
+      await page.evaluate(([x, y]) => window.goalAt(x, y), [dx, dy])
+      await page.evaluate(SETTLE)
+      const up = await page.evaluate(marks)
+      if (up.length !== 1) hit.push(`${up.length} marks at ${dx},${dy}`)
+      const now = await page.evaluate(PIECES)
+      for (const at of up) {
+        if (at.m === 'edge') swapped++
+        for (const [m, b] of Object.entries(now)) if (m !== 'arrow' && cross(at, b)) hit.push(`${m} under the ${at.m} mark`)
+      }
+    }
+  if (swapped < 5) hit.push(`the arrow stood in only ${swapped} times`)
   return hit
 }
 
@@ -210,6 +243,8 @@ for (const s of SCREENS) {
   await page.evaluate(() => {
     for (const e of world.entities) if (e.ai) e.dead = true
     world.mode = 'normal'
+    // Looking takes minutes, and something always turns up. Dying comes later, by hand.
+    window.me().health.iframes = 1e6
   })
   // What a share uploads, kept here instead of on the Worker. The run-up is the
   // last second or two, so nothing may be set by hand for a while before it.
@@ -237,6 +272,7 @@ for (const s of SCREENS) {
         if (n.startsWith('hud:') && /^(top|side):/.test(m) && cross(a, b)) bad.push(`${n} over ${m}`)
     report(`${name}: the player HUD keeps out of the top column`, bad)
     report(`${name}: the objective arrow touches nothing, all the way round`, await arrowRound(page, ctxOpts.viewport))
+    report(`${name}: the goal in view has one mark, and it touches nothing`, await goalAcross(page, ctxOpts.viewport))
     for (const [dir, deg] of [['up-left', -153], ['up', -92], ['left', -176], ['right', 4]]) {
       await page.evaluate((r) => window.pointAt(r), (deg * Math.PI) / 180)
       await settle()

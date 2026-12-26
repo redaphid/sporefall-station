@@ -8,6 +8,8 @@
 //   • the boss steps out as the doors open, and just after: his name and the news
 //     of the doors can both be read
 //   • an announcement over an arrow: the arrow gives way, then comes back
+//   • everything the floor has to announce: over your head, never on you, the chip,
+//     the strip, your corner or the buttons, a boss's bar up or not
 //
 // Run: ./e2e/run-words-apart.sh   Pictures land in $E2E_OUT/words-apart/.
 // The same film on an older build shows what it was like (it fails there).
@@ -174,6 +176,52 @@ for (const { label, safe, ...ctxOpts } of SCREENS) {
     ...clashes(during),
     ...(after === before ? [] : [`${after} lines of arrow afterwards, ${before} before`]),
   ])
+
+  // ── the news and the one it is about ──────────────────────────────────────
+  // Said by the floor itself on its next tick: the events, without their causes.
+  await page.evaluate(() => {
+    const next = []
+    world.events = new Proxy([...world.events], {
+      set: (all, k, v) => ((all[k] = v), k === 'length' && v === 0 && next.splice(0).forEach((e) => all.push(e)), true),
+    })
+    window.floorSays = (e) => next.push(e)
+    sporefall.verb('modifier hunted 0') // a strip under the mission chip
+  })
+  const NEWS = [
+    { type: 'stationAlert', doorsOpened: 9, hunters: 3 },
+    { type: 'lockdown' },
+    { type: 'lockdownLifted' },
+    { type: 'alarmRaised', level: 2, cause: 'gunfire' },
+    { type: 'doorsReleased', count: 14, x: 1, y: 1 },
+    { type: 'missionComplete' },
+    { type: 'floorChange', floor: 12 },
+  ]
+  // From the hair to the feet, as the player stands with nothing round them.
+  const crew = w < h ? { l: w / 2 - 8, r: w / 2 + 43, t: h / 2 - 9, b: h / 2 + 9 } : { l: w / 2 - 9, r: w / 2 + 9, t: h / 2 - 43, b: h / 2 + 8 }
+  const covered = []
+  for (const bar of [0, 24]) {
+    await page.evaluate((d) => document.querySelector('#ui').style.setProperty('--sf-boss-drop', `${d}px`), bar)
+    for (const e of NEWS) {
+      await page.evaluate((x) => floorSays(x), e)
+      await page.waitForTimeout(750)
+      const words = await page.evaluate(WORDS)
+      const said = words.filter((x) => x.name === 'big words')
+      const at = `${e.type}${bar ? ', a boss’s bar up' : ''}`
+      if (!said.length) covered.push(`${at}: never said`)
+      for (const line of said) if (over(line, crew)) covered.push(`${at}: on the player`)
+      covered.push(...clashes(words).filter((c) => c.includes('big words')).map((c) => `${at}: ${c}`))
+      const inTheWay = await page.evaluate(() =>
+        [...document.querySelectorAll('[data-hud-box]')]
+          .filter((el) => el.dataset.role !== 'floor-modifier' && !el.matches('[data-mission-chip]') && el.offsetWidth)
+          .map((el) => ({ what: el.dataset.role || el.textContent.trim().slice(0, 12), ...JSON.parse(JSON.stringify(el.getBoundingClientRect())) })),
+      )
+      for (const b of inTheWay) if (said.some((x) => over(x, { l: b.left, r: b.right, t: b.top, b: b.bottom }))) covered.push(`${at}: on "${b.what}"`)
+      if (e.type === 'lockdown') await shot(`news${bar ? '-boss-bar' : ''}`)
+      await page.waitForTimeout(2100)
+    }
+  }
+  await page.evaluate(() => document.querySelector('#ui').style.setProperty('--sf-boss-drop', '0px'))
+  report('the news stands over your head: not on you, the readouts or the buttons', covered)
 
   // ── the boss and his door ─────────────────────────────────────────────────
   await page.evaluate(() => {

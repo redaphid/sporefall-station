@@ -555,6 +555,12 @@ export const decodeInput = (bytes: Uint8Array): InputRecord => {
  * first; 0 = none). A joiner sees the wind-up at no cost in bytes. */
 const ATTACK_BITS = [SnapFlags.DoorOpen, SnapFlags.DoorLocked] as const
 
+/** Only a player rolls, so on an NPC that bit says it is after somebody
+ * (`ai.mode === 'aggro'`). A joiner sees the hand go for the gun, and not just
+ * the gun, which is all the warning there is before the first shot. A bundle
+ * that does not know this reads the bit on players and doors only. */
+const ENGAGED_BIT = SnapFlags.Rolling
+
 /** A furnishing opens and locks nothing, so on one the same bit says that it
  * stands against its wall (`Entity.mount`). A bundle that does not know this
  * reads the bit on doors and NPCs only, and draws the piece a little way out. */
@@ -628,6 +634,7 @@ export const toWireEntity = (e: Entity, tick: number): WireEntity => {
   if (e.door?.locked) flags |= SnapFlags.DoorLocked
   if (e.door) flags |= sealFlags(e.door)
   if (e.kind === 'npc') flags |= attackFlags(e)
+  if (e.kind === 'npc' && e.ai?.mode === 'aggro') flags |= ENGAGED_BIT
   if (e.kind === 'interactable' && e.mount === 'wall') flags |= MOUNT_BIT
   if (e.kind === 'interactable' && e.used) flags |= USED_BIT
   const we: WireEntity = {
@@ -686,6 +693,8 @@ export const applyWireEntity = (target: Entity | undefined, we: WireEntity, tick
   e.aimShown = we.aiming === true
   if (we.struck) e.struckShown = tick
   if (e.kind === 'npc') applyAttackFlags(e, we.flags, tick)
+  if (e.kind === 'npc' && (we.flags & ENGAGED_BIT) !== 0) e.engagedShown = true
+  else delete e.engagedShown
   if (e.kind === 'interactable' && (we.flags & MOUNT_BIT) !== 0) e.mount = 'wall'
   else delete e.mount
   if (e.kind === 'interactable') e.used = (we.flags & USED_BIT) !== 0

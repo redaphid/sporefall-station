@@ -5,14 +5,13 @@
  *
  * Procedural, on the hi-res pack's pixel grid, like steamPuff.ts. Each cell the
  * spores hold plays a looping clip of billows that well up from the floor, swell
- * and thin out; neighbours overlap, so a flooded room reads as one cloud. Which
- * clip a cell plays, and where in it, comes from its id and the tick, never
- * Math.random: every phone in the room breathes the same air.
+ * and thin out; neighbours overlap, so a flooded room reads as one cloud, and
+ * every phone in it breathes the same air (cellClips.ts).
  */
 
-import { BufferImageSource, Rectangle, Sprite, Texture, type Container } from 'pixi.js'
-import type { Entity } from '../game/entity'
+import type { Container, Texture } from 'pixi.js'
 import { TILE_PX } from './art'
+import { bakeClip, CellLayer, ClipBook, hash, screenAt, type CellKind, type ClipFrame, type Half } from './cellClips'
 
 /** THE tunable table, in world pixels and sim ticks. */
 export const CLOUD = {
@@ -63,18 +62,6 @@ const BODY = 2
 const LIGHT = 3
 const MOTE = 4
 
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
-const screenAt = (x: number, y: number): number => (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16
-
-/** murmur3's finalizer over (a, k): well-mixed and deterministic. */
-const hash = (a: number, k: number): number => {
-  let x = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(k * 0x27d4eb2f + 0x165667b1, 0xc2b2ae35)
-  x ^= x >>> 13
-  x = Math.imul(x, 0xc2b2ae35)
-  x ^= x >>> 16
-  return (x >>> 0) / 0x100000000
-}
-
 const G = 1 / CLOUD.px
 const HALF_W = Math.ceil((TILE_PX / 2 + CLOUD.jitter + CLOUD.radius[1]) * G) + 1
 const UP = Math.ceil((TILE_PX / 2 + CLOUD.jitter + CLOUD.rise + CLOUD.radius[1]) * G) + 1
@@ -82,24 +69,9 @@ const DOWN = Math.ceil((TILE_PX / 2 + CLOUD.jitter + CLOUD.radius[1]) * G) + 1
 const W = HALF_W * 2 + 1
 const H = UP + DOWN
 
-/** One frame: `w` x `h` indices into CLOUD.tones; the cell's centre is at
- * (`midX`, `midY`). */
-export interface CloudFrame {
-  w: number
-  h: number
-  midX: number
-  midY: number
-  tones: Uint8Array
-}
-
-/** Which half of a cell: what lies `behind` a body standing in it, or the row of
- * billows that rolls in `front`, over its boots. Fighting blind is for the
- * things that breathe it in, not for whoever is holding the phone. */
-export type Half = 'behind' | 'front'
-
 /** Rasterize frame `f` of one half of the clip grown from `seed`. The clip loops:
  * frame `frames` would be frame 0 again. */
-export const cloudFrame = (seed: number, f: number, half: Half): CloudFrame => {
+export const cloudFrame = (seed: number, f: number, half: Half): ClipFrame => {
   const at01 = (((f % CLOUD.frames) + CLOUD.frames) % CLOUD.frames) / CLOUD.frames
   const px = new Uint8Array(W * H)
   const n = CLOUD.grid
@@ -121,15 +93,25 @@ export const cloudFrame = (seed: number, f: number, half: Half): CloudFrame => {
   }).sort((a, b) => a.foot - b.foot)
   // The haze first, thickest over the middle of the cell and gone before its edge,
   // which bulges and dips: a round one on every tile adds up to a straight border.
-  const lobe = (turns: number, i: number): number =>
-    Math.sin((hash(seed, 700 + i) + 0.1 * Math.sin((at01 + hash(seed, 710 + i)) * Math.PI * 2)) * Math.PI * 2 + turns)
+  const [two, three, seven] = [0, 1, 2].map((i) => (hash(seed, 700 + i) + 0.1 * Math.sin((at01 + hash(seed, 710 + i)) * Math.PI * 2)) * Math.PI * 2)
+  const size = CLOUD.haze * girth * G
+  const [least, most] = [size * (1 - CLOUD.ragged), size * (1 + CLOUD.ragged)]
   for (let y = 0; half === 'behind' && y < H; y++) {
+    const dy = (y - UP) / 0.92
     for (let x = 0; x < W; x++) {
-      const [dx, dy] = [x - HALF_W, (y - UP) / 0.92]
-      const a = Math.atan2(dy, dx)
-      const reach = CLOUD.haze * girth * G * (1 + CLOUD.ragged * (0.5 * lobe(2 * a, 0) + 0.3 * lobe(3 * a, 1) + 0.2 * lobe(7 * a, 2)))
-      const d = (dx * dx + dy * dy) / (reach * reach)
-      if (d < 1 && screenAt(x, y) < CLOUD.veil * Math.min(1, (1 - d) * 1.5)) px[y * W + x] = SHADE
+      const dx = x - HALF_W
+      // The part of the way out, squared, at which this pixel of the screen gives up.
+      const ends = 1 - screenAt(x, y) / (CLOUD.veil * 1.5)
+      if (screenAt(x, y) >= CLOUD.veil) continue
+      const far = dx * dx + dy * dy
+      if (far >= ends * most * most) continue
+      if (far >= ends * least * least) {
+        // Only here does it matter how the edge bulges.
+        const a = Math.atan2(dy, dx)
+        const reach = size * (1 + CLOUD.ragged * (0.5 * Math.sin(two + 2 * a) + 0.3 * Math.sin(three + 3 * a) + 0.2 * Math.sin(seven + 7 * a)))
+        if (far >= ends * reach * reach) continue
+      }
+      px[y * W + x] = SHADE
     }
   }
   // Back to front, each a ball with the light on its upper left: a heap of them
@@ -162,47 +144,14 @@ export const cloudFrame = (seed: number, f: number, half: Half): CloudFrame => {
   return { w: W, h: H, midX: HALF_W, midY: UP, tones: px }
 }
 
-/** A frame as a texture: only the drawn part is kept (a third of the memory),
- * and it still anchors and scales as the whole frame. */
-const bake = ({ w, h, tones }: CloudFrame): Texture => {
-  let [x0, y0, x1, y1] = [w, h, 0, 0]
-  tones.forEach((tone, i) => {
-    if (tone === 0) return
-    const [x, y] = [i % w, Math.floor(i / w)]
-    ;[x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x + 1), Math.max(y1, y + 1)]
-  })
-  const [cw, ch] = [x1 - x0, y1 - y0]
-  const rgba = new Uint8Array(cw * ch * 4)
-  for (let i = 0; i < cw * ch; i++) {
-    const tone = tones[(y0 + Math.floor(i / cw)) * w + x0 + (i % cw)]
-    const c = CLOUD.tones[tone]
-    if (tone > 0) rgba.set([c >> 16, (c >> 8) & 255, c & 255, 255], i * 4)
-  }
-  return new Texture({
-    source: new BufferImageSource({
-      resource: rgba,
-      width: cw,
-      height: ch,
-      format: 'rgba8unorm',
-      magFilter: 'nearest',
-      // Drawn smaller than its own pixels (a plain screen with the shaders off),
-      // nearest would keep every second one and lose the dither: slabs, not smoke.
-      minFilter: 'linear',
-    }),
-    orig: new Rectangle(0, 0, w, h),
-    trim: new Rectangle(x0, y0, cw, ch),
-    label: 'spore-cloud',
-  })
-}
-
-const baked = new Map<string, Texture>()
-/** One half of clip `variant` at frame `f`, drawn the first time it is asked for. */
-export const cloudTexture = (variant: number, f: number, half: Half): Texture => {
-  const key = `${variant}:${f}:${half}`
-  let tex = baked.get(key)
-  if (!tex) baked.set(key, (tex = bake(cloudFrame(CLOUD.seeds[variant], f, half))))
-  return tex
-}
+const CLOUD_BOOK = new ClipBook({
+  variants: CLOUD.seeds.length,
+  frames: CLOUD.frames,
+  levels: 1,
+  bake: (variant, f, half) => bakeClip(cloudFrame(CLOUD.seeds[variant], f, half), CLOUD.tones, 'spore-cloud'),
+})
+/** One half of clip `variant` at frame `f`, drawn now if it has not been yet. */
+export const cloudTexture = (variant: number, f: number, half: Half): Texture => CLOUD_BOOK.exact(variant, f, half, 0)
 
 /** Which clip cell `id` plays at `tick`, and the frame of it. */
 export const cloudClip = (id: number, tick: number): { variant: number; frame: number } => ({
@@ -216,73 +165,28 @@ export const cloudDrift = (id: number): { x: number; y: number } => ({
   y: Math.round((hash(id, 901) * 2 - 1) * CLOUD.adrift),
 })
 
-interface Cell {
-  id: number
-  halves: Record<Half, Sprite>
-  /** Tick it was first seen, and the one it was last. */
-  born: number
-  seen: number
+const SPORES: CellKind = {
+  book: CLOUD_BOOK,
+  holds: (e) => e.archetype === 'spore',
+  headStart: CLOUD.grow,
+  lingers: CLOUD.fade,
+  anchor: { x: (HALF_W + 0.5) / W, y: (UP + 0.5) / H },
+  drift: cloudDrift,
+  look: ({ id, tick, age, gone }, half) => {
+    const here = Math.min(1, Math.max(0, age / CLOUD.grow))
+    const { variant, frame } = cloudClip(id, tick)
+    return {
+      texture: CLOUD_BOOK.lend(variant, frame, half, 0),
+      alpha: CLOUD.alpha * here * (1 - gone),
+      // It wells up from the floor, and spreads as it thins.
+      scale: CLOUD.px * (0.55 + 0.45 * here + 0.25 * gone),
+    }
+  },
 }
 
-const HALVES: readonly Half[] = ['behind', 'front']
-
-/** The spores on the ground, as sprites in `root` among the actors, sorted at the
- * back and front edges of their cell: whoever stands in one is in it to the knee. */
-export class SporeLayer {
-  private cells = new Map<number, Cell>()
-
-  constructor(private readonly root: Container) {}
-
-  /** `cut`: another world, floor or an earlier tick. What was in the air stays
-   * there, and what is in the air here has been for a while. */
-  update(entities: readonly Entity[], tick: number, alpha: number, cut: boolean): void {
-    if (cut) this.clear()
-    for (const e of entities) {
-      if (e.archetype !== 'spore' || e.dead) continue
-      const cell = this.cells.get(e.id)
-      if (cell) cell.seen = tick
-      else this.cells.set(e.id, { id: e.id, halves: this.hang(e), born: cut ? tick - CLOUD.grow : tick, seen: tick })
-    }
-    const t = tick + alpha
-    for (const c of this.cells.values()) {
-      const left = 1 - Math.max(0, t - c.seen - 1) / CLOUD.fade
-      if (left <= 0) {
-        this.drop(c)
-        continue
-      }
-      const here = Math.min(1, Math.max(0, (t - c.born) / CLOUD.grow))
-      const { variant, frame } = cloudClip(c.id, tick)
-      for (const half of HALVES) {
-        const s = c.halves[half]
-        s.texture = cloudTexture(variant, frame, half)
-        s.alpha = CLOUD.alpha * here * left
-        // It wells up from the floor, and spreads as it thins.
-        s.scale.set(CLOUD.px * (0.55 + 0.45 * here + 0.25 * (1 - left)))
-      }
-    }
-  }
-
-  private hang(e: Entity): Record<Half, Sprite> {
-    const drift = cloudDrift(e.id)
-    const one = (edge: number): Sprite => {
-      const s = new Sprite()
-      s.anchor.set((HALF_W + 0.5) / W, (UP + 0.5) / H)
-      s.position.set(Math.round(e.pos.x * TILE_PX) + drift.x, Math.round(e.pos.y * TILE_PX) + drift.y)
-      s.zIndex = e.pos.y + edge
-      return this.root.addChild(s)
-    }
-    return { behind: one(-0.5), front: one(0.5) }
-  }
-
-  private drop(c: Cell): void {
-    this.cells.delete(c.id)
-    for (const half of HALVES) {
-      this.root.removeChild(c.halves[half])
-      c.halves[half].destroy()
-    }
-  }
-
-  private clear(): void {
-    for (const c of [...this.cells.values()]) this.drop(c)
+/** The spores on the ground: whoever stands in one is in it to the knee. */
+export class SporeLayer extends CellLayer {
+  constructor(root: Container) {
+    super(root, SPORES)
   }
 }

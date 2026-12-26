@@ -18,7 +18,7 @@ import { applyStatus } from './statusFx'
 import { vlen } from '../simMath'
 
 /** Ticks a freshly-lit cell burns before guttering out (~12s at 30tps). */
-const FUEL = 360
+export const FIRE_FUEL = 360
 
 /** Fire creeps to a new neighbor every this-many ticks, not every frame — so
  * you watch it crawl down a row rather than flash across it. */
@@ -56,7 +56,7 @@ export const fireAt = (w: World, tx: number, ty: number): boolean => {
 export const igniteCell = (w: World, tx: number, ty: number): Entity | undefined => {
   if (fireAt(w, tx, ty)) return undefined
   const e = makeEntity('fire', 'fire', tx + 0.5, ty + 0.5, 0.4)
-  e.fire = { fuel: FUEL }
+  e.fire = { fuel: FIRE_FUEL }
   return addEntity(w, e)
 }
 

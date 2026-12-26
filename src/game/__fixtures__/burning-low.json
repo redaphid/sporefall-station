@@ -1,0 +1,436 @@
+{
+  "v": 1,
+  "seed": 1106,
+  "floor": 1,
+  "tick": 0,
+  "nextId": 11,
+  "alarm": 0,
+  "gameOver": false,
+  "mission": {
+    "template": "reach",
+    "complete": true,
+    "exitUnlocked": true,
+    "description": "Reach the Launch Bay"
+  },
+  "noises": [],
+  "events": [],
+  "rng": 1735418831,
+  "baseRng": 1106,
+  "level": {
+    "rows": [
+      "###################",
+      "#.......##........#",
+      "#.......##........#",
+      "#.................#",
+      "#.................#",
+      "#.................#",
+      "#.......##........#",
+      "#.......##........#",
+      "###################"
+    ],
+    "spawn": {
+      "x": 3.5,
+      "y": 4.5
+    },
+    "exit": {
+      "x": -1,
+      "y": -1
+    }
+  },
+  "entities": [
+    {
+      "id": 1,
+      "kind": "player",
+      "archetype": "player",
+      "pos": {
+        "x": 3.5,
+        "y": 4.5
+      },
+      "prevPos": {
+        "x": 3.5,
+        "y": 4.5
+      },
+      "vel": {
+        "x": 0,
+        "y": 0
+      },
+      "intent": {
+        "x": 0,
+        "y": 0
+      },
+      "speed": 4.5,
+      "radius": 0.35,
+      "facing": 0,
+      "health": {
+        "hp": 120,
+        "max": 120,
+        "iframes": 90
+      },
+      "combat": {
+        "weapon": "rivetDriver",
+        "cooldown": 0
+      },
+      "status": {
+        "stun": 0,
+        "sleep": 0,
+        "hitFlashUntil": 0,
+        "cloakUntil": 0
+      },
+      "loadout": {
+        "inventory": [
+          {
+            "itemId": "rivetDriver",
+            "qty": 1,
+            "mods": []
+          }
+        ],
+        "activeSlot": 0
+      },
+      "playerCtl": {
+        "playerId": 0,
+        "abilityCooldown": 0,
+        "cash": 0,
+        "misdeedUntilTick": 0
+      }
+    },
+    {
+      "id": 2,
+      "kind": "fire",
+      "archetype": "fire",
+      "pos": {
+        "x": 8.5,
+        "y": 3.5
+      },
+      "prevPos": {
+        "x": 8.5,
+        "y": 3.5
+      },
+      "vel": {
+        "x": 0,
+        "y": 0
+      },
+      "intent": {
+        "x": 0,
+        "y": 0
+      },
+      "speed": 0,
+      "radius": 0.4,
+      "facing": 0,
+      "fire": {
+        "fuel": 260
+      }
+    },
+    {
+      "id": 3,
+      "kind": "fire",
+      "archetype": "fire",
+      "pos": {
+        "x": 8.5,
+        "y": 4.5
+      },
+      "prevPos": {
+        "x": 8.5,
+        "y": 4.5
+      },
+      "vel": {
+        "x": 0,
+        "y": 0
+      },
+      "intent": {
+        "x": 0,
+        "y": 0
+      },
+      "speed": 0,
+      "radius": 0.4,
+      "facing": 0,
+      "fire": {
+        "fuel": 260
+      }
+    },
+    {
+      "id": 4,
+      "kind": "fire",
+      "archetype": "fire",
+      "pos": {
+        "x": 8.5,
+        "y": 5.5
+      },
+      "prevPos": {
+        "x": 8.5,
+        "y": 5.5
+      },
+      "vel": {
+        "x": 0,
+        "y": 0
+      },
+      "intent": {
+        "x": 0,
+        "y": 0
+      },
+      "speed": 0,
+      "radius": 0.4,
+      "facing": 0,
+      "fire": {
+        "fuel": 260
+      }
+    },
+    {
+      "id": 5,
+      "kind": "fire",
+      "archetype": "fire",
+      "pos": {
+        "x": 9.5,
+        "y": 3.5
+      },
+      "prevPos": {
+        "x": 9.5,
+        "y": 3.5
+      },
+      "vel": {
+        "x": 0,
+        "y": 0
+      },
+      "intent": {
+        "x": 0,
+        "y": 0
+      },
+      "speed": 0,
+      "radius": 0.4,
+      "facing": 0,
+      "fire": {
+        "fuel": 260
+      }
+    },
+    {
+      "id": 6,
+      "kind": "fire",
+      "archetype": "fire",
+      "pos": {
+        "x": 9.5,
+        "y": 4.5
+      },
+      "prevPos": {
+        "x": 9.5,
+        "y": 4.5
+      },
+      "vel": {
+        "x": 0,
+        "y": 0
+      },
+      "intent": {
+        "x": 0,
+        "y": 0
+      },
+      "speed": 0,
+      "radius": 0.4,
+      "facing": 0,
+      "fire": {
+        "fuel": 260
+      }
+    },
+    {
+      "id": 7,
+      "kind": "fire",
+      "archetype": "fire",
+      "pos": {
+        "x": 9.5,
+        "y": 5.5
+      },
+      "prevPos": {
+        "x": 9.5,
+        "y": 5.5
+      },
+      "vel": {
+        "x": 0,
+        "y": 0
+      },
+      "intent": {
+        "x": 0,
+        "y": 0
+      },
+      "speed": 0,
+      "radius": 0.4,
+      "facing": 0,
+      "fire": {
+        "fuel": 260
+      }
+    },
+    {
+      "id": 8,
+      "kind": "npc",
+      "archetype": "mutant",
+      "pos": {
+        "x": 11.5,
+        "y": 4.5
+      },
+      "prevPos": {
+        "x": 11.5,
+        "y": 4.5
+      },
+      "vel": {
+        "x": 0,
+        "y": 0
+      },
+      "intent": {
+        "x": 0,
+        "y": 0
+      },
+      "speed": 3.4,
+      "radius": 0.35,
+      "facing": 0,
+      "health": {
+        "hp": 40,
+        "max": 40,
+        "iframes": 0
+      },
+      "combat": {
+        "weapon": "pressureLance",
+        "cooldown": 0
+      },
+      "loadout": {
+        "inventory": [
+          {
+            "itemId": "pressureLance",
+            "qty": 16
+          }
+        ],
+        "activeSlot": 0
+      },
+      "status": {
+        "stun": 0,
+        "sleep": 0,
+        "hitFlashUntil": 0,
+        "cloakUntil": 0
+      },
+      "ai": {
+        "mode": "idle",
+        "faction": "rootcult",
+        "home": {
+          "x": 11.5,
+          "y": 4.5
+        },
+        "thinkAt": 0,
+        "sightRange": 7
+      }
+    },
+    {
+      "id": 9,
+      "kind": "npc",
+      "archetype": "sporeling",
+      "pos": {
+        "x": 12.5,
+        "y": 3.5
+      },
+      "prevPos": {
+        "x": 12.5,
+        "y": 3.5
+      },
+      "vel": {
+        "x": 0,
+        "y": 0
+      },
+      "intent": {
+        "x": 0,
+        "y": 0
+      },
+      "speed": 4.4,
+      "radius": 0.35,
+      "facing": 0,
+      "health": {
+        "hp": 22,
+        "max": 22,
+        "iframes": 0
+      },
+      "combat": {
+        "weapon": "fists",
+        "cooldown": 0
+      },
+      "resist": {
+        "burning": 1.5,
+        "poisoned": 0.15,
+        "spore": 0
+      },
+      "status": {
+        "stun": 0,
+        "sleep": 0,
+        "hitFlashUntil": 0,
+        "cloakUntil": 0
+      },
+      "ai": {
+        "mode": "idle",
+        "faction": "rootcult",
+        "home": {
+          "x": 12.5,
+          "y": 3.5
+        },
+        "thinkAt": 0,
+        "sightRange": 9,
+        "behavior": "vermin"
+      }
+    },
+    {
+      "id": 10,
+      "kind": "npc",
+      "archetype": "brute",
+      "pos": {
+        "x": 13.5,
+        "y": 5.5
+      },
+      "prevPos": {
+        "x": 13.5,
+        "y": 5.5
+      },
+      "vel": {
+        "x": 0,
+        "y": 0
+      },
+      "intent": {
+        "x": 0,
+        "y": 0
+      },
+      "speed": 2.5,
+      "radius": 0.35,
+      "facing": 0,
+      "health": {
+        "hp": 50,
+        "max": 95,
+        "iframes": 0
+      },
+      "combat": {
+        "weapon": "horns",
+        "cooldown": 0
+      },
+      "loadout": {
+        "inventory": [
+          {
+            "itemId": "horns",
+            "qty": 16
+          }
+        ],
+        "activeSlot": 0
+      },
+      "resist": {
+        "physical": 0.35,
+        "burning": 1.5,
+        "poisoned": 1
+      },
+      "status": {
+        "stun": 0,
+        "sleep": 0,
+        "hitFlashUntil": 0,
+        "cloakUntil": 0
+      },
+      "ai": {
+        "mode": "idle",
+        "faction": "rootcult",
+        "home": {
+          "x": 13.5,
+          "y": 5.5
+        },
+        "thinkAt": 0,
+        "sightRange": 8,
+        "behavior": "hunter"
+      }
+    }
+  ]
+}

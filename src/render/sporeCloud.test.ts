@@ -12,14 +12,15 @@ import { seedSpore, spawnSporeBurst } from '../game/systems/spore'
 import { loadFixture, runTicks } from '../game/testkit'
 import { depthKey } from './anim'
 import { TILE_PX } from './art'
-import { CLOUD, cloudClip, cloudDrift, cloudFrame, type CloudFrame, cloudTexture, type Half, SporeLayer } from './sporeCloud'
+import type { ClipFrame, Half } from './cellClips'
+import { CLOUD, cloudClip, cloudDrift, cloudFrame, cloudTexture, SporeLayer } from './sporeCloud'
 
 const HALVES: Half[] = ['behind', 'front']
 const MOTE = CLOUD.tones.length - 1
-const clip = (seed: number, half: Half): CloudFrame[] => Array.from({ length: CLOUD.frames }, (_, f) => cloudFrame(seed, f, half))
-const area = (f: CloudFrame): number => f.tones.reduce((n, t) => n + (t ? 1 : 0), 0)
+const clip = (seed: number, half: Half): ClipFrame[] => Array.from({ length: CLOUD.frames }, (_, f) => cloudFrame(seed, f, half))
+const area = (f: ClipFrame): number => f.tones.reduce((n, t) => n + (t ? 1 : 0), 0)
 /** Pixels that differ between two frames. */
-const moved = (a: CloudFrame, b: CloudFrame): number => a.tones.reduce((n, t, i) => n + (t !== b.tones[i] ? 1 : 0), 0)
+const moved = (a: ClipFrame, b: ClipFrame): number => a.tones.reduce((n, t, i) => n + (t !== b.tones[i] ? 1 : 0), 0)
 
 /** Both halves of a cell, by cloud pixels about its centre: is there cloud here?
  * The specks adrift above it are not. */

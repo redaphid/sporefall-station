@@ -68,7 +68,7 @@ const tour = async (worlds: World[]): Promise<{ plain: string; drawn: string; ca
     renderer.draw(view, 1, 1 / 60)
     const { views } = update.mock.contexts.at(-1) as unknown as { views: Map<number, { sprite: { texture: Texture } }> }
     return w.entities
-      .filter((e) => (e.door || e.kind === 'interactable' || e.kind === 'fire') && views.has(e.id))
+      .filter((e) => (e.door || e.kind === 'interactable') && views.has(e.id))
       .map((e) => {
         const plain = buildInfoCard(e).artKey
         return { plain, drawn: `picture of ${views.get(e.id)!.sprite.texture.label}`, card: renderer.entityThumb(plain) }
@@ -88,17 +88,8 @@ describe('the picture on a card is the thing in the room', () => {
     expect(pictures('generator')).toEqual(new Set(['picture of generator']))
     expect(pictures('barrel')).toEqual(new Set(['picture of barrel', 'picture of coolant-tank']))
   })
-  it('a fire, which is not furniture but does hang about', async () => {
-    const w = floor(7, 1)
-    igniteCell(w, w.level.spawn.x, w.level.spawn.y)
-    const seen = (await tour([w])).filter((s) => s.plain === 'fire')
-    expect(seen.length).toBeGreaterThan(0)
-    for (const { drawn, card } of seen) expect([drawn, card]).toEqual(['picture of flame', 'picture of flame'])
-  })
-
-  it('a cloud of spores is a cloud, in the room and on its card, and nothing in it is a flame', async () => {
-    const w = floor(7, 1)
-    spawnSporeBurst(w, w.level.spawn.x, w.level.spawn.y)
+  /** What the room holds, sprite by sprite, once it has been drawn. */
+  const roomOf = async (w: World): Promise<{ drawn: string[]; card: (e: World['entities'][number]) => string | undefined }> => {
     const update = vi.spyOn(EntityViews.prototype, 'update')
     const renderer = await createRenderer(document.body)
     const session = new HostSession(1, { sample: emptyInput })
@@ -106,11 +97,29 @@ describe('the picture on a card is the thing in the room', () => {
     renderer.setLevel(w.level)
     renderer.draw({ ...session.renderView(), self: undefined, entities: w.entities, level: w.level, floor: w.floor }, 1, 1 / 60)
     const { root } = update.mock.contexts.at(-1) as unknown as EntityViews
-    const drawn = root.children.flatMap((c) => (c instanceof Sprite ? [c.texture.label] : []))
+    return {
+      drawn: root.children.flatMap((c) => (c instanceof Sprite && c.texture.label ? [c.texture.label] : [])),
+      card: (e) => renderer.entityThumb(buildInfoCard(e).artKey),
+    }
+  }
+
+  it('a fire, which is not furniture but does hang about, and is not the diamond it used to be', async () => {
+    const w = floor(7, 1)
+    const fire = igniteCell(w, w.level.spawn.x, w.level.spawn.y)!
+    const { drawn, card } = await roomOf(w)
+    expect(drawn.filter((l) => l === 'phosphor-fire').length).toBe(2)
+    expect(drawn).not.toContain('flame')
+    expect(card(fire)).toBe('picture of phosphor-fire')
+  })
+
+  it('a cloud of spores is a cloud, in the room and on its card, and nothing in it is a flame', async () => {
+    const w = floor(7, 1)
+    spawnSporeBurst(w, w.level.spawn.x, w.level.spawn.y)
+    const { drawn, card } = await roomOf(w)
     const cells = w.entities.filter((e) => e.archetype === 'spore')
     expect(cells.length).toBeGreaterThan(1)
     expect(drawn.filter((l) => l === 'spore-cloud').length).toBe(cells.length * 2)
-    expect(drawn).not.toContain('flame')
-    expect(renderer.entityThumb(buildInfoCard(cells[0]).artKey)).toBe('picture of spore-cloud')
+    expect(drawn.filter((l) => l === 'flame' || l === 'phosphor-fire')).toEqual([])
+    expect(card(cells[0])).toBe('picture of spore-cloud')
   })
 })

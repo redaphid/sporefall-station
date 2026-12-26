@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Thumb room e2e: every hand of cards fits every phone, and the info card can be
-# closed by a thumb. See thumb-room.mjs.
+# closed, the settings read and the corner buttons hit by a thumb. See thumb-room.mjs.
 #
 # OWN-SERVER VERIFICATION: unique port + --strictPort, and the served HTML must
 # reference a bundle that exists in THIS checkout's dist/ (port-squatting has

@@ -367,7 +367,11 @@ export class EntityViews {
   /** What has just gone off: the renderer says so (`spawn`), and holds it (`hold`). */
   readonly blasts = new BlastLayer(this.root)
   /** Siege shells, over the walls and everybody's heads. */
-  private readonly incoming = new IncomingLayer(this.root, () => this.art.entity('grenade'), { floor: FLOOR_MARK_Z, sky: SKY_Z })
+  private readonly incoming = new IncomingLayer(
+    this.root,
+    { shell: () => this.art.entity('grenade'), white: (frame) => this.art.whites.of(frame) },
+    { floor: FLOOR_MARK_Z, sky: SKY_Z },
+  )
   private readonly tumble: boolean
   private readonly slam: boolean
   private indoor = false

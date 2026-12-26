@@ -201,7 +201,7 @@ describe('there is time to walk out of it', () => {
 describe('the layer', () => {
   const stage = () => {
     const root = new Container()
-    const layer = new IncomingLayer(root, () => Texture.WHITE, { floor: -1, sky: 1e6 })
+    const layer = new IncomingLayer(root, { shell: () => Texture.WHITE, white: (t) => t }, { floor: -1, sky: 1e6 })
     const log: TickEvents[] = []
     const show = (tick: number, events: SimEvent[] = [], entities: Entity[] = [], cut = false): void => {
       if (events.length > 0) log.push({ tick, events })
@@ -226,9 +226,13 @@ describe('the layer', () => {
     expect(layer.holds(lob.shell)).toBe(false)
   })
 
-  it('turns from amber to white-hot for the end of it, all of it together', () => {
+  it('turns from amber to white-hot for the end of it, the ring and its own shell together', () => {
     const { show, named } = stage()
-    const tints = (): Set<number> => new Set(all(named('floor')[0]).filter((c) => c.children.length === 0).map((c) => c.tint as number))
+    const tints = (): Set<number> => {
+      const [ring, shell] = ['floor', 'shell'].map((name) => new Set(all(named(name)[0]).filter((c) => c.children.length === 0).map((c) => c.tint as number)))
+      expect(shell).toEqual(new Set([...ring, 0xffffff])) // and the shell in its own colours
+      return ring
+    }
     show(0, [lobOf()])
     expect(tints()).toEqual(new Set([LANE.shade, LANE.lit]))
     show(29 - INCOMING.hotTicks - 1)
@@ -316,17 +320,21 @@ describe('in the real renderer, on two phones', () => {
   const eye = async (d: Awaited<ReturnType<typeof coopRig>>['host']) => {
     const { app, ...renderer } = await createRenderer(document.body)
     let level: unknown
-    const frames: { mark: number[][]; shell: number; flat: number; blast: number[][] }[] = []
+    let bodies: Container[] = []
+    const frames: { mark: number[][]; shell: number; flat: number; alone: number; blast: number[][] }[] = []
     d.readers.push((view) => {
       if (level !== view.level) renderer.setLevel((level = view.level))
       renderer.draw(view, 0, FRAME)
       const on = all(app.stage)
-      const grenade = view.entities.filter((e) => e.archetype === 'grenade')
+      bodies = on.find((c) => c.label === 'incoming.floor')?.parent?.children ?? bodies
+      /** Shells with nobody near enough to be taken for them. */
+      const alone = view.entities.filter((e) => e.archetype === 'grenade' && !view.entities.some((o) => o !== e && Math.hypot(o.pos.x - e.pos.x, o.pos.y - e.pos.y) < 2))
       frames.push({
         mark: on.filter((c) => c.label === 'incoming.floor').map((c) => [c.x, c.y]),
         shell: on.filter((c) => c.label === 'incoming.shell').length,
         // The sim's shell, drawn sliding along the floor as it used to be.
-        flat: grenade.filter((e) => on.some((c) => 'texture' in c && c.label !== 'incoming.shell' && Math.hypot(c.x - e.pos.x * TILE_PX, c.y - e.pos.y * TILE_PX) < 0.01)).length,
+        flat: alone.filter((e) => bodies.some((c) => !c.label.startsWith('incoming') && Math.hypot(c.x / TILE_PX - e.pos.x, c.y / TILE_PX - e.pos.y) < 0.6)).length,
+        alone: alone.length,
         blast: on.filter((c) => (c as Sprite).texture?.label === 'blast').map((c) => [c.x, c.y]),
       })
     })
@@ -360,14 +368,19 @@ describe('in the real renderer, on two phones', () => {
     for (const frames of [host, guest]) {
       expect(spots(frames)).toEqual(spots(host))
       for (const spot of spots(frames)) {
-        const [first, last] = [frames.findIndex((f) => f.mark.map(String).includes(spot)), frames.findLastIndex((f) => f.mark.map(String).includes(spot))]
+        const seen = frames.flatMap((f, i) => (f.mark.map(String).includes(spot) ? [i] : []))
+        const [first, last] = [seen[0], seen[seen.length - 1]]
+        expect(seen, spot).toHaveLength(last - first + 1) // it never blinks
         expect(last - first, spot).toBeGreaterThanOrEqual(24 * 2 - 4) // drawn frames: two to a tick
         if (last === frames.length - 1) continue
         expect(frames[last].blast.map(String), spot).not.toContain(spot)
         expect(frames[last + 1].blast.map(String), spot).toContain(spot)
       }
       expect(frames.map((f) => f.shell)).toEqual(frames.map((f) => f.mark.length))
+      expect(frames.filter((f) => f.alone > 0).length).toBeGreaterThan(20)
     }
     expect(Math.max(...host.map((f) => f.flat))).toBe(0)
+    // A guest may see a shell a frame or two before it is told whose it is.
+    expect(guest.filter((f) => f.flat > 0).length).toBeLessThanOrEqual(lag)
   })
 })

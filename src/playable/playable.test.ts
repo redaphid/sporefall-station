@@ -6,7 +6,9 @@ import { WEAPONS } from '../game/data/items'
 import type { Entity } from '../game/entity'
 import { hasFixture } from '../game/fixtures'
 import { isSolidTile } from '../game/levelgen/level'
+import { hasLineOfSight } from '../game/los'
 import { deserializeWorld, serializeWorld } from '../game/serialize'
+import { LOB_RADIUS } from '../game/systems/groups'
 import { expectWorldEqual } from '../game/testkit'
 import { emptyInput, type SimEvent } from '../game/types'
 import { tickWorld, type World } from '../game/world'
@@ -427,6 +429,27 @@ describe('each New scenario plays the beat its card promises', () => {
     expect(perTick[blast].deaths).toBe(4)
     expect(p.shot.tick - blast).toBeGreaterThan(0)
     expect(p.shot.tick - blast, "the bodies are still in the air").toBeLessThanOrEqual(16)
+  })
+
+  it('incoming: the picture has two shells in the air over the player, one from a gun that cannot see them', () => {
+    const p = entry('incoming')
+    const shots: { from: number; at: number; lands: number; near: number }[] = []
+    const w = watch(p, p.shot.tick, (w) => {
+      for (const e of w.events) {
+        if (e.type !== 'lob') continue
+        const me = player(w).pos
+        shots.push({ from: e.entityId, at: w.tick, lands: w.tick + e.ticks - 1, near: Math.hypot(e.tx - me.x, e.ty - me.y) })
+      }
+    })
+    expect(shots).toHaveLength(2)
+    expect(new Set(shots.map((s) => s.from)).size).toBe(2)
+    for (const s of shots) {
+      expect(s.lands).toBeGreaterThan(p.shot.tick)
+      expect(s.near).toBeLessThan(LOB_RADIUS)
+    }
+    const me = player(w).pos
+    const sees = shots.map(({ from }) => hasLineOfSight(w.level, w.byId.get(from)!.pos.x, w.byId.get(from)!.pos.y, me.x, me.y))
+    expect(sees).toEqual([true, false])
   })
 
   it('skid-lane: the demo sprints and stops dead in four directions, and the picture is a stop', () => {

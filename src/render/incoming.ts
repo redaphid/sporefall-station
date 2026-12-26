@@ -35,7 +35,7 @@ export const INCOMING = {
   /** How solid the lines are that show through fire and spores. */
   over: 0.75,
   /** Ticks it takes to appear, and the last ticks, when it burns bright. */
-  fadeIn: 3,
+  fadeIn: 2,
   hotTicks: 7,
   /** How high the shell goes, in tiles: from the barrel, by how far it has to go. */
   muzzle: 0.9,
@@ -43,6 +43,9 @@ export const INCOMING = {
   /** Its size on the floor, and how much it gains at the top: nearer to you. */
   size: { floor: 1.2, top: 0.8 },
   turns: 1.5,
+  /** Its outline is the ring's light, so the one belongs to the other, with a dark
+   * line round that: how far out each one goes. */
+  outline: { lit: 1, dark: 2 },
   shadow: { rx: 10, ry: 5, alpha: 0.5 },
   /** Ticks it is waited for past its time: a friend's phone may hear late. */
   late: 10,
@@ -136,7 +139,9 @@ interface Flight {
   /** The same again over the heads of fire and spores, which would bury it. */
   over: Lines
   shadow: Graphics
-  shell: Sprite
+  shell: Container
+  /** Its silhouette, out by a pixel or two each way: the dark, then the lit. */
+  outline: Sprite[][]
 }
 
 const spotOf = ({ tx, ty }: Lob): { x: number; y: number } => ({ x: Math.round(tx * TILE_PX), y: Math.round(ty * TILE_PX) })
@@ -154,7 +159,7 @@ export class IncomingLayer {
 
   constructor(
     private readonly root: Container,
-    private readonly art: () => Texture,
+    private readonly art: { shell: () => Texture; white: (frame: Texture) => Texture },
     private readonly z: { floor: number; sky: number },
   ) {}
 
@@ -187,12 +192,20 @@ export class IncomingLayer {
     bed.position.copyFrom(spotOf(lob))
     const shadow = new Graphics(this.dot)
     Object.assign(shadow, { zIndex: this.z.floor + 0.2, label: 'incoming.shadow' })
-    const shell = new Sprite(this.art())
-    shell.anchor.set(0.5)
+    const shell = new Container()
+    const { lit, dark } = INCOMING.outline
+    const outline = [dark, lit].map((out) =>
+      [[out, 0], [-out, 0], [0, out], [0, -out]].map(([x, y]) => {
+        const s = shell.addChild(new Sprite({ anchor: 0.5, tint: out === lit ? LANE.lit : LANE.shade }))
+        s.position.set(x, y)
+        return s
+      }),
+    )
+    shell.addChild(new Sprite({ texture: this.art.shell(), anchor: 0.5 }))
     Object.assign(shell, { zIndex: this.z.sky + 1, label: 'incoming.shell' })
     this.root.addChild(bed, shadow, shell)
     // Every bed under every ring: two that overlap do not put out each other's light.
-    this.flights.set(lob.shell, { lob, start, bed, floor: this.lines(lob, this.z.floor + 0.1, 'floor'), over: this.lines(lob, this.z.sky, 'over'), shadow, shell })
+    this.flights.set(lob.shell, { lob, start, bed, floor: this.lines(lob, this.z.floor + 0.1, 'floor'), over: this.lines(lob, this.z.sky, 'over'), shadow, shell, outline })
   }
 
   private lines(lob: Lob, z: number, where: 'floor' | 'over'): Lines {
@@ -217,6 +230,7 @@ export class IncomingLayer {
     const shown = Math.max(0, Math.min(1, (age + 1) / INCOMING.fadeIn))
     const tint = f.lob.ticks - 1 - age <= INCOMING.hotTicks ? LANE.hot : LANE.lit
     const tip = tipAt(LOB_RADIUS, u)
+    const white = this.art.white(this.art.shell()) // asked for each frame, or it is swept away
     f.bed.alpha = INCOMING.bed * shown
     f.floor.at.alpha = shown
     f.over.at.alpha = INCOMING.over * shown
@@ -232,6 +246,8 @@ export class IncomingLayer {
     f.shadow.alpha = INCOMING.shadow.alpha * (1 - 0.5 * aloft)
     f.shell.position.set(x * TILE_PX, (y - up) * TILE_PX)
     f.shell.rotation = u * INCOMING.turns * Math.PI * 2 * (f.lob.tx < f.lob.x ? -1 : 1)
+    for (const s of f.outline.flat()) s.texture = white
+    for (const s of f.outline[1]) s.tint = tint
     f.shell.scale.set(INCOMING.size.floor + INCOMING.size.top * aloft)
   }
 

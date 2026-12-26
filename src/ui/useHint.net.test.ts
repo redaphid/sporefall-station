@@ -216,17 +216,23 @@ describe('between two things, the guest points at the one the host will pick', (
     expect(promised).toBeGreaterThan(2)
   }, 30_000)
 
-  it('shoved on the host, and not yet knowing it, the guest does not name the thing it left behind', async () => {
+  it('shoved on the host, and still sliding there on its own phone, the guest does not name the thing it left behind', async () => {
     const g = await duo((w) => (door(w, 5, 4), door(w, 7, 4, KEYCARD)))
-    await g.stand(6.3, 5.4)
+    await g.stand(5.9, 5.4)
     expect(g.tag()?.text).toBe('Open')
-    // Too small a shove for the guest's prediction to give up its own picture.
     for (const p of [g.body().pos, g.body().prevPos]) p.x = 6.7
+    const drawn = (): number => g.rig.guestSession.peekView().self!.pos.x
+    const before = drawn()
+    while (drawn() === before) await g.wait(1)
+    let sliding = 0
+    for (; drawn() < 6.5; sliding++) {
+      expect(g.tag(), `drawn at ${drawn()}`).toBeUndefined()
+      expect(g.intent()?.kind).toBe('inert')
+      await g.wait(1)
+    }
+    expect(sliding).toBeGreaterThan(1)
     await g.wait()
-    const guestThinks = g.rig.guestSession.peekView().self!.pos.x
-    expect(guestThinks).toBeLessThan(6.5)
-    expect(g.tag()).toBeUndefined()
-    expect(g.intent()?.kind).toBe('inert')
+    expect(g.tag()?.text).toBe('Needs keycard')
     expect(await g.press()).toMatchObject({ type: 'sealDenied' })
   })
 })

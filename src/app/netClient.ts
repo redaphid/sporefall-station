@@ -5,9 +5,10 @@ import { isLowTile, modifierView, tideFlooded, WADE_SPEED } from '../game/floorM
 import { generateLevel } from '../game/levelgen/generate'
 import type { Level } from '../game/levelgen/level'
 import { isSolidTile } from '../game/levelgen/level'
+import { SnapFlags } from '../game/snapshot'
 import { stairStep } from '../game/stairs'
-import { moveAndCollide } from '../game/systems/movement'
-import { isRolling } from '../game/systems/roll'
+import { circleFits, moveAndCollide } from '../game/systems/movement'
+import { isRolling, ROLL_SPEED } from '../game/systems/roll'
 import { isMovementLocked } from '../game/systems/statusFx'
 import { SIM_DT, type InputCmd, type SimEvent } from '../game/types'
 import type { InputSource } from '../input/input'
@@ -36,6 +37,7 @@ import {
 } from '../net/protocol/messages'
 import { isKnownMsgType, MsgType, PROTOCOL_VERSION, type DropReason, type LinkPath, type Transport } from '../net/types'
 import { LINK_COPY, linkHealth, PING_INTERVAL_MS, type LinkStatus } from './linkHealth'
+import { createOwnRoll, type Heading } from './ownRoll'
 import type { RenderView, Session } from './session'
 
 /**
@@ -69,6 +71,25 @@ const SMOOTH = 0.3 // fraction of the remaining error a remote entity closes per
  */
 const SMOOTH_PROJECTILE = 0.45
 const SNAP_DIST = 2.5
+/**
+ * Our own avatar walks by our own guess, for as long as the host's word bears it
+ * out. Now and then it does not: shoved, stopped by a body, or steered by a
+ * letter that came late. Then the avatar goes on from where the host has it, and
+ * only the drawing of it lags behind and catches up in small steps: slowly
+ * mid-stride, where the walk hides it, and briskly at a stand.
+ */
+const CATCH_UP_WALKING = 0.15 // fraction of the lag, per tick
+const CATCH_UP_STANDING = 0.3
+const CATCH_UP_LEAST = 0.02 // tiles per tick at a stand, so the last of it does not crawl
+/** A guess this far out, in tiles, was plainly wrong. */
+const MISGUESS = 0.5
+/** The wire says where you are to 1/32 of a tile, up or down. */
+const WIRE_ROUNDING = 1 / 64
+const NUDGES = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const
+/** So much of a push of the stick, and the host hears of it at once. */
+const SHARP_TURN = 0.3
+/** Snapshots looked back over for the quickest letter: half a second's worth. */
+const DELAYS_KEPT = 5
 /**
  * Ceiling on how far ahead of its last snapshot a target may be projected:
  * 150 ms at 30 Hz. Past this the projection freezes, so a link that stops
@@ -282,13 +303,21 @@ export class NetClientSession implements Session {
   private sentTaps: InputRecord[] = []
   /** Records per Input message. Tests set 1 to measure without the repeats. */
   inputRedundancy = INPUT_REDUNDANCY
-  /** Unacked inputs, each with the predicted stair lock AFTER it ran — so a
-   * reconcile can resume the lock exactly where the acked input left it. */
-  private pendingInputs: { seq: number; cmd: InputCmd; lock: boolean }[] = []
+  /** Inputs whose step the host has yet to take, each with the predicted stair
+   * lock AFTER it ran — so a reconcile can resume the lock exactly where the last
+   * step taken left it. */
+  private pendingInputs: { seq: number; cmd: InputCmd; lock: boolean; roll?: Heading }[] = []
+  private readonly ownRoll = createOwnRoll()
+  /** From where our avatar is to where it is drawn. */
+  private readonly lag = { x: 0, y: 0 }
+  /** How far the host's clock ran ahead of our newest input, at each of the last
+   * snapshots. The least of them is a letter that came straight through. A host
+   * with a new clock needs no word here: the old ones are soon forgotten. */
+  private readonly delays: number[] = []
   /** Predicted stair hysteresis for our own avatar (host twin: Entity.stairLock,
    * both driven by stairs.ts `stairStep`). */
   private stairLock = false
-  /** The predicted lock as of the last input the host has acknowledged. */
+  /** The predicted lock as of the last step the host has taken. */
   private ackedLock = false
   private pendingEdges = { attack: false, interact: false, special: false, roll: false, throwItem: false }
   /** Hotbar slot tapped since the last input packet went out (-1 = none). Latched
@@ -821,7 +850,7 @@ export class NetClientSession implements Session {
       // mismatched id must leave us unbound rather than piloting the scenery.
       if (we.id === this.selfId && e.playerCtl) {
         this.self = e
-        this.reconcile(we)
+        this.reconcile(we, snap.tick)
       } else {
         const prev = this.targets.get(we.id)
         this.targets.set(we.id, {
@@ -848,31 +877,67 @@ export class NetClientSession implements Session {
     if (this.self && !seen.has(this.self.id)) this.self.dead = true
   }
 
-  /** Rewind to the authoritative position and replay unacked inputs. */
-  private reconcile(we: { x: number; y: number }): void {
-    const self = this.self!
+  /** The newest of our inputs whose step the host has taken by its tick `hostTick`.
+   * It takes one a tick, heard or not: while a letter is late it repeats the last.
+   * Counting only what it has heard, we took those steps again on top of its own,
+   * a different number of them at every snapshot. */
+  private stepsTaken(hostTick: number): number {
+    this.delays.push(hostTick - this.lastAckedSeq)
+    if (this.delays.length > DELAYS_KEPT) this.delays.shift()
+    return Math.max(this.lastAckedSeq, hostTick - Math.min(...this.delays))
+  }
+
+  /** Rewind to the authoritative position and replay the inputs still to come. */
+  private reconcile(we: WireEntity, hostTick: number): void {
+    const { pos } = this.self!
     this.selfAtSnap = { x: we.x, y: we.y }
-    for (const p of this.pendingInputs) if (p.seq <= this.lastAckedSeq) this.ackedLock = p.lock
-    this.pendingInputs = this.pendingInputs.filter((p) => p.seq > this.lastAckedSeq)
-    const px = self.pos.x
-    const py = self.pos.y
-    self.pos.x = we.x
-    self.pos.y = we.y
-    // Replay from the acked lock through the SAME stairStep the host runs, so a
+    const taken = this.stepsTaken(hostTick)
+    for (const p of this.pendingInputs) if (p.seq <= taken) this.ackedLock = p.lock
+    this.pendingInputs = this.pendingInputs.filter((p) => p.seq > taken)
+    const drawn = { ...pos }
+    const guess = { x: pos.x - this.lag.x, y: pos.y - this.lag.y }
+    pos.x = we.x
+    pos.y = we.y
+    // Replay from the lock as of the last step taken, not the live one: then a
     // snapshot from before a climb re-predicts the climb instead of hauling us
     // back down, and one from after it never climbs twice.
     this.stairLock = this.ackedLock
+    this.stepOutOfWall()
+    const rolls = this.ownRoll.told(this.lastAckedSeq, (we.flags & SnapFlags.Rolling) !== 0)
     for (const pending of this.pendingInputs) {
-      this.stepSelf(pending.cmd)
+      this.stepSelf(pending.cmd, rolls ? pending.roll : undefined)
       pending.lock = this.stairLock
     }
-    // If the replayed result is close to where we already were, keep the smooth version.
-    if (Math.hypot(self.pos.x - px, self.pos.y - py) < 0.5) {
-      self.pos.x = px
-      self.pos.y = py
-    } else {
-      this.predictionCorrections++
+    this.ownRoll.show(this.self!, this.inputSeq, this.tickCount)
+    const off = Math.hypot(pos.x - guess.x, pos.y - guess.y)
+    if (off >= MISGUESS) this.predictionCorrections++
+    if (off < WIRE_ROUNDING * 3) Object.assign(pos, guess) // as good as its word, and finer
+    const far = Math.hypot(pos.x - drawn.x, pos.y - drawn.y) > SNAP_DIST
+    this.lag.x = far ? 0 : drawn.x - pos.x
+    this.lag.y = far ? 0 : drawn.y - pos.y
+    pos.x += this.lag.x
+    pos.y += this.lag.y
+  }
+
+  /** Whoever touches a wall is rounded into it by the wire, by a hair, and from
+   * inside a wall there is no walking along it. */
+  private stepOutOfWall(): void {
+    const { pos, radius } = this.self!
+    const { x, y } = pos
+    for (const [i, j] of NUDGES) {
+      if (!circleFits(x + i * WIRE_ROUNDING, y + j * WIRE_ROUNDING, radius, this.blocked)) continue
+      pos.x = x + i * WIRE_ROUNDING
+      pos.y = y + j * WIRE_ROUNDING
+      return
     }
+  }
+
+  private catchUp(standing: boolean): void {
+    const gap = Math.hypot(this.lag.x, this.lag.y)
+    if (gap === 0) return
+    const left = 1 - (standing ? Math.min(1, Math.max(CATCH_UP_STANDING, CATCH_UP_LEAST / gap)) : CATCH_UP_WALKING)
+    this.lag.x *= left
+    this.lag.y *= left
   }
 
   private blocked = (tx: number, ty: number): boolean => {
@@ -883,13 +948,18 @@ export class NetClientSession implements Session {
     return false
   }
 
-  private stepSelf(cmd: InputCmd): void {
+  private canRoll(): boolean {
+    const self = this.self
+    return !!self && !self.dead && !self.playerCtl?.downed && !self.playerCtl?.draft && !isMovementLocked(self)
+  }
+
+  private stepSelf(cmd: InputCmd, roll?: Heading): void {
     const self = this.self
     // A drafting player stands still on the host; predicting a walk would rubber-band.
     if (!self || self.dead || self.playerCtl?.downed || self.playerCtl?.draft) return
-    if (isMovementLocked(self) && !isRolling(self, this.tickCount)) return
+    if (!roll && isMovementLocked(self) && !isRolling(self, this.tickCount)) return
     const len = Math.hypot(cmd.moveX, cmd.moveY)
-    if (len < 0.01) return
+    if (len < 0.01 && !roll) return
     const norm = len > 1 ? 1 / len : 1
     // Class speeds vary ±1; mispredictions get reconciled. Wading in a bog-tide
     // flood is predicted, though: it is a steady 35% cut, not a blip.
@@ -897,8 +967,11 @@ export class NetClientSession implements Session {
       tideFlooded(this.state.modifier, this.hostTickEstimate()) &&
       isLowTile(this.level.tiles[Math.floor(self.pos.y) * this.level.w + Math.floor(self.pos.x)])
     const speed = 4.5 * (wading ? WADE_SPEED : 1)
-    self.facing = Math.atan2(cmd.moveY * norm, cmd.moveX * norm)
-    moveAndCollide(self, cmd.moveX * norm * speed * SIM_DT, cmd.moveY * norm * speed * SIM_DT, this.blocked)
+    if (len >= 0.01) self.facing = Math.atan2(cmd.moveY * norm, cmd.moveX * norm)
+    // A roll steers itself, at its own speed, through water and all.
+    const vx = roll ? roll.x * ROLL_SPEED : cmd.moveX * norm * speed
+    const vy = roll ? roll.y * ROLL_SPEED : cmd.moveY * norm * speed
+    moveAndCollide(self, vx * SIM_DT, vy * SIM_DT, this.blocked)
     const r = stairStep(this.level, self.pos.x, self.pos.y, this.stairLock)
     this.stairLock = r.locked
     if (r.link) {
@@ -939,7 +1012,13 @@ export class NetClientSession implements Session {
     // the host folds each record once by seq. Pure taps (roll, throw, hotbar, mod
     // swap, draft pick) have no held state to re-convey them if more packets than
     // that go missing, so their record also goes on the reliable lane.
-    if (this.tickCount % 2 === 0 && this.queue) {
+    // Setting off, turning, stopping and rolling do not wait their turn: told a
+    // tick late, the host walks us a step further than we went.
+    const last = this.sentRecords[this.sentRecords.length - 1]?.cmd
+    const urgent = cmd.roll || Math.hypot(cmd.moveX - (last?.moveX ?? 0), cmd.moveY - (last?.moveY ?? 0)) > SHARP_TURN
+    let rollSent = false
+    if ((urgent || this.tickCount % 2 === 0) && this.queue) {
+      rollSent = this.pendingEdges.roll
       const out: InputCmd = { ...cmd, hotbar: this.pendingHotbar }
       delete out.modSwap
       if (this.pendingModSwap !== undefined) out.modSwap = this.pendingModSwap
@@ -971,8 +1050,19 @@ export class NetClientSession implements Session {
       e.prevPos.x = e.pos.x
       e.prevPos.y = e.pos.y
     }
-    this.stepSelf(cmd)
-    this.pendingInputs.push({ seq: cmd.seq, cmd, lock: this.stairLock })
+    const roll = this.ownRoll.step(cmd, rollSent && this.canRoll(), this.self?.facing ?? 0)
+    if (this.self) {
+      const { pos } = this.self
+      pos.x -= this.lag.x
+      pos.y -= this.lag.y
+      const { x, y } = pos
+      this.stepSelf(cmd, roll)
+      this.catchUp(pos.x === x && pos.y === y)
+      pos.x += this.lag.x
+      pos.y += this.lag.y
+      this.ownRoll.show(this.self, cmd.seq, this.tickCount)
+    }
+    this.pendingInputs.push({ seq: cmd.seq, cmd, lock: this.stairLock, roll })
     if (this.pendingInputs.length > 60) this.pendingInputs.shift()
 
     // Everyone else eases toward their snapshot target, projected forward along

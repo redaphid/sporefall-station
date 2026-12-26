@@ -12,5 +12,6 @@ export const hostKnows = (w: World): HostKnows => ({
   // still be on it.
   isBlow: (id) => w.byId.get(id)?.status?.hitFlashUntil === w.tick - 1 + FLASH_TICKS,
   scarerOf: (id) => w.byId.get(id)?.ai?.fearId,
+  whereIs: (id) => w.byId.get(id)?.pos,
   packOf: (groupId) => membersOf(w, groupId).map((e) => e.id),
 })

@@ -1,7 +1,8 @@
 /**
  * The warnings, as a friend gets them: a host page and a guest page side by side
  * on the causeway. The host shoots a settler, who gets up and runs to tell the
- * warden; both phones must show the bubble over it. Then a hound pack picks up
+ * warden; both phones must show the bubble over it, and the arrows at its feet,
+ * though the warden is further off than the friend can see. Then a hound pack picks up
  * their trail, and both must show the "!"; and then one hound is shot, and both
  * must show the same one howl.
  *
@@ -150,12 +151,14 @@ for (let i = 0; i < LENGTH * 60; i++) {
 
 /** The frames in which a phone's picture held enough of a sign's own paint. */
 const SIGNS = { bubble: [0xd8, 0xcf, 0xae], notice: [0xff, 0xd8, 0x4a], howl: [0xff, 0xb3, 0x47] }
+/** The arrows are painted as the bubble is, a settler's height below it. */
+const AT_ITS_FEET = 50
 const judge = await (await browser.newContext()).newPage()
 const shown = { host: {}, guest: {} }
-for (const who of ['host', 'guest']) for (const sign in SIGNS) shown[who][sign] = []
+for (const who of ['host', 'guest']) for (const sign of [...Object.keys(SIGNS), 'arrows']) shown[who][sign] = []
 for (let k = 0; k < film; k++) for (const who of ['host', 'guest']) {
   const png = readFileSync(join(shots, `${who}-${String(k).padStart(5, '0')}.png`)).toString('base64')
-  const paint = await judge.evaluate(async ([png, SIGNS]) => {
+  const paint = await judge.evaluate(async ([png, SIGNS, AT_ITS_FEET]) => {
     const img = new Image()
     img.src = `data:image/png;base64,${png}`
     await img.decode()
@@ -163,13 +166,19 @@ for (let k = 0; k < film; k++) for (const who of ['host', 'guest']) {
     c.drawImage(img, 0, 0)
     // Below the HUD, whose arrow is painted much like a notice.
     const { data } = c.getImageData(0, 100, img.width, img.height - 100)
-    const n = Object.fromEntries(Object.keys(SIGNS).map((s) => [s, 0]))
-    for (let i = 0; i < data.length; i += 4) for (const s in SIGNS) if (SIGNS[s].every((v, k) => Math.abs(data[i + k] - v) <= 14)) n[s]++
+    const n = Object.fromEntries([...Object.keys(SIGNS), 'arrows'].map((s) => [s, 0]))
+    let top = Infinity
+    for (let i = 0; i < data.length; i += 4) for (const s in SIGNS) if (SIGNS[s].every((v, k) => Math.abs(data[i + k] - v) <= 14)) {
+      n[s]++
+      const row = Math.floor(i / 4 / img.width)
+      if (s === 'bubble') top = Math.min(top, row)
+      if (s === 'bubble' && row > top + AT_ITS_FEET) n.arrows++
+    }
     return n
-  }, [png, SIGNS])
-  for (const sign in SIGNS) if (paint[sign] > 40) shown[who][sign].push(k)
+  }, [png, SIGNS, AT_ITS_FEET])
+  for (const sign in paint) if (paint[sign] > 40) shown[who][sign].push(k)
 }
-for (const sign in SIGNS) {
+for (const sign in shown.host) {
   const [h, g] = [shown.host[sign], shown.guest[sign]]
   const at = (f) => (f.length ? `${f.length} frames from ${(f[0] / FPS).toFixed(2)} s` : 'never')
   console.log(`[warnings] ${sign}: on the host's phone ${at(h)}, on the friend's ${at(g)}`)

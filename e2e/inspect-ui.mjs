@@ -250,11 +250,11 @@ const run = async () => {
   p = await popup(page)
   p.visible && p.title.includes('Grenade') ? ok('tap inspects the grenade at 4× zoom') : fail(`zoom-in inspect: ${JSON.stringify({ mode: p.mode, title: p.title })}`)
   await shot(page, 'chip-item-zoom-in')
-  // Expand to show the item card (heal stat).
+  // Expand to show the item card (what it does, in a number).
   await tap(p.rect.x + p.rect.w / 2, p.rect.y + p.rect.h / 2)
   await settle(page)
   p = await popup(page)
-  p.mode === 'card' && p.text.includes('Heal') ? ok('item card shows the heal stat') : fail(`item card: ${p.text}`)
+  p.mode === 'card' && /\d+ damage/.test(p.text) ? ok('item card shows the damage') : fail(`item card: ${p.text}`)
   await shot(page, 'card-item')
   await page.evaluate(() => window.__zoom(1, true))
   await tap(640, 650)

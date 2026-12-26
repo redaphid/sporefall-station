@@ -347,7 +347,10 @@ export class BlastLayer {
   private show(b: Live, f: number, mirror: boolean): void {
     for (const half of ['behind', 'front'] as const) {
       const s = b.halves[half]
-      s.texture = b.book.lend(0, f, half, blastSize(b.radius))
+      // This very picture, drawn now if it has to be. A book lends whatever is
+      // nearest round the loop, and what comes after the last of a blast is the
+      // flash: it would go off twice.
+      s.texture = b.book.exact(0, f, half, blastSize(b.radius))
       // By the picture it was lent, whatever size that is: the edge is the reach.
       const k = (b.radius * TILE_PX * 2) / s.texture.orig.width
       s.scale.set(mirror ? -k : k, k)

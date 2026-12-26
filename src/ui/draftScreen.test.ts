@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
 import type { Entity } from '../game/entity'
-import { ANSWER_HIDE_TICKS, createAnsweredHand, createDraftScreen, localDraft } from './draftScreen'
+import { ANSWER_HIDE_TICKS, createAnsweredHand, createDraftScreen, FLOOR_TITLE, localDraft } from './draftScreen'
 
 const OFFER = ['pierce', 'frost', 'overload']
 
@@ -79,6 +79,35 @@ describe('draft screen', () => {
     h = 720
     screen.update(OFFER, [{ playerId: 0, cursor: 0 }], 11)
     expect(cards()[0].style.minHeight).toBe('240px')
+  })
+
+  it('says on the same line what to do and what happens if you do nothing, where there is no height for two', () => {
+    const { screen, el } = mount()
+    let h = 320
+    Object.defineProperty(el.querySelector('.draft-screen')!, 'clientHeight', { get: () => h })
+    const show = (left: number) => {
+      screen.update(OFFER, [{ playerId: 0, cursor: 0 }], left)
+      const timer = [...el.querySelectorAll<HTMLElement>('div')].find((d) => d.children.length === 0 && d.textContent!.startsWith('auto-takes'))!
+      return { said: timer.textContent, beside: timer.previousElementSibling!.textContent, foot: timer.parentElement!.style }
+    }
+    const short = show(12)
+    expect(short.said).toContain('12s')
+    expect(short.beside).toContain('tap a card')
+    expect(short.foot.flexDirection).toBe('row')
+    h = 720
+    expect(show(11).foot.flexDirection).toBe('column')
+  })
+
+  it('writes the title smaller on the narrowest phone, where the pause button sits in the corner', () => {
+    const size = (w: number): number => {
+      const { screen, el } = mount()
+      const root = el.querySelector('.draft-screen')!
+      Object.defineProperties(root, { clientHeight: { value: 340 }, clientWidth: { value: w } })
+      screen.update(OFFER, [{ playerId: 0, cursor: 0 }], 12)
+      const title = [...el.querySelectorAll<HTMLElement>('div')].find((d) => d.textContent === FLOOR_TITLE)!
+      return parseFloat(title.style.fontSize)
+    }
+    expect(size(568)).toBeLessThan(size(740))
   })
 })
 

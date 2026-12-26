@@ -204,7 +204,8 @@ export const createScreens = (
   // a teammate's arrow is beside the buttons, under the ends of the long line.
   for (const el of [headline, stats, loadout.el, overlay.querySelector<HTMLElement>('#btnRow')!]) markHudBox(el)
 
-  /** Where an announcement stands, as laid out: measured once, when it is made. A
+  /** Where an announcement stands, as laid out: measured when it is made, and when
+   * the screen has changed under it (restandNews), not on every frame. A
    * browser puts an offset at the box's corner before the transform that centres it. */
   const standNews = (el: HTMLElement, who: (typeof NEWS)[number], up = 0.5): void => {
     const [w, h] = [el.offsetWidth, el.offsetHeight]
@@ -270,6 +271,16 @@ export const createScreens = (
     if (!words || !el || el.style.opacity === '1' || bossCard.style.opacity === '1') return
     ;(runOver ? showToast : showBanner)(words, Infinity)
     waitSign = { el, words }
+  }
+  /** A turned phone or a resized window lays the words out anew. */
+  let screenKey = ''
+  const restandNews = (): void => {
+    const key = `${window.innerWidth}x${window.innerHeight}`
+    if (key === screenKey) return
+    screenKey = key
+    if (banner.style.opacity === '1') standNews(banner, 'banner')
+    if (toast.style.opacity === '1') standNews(toast, 'toast', 0)
+    if (bossCard.style.opacity === '1') standNews(bossCard, 'boss-card')
   }
   const sealHint = createSealHint(themeDisplayName)
   const worldHint = createWorldHint(themeDisplayName)
@@ -451,6 +462,7 @@ export const createScreens = (
   return {
     update(drawn: RenderView): void {
       const view: RenderView = { ...drawn, events: readEvents(drawn) }
+      restandNews()
       if (!view.waiting) updateWaiting(undefined, false) // before the news, which may want its place
       if (view.tick !== lastEventTick) {
         lastEventTick = view.tick

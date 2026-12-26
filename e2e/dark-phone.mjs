@@ -29,7 +29,7 @@ const SCREENS = [
   ['desktop-1280x720', 1280, 720],
   ['portrait-360x740-turned', 360, 740],
 ]
-const SIGN = /host's phone went quiet/i
+const SIGN = /host went quiet/i
 
 let failed = 0
 const report = (what, bad) => {
@@ -110,7 +110,7 @@ const print = () =>
           const edge = up.getBoundingClientRect()
           ;[left, top, right, bottom] = [Math.max(left, edge.left), Math.max(top, edge.top), Math.min(right, edge.right), Math.min(bottom, edge.bottom)]
         }
-        return { text: e.textContent.trim(), left, top, right, bottom }
+        return { text: e.textContent.trim(), left, top, right, bottom, lines: range.getClientRects().length }
       })
       .filter((b) => b.right - b.left > 1 && b.bottom - b.top > 1),
   )
@@ -124,6 +124,7 @@ const signClear = async (w, h) => {
   if (!sign) return ['no sign']
   const bad = words.filter((p) => p !== sign && !SIGN.test(p.text) && meets(p, sign)).map((p) => `over "${p.text.slice(0, 30)}"`)
   if (sign.left < 0 || sign.top < 0 || sign.right > w || sign.bottom > h) bad.push('off the screen')
+  if (sign.lines > 1) bad.push(`${sign.lines} lines, down to the figure's hair`)
   return bad
 }
 const everyScreen = async (name) => {

@@ -8,7 +8,7 @@ import { HOST_AWAY } from '../app/linkHealth'
 import type { RenderView } from '../app/session'
 import { makeEntity, type Entity } from '../game/entity'
 import type { SimEvent } from '../game/types'
-import { standsAt } from './hudRoom'
+import { standsAt, underNews } from './hudRoom'
 import { createScreens } from './screens'
 
 const LONG = 10 * 60_000
@@ -19,6 +19,11 @@ const stage = () => {
   const screens = createScreens(mount)
   const role = (name: string) => mount.querySelector<HTMLElement>(`[data-role="${name}"]`)!
   for (const name of ['banner', 'toast', 'boss-card']) for (const side of ['offsetWidth', 'offsetHeight']) Object.defineProperty(role(name), side, { value: 40 })
+  /** Lay `name` out `y` px down, on a screen this size. */
+  const layOut = (name: string, y: number, width = 740): void => {
+    Object.defineProperty(role(name), 'offsetTop', { value: y, configurable: true })
+    vi.stubGlobal('innerWidth', width)
+  }
   const me = makeEntity('player', 'player', 10, 10)
   me.id = 1
   me.health = { hp: 100, max: 100, iframes: 0 }
@@ -42,7 +47,7 @@ const stage = () => {
   const goDown = (down: boolean): void => {
     me.playerCtl!.downed = down ? ({ bleedTicks: 900, reviveProgress: 0 }) : undefined
   }
-  return { mount, draw, up, goDown }
+  return { mount, draw, up, goDown, layOut }
 }
 const FLOOR: SimEvent = { type: 'floorChange', floor: 3 } as SimEvent
 const BOSS: SimEvent = { type: 'bossReveal', entityId: 9, x: 1, y: 1, maxHp: 320 } as SimEvent
@@ -52,6 +57,7 @@ describe('waiting for the host', () => {
   beforeEach(() => void vi.useFakeTimers())
   afterEach(() => {
     vi.useRealTimers()
+    vi.unstubAllGlobals()
     document.body.replaceChildren()
   })
 
@@ -141,6 +147,34 @@ describe('waiting for the host', () => {
     expect(up('banner')).toBe(HOST_AWAY)
     draw()
     expect(up('banner')).toBeUndefined()
+  })
+
+  it.each([
+    ['the sign', 'banner', (s: ReturnType<typeof stage>) => s.draw(HOST_AWAY)],
+    ['news in its place', 'toast', (s: ReturnType<typeof stage>) => s.draw(undefined, BOSS, DOORS)],
+    ["the boss's name", 'boss-card', (s: ReturnType<typeof stage>) => s.draw(undefined, BOSS)],
+  ])('the phone is turned with %s up: the arrows are told where the words are now', (_, name, say) => {
+    const s = stage()
+    s.layOut(name, 200)
+    s.draw()
+    say(s)
+    const middle = (): number => (standsAt(s.mount, name)!.top + standsAt(s.mount, name)!.bottom) / 2
+    const before = middle()
+    s.layOut(name, 100)
+    s.draw(name === 'banner' ? HOST_AWAY : undefined)
+    expect(middle()).toBe(before) // nothing was turned: nothing is measured
+    s.layOut(name, 100, 360)
+    s.draw(name === 'banner' ? HOST_AWAY : undefined)
+    expect(middle()).toBe(before - 100)
+  })
+
+  it('and a phone turned with nothing up hides no arrow', () => {
+    const { mount, draw, layOut } = stage()
+    for (const width of [740, 360, 740]) {
+      layOut('banner', 100, width)
+      draw()
+      expect(underNews(mount, { left: 0, top: 0, right: 740, bottom: 360 })).toBe(false)
+    }
   })
 
   it('the world wakes in the middle of that news: it is read to the end', () => {

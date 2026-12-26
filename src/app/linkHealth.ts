@@ -22,7 +22,7 @@ export const WAITING_AFTER_TICKS = 60
 
 /** What a guest reads while the host's phone is locked, or on a call, or out of
  * reach and not yet known to be. The guest cannot tell which, and does not guess. */
-export const HOST_AWAY = "The host's phone went quiet…"
+export const HOST_AWAY = 'The host went quiet…'
 
 export type LinkHealth = 'good' | 'degraded' | 'stalled'
 

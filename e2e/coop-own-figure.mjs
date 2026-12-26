@@ -53,12 +53,15 @@ const open = async (who, query, dice) => {
   await page.addInitScript(({ LAG, LUCK, dice }) => {
     const post = BroadcastChannel.prototype.postMessage
     let last = 0
+    const line = []
     window.__poorLine = false
     BroadcastChannel.prototype.postMessage = function (msg) {
       if (!window.__poorLine) return post.call(this, msg)
       dice = (dice * 1664525 + 1013904223) >>> 0
       last = Math.max(last, Date.now() + LAG + (dice / 2 ** 32) * LUCK)
-      setTimeout(() => post.call(this, msg), last - Date.now())
+      // First in, first out, whatever a timer makes of a fraction of a millisecond.
+      line.push(msg)
+      setTimeout(() => post.call(this, line.shift()), last - Date.now())
     }
   }, { LAG, LUCK, dice })
   await page.goto(`${BASE}/?transport=tabs&room=${ROOM}&${query}`, { waitUntil: 'load' })

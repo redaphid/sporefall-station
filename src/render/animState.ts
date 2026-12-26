@@ -18,6 +18,7 @@
  */
 
 import { EVENT_LOG_TICKS } from '../app/eventLog'
+import { FLASH_TICKS } from '../game/systems/combat'
 
 // ---------------------------------------------------------------------------
 // The state table
@@ -187,10 +188,9 @@ export const STATE_TICKS = {
   death: ANIM_STATE_DEFS.death.window.clipAtLeast,
 } as const
 
-/** Mirrors combat.ts FLASH_TICKS (not exported there; sim is frozen for this
- * feature): `status.hitFlashUntil = hitTick + 3`. Lets the hurt state derive
- * its start tick purely from a field the RenderView already exposes. */
-export const HURT_FLASH_TICKS = 3
+/** `status.hitFlashUntil = hitTick + 3`. Lets the hurt state derive its start tick
+ * purely from a field the RenderView already exposes. */
+export const HURT_FLASH_TICKS = FLASH_TICKS
 
 /** The tick a hit landed, from `status.hitFlashUntil`. 0/absent is the
  * never-hit sentinel (status initializes to 0) — without it, ticks 0..8 would

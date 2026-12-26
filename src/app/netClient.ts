@@ -39,6 +39,7 @@ import {
 } from '../net/protocol/messages'
 import { isKnownMsgType, MsgType, PROTOCOL_VERSION, type DropReason, type LinkPath, type Transport } from '../net/types'
 import { LINK_COPY, linkHealth, PING_INTERVAL_MS, type LinkStatus } from './linkHealth'
+import { createElbows, type Seen } from './elbows'
 import { createOwnHands } from './ownHands'
 import { createOwnRoll, type Heading, type RollPress } from './ownRoll'
 import type { RenderView, Session } from './session'
@@ -313,6 +314,7 @@ export class NetClientSession implements Session {
   private pendingInputs: { seq: number; cmd: InputCmd; lock: boolean }[] = []
   private readonly ownRoll = createOwnRoll()
   private readonly ownHands = createOwnHands()
+  private readonly elbows = createElbows((tx, ty) => this.blocked(tx, ty))
   /** From where our avatar is to where it is drawn. */
   private readonly lag = { x: 0, y: 0 }
   /** How far the host's clock ran ahead of our newest input, at each of the last
@@ -846,6 +848,7 @@ export class NetClientSession implements Session {
     // Lift before comparing, or every input looks unacked after 36 minutes.
     this.lastAckedSeq = liftAckedSeq(this.inputSeq, snap.lastInputSeq)
     const seen = new Set<number>()
+    let own: WireEntity | undefined
     for (const we of snap.entities) {
       seen.add(we.id)
       if (this.blowsTold) we.flags &= ~SnapFlags.HitFlash
@@ -872,7 +875,7 @@ export class NetClientSession implements Session {
       // mismatched id must leave us unbound rather than piloting the scenery.
       if (we.id === this.selfId && e.playerCtl) {
         this.self = e
-        this.reconcile(we, snap.tick)
+        own = we
       } else {
         const prev = this.targets.get(we.id)
         this.targets.set(we.id, {
@@ -896,6 +899,8 @@ export class NetClientSession implements Session {
         this.targets.delete(id)
       }
     }
+    // Last, for our steps go by where everything else is now.
+    if (own) this.reconcile(own, snap.tick)
     // Every living player is in every snapshot (netHost.sendSnapshots, pass 1),
     // and the host takes the dead out of the world. So a snapshot without us is
     // the only word we get. Without it we walked on as a ghost.
@@ -928,6 +933,7 @@ export class NetClientSession implements Session {
     // back down, and one from after it never climbs twice.
     this.stairLock = this.ackedLock
     this.stepOutOfWall()
+    this.elbows.rewind(this.self!)
     this.ownRoll.told(this.lastAckedSeq, (we.flags & SnapFlags.Rolling) !== 0)
     for (const pending of this.pendingInputs) {
       this.stepSelf(pending.cmd, this.ownRoll.at(pending.seq))
@@ -984,7 +990,19 @@ export class NetClientSession implements Session {
     if (!self || self.dead || self.playerCtl?.downed || self.playerCtl?.draft) return
     if (!roll && isMovementLocked(self) && !isRolling(self, this.tickCount)) return
     const len = Math.hypot(cmd.moveX, cmd.moveY)
-    if (len < 0.01 && !roll) return
+    if (len >= 0.01 || roll) this.walkSelf(self, cmd, len, roll)
+    this.elbows.step(self, this.entities.values(), this.seen)
+  }
+
+  private seen = (id: number): Seen | undefined => {
+    const t = this.targets.get(id)
+    if (!t) return undefined
+    const [x, y] = [t.x - t.px, t.y - t.py]
+    const walks = t.span > 0 && Math.hypot(x, y) <= SNAP_DIST
+    return { at: t, going: walks ? { x: x / t.span, y: y / t.span } : { x: 0, y: 0 } }
+  }
+
+  private walkSelf(self: Entity, cmd: InputCmd, len: number, roll?: Heading): void {
     const norm = len > 1 ? 1 / len : 1
     // Class speeds vary ±1; mispredictions get reconciled. Wading in a bog-tide
     // flood is predicted, though: it is a steady 35% cut, not a blip.
@@ -1124,6 +1142,11 @@ export class NetClientSession implements Session {
         e.pos.x += dx * k
         e.pos.y += dy * k
       }
+      const seen = this.self && !this.self.dead && this.seen(id)
+      if (!seen) continue
+      const { x, y } = this.elbows.makeRoom(this.self!, e, seen)
+      e.pos.x += x
+      e.pos.y += y
     }
   }
 

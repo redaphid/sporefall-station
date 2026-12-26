@@ -20,6 +20,7 @@ import { setActiveThemeChain } from './themeState'
 import { Camera } from './camera'
 import { DARK_ALPHA, floorTintFor, updateDarkWing, type DarkWing } from './complexLook'
 import { EffectsLayer } from './effects'
+import { PilotLight } from './pilotLight'
 import { darknessRuns, easeTide, lowTileRuns, TIDE_COLOR } from './modifierLook'
 import { GroupFxLayer } from './groupFx'
 import { ActivityFxLayer } from './activityFx'
@@ -307,6 +308,7 @@ export const createRenderer = async (
     pick: pickLayer,
   }
   world.addChild(...WORLD_LAYER_ORDER.map((name) => worldLayers[name]))
+  const pilot = new PilotLight(world)
 
   // --- Backbuffer weapon-FX pipeline (backbuffer.ts). The world lives inside
   // `sceneRoot`; the pipeline either composites it through the distortion
@@ -571,6 +573,7 @@ export const createRenderer = async (
       // frame runs several ticks, and `drawn.events` holds only the last one's.
       const view: RenderView = { ...drawn, events: readEvents(drawn) }
       elapsed += dt
+      pilot.update()
       // ---- Storeys: show only the viewer's storey (stairs spec §3.5). The
       // viewer is the local player; the storey is a function of x alone.
       const multi = !!currentLevel?.storeys
@@ -780,7 +783,7 @@ export const createRenderer = async (
         if (a > 0) ov.setSize(sw, sh)
       }
       // Warm bloom / cold desaturation grade only on 'high' (a real GPU filter).
-      const wantGrade = fx === 'high' && (warm > 0 || cold > 0)
+      const wantGrade = fx === 'high' && (warm > 0 || cold > 0 || pilot.lit)
       if (wantGrade) {
         grade.reset()
         if (warm > 0) {

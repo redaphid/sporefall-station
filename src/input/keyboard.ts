@@ -38,6 +38,9 @@ export const createKeyboard = (readPointerAim?: () => Aim | null): InputSource =
   })
   window.addEventListener('keyup', (ev) => down.delete(ev.code))
   window.addEventListener('blur', () => down.clear())
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') down.clear()
+  })
 
   return {
     sample(): InputCmd {

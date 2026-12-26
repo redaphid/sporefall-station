@@ -14,6 +14,11 @@ const TAP_EDGES = 8 | 16
 /** Taps waiting for a tick: a few seconds of tapping, far past any real blip. */
 const MAX_QUEUED_TAPS = 16
 
+/** Host ticks without a letter from a player before the host takes their hands off
+ * the controls: one second. A phone that locks or takes a call goes quiet in the
+ * middle of a step, and never says that the thumb has left the stick. */
+export const LET_GO_TICKS = 30
+
 /** One record's pure taps (roll, throw, hotbar, mod swap, draft pick). */
 export interface Tap {
   seq: number
@@ -40,6 +45,8 @@ export interface InputState {
   /** Lets any first seq through. */
   hasInput: boolean
   latestCmd: InputCmd
+  /** Ticks taken since `latestCmd` was last news. */
+  quietTicks: number
   /** Attack, interact and special edges folded since the last tick took them.
    * Several may share one tick. */
   pendingEdges: number
@@ -55,6 +62,7 @@ export const newInputState = (): InputState => ({
   lastInputSeq: 0,
   hasInput: false,
   latestCmd: { ...emptyInput(), aimX: 1 },
+  quietTicks: 0,
   pendingEdges: 0,
   taps: [],
   edgeSeen: new Int32Array(EDGE_WINDOW).fill(-1),
@@ -82,6 +90,7 @@ export const foldInputRecord = (s: InputState, { cmd, edges }: InputRecord): voi
     s.hasInput = true
     s.lastInputSeq = seq
     s.latestCmd = cmd
+    s.quietTicks = 0
   } else if (ahead(s.lastInputSeq, seq) >= EDGE_WINDOW) {
     return
   }
@@ -105,6 +114,8 @@ export const foldInputRecord = (s: InputState, { cmd, edges }: InputRecord): voi
  * ticks off or more, and a door must not take every one of them for a new press. */
 export const takeTickInput = (s: InputState): InputCmd => {
   const cmd: InputCmd = { ...s.latestCmd }
+  // Nobody is holding that phone: stand still, facing the same way.
+  if (++s.quietTicks > LET_GO_TICKS) Object.assign(cmd, { moveX: 0, moveY: 0, attack: false, special: false })
   cmd.attack ||= (s.pendingEdges & 1) !== 0
   cmd.interact = (s.pendingEdges & 2) !== 0
   cmd.special ||= (s.pendingEdges & 4) !== 0

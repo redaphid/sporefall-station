@@ -15,6 +15,15 @@ export const PING_INTERVAL_MS = 1000
 export const DEGRADED_AFTER_MS = 2000
 export const STALLED_AFTER_MS = 5000
 
+/** A guest's ticks without a word from the host's game before it is told why: two
+ * seconds. Not the same silence as the link's: a phone goes on answering pings
+ * with its screen off, and those do not count. */
+export const WAITING_AFTER_TICKS = 60
+
+/** What a guest reads while the host's phone is locked, or on a call, or out of
+ * reach and not yet known to be. The guest cannot tell which, and does not guess. */
+export const HOST_AWAY = 'The host went quiet…'
+
 export type LinkHealth = 'good' | 'degraded' | 'stalled'
 
 export const linkHealth = (silentMs: number): LinkHealth =>

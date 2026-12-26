@@ -91,7 +91,7 @@ interface Watched {
   y: number
 }
 
-type ReviveView = Pick<RenderView, 'entities' | 'tick' | 'runEpoch' | 'level' | 'gameOver' | 'simTick' | 'snapshot'>
+type ReviveView = Pick<RenderView, 'entities' | 'tick' | 'runEpoch' | 'level' | 'gameOver' | 'simTick' | 'snapshot' | 'waiting'>
 
 const finite = (n: number | undefined): number | undefined => (Number.isFinite(n) ? n : undefined)
 const unit = (n: number): number => Math.min(1, Math.max(0, n))
@@ -210,7 +210,8 @@ const createGuestCount = () => {
       const r = falls.get(id)
       if (!r) return { helped: false }
       const { helped } = r
-      const ahead = Math.max(0, (view.simTick ?? last) - last)
+      // While the host is not heard from, the clock stands still and says nothing of how long.
+      const ahead = view.waiting ? Infinity : Math.max(0, (view.simTick ?? last) - last)
       if (view.snapshot!.tick < 0) return { helped }
       const bleed = r.bleed === undefined || ahead > BLEED_TRUST_TICKS || r.slack > OVERDUE_TICKS || r.bleed < -OVERDUE_TICKS ? undefined : r.bleed
       const progress = r.progress === undefined || ahead > HELP_TRUST_TICKS || r.progress > REVIVE_TICKS + OVERDUE_TICKS || r.doubt > BLINK_TICKS || (!helped && r.progress > 0) ? undefined : r.progress

@@ -1167,6 +1167,9 @@ const runLoop = (
       if (document.visibilityState === 'hidden') flush()
     })
   }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') session.letGo?.()
+  })
   if (resumed) showResumedToast(uiMount)
   // Host/solo can restart in place (transport preserved); a client has no
   // restart() and instead waits for the host's fresh GameStart over the link.

@@ -14,7 +14,7 @@
 
 import type { Entity } from '../game/entity'
 import { WEAPONS } from '../game/data/items'
-import { MODS, type ModRarity } from '../game/data/mods'
+import { MODS, modSays, type ModRarity } from '../game/data/mods'
 import { weaponStack } from '../game/systems/inventory'
 import { executedPull, executedShot, modVerdict, type ExecutedShot, type ModVerdict } from '../game/systems/modEffect'
 import { cycleCasts, sequenceShape } from '../game/systems/modSequence'
@@ -192,7 +192,7 @@ export const buildLoadout = (e: Entity | undefined): LoadoutModel | null => {
         id: d.id,
         name: d.name,
         icon: d.icon,
-        desc: d.blurb,
+        desc: modSays(d),
         stacks: m.stacks,
         rarity: d.rarity,
         color: toCssHex(modPickupColor(d.id)),

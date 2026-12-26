@@ -194,6 +194,7 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
       icon.style.cssText = 'font-size:56px;line-height:1'
 
       const name = document.createElement('div')
+      name.className = 'draft-name'
       name.textContent = c.name
       name.style.cssText = `font:800 19px system-ui;color:${RARITY_COLOR[c.rarity]}`
 
@@ -203,10 +204,18 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
       blurb.style.cssText = 'font:13px/1.4 system-ui;text-align:center;opacity:.88'
 
       const rar = document.createElement('div')
+      rar.className = 'draft-rarity'
       rar.textContent = c.rarity.toUpperCase()
       rar.style.cssText = `margin-top:auto;font:700 11px system-ui;letter-spacing:1.5px;color:${RARITY_COLOR[c.rarity]}`
 
       card.append(chips, icon, name, blurb)
+      if (c.warn) {
+        const warn = document.createElement('div')
+        warn.className = 'draft-warn'
+        warn.textContent = c.warn
+        warn.style.cssText = 'font:700 12px/1.25 system-ui;text-align:center;text-wrap:balance;color:#ffb39e'
+        card.appendChild(warn)
+      }
       // The blurb says what the mod is for; this says what it would do on YOUR
       // weapon, so a dead pick is visible before you take it.
       if (c.verdict && c.verdict.kind !== 'live') {
@@ -271,6 +280,12 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
       if (icon) icon.style.fontSize = strip ? '28px' : compact ? '40px' : '56px'
       const blurb = card.querySelector<HTMLElement>('.draft-blurb')
       if (blurb) blurb.style.display = strip ? 'none' : ''
+      // The strip has a fight behind it. The name keeps to one line, and a warning
+      // takes the place of the rarity, which the frame's colour tells as well.
+      const name = card.querySelector<HTMLElement>('.draft-name')
+      if (name) name.style.fontSize = strip ? '14px' : '19px'
+      const rarity = card.querySelector<HTMLElement>('.draft-rarity')
+      if (rarity) rarity.style.display = strip && card.querySelector('.draft-warn') ? 'none' : ''
     }
   }
 
@@ -302,7 +317,7 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
       const cards = draftCards(offer, loadout)
       const heading = opening ? OPENING_TITLE : FLOOR_TITLE
       if (titleEl && titleEl.textContent !== heading) titleEl.textContent = heading
-      const key = cards.map((c) => `${c.id}:${c.verdict?.kind ?? 'live'}`).join(',')
+      const key = cards.map((c) => `${c.id}:${c.verdict?.kind ?? 'live'}:${c.warn ?? ''}`).join(',')
       if (key !== shownKey) {
         build(cards, opening)
         shownKey = key

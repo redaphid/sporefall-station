@@ -174,7 +174,9 @@ const ticks = trail.filter((t, i) => i === 0 || t.guest.tick !== trail[i - 1].gu
 const strides = ticks.slice(1).map(({ s, guest }, i) => ({ s, d: Math.hypot(guest.x - ticks[i].guest.x, guest.y - ticks[i].guest.y) / Math.max(1, guest.tick - ticks[i].guest.tick) }))
 const longest = (from, to) => Math.max(...strides.filter((t) => t.s >= from && t.s < to).map((t) => t.d))
 // A step is 0.15 tiles and a step of a roll is 0.4. What is over is catching up.
-for (const [what, from, to, most] of [['stood and were shoved', 0, RUN, 0.25], ['ran along the wall', RUN, ROLLS, 0.25], ['rolled', ROLLS, FLIPS, 0.55], ['flipped', FLIPS, CRATE, 0.55], ['pushed a crate', CRATE, FILE, 0.25], ['walked behind the host', FILE, LENGTH, 0.25]]) {
+// Behind the host there is most of it: the friend leans on a back that, by the
+// time their phone hears so, has long set off.
+for (const [what, from, to, most] of [['stood and were shoved', 0, RUN, 0.25], ['ran along the wall', RUN, ROLLS, 0.25], ['rolled', ROLLS, FLIPS, 0.55], ['flipped', FLIPS, CRATE, 0.55], ['pushed a crate', CRATE, FILE, 0.25], ['walked behind the host', FILE, LENGTH, 0.3]]) {
   const far = longest(from, to)
   console.log(`[figure] the longest step they took as they ${what}: ${far.toFixed(3)} tiles`)
   if (far > most) errors.push(`${far.toFixed(2)} tiles in one step as they ${what}`)

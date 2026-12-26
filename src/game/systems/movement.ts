@@ -217,7 +217,9 @@ const sitsAt = (m: Entity, p: Entity): boolean => {
 /** Still as the floor was laid out: furniture, or a creature nothing has roused. */
 const atEase = (e: Entity): boolean => e.kind === 'interactable' || e.ai?.mode === 'idle' || e.ai?.mode === 'wander'
 
-const resolvePair = (a: Entity, b: Entity, blocked: (tx: number, ty: number) => boolean): void => {
+/** One tick of giving way. A friend's phone runs it too, to foresee what it leans
+ * on (app/elbows.ts). */
+export const resolvePair = (a: Entity, b: Entity, blocked: (tx: number, ty: number) => boolean): void => {
   if (sitsAt(a, b) || sitsAt(b, a)) return
   const dx = b.pos.x - a.pos.x
   const dy = b.pos.y - a.pos.y

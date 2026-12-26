@@ -218,10 +218,10 @@ describe('nobody takes a body that is not theirs', () => {
     await bram.leave()
     const { slot, token } = phone.ticket!
     for (const ticket of [undefined, { slot, token: 'guess' }, { slot, token: '' }, { slot: slot + 1, token }, { slot: 0, token }, { slot, token: token.slice(1) }]) {
-      const thief = await visit(hub, { ticket }, 'Bram')
-      expect(thief.phase).toBe('playing')
-      expect(bodyOf(host, thief)).not.toBe(body)
-      expect(bodyOf(host, thief).playerCtl!.cash).toBe(0)
+      const scrounger = await visit(hub, { ticket }, 'Bram')
+      expect(scrounger.phase).toBe('playing')
+      expect(bodyOf(host, scrounger)).not.toBe(body)
+      expect(bodyOf(host, scrounger).playerCtl!.cash).toBe(0)
     }
     expect(bodyOf(host, await visit(hub, phone))).toBe(body)
   })

@@ -66,9 +66,20 @@ const DRAWN: Record<Facing8, { dir: Dir; flip: boolean }> = {
  * directions, with the west half mirrored from the east half. */
 export const facingDir = (facing: number): { dir: Dir; flip: boolean } => DRAWN[facing8(facing)]
 
-/** Character sprites anchor bottom-centre at the entity's FEET, half a tile
- * below the entity centre (the entity stands on the lower half of its tile). */
-export const CHAR_FOOT_OFFSET = 0.5
+/** Character sprites anchor bottom-centre at the entity's FEET, this far below
+ * the entity's centre, in tiles. The body the walls meet is a disc of radius 0.35,
+ * so soles drawn here stay inside it: in a side doorway they are in the doorway,
+ * and against a wall below they stop at the wall. At half a tile they stood on the
+ * door frame while the body was in the gap, and in the gap while it met the wall. */
+export const CHAR_FOOT_OFFSET = 0.25
+
+/** How far over its feet a body's belt is, in tiles: where it holds a gun. */
+const BELT = 0.5
+
+/** World y (tiles) at which to draw what leaves a body, lands on one or hangs over
+ * its head: shots, sparks, cards, bubbles. What lies on the floor is drawn at its
+ * own y. */
+export const beltY = (yTiles: number): number => yTiles + CHAR_FOOT_OFFSET - BELT
 
 /** World-pixel y of a character's feet — the sprite's bottom-centre anchor.
  * Deliberately independent of the sprite canvas size: growing the canvas makes
@@ -88,9 +99,8 @@ export const charSpriteBounds = (
 }
 
 /** Depth key for the y-sorted entity layer. Every grounded entity sorts by its
- * world y (equivalently its sprite bottom — all sprites share the same +0.5
- * foot offset, so relative order is identical); flames float above everything
- * they consume. Bigger key draws in front. */
+ * world y, bodies and furniture alike, so whoever stands further down the screen
+ * is in front; flames float above everything they consume. Bigger key draws in front. */
 export const depthKey = (kind: string, yTiles: number): number => (kind === 'fire' ? yTiles + 1000 : yTiles)
 
 const MOVE_EPS = 0.05

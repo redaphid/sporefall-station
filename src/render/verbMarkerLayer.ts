@@ -7,6 +7,7 @@
 import { Container, Graphics } from 'pixi.js'
 import type { Entity } from '../game/entity'
 import { createShouts, shoutPop, type Startled } from './alertSnap'
+import { beltY } from './anim'
 import { TILE_PX } from './art'
 import type { Minds } from './minds'
 import { verbMarks, type Verb } from './verbMarkers'
@@ -16,7 +17,7 @@ const BLIND = 0x9cff6a
 const NOTICED = 0xffd84a
 const INK = { color: 0x000000, alpha: 0.7 } as const
 
-/** Tiles above the entity's position the mark is centred on (over the head). */
+/** Tiles above the entity's belt the mark is centred on (over the head). */
 const HEAD_RISE = 1.15
 
 export class VerbMarkerLayer {
@@ -61,7 +62,7 @@ export class VerbMarkerLayer {
       const x = e.prevPos.x + (e.pos.x - e.prevPos.x) * alpha
       const y = e.prevPos.y + (e.pos.y - e.prevPos.y) * alpha
       const cx = (x + (i - (n - 1) / 2) * 0.5) * TILE_PX
-      const cy = (y - HEAD_RISE) * TILE_PX
+      const cy = (beltY(y) - HEAD_RISE) * TILE_PX
       this.draw(m.verb, cx, cy, tick)
     }
     for (const s of this.shouts.update(startled, tick, you)) {

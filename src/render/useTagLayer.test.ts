@@ -12,6 +12,7 @@ import { spawnObject } from '../game/systems/objects'
 import { runTicks, walledRoom, worldFromRows } from '../game/testkit'
 import { addEntity, type World } from '../game/world'
 import { createUseHint } from '../ui/useHintModel'
+import { CHAR_FOOT_OFFSET } from './anim'
 import { createRenderer, type GameRenderer } from './renderer'
 import { tagSize } from './useTag'
 import { UseTagLayer } from './useTagLayer'
@@ -145,12 +146,12 @@ describe('the layer', () => {
         const layer = new UseTagLayer()
         const world = at(zoom)
         const text = 'Take 10 scrip'
-        layer.update({ ...TAG, text, below: dy < 0.15, self: { x: 10 + dx, y: 6 + dy } }, 'E', world, SCREEN, () => [])
+        layer.update({ ...TAG, text, below: dy < 0.4, self: { x: 10 + dx, y: 6 + dy } }, 'E', world, SCREEN, () => [])
         const [x, y, s] = [layer.root.position.x, layer.root.position.y, layer.root.scale.x]
         const { w, h } = tagSize(text, 'E')
         const T = 32 * zoom
-        const [px, py] = [370 + dx * T, 180 + dy * T]
-        const over = x < px + 0.3 * T && x + w * s > px - 0.3 * T && y < py + 0.5 * T && y + h * s > py - T
+        const [px, boots] = [370 + dx * T, 180 + (dy + CHAR_FOOT_OFFSET) * T]
+        const over = x < px + 0.3 * T && x + w * s > px - 0.3 * T && y < boots && y + h * s > boots - 1.5 * T
         expect(over, `zoom ${zoom}, player ${dx.toFixed(2)},${dy.toFixed(2)} from the thing, tag at ${x},${y}`).toBe(false)
       }
     }

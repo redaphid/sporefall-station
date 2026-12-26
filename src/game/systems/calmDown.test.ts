@@ -96,6 +96,28 @@ describe('when the trouble is over', () => {
     }
   })
 
+  it('it stops and looks round first, and does not walk straight back out', () => {
+    for (const mode of HEATED) {
+      const { w, e } = errand(HALL)
+      e.ai!.mode = mode
+      e.ai!.targetId = 9999
+      let calm = 0
+      while (e.ai!.goal !== 'wander' && calm < 60) {
+        runTicks(w, NOBODY, 1)
+        calm++
+      }
+      expect(e.ai!.goal).toBe('wander')
+      const from = { ...e.pos }
+      const looks = new Set<number>()
+      for (let t = 0; t < 30; t++) {
+        runTicks(w, NOBODY, 1)
+        looks.add(e.facing)
+      }
+      expect(e.pos).toEqual(from)
+      expect(looks.size).toBeGreaterThan(1)
+    }
+  })
+
   it('a stroll nobody interrupted is not forgotten', () => {
     const { w, e } = errand(HALL)
     e.ai!.mode = 'wander'

@@ -1,0 +1,200 @@
+// ROOM FOR EIGHT. The way into a shared game, on every phone:
+//   • eight players in one lobby, a room code above them: everybody's name, Start and
+//     the way back are whole on the screen, none on top of another, and a finger gets
+//     Start. (The room is opened over tabs, which has no code, so the film writes one in:
+//     an online lobby is the tallest there is.)
+//   • a friend in that lobby sees the same, and can leave
+//   • one stray tap does not close the host's room; a second does, and then every
+//     friend is told so and gets back to the menu
+//   • with a controller, one press of A counts once: "Play online" leaves you on the
+//     Play online page, "Host co-op" in the lobby
+//
+// Run: ./e2e/run-lobby-room.sh   (own port + own-server verification)
+// Screenshots land in $E2E_OUT/lobby-room/.
+
+import { chromium } from 'playwright'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+
+const BASE = process.env.BASE_URL ?? 'http://localhost:4990'
+const OUT = join(process.env.E2E_OUT ?? 'e2e/output', 'lobby-room')
+mkdirSync(OUT, { recursive: true })
+
+const SCREENS = [
+  { label: 'phone-568x320', width: 568, height: 320 },
+  { label: 'phone-640x360', width: 640, height: 360 },
+  { label: 'phone-740x360', width: 740, height: 360 },
+  { label: 'phone-844x390-notch', width: 844, height: 390, safe: { left: 47, right: 47, bottom: 21 } },
+  { label: 'portrait-360x740-turned', width: 360, height: 740 },
+  { label: 'desktop-1280x720', width: 1280, height: 720 },
+]
+const CREW = ['Odile', 'Bram', 'Commander Wilhelmina of Deck Nine', 'Tuck', 'Ines', 'Moth', 'Garrow', 'Wren']
+
+let failures = 0
+const report = (what, bad) => {
+  if (bad.length) failures++
+  console[bad.length ? 'error' : 'log'](`  ${bad.length ? 'FAIL' : 'ok'} — ${what}${bad.length ? `: ${[...new Set(bad)].join('; ')}` : ''}`)
+}
+
+/** What is wrong with the lobby as it lies on the glass. Runs in the page. */
+const lobbyFaults = ({ crew, go }) => {
+  const lobby = document.querySelector('[data-role="lobby"]')
+  if (!lobby) return ['no lobby']
+  const words = (e) => {
+    const range = document.createRange()
+    range.selectNodeContents(e)
+    return range.getBoundingClientRect()
+  }
+  const button = (label) => [...lobby.querySelectorAll('button')].find((b) => b.textContent === label)
+  const leaf = (re) => [...lobby.querySelectorAll('div')].find((d) => d.childElementCount === 0 && re.test(d.textContent))
+  const boxes = {}
+  const bad = []
+  const put = (name, e, r) => (e ? (boxes[name] = r ?? e.getBoundingClientRect()) : bad.push(`no ${name}`))
+  const title = leaf(/^(HOSTING|LOBBY)$/)
+  put('the title', title, title && words(title))
+  const code = lobby.querySelector('#room-code')
+  if (code.style.display !== 'none') put('the code', code, words(code))
+  put('the status', lobby.querySelector('#status'), words(lobby.querySelector('#status')))
+  const rows = [...lobby.querySelectorAll('#players > *')]
+  crew.forEach((name, i) => put(name, rows.find((r) => r.textContent === `P${i + 1} · ${name}`)))
+  if (go) put('Start', button('Start game'))
+  put('the way back', button('Back to menu'))
+  const build = leaf(/^build /)
+  put('the build', build, build && words(build))
+  put('the settings gear', document.querySelector('[aria-label="Settings"]'))
+  for (const [name, r] of Object.entries(boxes)) {
+    if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) bad.push(`${name} runs off the screen`)
+    for (const [other, o] of Object.entries(boxes))
+      if (name < other && Math.min(r.right, o.right) - Math.max(r.left, o.left) > 1 && Math.min(r.bottom, o.bottom) - Math.max(r.top, o.top) > 1) bad.push(`${name} lies on ${other}`)
+  }
+  for (const label of [...(go ? ['Start game'] : []), 'Back to menu']) {
+    const b = button(label)
+    if (!b) continue
+    const r = b.getBoundingClientRect()
+    if (document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2) !== b) bad.push(`a finger does not reach ${label}`)
+    if (Math.min(r.width, r.height) < 43.9) bad.push(`${label} is ${Math.round(Math.min(r.width, r.height))} px`)
+  }
+  return bad
+}
+
+const browser = await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM || undefined })
+
+// ── the room ────────────────────────────────────────────────────────────────
+// One context: the tabs of one browser are what `transport=tabs` can reach.
+const ctx = await browser.newContext({ viewport: { width: 740, height: 360 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
+const errs = []
+const open = async (query) => {
+  const page = await ctx.newPage()
+  page.on('pageerror', (e) => errs.push(String(e)))
+  await page.goto(`${BASE}/?transport=tabs&${query}`)
+  await page.waitForSelector('[data-role="lobby"]', { timeout: 90000 })
+  return page
+}
+const lie = async (page, { width, height, safe }) => {
+  await page.setViewportSize({ width, height })
+  await page.evaluate((s) => {
+    for (const edge of ['left', 'right', 'top', 'bottom']) document.getElementById('stage').style.setProperty(`--sf-safe-${edge}`, `${s?.[edge] ?? 0}px`)
+  }, safe)
+  await page.waitForTimeout(250)
+}
+const tapOn = async (page, label) => {
+  const at = await page.evaluate((l) => {
+    const r = [...document.querySelectorAll('[data-role="lobby"] button')].find((b) => b.textContent === l)?.getBoundingClientRect()
+    return r && [(r.left + r.right) / 2, (r.top + r.bottom) / 2]
+  }, label)
+  if (at) await page.touchscreen.tap(...at)
+  return !!at
+}
+const onMenu = (page) => page.waitForSelector('[data-role="start-menu"]', { timeout: 60000 }).then(() => [], () => ['still not on the start menu'])
+
+const host = await open(`mode=host&name=${CREW[0]}`)
+await host.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Start game'), null, { timeout: 60000 })
+const friends = []
+for (const name of CREW.slice(1)) {
+  friends.push(await open(`mode=join&name=${encodeURIComponent(name)}`))
+  await host.waitForFunction((n) => document.querySelectorAll('#players > *').length >= n, friends.length + 1, { timeout: 30000 }).catch(() => {})
+}
+await friends.at(-1).waitForFunction(() => document.querySelectorAll('#players > *').length >= 8, null, { timeout: 30000 }).catch(() => {})
+const crew = await host.evaluate(() => [...document.querySelectorAll('#players > *')].map((r) => r.textContent.replace(/^P\d · /, '')))
+report('eight players are in the lobby', crew.length === 8 ? [] : [`${crew.length}`])
+for (const screen of SCREENS) {
+  console.log(screen.label)
+  for (const [who, page] of [['host', host], ['friend', friends.at(-1)]]) {
+    await page.bringToFront()
+    await lie(page, screen)
+    for (const code of ['', 'K7QX']) {
+      await page.evaluate((c) => {
+        const el = document.querySelector('#room-code')
+        el.textContent = c
+        el.style.display = c ? 'block' : 'none'
+      }, code)
+      report(`the ${who}'s full lobby${code && ', with a room code'}: all of it on screen, a finger reaches the buttons`, await page.evaluate(lobbyFaults, { crew, go: who === 'host' }))
+      await page.screenshot({ path: join(OUT, `${screen.label}-${who}${code && '-online'}.png`) })
+    }
+  }
+}
+
+console.log('leaving')
+await lie(host, SCREENS[2])
+await host.bringToFront()
+report('the host has a way back', (await tapOn(host, 'Back to menu')) ? [] : ['no button'])
+await host.waitForTimeout(200)
+report('one stray tap keeps the room open, and asks', await host.evaluate(() => [...document.querySelectorAll('[data-role="lobby"] button')].some((b) => /Press again/.test(b.textContent))) ? [] : ['it did not ask'])
+await host.screenshot({ path: join(OUT, 'host-asked.png') })
+await tapOn(host, 'Stop hosting? Press again')
+report('a second tap closes it, back to the start menu', await onMenu(host))
+const friend = friends.at(-1)
+await friend.bringToFront()
+await lie(friend, SCREENS[2])
+await friend.waitForFunction(() => /Host (left|disconnected)/.test(document.querySelector('#status')?.textContent ?? ''), null, { timeout: 30000 }).catch(() => {})
+report('a friend is told', await friend.evaluate(() => (/Host (left|disconnected)/.test(document.querySelector('#status')?.textContent ?? '') ? [] : [document.querySelector('#status')?.textContent ?? 'nothing'])))
+await friend.screenshot({ path: join(OUT, 'friend-host-left.png') })
+report('and has a way back', (await tapOn(friend, 'Back to menu')) ? [] : ['no button'])
+report('which leads to the start menu', await onMenu(friend))
+report('no page errors', errs)
+await ctx.close()
+
+// ── one press of A ──────────────────────────────────────────────────────────
+console.log('a controller')
+for (const [choice, downs, where] of [['Play online', 3, 'online-menu'], ['Host co-op', 1, 'lobby']]) {
+  for (const ms of [60, 250]) {
+    const pad = await browser.newContext({ viewport: { width: 852, height: 393 } })
+    await pad.addInitScript(() => {
+      window.press = (down) => (window.__down = down)
+      window.__down = []
+      navigator.getGamepads = () => [
+        { index: 0, id: 'Pad (STANDARD GAMEPAD)', connected: true, timestamp: 0, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: window.__down.includes(i), touched: false, value: +window.__down.includes(i) })) },
+      ]
+    })
+    const page = await pad.newPage()
+    await page.goto(`${BASE}/?draft=off&seed=7`)
+    await page.waitForSelector('[data-role="start-menu"] button', { timeout: 60000 })
+    await page.waitForTimeout(300)
+    const press = (b, hold) =>
+      page.evaluate(async ([b, hold]) => {
+        const wait = (t) => new Promise((r) => setTimeout(r, t))
+        window.press([b])
+        await wait(hold)
+        window.press([])
+        await wait(120)
+      }, [b, hold])
+    for (let i = 0; i < downs; i++) await press(13, 60)
+    const bad = []
+    const on = await page.evaluate(() => document.activeElement?.textContent ?? '')
+    if (!on.startsWith(choice)) bad.push(`the cursor was on "${on}"`)
+    await press(0, ms)
+    await page.waitForTimeout(1200)
+    const now = await page.evaluate(() => ({ page: ['online-menu', 'lobby', 'start-menu'].find((r) => document.querySelector(`[data-role="${r}"]`)), running: (window.world?.tick ?? 0) > 0 }))
+    if (now.page !== where) bad.push(`landed on ${now.page ?? 'no page'}`)
+    if (now.running) bad.push('the run began')
+    report(`A for ${ms} ms on "${choice}" leaves you on the ${where} page`, bad)
+    if (ms === 60) await page.screenshot({ path: join(OUT, `pad-${where}.png`) })
+    await pad.close()
+  }
+}
+await browser.close()
+if (failures) {
+  console.error(`\n${failures} FAILED`)
+  process.exit(1)
+}
+console.log('\nall ok')

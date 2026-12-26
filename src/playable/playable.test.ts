@@ -232,6 +232,28 @@ describe('each New scenario plays the beat its card promises', () => {
     expect(through).toBe(3)
   })
 
+  it('crooked-doors: through all three doorways on a held stick, clipping every frame and hanging on none', () => {
+    const p = entry('crooked-doors')
+    const doors = [{ x: 8.5, y: 4.5 }, { x: 14.5, y: 8.5 }, { x: 20.5, y: 3.5 }]
+    const passed: number[] = []
+    let [hung, run, miteThrough] = [0, 0, false]
+    let atPicture = Infinity
+    watch(p, 200, (w) => {
+      const me = player(w)
+      run = Math.hypot(me.pos.x - me.prevPos.x, me.pos.y - me.prevPos.y) < 0.002 ? run + 1 : 0
+      if (passed.length < 3) hung = Math.max(hung, run)
+      const next = doors[passed.length]
+      if (next && Math.floor(me.pos.x) === Math.floor(next.x) && Math.floor(me.pos.y) === Math.floor(next.y)) passed.push(w.tick)
+      if (w.tick === p.shot.tick) atPicture = Math.hypot(me.pos.x - doors[0].x, me.pos.y - doors[0].y)
+      miteThrough ||= w.entities.some((e) => e.archetype === 'sporeling' && e.pos.x > 9)
+    })
+    expect(passed).toHaveLength(3)
+    // Before the fix it hung on the first frame until the brood had finished.
+    expect(hung).toBeLessThanOrEqual(3)
+    expect(atPicture, 'the picture: in the first doorway').toBeLessThan(1.3)
+    expect(miteThrough, 'and the brood comes after').toBe(true)
+  })
+
   it('wall-kill: all three die standing against the east bulkhead', () => {
     const p = entry('wall-kill')
     const { events, w } = run(p, 200)

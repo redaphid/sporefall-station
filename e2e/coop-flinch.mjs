@@ -115,8 +115,8 @@ await host.evaluate(() => {
     const e = w.entities.find((b) => !known.has(b.id))
     e.health.hp = e.health.max = 100_000
     e.speed = 0
-    if (!gun) e.ai.dormant = true
-    else {
+    e.ai.dormant = true // nobody fires until both films are rolling
+    if (gun) {
       e.combat.weapon = gun
       e.ai.mode = 'aggro'
       e.ai.targetId = players[known.size % 2].id
@@ -137,6 +137,7 @@ let film = 0
 const FIGHT = 8 * 60
 for (let i = 0; i < FIGHT + 30; i++) {
   if (i === 20) for (const p of [host, guest]) await p.keyboard.down('Space')
+  if (i === 20) await host.evaluate(() => { for (const e of window.world.entities) if (e.ai?.targetId !== undefined) e.ai.dormant = false })
   if (i === FIGHT - 60) for (const p of [host, guest]) await p.keyboard.up('Space')
   if (i === FIGHT - 60) await host.evaluate(() => { for (const e of window.world.entities) if (e.ai) e.ai.dormant = true })
   await step()

@@ -1,1 +1,1 @@
-export default 'The first visit uses 30 MB less data'
+export default 'A first visit now costs 5 MB, not 49'

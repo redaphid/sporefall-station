@@ -10,6 +10,7 @@
  */
 
 import type { LinkMedium, LinkPath } from '../net/types'
+import { playerLabel } from '../render/playerIdentity'
 
 export const PING_INTERVAL_MS = 1000
 export const DEGRADED_AFTER_MS = 2000
@@ -37,6 +38,9 @@ export interface LinkStatus {
   path?: LinkPath
   /** `reconnecting`: re-establishing the link now. `ended`: it is over. */
   session: 'live' | 'reconnecting' | 'ended'
+  /** On a host: whose line the health is, by slot. A host looks for nobody, it
+   * is looked for. Several friends silent at once may well be its own line. */
+  who?: number | 'several'
 }
 
 /** Round trips above this read as laggy even while bytes keep flowing. */
@@ -49,6 +53,10 @@ const PATH_LABEL: Record<LinkPath, string> = { p2p: 'P2P', relay: 'Relay' }
 /** The HUD chip for an online session: a tone and a few words. */
 export const linkChip = (s: LinkStatus): { tone: ChipTone; text: string } => {
   if (s.session === 'ended') return { tone: 'bad', text: 'Disconnected' }
+  if (s.who !== undefined && s.health !== 'good') {
+    if (s.who === 'several') return { tone: 'bad', text: 'Weak connection' }
+    return { tone: 'bad', text: `${playerLabel(s.who)}${s.health === 'stalled' ? ' went quiet' : ': weak line'}` }
+  }
   if (s.session === 'reconnecting' || s.health === 'stalled') return { tone: 'bad', text: 'Reconnecting…' }
   if (s.health === 'degraded') return { tone: 'bad', text: 'Weak connection' }
   const via = s.path ? PATH_LABEL[s.path] : null

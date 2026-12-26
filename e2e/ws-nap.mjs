@@ -8,39 +8,11 @@
 
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { check, crew, expire, OUT, playAll, room, seen } from './crew.mjs'
+import { check, crew, expire, OUT, playAll, pocket, room, seen } from './crew.mjs'
 
 const words = (page) => page.locator('body').innerText().then((t) => t.replace(/\s+/g, ' '))
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
-/** Stop everything on Bram's page, as sleep does. Returns the way to wake it. */
-const pocket = async (r, { cut = false } = {}) => {
-  await r.page.evaluate(() => {
-    const s = window.__sporefall
-    const said = s.onPhaseChange
-    window.phases = []
-    s.onPhaseChange = (p) => {
-      window.phases.push(p)
-      said?.(p)
-    }
-  })
-  const cdp = await r.bram.ctx.newCDPSession(r.page)
-  await cdp.send('Debugger.enable')
-  const dark = new Promise((stopped) => cdp.once('Debugger.paused', stopped))
-  void r.page
-    .evaluate((cut) => {
-      window.putBehind(true)
-      if (cut) window.cutLines()
-      debugger
-    }, cut)
-    .catch(() => {})
-  await dark
-  return async () => {
-    await cdp.send('Debugger.resume')
-    await cdp.send('Debugger.disable')
-    await r.page.evaluate(() => window.putBehind(false))
-  }
-}
 /** How long until the run is playing with no menu over it, or null. */
 const backIn = async (page, ms) => {
   const t0 = Date.now()

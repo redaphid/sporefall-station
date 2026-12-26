@@ -121,7 +121,8 @@ export const MsgType = {
   Inventory: 19,
   /** Host → every client: the host left on purpose (Main menu). The client
    * ends the run and does not try to reconnect. An older client that does not
-   * know it simply sees the link drop. */
+   * know it simply sees the link drop. Or a client → host, going on purpose, for
+   * the crew to read (app/crewWatch.ts); an older host takes no notice. */
   Bye: 20,
   /** Client → host, once a second in online play: `{ t }`, the client's clock,
    * plus `rtt`, its newest measured round trip, so the host can show it too. */

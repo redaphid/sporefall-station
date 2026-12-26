@@ -44,6 +44,7 @@ import { createRosterDesk } from '../net/protocol/roster'
 import { hostKnows } from './hostKnows'
 import { bloomView, missionText } from './missionText'
 import type { RenderView, Session } from './session'
+import { createCrewWatch, crewNewsLine } from './crewWatch'
 import { foldInputRecord, newInputState, takeTickInput, type InputState } from './inputGate'
 import { linkHealth, type LinkStatus } from './linkHealth'
 
@@ -79,6 +80,8 @@ interface PeerState extends InputState {
   lastHeardAt: number
   /** The round trip this client last reported in its Ping. */
   rttMs: number | null
+  /** They said goodbye. */
+  left?: boolean
 }
 
 /** A dropped mid-game player who may still rejoin. */
@@ -88,6 +91,10 @@ interface Ghost {
   token: string
   entityId: number
   expiresAtTick: number
+  /** The tick their phone last spoke. */
+  heardAtTick: number
+  /** They went on purpose. They may still think better of it. */
+  left?: boolean
 }
 
 const REJOIN_GRACE_TICKS = 90 * 30
@@ -111,6 +118,7 @@ export class NetHostSession implements Session {
   readonly peersBySlot = new Map<number, PeerState>()
   private peers = new Map<PeerId, PeerState>()
   private ghosts = new Map<number, Ghost>()
+  private readonly crewWatch = createCrewWatch()
   private inputs = new Map<number, InputCmd>()
   started = false
   private runEpoch = 0
@@ -171,17 +179,21 @@ export class NetHostSession implements Session {
    * second and the host streams to them, so a quiet peer is a struggling one. */
   linkStatus(): LinkStatus {
     let silent = 0
+    let who: number | undefined
+    let struggling = 0
     let rtt: number | null = null
     let path: LinkPath | undefined
     for (const p of this.peers.values()) {
       if (p.slot < 0) continue
-      silent = Math.max(silent, this.now() - p.lastHeardAt)
+      const since = this.now() - p.lastHeardAt
+      if (linkHealth(since) !== 'good') struggling++
+      if (since > silent) [silent, who] = [since, p.slot]
       if (p.rttMs !== null) rtt = Math.max(rtt ?? 0, p.rttMs)
       // Anyone on the relay makes the chip say Relay: they set the pace.
       const via = this.transport.pathOf?.(p.peer)
       if (via && path !== 'relay') path = via
     }
-    return { health: this.started ? linkHealth(silent) : 'good', rttMs: rtt, path, session: 'live' }
+    return { health: this.started ? linkHealth(silent) : 'good', rttMs: rtt, path, session: 'live', who: struggling > 1 ? 'several' : who }
   }
 
   lobbyPlayers(): LobbyPlayer[] {
@@ -279,6 +291,7 @@ export class NetHostSession implements Session {
     this.runEpoch++
     this.world = this.freshWorld()
     this.ghosts.clear()
+    this.crewWatch.reset()
     // Force a fresh inventory push after respawn: the new loadout must reach every
     // client even if it happens to hash-match the pre-restart one.
     for (const p of this.peers.values()) p.lastInvSig = ''
@@ -294,6 +307,7 @@ export class NetHostSession implements Session {
     this.onTickInputs?.(this.inputs)
     tickWorld(this.world, this.inputs)
     this.expireGhosts()
+    this.watchCrew()
 
     if (this.world.events.length > 0) {
       this.broadcastJson(MsgType.Events, { tick: this.world.tick, events: wireEvents(this.world.events, hostKnows(this.world)) }, joinEvents)
@@ -332,6 +346,15 @@ export class NetHostSession implements Session {
       p.queue.queueReliable(encodeJson(MsgType.Inventory, msg))
       this.debugInventorySends++
     }
+  }
+
+  /** Ask after every friend in the run, on the line or waited for. */
+  private watchCrew(): void {
+    const lines = [...this.ghosts.values()].map((g) => ({ slot: g.slot, quiet: this.world.tick - g.heardAtTick, left: g.left }))
+    for (const p of this.peers.values()) {
+      if (p.slot >= 0 && p.entityId !== undefined) lines.push({ slot: p.slot, quiet: p.quietTicks, left: p.left })
+    }
+    this.crewWatch.look(this.world.tick, lines)
   }
 
   /** Note who struck or fired this tick. The sign is the one the host's own
@@ -455,6 +478,7 @@ export class NetHostSession implements Session {
       mode: this.world.mode,
       revivesLeft: this.world.revivesLeft,
       ...(this.world.modifier ? { modifier: { ...this.world.modifier } } : {}),
+      ...(this.crewWatch.news ? { crew: this.crewWatch.news } : {}),
       huds,
     }
   }
@@ -484,6 +508,7 @@ export class NetHostSession implements Session {
       mode: this.world.mode,
       revivesLeft: this.world.revivesLeft,
       ...(this.world.modifier ? { modifier: modifierView(this.world.modifier, this.world.tick) } : {}),
+      crewNews: crewNewsLine(this.crewWatch.news, 0),
       self: this.self,
     }
   }
@@ -533,6 +558,8 @@ export class NetHostSession implements Session {
         token: p.token,
         entityId: p.entityId,
         expiresAtTick: this.world.tick + REJOIN_GRACE_TICKS,
+        heardAtTick: this.world.tick - p.quietTicks,
+        left: p.left,
       })
       const avatar = this.world.byId.get(p.entityId)
       if (avatar?.status) avatar.status.stun = REJOIN_GRACE_TICKS
@@ -625,6 +652,10 @@ export class NetHostSession implements Session {
       if (typeof ping.rtt === 'number' && Number.isFinite(ping.rtt)) p.rttMs = ping.rtt
       const pong: PongMsg = { t: ping.t }
       p.queue.queueProbe(encodeJson(MsgType.Pong, pong))
+      return
+    }
+    if (type === MsgType.Bye) {
+      p.left = true
       return
     }
     if (type === MsgType.Input) {

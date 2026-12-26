@@ -4,7 +4,7 @@ import { decodeJson, encodeJson } from '../net/framing/codec'
 import { frameMessage, StreamReader } from '../net/framing/chunkedStream'
 import type { GameStartMsg, GoMsg, PingMsg, WelcomeMsg } from '../net/protocol/messages'
 import { isKnownMsgType, MsgType, type DropReason, type LinkMedium, type Transport, type TransportEvent } from '../net/types'
-import { DEGRADED_AFTER_MS, linkChip, linkHealth, PING_INTERVAL_MS, STALLED_AFTER_MS } from './linkHealth'
+import { DEGRADED_AFTER_MS, linkChip, linkHealth, PING_INTERVAL_MS, STALLED_AFTER_MS, type LinkStatus } from './linkHealth'
 import { NetClientSession, RECONNECT_GIVE_UP_MS, WAKING_MS } from './netClient'
 
 /**
@@ -125,6 +125,15 @@ describe('linkHealth', () => {
     expect(linkChip({ health: 'degraded', rttMs: 40, session: 'live' })).toEqual({ tone: 'bad', text: 'Weak connection' })
     expect(linkChip({ health: 'good', rttMs: 40, session: 'reconnecting' }).text).toBe('Reconnecting…')
     expect(linkChip({ health: 'good', rttMs: 40, session: 'ended' })).toEqual({ tone: 'bad', text: 'Disconnected' })
+  })
+
+  it('on a host, the chip says whose line it is', () => {
+    const chip = (health: LinkStatus['health'], who?: LinkStatus['who']) => linkChip({ health, rttMs: 40, session: 'live', who })
+    expect(chip('degraded', 2)).toEqual({ tone: 'bad', text: 'P3: weak line' })
+    expect(chip('stalled', 2)).toEqual({ tone: 'bad', text: 'P3 went quiet' })
+    expect(chip('stalled', 'several')).toEqual({ tone: 'bad', text: 'Weak connection' })
+    expect(chip('good', 2)).toEqual({ tone: 'good', text: '40 ms' })
+    expect(chip('stalled').text).toBe('Reconnecting…')
   })
 
   it('the chip names the path when the transport has one', () => {

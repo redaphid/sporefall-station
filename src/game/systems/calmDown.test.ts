@@ -8,8 +8,8 @@ import type { Entity } from '../entity'
 import { spawnPlayer } from '../player'
 import { populateWorld, spawnNpc } from '../populate'
 import { deserializeWorld, serializeWorld } from '../serialize'
-import { expectWorldEqual, runTicks, worldFromScene } from '../testkit'
-import { createWorld, type World } from '../world'
+import { expectWorldEqual, runTicks, walledRoom, worldFromRows, worldFromScene } from '../testkit'
+import { createWorld, emitFear, type World } from '../world'
 import { setupFloor } from './missions'
 
 const NOBODY = new Map([[0, {}]])
@@ -144,6 +144,33 @@ describe('when the trouble is over', () => {
     expect(e.ai!.targetId).toBe(p.id)
     expect(e.pos.x).toBeLessThanOrEqual(x)
   })
+})
+
+describe('a panic burns out', () => {
+  // A scream is caught, and whoever catches it screams. A body that has calmed down
+  // can be frightened again and scream again, so a full room, every one of them at a
+  // different point of it, could keep itself going for good.
+  for (const [width, height, count] of [[30, 20, 24], [16, 12, 12], [12, 8, 6]] as const)
+    it(`${count} settlers in ${width} by ${height}, once the screaming outside stops`, () => {
+      for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+        const w = worldFromRows(walledRoom(width, height), { seed, hostile: false })
+        const across = Math.ceil(Math.sqrt((count * width) / height))
+        const down = Math.ceil(count / across)
+        const crew = Array.from({ length: count }, (_, i) =>
+          spawnNpc(w, 'civilian', 2 + (i % across) * ((width - 4) / across), 2 + Math.floor(i / across) * ((height - 4) / down)),
+        )
+        for (let i = 0; i < 14; i++) {
+          emitFear(w, { ...crew[(i * 7 + seed) % count], id: -1 }) // somebody on the far side of the wall
+          runTicks(w, NOBODY, 23)
+        }
+        expect(crew.some((e) => e.ai!.goal === 'flee'), `seed ${seed}: it did start one`).toBe(true)
+        runTicks(w, NOBODY, 300)
+        for (let t = 0; t < 900; t++) {
+          runTicks(w, NOBODY, 1)
+          expect(crew.filter((e) => e.ai!.goal === 'flee').length, `seed ${seed}, ${10 + t / 30} s on`).toBe(0)
+        }
+      }
+    })
 })
 
 describe('on real floors', () => {

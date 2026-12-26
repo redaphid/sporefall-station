@@ -5,7 +5,7 @@ import { MODS } from '../game/data/mods'
 import { routToast } from '../render/groupBeatsModel'
 import { themeDisplayName } from '../render/themeState'
 import { downedText } from './downedModel'
-import { bossBar, bossRevealName, latchBossId, playerOutOfFight } from './bossModel'
+import { BOSS_CARD_MS, bossBar, bossRevealName, latchBossId, playerOutOfFight } from './bossModel'
 import { arrowAnchor, locatorMarkers, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
 import { markUiChrome } from './chrome'
 import { hudBoxes, markHudBox, markLooseBox, TOP_COLUMN_WIDTH } from './hudRoom'
@@ -266,7 +266,7 @@ export const createScreens = (
     bossCard.style.opacity = '1'
     bossCard.style.transform = 'translate(-50%,-50%) scale(1)'
     clearTimeout(bossCardTimer)
-    bossCardTimer = setTimeout(hideBossCard, 2600)
+    bossCardTimer = setTimeout(hideBossCard, BOSS_CARD_MS)
   }
   /** Drop the card NOW, cancelling its dwell timer.
    *

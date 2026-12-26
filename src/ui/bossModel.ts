@@ -85,6 +85,9 @@ export const latchBossId = (prev: number | undefined, events: readonly SimEvent[
   return id
 }
 
+/** How long the name card stands on screen. */
+export const BOSS_CARD_MS = 2600
+
 /** The entrance card text for a reveal event, or undefined if this frame has none. */
 export const bossRevealName = (events: readonly SimEvent[], name: string): string | undefined => {
   for (const ev of events) if (ev.type === 'bossReveal') return name

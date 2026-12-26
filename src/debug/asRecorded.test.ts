@@ -76,6 +76,33 @@ describe('an old `?state=` link, taken on the tick of a death', () => {
 })
 
 describe('an old recording', () => {
+  it('of a beating, from before the blows had names', () => {
+    const w = worldFromRows(walledRoom(20, 10), { seed: 5 })
+    const p = spawnPlayer(w, 0, 5.5, 5.5)
+    p.health!.iframes = 0
+    Object.assign(spawnNpc(w, 'brute', 6.7, 5.5).ai!, { mode: 'aggro', targetId: p.id })
+    const ring = new StateRing(w)
+    const struck = (): boolean => w.events.some((e) => e.type === 'hit' && e.by === 'brute')
+    for (let i = 0; i < 200 && !struck(); i++) {
+      tickWorld(w, new Map())
+      ring.observe(w, new Map())
+    }
+    expect(struck()).toBe(true)
+    const link = JSON.parse(JSON.stringify(captureState(w, {}, ring.rewind()))) as StateLinkPayload
+    expect(verifyStateLink(link)).toMatchObject({ ok: true })
+    const retell = (by: string | undefined): StateLinkPayload => {
+      const old = structuredClone(link)
+      for (const e of old.world.events as { type: string; by?: string }[])
+        if (e.type === 'hit') {
+          if (by) e.by = by
+          else delete e.by
+        }
+      return old
+    }
+    expect(verifyStateLink(retell(undefined))).toMatchObject({ ok: true })
+    expect(verifyStateLink(retell('mutant'))).toMatchObject({ ok: false, difference: { path: expect.stringMatching(/\.by$/) } })
+  })
+
   it('replays green with its deaths bare', () => {
     const rec = tape()
     expect(rec.ticks.flatMap((t) => t.events).filter((e) => e.type === 'death').length).toBeGreaterThan(0)
@@ -101,6 +128,23 @@ describe('asRecorded', () => {
     expect(asRecorded([hit, bare], [hit, death()])).toEqual([hit, bare])
     expect(asRecorded([hit, death()], [hit, death()])).toEqual([hit, death()])
     expect(asRecorded([bare, death({ entityId: 4 })], [death(), death({ entityId: 4 })])).toEqual([bare, death({ entityId: 4 })])
+  })
+
+  it('drops the dealer only from the hits the tape kept nameless', () => {
+    const named = { ...hit, by: 'brute', took: 2 } as SimEvent
+    const friendly = { ...hit, by: 'player', byPlayer: 9 } as SimEvent
+    expect(asRecorded([hit, named], [named, named])).toEqual([hit, named])
+    expect(asRecorded([hit], [friendly])).toEqual([hit])
+    expect(asRecorded([named], [friendly])).toEqual([friendly])
+    // Recorded since, by somebody long gone: what it took is said, and no name.
+    const nameless = { ...hit, took: 2 } as SimEvent
+    expect(asRecorded([nameless], [named])).toEqual([named])
+  })
+
+  it('drops what a shock took only where the tape never said', () => {
+    const shock: SimEvent = { type: 'shock', x: 1, y: 2, targetId: 3 }
+    const wet = { ...shock, amount: 25, by: 'electrified' } as SimEvent
+    expect(asRecorded([shock, wet], [wet, wet])).toEqual([shock, wet])
   })
 
   it('leaves everything else exactly as it is: extra events, fewer events, other kinds', () => {

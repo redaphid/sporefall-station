@@ -19,7 +19,7 @@
 
 import type { RenderView } from '../app/session'
 import { cameraRect, onViewerStorey, storeyBadge } from '../game/stairs'
-import { missionObjectives, missionChipLines, missionChipText, resolveLink, type Objective, type ObjectiveLink } from './missionModel'
+import { isLate, missionObjectives, missionChipLines, missionChipText, resolveLink, type Objective, type ObjectiveLink } from './missionModel'
 import { arrowAnchor, boxAround, pointMarker, type CameraState } from './locatorModel'
 import { playerOutOfFight } from './bossModel'
 import { markUiChrome } from './chrome'
@@ -41,6 +41,9 @@ export interface MissionPanelOpts {
 }
 
 const GOLD = '#ffd76a'
+const QUIET = '#cfcfcf'
+/** What a clock turns in its last seconds. The number says it too. */
+const HURRY = '#ff6b5e'
 /** Expanded panel folds itself back to the chip after this idle time (ms). */
 const AUTO_COLLAPSE_MS = 6000
 
@@ -78,7 +81,7 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
   // Quiet chrome: smaller, dimmer — a reference card, not a headline over the world.
   chip.style.cssText =
     'pointer-events:auto;appearance:none;border:1px solid rgba(255,255,255,.12);border-radius:999px;' +
-    'background:rgba(12,14,22,.55);color:#cfcfcf;font:600 12px system-ui;padding:3px 11px;cursor:pointer;' +
+    'background:rgba(12,14,22,.55);font:600 12px system-ui;font-variant-numeric:tabular-nums;padding:3px 11px;cursor:pointer;' +
     'text-shadow:0 1px 3px #000;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'
   root.appendChild(chip)
 
@@ -110,7 +113,7 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
   caret.dataset.missionMarker = 'target'
   caret.textContent = '🎯'
   caret.style.cssText =
-    'position:absolute;left:0;top:0;display:none;font-size:18px;line-height:1;' +
+    'position:absolute;left:0;top:0;display:none;font:800 18px/1 system-ui;white-space:nowrap;text-shadow:0 1px 3px #000,0 0 2px #000;' +
     'filter:drop-shadow(0 1px 2px #000);animation:sporefall-target-bob 1.6s ease-in-out infinite'
   markers.appendChild(caret)
 
@@ -118,8 +121,8 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
   edge.dataset.missionMarker = 'edge'
   markLooseBox(edge)
   edge.style.cssText =
-    `position:absolute;left:0;top:0;display:none;flex-direction:column;align-items:center;gap:1px;color:${GOLD};` +
-    'font:800 12px system-ui;text-shadow:0 1px 3px #000;transform-origin:center;transition:opacity .2s'
+    `position:absolute;left:0;top:0;display:none;flex-direction:column;align-items:center;gap:1px;` +
+    'font:800 12px system-ui;font-variant-numeric:tabular-nums;text-shadow:0 1px 3px #000;transform-origin:center;transition:opacity .2s'
   edge.innerHTML =
     '<div data-edge-arrow style="font-size:26px;line-height:1">➤</div><div data-edge-label style="white-space:nowrap"></div>'
   markers.appendChild(edge)
@@ -134,12 +137,26 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
     'animation:sporefall-focus-pulse 1.1s ease-in-out infinite'
   markers.appendChild(ring)
 
-  /** The fullest of `lines` that fits the chip uncut. Measured only when it changes. */
-  const sayWhole = (lines: readonly string[]): void => {
-    for (const line of lines) {
-      say(chip, line)
-      if (chip.scrollWidth <= chip.clientWidth) return
+  /** The fullest of `lines` that fits the chip uncut. Measured only when it changes,
+   * and a change of digits alone (`shape` is the same) starts from the line that
+   * fitted last: a clock would otherwise try them all again every second. */
+  let fitted = { shape: '', at: 0 }
+  const sayWhole = (lines: readonly string[], shape: string): void => {
+    let at = shape === fitted.shape ? fitted.at : 0
+    for (; at < lines.length; at++) {
+      say(chip, lines[at])
+      if (chip.scrollWidth <= chip.clientWidth) break
     }
+    fitted = { shape, at: Math.min(at, lines.length - 1) }
+  }
+
+  /** The goal's line, arrow and caret, in their usual colours or the late one. */
+  let late: boolean | undefined
+  const dress = (now: boolean): void => {
+    if (now === late) return
+    late = now
+    chip.style.color = now ? HURRY : QUIET
+    edge.style.color = caret.style.color = now ? HURRY : GOLD
   }
 
   // ---- per-frame update, cheap change-detection everywhere.
@@ -204,10 +221,11 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
     const on = raw && self ? onViewerStorey(view.level, self.pos.x, raw) : undefined
     const target = on ? { x: on.x, y: on.y } : raw
     const badge = on ? storeyBadge(on.dz) : ''
+    const clock = !isExit && view.bloom ? `${view.bloom.secondsLeft}s` : ''
     // A player who is down goes nowhere, and the run-over screen has the middle.
     const m = target && self && cam && !playerOutOfFight(view) ? pointMarker(self.pos, target, cam) : undefined
     if (m && m.onScreen) {
-      say(caret, `${badge}${isExit ? '🏁' : '🎯'}`)
+      say(caret, `${badge}${isExit ? '🏁' : '🎯'}${clock && ` ${clock}`}`)
       caret.style.display = 'block'
       caret.style.left = `${Math.round(m.sx)}px`
       caret.style.top = `${Math.round(m.sy - 18)}px`
@@ -217,7 +235,7 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
     if (m && !m.onScreen) {
       edge.style.display = 'flex'
       edgeArrow.style.transform = `rotate(${m.angle}rad)`
-      say(edgeLabel, `${badge ? `${badge} ` : ''}${isExit ? `LAUNCH BAY · ${m.dist}m` : `🎯 ${m.dist}m`}`)
+      say(edgeLabel, `${badge ? `${badge} ` : ''}${isExit ? `LAUNCH BAY · ${m.dist}m` : `🎯 ${m.dist}m${clock && ` · ${clock}`}`}`)
       // Placed last: the label sets the size, and the size decides where it fits.
       const half = { w: edge.offsetWidth / 2, h: edge.offsetHeight / 2 }
       const at = arrowAnchor(m.angle, cam!.screenW, cam!.screenH, half, hudBoxes(mount))
@@ -260,11 +278,12 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
       const fold = expanded ? '▾' : '▸'
       const chipText = rows.length === 0 ? '' : `${missionChipText(view)} ${fold}`
       // A turned phone or a resized window is another width: say it anew.
-      const chipKey = `${chipText}|${window.innerWidth}x${window.innerHeight}`
+      const page = `${window.innerWidth}x${window.innerHeight}`
+      const chipKey = `${chipText}|${page}`
       if (chipKey !== lastChip) {
         lastChip = chipKey
         chip.style.display = chipText ? '' : 'none'
-        if (chipText) sayWhole(missionChipLines(view).map((line) => `${line} ${fold}`))
+        if (chipText) sayWhole(missionChipLines(view).map((line) => `${line} ${fold}`), `${chipText.replace(/\d/g, '0')}|${page}`)
         else {
           say(chip, '')
           setExpanded(false)
@@ -278,6 +297,7 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
         renderRows(rows)
       }
 
+      dress(isLate(view))
       updateMarkers(view)
     },
   }

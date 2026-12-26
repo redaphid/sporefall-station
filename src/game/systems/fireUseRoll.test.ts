@@ -10,7 +10,7 @@
 // assert — adversarial cases included (cooldown gating, full-HP waste, co-op).
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { Entity } from '../entity'
+import type { Entity, ItemStack } from '../entity'
 import { spawnPlayer } from '../player'
 import { deserializeWorld, serializeWorld } from '../serialize'
 import { emptyInput, type InputCmd } from '../types'
@@ -366,11 +366,13 @@ describe('use button — with FIRE held down', () => {
 
   it('a gun that reloads after a run of shots gets no shorter reload out of a throw', () => {
     const { w, p } = soldier('rivetDriver', 3)
-    p.loadout!.inventory[0].mods = [{ id: 'heavy', stacks: 1 }, { id: 'rapid', stacks: 1 }, { id: 'ricochet', stacks: 1 }]
+    const wand = (): ItemStack['mods'] => ['frost', 'incendiary', 'shock'].map((id) => ({ id, stacks: 1 }))
+    p.loadout!.inventory[0].mods = wand()
     const shots = hold(w, p, 300, () => false).shots
+    expect(new Set(shots.slice(1).map((t, i) => t - shots[i])).size).toBeGreaterThan(1) // it does stop to reload
     for (let press = 0; press < 120; press += 7) {
       const again = soldier('rivetDriver', 3)
-      again.p.loadout!.inventory[0].mods = [{ id: 'heavy', stacks: 1 }, { id: 'rapid', stacks: 1 }, { id: 'ricochet', stacks: 1 }]
+      again.p.loadout!.inventory[0].mods = wand()
       const thrown = hold(again.w, again.p, 300, (t) => t === press)
       expect(thrown.spent).toEqual([press])
       expect(thrown.shots).toEqual([...shots.filter((t) => t < press), ...shots.filter((t) => t >= press).map((t) => t + PRICE)].filter((t) => t < 300))

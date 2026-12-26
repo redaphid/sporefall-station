@@ -189,6 +189,49 @@ describe('each New scenario plays the beat its card promises', () => {
     expect(deathTicks.some((t) => p.shot.tick - t > 0 && p.shot.tick - t <= 10)).toBe(true)
   })
 
+  it('cornered: they back into the corner and hold still for the picture, then run for the gap', () => {
+    const p = entry('cornered')
+    const corner = { x: 18.65, y: 5.35 }
+    const turns = new Map<number, number>()
+    const heading = new Map<number, { x: number; y: number }>()
+    const spread: number[] = []
+    let atPicture: { mode?: string; toCorner: number; toPlayer: number }[] = []
+    let through = 0
+    watch(p, 520, (w) => {
+      const mites = w.entities.filter((e) => e.archetype === 'sporeling' && !e.dead)
+      expect(mites).toHaveLength(3)
+      for (const e of mites) {
+        const step = { x: e.pos.x - e.prevPos.x, y: e.pos.y - e.prevPos.y }
+        const was = heading.get(e.id)
+        if (was && step.x * was.x + step.y * was.y < -0.0002) turns.set(e.id, (turns.get(e.id) ?? 0) + 1)
+        heading.set(e.id, step)
+      }
+      if (w.tick > p.shot.tick - 5 && w.tick <= p.shot.tick + 5) spread.push(...mites.map((e) => Math.hypot(e.pos.x - e.prevPos.x, e.pos.y - e.prevPos.y)))
+      if (w.tick === p.shot.tick) {
+        const me = player(w)
+        atPicture = mites.map((e) => ({
+          mode: e.ai?.mode,
+          toCorner: Math.hypot(e.pos.x - corner.x, e.pos.y - corner.y),
+          toPlayer: Math.hypot(e.pos.x - me.pos.x, e.pos.y - me.pos.y),
+        }))
+      }
+      through = Math.max(through, mites.filter((e) => e.pos.y < 5).length)
+    })
+    // The picture: all three packed into the corner, scared, with the player near.
+    expect(atPicture).toHaveLength(3)
+    for (const m of atPicture) {
+      expect(m.mode).toBe('flee')
+      expect(m.toCorner).toBeLessThan(1)
+      expect(m.toPlayer).toBeLessThan(5)
+    }
+    // Standing, not shaking: hardly a step in the ten ticks around it.
+    expect(Math.max(...spread)).toBeLessThan(0.03)
+    // Over the whole demo nobody jitters: before the fix one of them turned round 351 times.
+    for (const n of turns.values()) expect(n).toBeLessThan(25)
+    // And coming round the far side sends all three of them out at the gap.
+    expect(through).toBe(3)
+  })
+
   it('wall-kill: all three die standing against the east bulkhead', () => {
     const p = entry('wall-kill')
     const { events, w } = run(p, 200)

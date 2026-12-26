@@ -81,9 +81,12 @@ describe('sequenced casting: golden digests', () => {
   // Re-pinned when creatures stopped marching at walls (was 11ce24a0 / 3bc6fe99):
   // the fire path is unchanged, the crowd strolls elsewhere. Putting ai.ts back
   // reproduces both.
+  // 1234 re-pinned when a cornered body began to cower instead of shaking (was
+  // d45a0c26): the fire path is unchanged, one of the crowd is cornered on that
+  // floor. Putting ai.ts back reproduces it.
   const GOLDEN: Record<number, string> = {
     7: '578f3ba1',
-    1234: 'd45a0c26',
+    1234: 'c444c297',
   }
 
   for (const seed of [7, 1234]) {

@@ -49,8 +49,9 @@ await until(host, 'the guest in the lobby', () => document.querySelectorAll('#pl
 await host.getByRole('button', { name: 'Start game' }).click()
 await until(host, 'the host world', () => window.world?.tick > 30)
 await until(guest, 'the guest world', () => window.world?.entities?.length > 1)
-const now = await host.evaluate(() => Date.now())
-for (const p of [host, guest]) await p.clock.pauseAt(Math.max(now, await p.evaluate(() => Date.now())) + 1000)
+// One clock for both pages: they share a context, and to run it for each in turn
+// is to run it twice.
+await context.clock.pauseAt((await host.evaluate(() => Date.now())) + 1000)
 
 /** The crew sent home, then the free spots with the most furniture against a
  * wall within three tiles, no two of them near each other. */
@@ -78,10 +79,8 @@ for (const s of stops) {
     for (const e of window.world.entities) if (e.playerCtl) window.sporefall.verb(`teleport ${e.id} ${x} ${y}`)
   }, s)
   for (let i = 0; i < STOP_S * 60; i++) {
-    for (const p of [host, guest]) {
-      await p.clock.runFor(1000 / 60)
-      await sleep(4)
-    }
+    await context.clock.runFor(1000 / 60)
+    await sleep(8)
     if (i % (60 / FPS) !== 0) continue
     const at = String(film++).padStart(5, '0')
     await Promise.all([host.screenshot({ path: join(shots, `host-${at}.png`) }), guest.screenshot({ path: join(shots, `guest-${at}.png`) })])

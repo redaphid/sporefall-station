@@ -99,17 +99,15 @@ await host.evaluate(({ x, y }) => {
   window.sporefall.verb(`addMod ${players[0].id} explosive`)
 }, ROOM_AT)
 
-// From here the clock is ours. One step is one 60 Hz frame on each page, the
-// guest's after the host's packets have crossed, its mouse moving throughout.
-const now = await host.evaluate(() => Date.now())
-for (const p of [host, guest]) await p.clock.pauseAt(Math.max(now, await p.evaluate(() => Date.now())) + 1000)
+// From here the clock is ours, one for both pages: they share a context, and to
+// run it for each in turn is to run it twice. One step is one 60 Hz frame, with
+// time after it for the packets to cross, and the guest's mouse moving throughout.
+await context.clock.pauseAt((await host.evaluate(() => Date.now())) + 1000)
 let frame = 0
 const step = async () => {
-  await host.clock.runFor(1000 / 60)
-  await sleep(4)
   await guest.mouse.move(460 + 50 * Math.cos(frame / 9), 240 + 50 * Math.sin(frame / 9))
-  await guest.clock.runFor(1000 / 60)
-  await sleep(4)
+  await context.clock.runFor(1000 / 60)
+  await sleep(8)
   frame++
 }
 const seconds = async (n, each = async () => {}) => {

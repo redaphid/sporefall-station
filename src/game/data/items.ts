@@ -13,7 +13,9 @@ export interface StatusApply {
 /** What a thrown item does where it lands. */
 export type AreaEffect =
   | { kind: 'fire' }
-  | { kind: 'explode'; radius: number; damage: number }
+  /** `breach`: how near a hatch it has to go off to blow it open. A charge that
+   * can do that is also heard. Without it: a blast that only hurts. */
+  | { kind: 'explode'; radius: number; damage: number; breach?: number }
   | { kind: 'status'; status: string; ticks: number; radius: number }
 
 export interface WeaponDef {
@@ -216,7 +218,7 @@ export interface ThrowableDef {
 // weapon `onHit`, so the throw pipeline stays general rather than being
 // narrowed to `explode` and having to be widened again.
 export const THROWABLES: Record<string, ThrowableDef> = {
-  grenade: { id: 'grenade', name: 'Grenade', speed: 8, range: 6, damage: 0, onLand: { kind: 'explode', radius: 2.2, damage: 40 }, cooldownTicks: 25 },
+  grenade: { id: 'grenade', name: 'Grenade', speed: 8, range: 6, damage: 0, onLand: { kind: 'explode', radius: 2.2, damage: 40, breach: 1.8 }, cooldownTicks: 25 },
 }
 
 export interface ConsumableDef {

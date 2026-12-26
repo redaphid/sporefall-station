@@ -400,6 +400,8 @@ export const detonate = (
   damage: number,
   ownerId: EntityId,
   element?: string,
+  /** How near a door's centre it has to be to blow that door open. */
+  reach = radius,
 ): void => {
   w.events.push(element ? { type: 'explosion', x, y, radius, element } : { type: 'explosion', x, y, radius })
   const onHit = element ? MODS[element]?.onHit : undefined
@@ -418,9 +420,10 @@ export const detonate = (
   // grenade), so a mission door can never dead-end a run. Centre distance on
   // purpose (no door-radius bonus): a charge must be placed AT the door, so
   // one grenade can't take both bunker airlock doors (2 tiles apart) at once.
+  // One off the floor hurts further out than that, hence its shorter `reach`.
   for (const d of w.entities) {
     if (d.dead || !d.door || d.door.open) continue
-    if (vlen(d.pos.x - x, d.pos.y - y) > radius) continue
+    if (vlen(d.pos.x - x, d.pos.y - y) > reach) continue
     const door = d.door
     const wasOvergrown = door.overgrown === true
     // A biolock or bog seal breached is LOUD: the always-available fallback that

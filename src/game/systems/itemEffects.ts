@@ -6,7 +6,7 @@
 import type { AreaEffect } from '../data/items'
 import type { EntityId } from '../types'
 import type { World } from '../world'
-import { applyDamage } from './combat'
+import { applyDamage, detonate } from './combat'
 import { igniteCell } from './fire'
 import { applyStatus } from './statusFx'
 import { vlen } from '../simMath'
@@ -19,6 +19,10 @@ const within = (ax: number, ay: number, bx: number, by: number, r: number): bool
 export const applyAreaEffect = (w: World, x: number, y: number, effect: AreaEffect, ownerId: EntityId): void => {
   if (effect.kind === 'fire') {
     igniteCell(w, Math.floor(x), Math.floor(y))
+    return
+  }
+  if (effect.kind === 'explode' && effect.breach !== undefined) {
+    detonate(w, x, y, effect.radius, effect.damage, ownerId, undefined, effect.breach)
     return
   }
   if (effect.kind === 'explode') {

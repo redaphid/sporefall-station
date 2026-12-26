@@ -53,11 +53,20 @@ describe.each(LINES)('two phones, %s', (_line, line) => {
   it.each([0, 1])('player %i shoots a settler, and both see it run to tell', async (slot) => {
     const { rig, w } = await party()
     const victim = spawnNpc(w, 'civilian', 13.5, 10.5)
-    spawnNpc(w, 'warden', 27.5, 10.5).ai!.guard = true
+    // Within a runner's reach, and further from the party than a phone can see.
+    const warden = spawnNpc(w, 'warden', 27.5, 10.5)
+    warden.ai!.guard = true
     const seen = { host: 0, friend: 0 }
+    const pointed = { host: 0, friend: 0 }
     const wears = (who: 'host' | 'friend') => {
       const tracker = createSnitchTracker()
-      return (v: RenderView): void => void (tracker.update(v).runs.some((r) => r.id === victim.id) && seen[who]++)
+      return (v: RenderView): void => {
+        const run = tracker.update(v).runs.find((r) => r.id === victim.id)
+        if (!run) return
+        seen[who]++
+        const at = v.entities.find((e) => e.id === run.guardId)?.pos ?? run.to
+        if (at && Math.hypot(at.x - warden.pos.x, at.y - warden.pos.y) < 1) pointed[who]++
+      }
     }
     rig.host.readers.push(wears('host'))
     rig.guest.readers.push(wears('friend'))
@@ -70,6 +79,7 @@ describe.each(LINES)('two phones, %s', (_line, line) => {
     expect(seen.host).toBeGreaterThan(20)
     // The friend may hear of it late, and of its end late.
     expect(Math.abs(seen.friend - seen.host)).toBeLessThanOrEqual(25)
+    expect(pointed, 'and see where to').toEqual(seen)
   })
 })
 

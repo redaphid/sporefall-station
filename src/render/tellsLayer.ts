@@ -111,9 +111,10 @@ export class TellsLayer {
   private drawSnitches(ui: SnitchUi, byId: ReadonlyMap<number, Entity>, now: number, alpha: number): void {
     // Lowest on screen last, so a crowd of bubbles overlaps like the crowd does.
     const runs = ui.runs.map((r) => ({ ...r, at: spot(byId.get(r.id)!, alpha) })).sort((a, b) => a.at.y - b.at.y)
-    for (const { id, guardId, at } of runs) {
+    for (const { id, guardId, to, at } of runs) {
       const guard = guardId === undefined ? undefined : byId.get(guardId)
       if (guard) this.chevrons(at, spot(guard, alpha), PAPER, now)
+      else if (to) this.chevrons(at, { x: to.x * TILE_PX, y: to.y * TILE_PX }, PAPER, now)
       // A gasping bob, each settler on its own beat.
       const bob = Math.abs(Math.sin(now * 0.35 + id)) * 3
       this.bubble({ x: at.x, y: at.y - BUBBLE_RISE - bob }, 1, PAPER, EMBER)

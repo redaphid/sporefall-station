@@ -2,6 +2,7 @@ import { HostSession } from './app/hostSession'
 import { cameraRect } from './game/stairs'
 import { createEventLog } from './app/eventLog'
 import { createInspect, installInspect, type Inspect } from './app/inspect'
+import { openKeptPlace, type KeptPlace } from './app/keptPlace'
 import { NetClientSession } from './app/netClient'
 import { NetHostSession } from './app/netHost'
 import type { RenderView, Session } from './app/session'
@@ -736,6 +737,15 @@ const browserStore = (): KeyValueStore | undefined => {
   }
 }
 
+/** The place this phone may have left in the run on `transport`. Bluetooth hosts
+ * have no room name, but the secret fits only the host that gave it out. Tabs on
+ * one computer are each their own player. */
+const placeIn = (transport: Transport, room: string): Promise<KeptPlace> | undefined => {
+  const store = browserStore()
+  if (!store || transport.medium === 'local') return undefined
+  return openKeptPlace(transport.medium === 'online' ? room : transport.medium, { store, locks: navigator.locks, page: document })
+}
+
 /** The relay room for an online code, inside this build's beta namespace. */
 const onlineRelayRoom = (code: RoomCode): string =>
   namespaceRoom(onlineRoom(code), betaSlugFromBase(import.meta.env.BASE_URL))
@@ -888,7 +898,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
   if (!transport) return null
   stopTransportOnPagehide(transport)
   watchLinkPairs(transport)
-  const session = new NetClientSession(deps.name, deps.input, transport)
+  const session = new NetClientSession(deps.name, deps.input, transport, undefined, await placeIn(transport, deps.room))
 
   // The lobby is built BEFORE the connect attempt, not after it.
   //
@@ -1275,7 +1285,7 @@ const runLoop = (
     const announce = session.onPhaseChange
     session.onPhaseChange = (phase) => {
       announce?.(phase)
-      if (phase === 'ended') setPaused(true)
+      if (session.over) setPaused(true)
     }
   }
   const netMenuTitle = (): string => (session instanceof NetClientSession ? session.menuTitle() : 'MENU')
@@ -1312,8 +1322,8 @@ const runLoop = (
       : {
           title: netMenuTitle,
           // Once a client's session has ended there is no run to go back to.
-          canResume: () => !(session instanceof NetClientSession && session.phase === 'ended'),
-          sessionOver: () => session instanceof NetClientSession && session.phase === 'ended',
+          canResume: () => !(session instanceof NetClientSession && session.over),
+          sessionOver: () => session instanceof NetClientSession && session.over,
         }),
     weaponThumb: renderer.weaponThumb,
   })

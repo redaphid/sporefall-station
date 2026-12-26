@@ -129,6 +129,10 @@ re-Hellos with `{slot, token}` to reclaim the same avatar mid-run. Proven
 end-to-end by `scripts/test/reconnect-smoke.ts` (simulated drop over the dev
 transport). Real-radio behavior still needs on-phone testing.
 
+Closing the game and joining again works the same way: the phone keeps its slot
+and token in storage (`src/app/keptPlace.ts`), one tab at a time, so the same
+friend gets their own body back (`e2e/ws-come-back.mjs`).
+
 ## Known gaps / next up
 
 - BLE transports + reconnect are code-complete but not yet verified on physical

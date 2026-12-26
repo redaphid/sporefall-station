@@ -74,8 +74,9 @@ const floorOf = (level: number, R: number): Uint8Array => {
   if (known) return known
   const out = new Uint8Array((R * 2) ** 2)
   for (let y = 0, i = 0; y < R * 2; y++) {
+    const dy = y + 0.5 - R
     for (let x = 0; x < R * 2; x++, i++) {
-      const [dx, dy] = [x + 0.5 - R, y + 0.5 - R]
+      const dx = x + 0.5 - R
       const d = Math.sqrt(dx * dx + dy * dy)
       if (d > R) continue
       if (d >= R - 3) {
@@ -95,9 +96,10 @@ const star = (tones: Uint8Array, level: number, R: number): void => {
   const n = BLAST.spikes[level]
   const floor = floorOf(level, R)
   for (let y = 0, i = 0; y < R * 2; y++) {
+    const dy = y + 0.5 - R
     for (let x = 0; x < R * 2; x++, i++) {
       if (floor[i] === 0) continue
-      const [dx, dy] = [x + 0.5 - R, y + 0.5 - R]
+      const dx = x + 0.5 - R
       const angle = Math.atan2(dy, dx)
       const turn = ((angle / TAU + 1) % 1) * n + 0.3 * Math.sin(angle * 3 + level)
       const k = Math.floor(turn + n) % n
@@ -171,6 +173,40 @@ const lumpsAt = (level: number, R: number, t: number): Lump[] => {
   return out
 }
 
+/** One lump of fire or smoke, over whatever of the others it stands higher than.
+ * A call of its own for every lump, and not one long loop: a browser runs a function
+ * slowly until it has been called a few times, and this one is needed in a hurry. */
+const rollLump = (l: Lump, R: number, drift: number, curl: Float32Array, top: Float32Array, tones: Uint8Array): void => {
+  const w = R * 2
+  const [left, right] = [Math.max(0, Math.floor(l.x - l.size)), Math.min(w, l.x + l.size)]
+  const hot = Math.min(1, l.heat / 0.3)
+  for (let y = Math.max(0, Math.floor(l.y - l.size)); y < Math.min(w, l.y + l.size); y++) {
+    const ny = (y + 0.5 - l.y) / l.size
+    const across = R * R - (y + 0.5 - R) ** 2
+    const swirl = ((y + drift) % w) * w
+    for (let x = left; x < right; x++) {
+      const nx = (x + 0.5 - l.x) / l.size
+      const pull = curl[swirl + x]
+      const flat = nx * nx + ny * ny + pull * BLAST.ragged
+      if (flat >= 1 || (x + 0.5 - R) * (x + 0.5 - R) >= across) continue
+      const round = Math.sqrt(1 - Math.max(0, flat))
+      const i = y * w + x
+      const near = round * l.size
+      if (near <= top[i]) continue
+      const dither = screenAt(x, y)
+      if (l.gone > 0 && l.gone * 1.1 > dither * 0.8 + round * 0.35) continue
+      top[i] = near
+      // Fire is hot in the belly; smoke is lit from above, like everyone here.
+      const glow = (round - 0.55) * 0.62
+      const lamp = 0.04 + round * 0.2 - nx * 0.05 - ny * 0.11 - pull * 0.16
+      const v = l.heat + glow * hot + lamp * (1 - hot) + (dither - 0.5) * 0.08
+      let tone = 1
+      while (tone <= BLAST.heat.length && v > BLAST.heat[tone - 1]) tone++
+      tones[i] = tone
+    }
+  }
+}
+
 /** Rasterize picture `f` of one half of a blast of BLAST.sizes[level]. It is as wide
  * as the blast: its edge is where the damage stops. */
 export const blastFrame = (level: number, f: number, half: Half): ClipFrame => {
@@ -195,29 +231,7 @@ export const blastFrame = (level: number, f: number, half: Half): ClipFrame => {
   const drift = Math.round(t * 1.5)
   for (const l of lumpsAt(level, R, t)) {
     if (l.gone >= 1 || (l.y > R * (1 + NEAR_SIDE)) !== (half === 'front')) continue
-    for (let y = Math.max(0, Math.floor(l.y - l.size)); y < Math.min(w, l.y + l.size); y++) {
-      for (let x = Math.max(0, Math.floor(l.x - l.size)); x < Math.min(w, l.x + l.size); x++) {
-        const [nx, ny] = [(x + 0.5 - l.x) / l.size, (y + 0.5 - l.y) / l.size]
-        const pull = curl[((y + drift) % w) * w + x]
-        const flat = nx * nx + ny * ny + pull * BLAST.ragged
-        if (flat >= 1 || (x + 0.5 - R) ** 2 + (y + 0.5 - R) ** 2 >= R * R) continue
-        const round = Math.sqrt(1 - Math.max(0, flat))
-        const i = y * w + x
-        const near = round * l.size
-        if (near <= top[i]) continue
-        const dither = screenAt(x, y)
-        if (l.gone > 0 && l.gone * 1.1 > dither * 0.8 + round * 0.35) continue
-        top[i] = near
-        // Fire is hot in the belly; smoke is lit from above, like everyone here.
-        const glow = (round - 0.55) * 0.62
-        const lamp = 0.04 + round * 0.2 - nx * 0.05 - ny * 0.11 - pull * 0.16
-        const hot = Math.min(1, l.heat / 0.3)
-        const v = l.heat + glow * hot + lamp * (1 - hot) + (dither - 0.5) * 0.08
-        let tone = 1
-        while (tone <= BLAST.heat.length && v > BLAST.heat[tone - 1]) tone++
-        tones[i] = tone
-      }
-    }
+    rollLump(l, R, drift, curl, top, tones)
   }
 
   for (let k = 0; half === 'front' && k < BLAST.embers[level]; k++) {

@@ -111,6 +111,8 @@ export class ClipBook {
   private readonly size: number
   /** Somebody was lent another page than the one they asked for. */
   wanted = false
+  /** The one they asked for last. */
+  private asked?: number
 
   constructor(private readonly set: ClipSet) {
     const frames: number[] = []
@@ -118,8 +120,11 @@ export class ClipBook {
     for (let stride = set.frames; stride >= 1; stride = Math.floor(stride / 2)) {
       for (let f = 0; f < set.frames; f += stride) if (!frames.includes(f)) frames.push(f)
     }
+    // The smallest first of what plays once: a browser is slow at whatever it has not
+    // done before, and it may as well learn on the little ones.
+    const levels = Array.from({ length: set.levels }, (_, l) => (set.once ? l : set.levels - 1 - l))
     for (const f of frames) {
-      for (let level = set.levels - 1; level >= 0; level--) {
+      for (const level of levels) {
         for (let v = 0; v < set.variants; v++) for (const half of HALVES) this.todo.push(this.at(v, f, half, level))
       }
     }
@@ -156,9 +161,11 @@ export class ClipBook {
   /** The page, or the nearest that is baked. Never one of a lower level: low means
    * that it is nearly over, and people walk on the strength of it. */
   lend(variant: number, frame: number, half: Half, level: number): Texture {
-    const page = this.pages[this.at(variant, frame, half, level)]
+    const at = this.at(variant, frame, half, level)
+    const page = this.pages[at]
     if (page) return page
     this.wanted = true
+    this.asked = at
     const { variants, frames, levels } = this.set
     for (let l = level; l < levels; l++) {
       for (let v = 0; v < variants; v++) {
@@ -178,28 +185,36 @@ export class ClipBook {
     return this.todo.length === 0
   }
 
-  /** Bake the next page nobody has yet. */
+  /** Bake a page: the one somebody on screen went without, or the next that nobody
+   * has yet. */
   bakeNext(): void {
     if (this.done) return
-    const page = this.todo.pop()!
+    const page = this.asked !== undefined && !this.pages[this.asked] ? this.asked : this.todo.pop()!
     const [half, level, frame] = [page % 2, Math.floor(page / 2) % this.set.levels, Math.floor(page / 2 / this.set.levels) % this.set.frames]
     this.exact(Math.floor(page / 2 / this.set.levels / this.set.frames), frame, HALVES[half], level)
   }
 }
 
-/** Milliseconds of one drawn frame that go on baking. */
+/** Milliseconds of one drawn frame that go on baking, where the browser cannot say
+ * when it has time to spare (see Kiln). */
 export const BAKE_MS = 2
 
+/** The next page to bake. First what cannot be lent, then what is on screen, and
+ * otherwise whichever is furthest behind. Undefined when they are all done. */
+export const nextOf = (books: readonly ClipBook[]): ClipBook | undefined => {
+  const todo = books.filter((b) => !b.done)
+  const first = [todo.filter((b) => b.once), todo.filter((b) => b.wanted), todo].find((some) => some.length > 0)
+  return first?.reduce((a, b) => (b.left > a.left ? b : a))
+}
+
 /** Bake a little of what is not baked yet: one page, and as many more as fit in
- * `BAKE_MS`, going by what the last one cost. First what cannot be lent, then what
- * is on screen, and otherwise whichever is furthest behind. */
+ * `BAKE_MS`, going by what the last one cost. */
 export const bakeAhead = (books: readonly ClipBook[], clock: () => number = () => performance.now()): void => {
   const start = clock()
   for (let now = start; ; ) {
-    const todo = books.filter((b) => !b.done)
-    if (todo.length === 0) break
-    const first = [todo.filter((b) => b.once), todo.filter((b) => b.wanted), todo].find((some) => some.length > 0)!
-    first.reduce((a, b) => (b.left > a.left ? b : a)).bakeNext()
+    const next = nextOf(books)
+    if (!next) break
+    next.bakeNext()
     const cost = clock() - now
     now += cost
     if (now + cost - start > BAKE_MS) break

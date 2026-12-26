@@ -15,6 +15,7 @@ import { SendQueue } from '../net/channel/sendQueue'
 import { decodeJson } from '../net/framing/codec'
 import type { EventsMsg, StateMsg } from '../net/protocol/messages'
 import { MsgType } from '../net/types'
+import { BOSS_CARD_MS } from '../ui/bossModel'
 import { coopRig, createLedger, ONCE_EACH, tally } from './earshotTestkit'
 import type { RenderView } from './session'
 
@@ -56,9 +57,9 @@ interface Heard {
 }
 
 /** Two players in the hall, and mutants on them for as long as it lasts. */
-const brawl = async (link = TABS) => {
+const brawl = async (link = TABS, seed?: number) => {
   const rig = await coopRig({
-    makeWorld: hall,
+    makeWorld: (own) => hall(seed ?? own),
     hostInput: brawler(() => rig.hostSession.renderView()),
     guestInput: (guest) => brawler(() => guest().peekView()),
     radio: link.bytes,
@@ -114,6 +115,14 @@ const brawl = async (link = TABS) => {
   return { ...rig, heard, ears, fight, toMiddle, post }
 }
 
+/** From here on, no two messages share an envelope (until the mocks are restored). */
+const sendEachAlone = (): void => {
+  const { queueReliable } = SendQueue.prototype
+  vi.spyOn(SendQueue.prototype, 'queueReliable').mockImplementation(function (this: SendQueue, m) {
+    queueReliable.call(this, m)
+  })
+}
+
 const worst = (heard: readonly Heard[]): number => Math.max(...heard.map((h) => h.late))
 const median = (heard: readonly Heard[]): number => heard.map((h) => h.late).sort((a, b) => a - b)[heard.length >> 1]
 
@@ -132,12 +141,30 @@ describe('a brawl over a slow radio', () => {
     expect(worst(end)).toBeLessThanOrEqual(worst(start) + 6)
   }, 60_000)
 
-  it('does not keep the boss`s name card until the boss is gone', async () => {
-    const { fight, ring, heard } = await brawl()
-    await fight(60, (s) => s % 8 === 7 && ring({ type: 'bossReveal', entityId: s, x: 9, y: 9, maxHp: 900 }))
-    const cards = heard.filter((h) => h.ev.type === 'bossReveal')
-    expect(cards).toHaveLength(7)
-    expect(worst(cards)).toBeLessThan((SIM_RATE * 2) / 3)
+  /** How long the boss's name card stands on the host's own screen, in ticks. */
+  const CARD = (BOSS_CARD_MS / 1000) * SIM_RATE
+  /** A minute's brawl on each of these seeds, a boss walking in every eight
+   * seconds: every name card, and how late the guest got it. */
+  const cards = async (seeds: number): Promise<Heard[]> => {
+    const all: Heard[] = []
+    for (let seed = 1; seed <= seeds; seed++) {
+      const { fight, ring, heard } = await brawl(TABS, seed)
+      await fight(60, (s) => s % 8 === 7 && ring({ type: 'bossReveal', entityId: s, x: 9, y: 9, maxHp: 900 }))
+      all.push(...heard.filter((h) => h.ev.type === 'bossReveal'))
+    }
+    expect(all).toHaveLength(7 * seeds)
+    return all
+  }
+
+  it('shows both players the boss`s name card together, whichever brawl it walks in on', async () => {
+    const seen = await cards(10)
+    expect(median(seen), 'as a rule, within half a second of each other').toBeLessThanOrEqual(SIM_RATE / 2)
+    expect(worst(seen), 'and always for at least half the time it stands there').toBeLessThan(CARD / 2)
+  }, 60_000)
+
+  it('which takes news that travels together: sent singly, the host`s card has gone before the guest`s comes', async () => {
+    sendEachAlone()
+    expect(median(await cards(2))).toBeGreaterThan(CARD)
   }, 60_000)
 
   it('on the smallest packets there are, leaves the snapshots their turns', async () => {
@@ -149,10 +176,7 @@ describe('a brawl over a slow radio', () => {
       return seen.size
     }
     const joining = await snapshots()
-    const { queueReliable } = SendQueue.prototype
-    vi.spyOn(SendQueue.prototype, 'queueReliable').mockImplementation(function (this: SendQueue, m) {
-      queueReliable.call(this, m)
-    })
+    sendEachAlone()
     const never = await snapshots()
     expect(never).toBeGreaterThan(20)
     expect(joining).toBeGreaterThanOrEqual(0.95 * never)

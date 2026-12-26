@@ -43,6 +43,7 @@ import { createElbows, type Seen } from './elbows'
 import { createOwnHands } from './ownHands'
 import { createOwnRoll, type Heading, type RollPress } from './ownRoll'
 import type { RenderView, Session } from './session'
+import { tumble } from './tumble'
 
 /**
  * Remote entities ease toward the last position a snapshot gave them. Snapshots
@@ -862,6 +863,7 @@ export class NetClientSession implements Session {
       if (this.blowsTold) we.flags &= ~SnapFlags.HitFlash
       let e = this.entities.get(we.id)
       const isNew = !e
+      const tumbling = e?.playerCtl?.roll
       e = applyWireEntity(e, we, this.tickCount)
       this.dress(e)
       if (isNew) {
@@ -886,6 +888,7 @@ export class NetClientSession implements Session {
         own = we
       } else {
         const prev = this.targets.get(we.id)
+        if (e.playerCtl) e.playerCtl.roll = tumble(tumbling, we, prev ?? we, this.tickCount)
         this.targets.set(we.id, {
           x: we.x,
           y: we.y,

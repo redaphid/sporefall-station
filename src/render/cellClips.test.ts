@@ -150,6 +150,15 @@ describe('what plays once cannot be lent, so it is not left to the last', () => 
     expect(fire.baked).toHaveLength(opened + 1)
   })
 
+  it('who wanted one a frame ago has to want it again', () => {
+    const { book, clock, lend } = rig()
+    book.open()
+    lend(2, 5, 'front', 1)
+    expect(book.wanted).toBe(true)
+    bakeAhead([book], clock)
+    expect(book.wanted).toBe(false)
+  })
+
   it('and the fires are all there in the end', () => {
     const [fire, blast] = [rig(), rig({ once: true, variants: 1 })]
     const clock = (): number => fire.time.now + blast.time.now

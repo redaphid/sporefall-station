@@ -45,7 +45,7 @@ import { burstBlocks, dustBlocks, FAN, squashMatrix, type Block } from './slamFx
 import { ellipseSupport, extentOf, holdClear, hullSupport, placeLying, scaledSupport, type Lie, type Support } from './keepClear'
 import { drawSkidDust, skidDust } from './skidDust'
 import { BlastLayer } from './blast'
-import { bakeAhead } from './cellClips'
+import { Kiln } from './kiln'
 import { SporeLayer } from './sporeCloud'
 import { FIRE_LOOK, FireLayer } from './phosphorFire'
 import { stowShift, tuckIn, turned } from './holster'
@@ -366,6 +366,7 @@ export class EntityViews {
   private readonly fires = new FireLayer(this.root)
   /** What has just gone off: the renderer says so (`spawn`), and holds it (`hold`). */
   readonly blasts = new BlastLayer(this.root)
+  private readonly kiln = new Kiln()
   /** Siege shells, over the walls and everybody's heads. */
   private readonly incoming = new IncomingLayer(
     this.root,
@@ -866,7 +867,7 @@ export class EntityViews {
     this.spores.update(entities, tick, alpha, cut)
     this.fires.update(entities, tick, alpha, cut)
     this.blasts.update(tick, cut)
-    bakeAhead([this.fires.book, this.spores.book, ...this.blasts.books])
+    this.kiln.tend([this.fires.book, this.spores.book, ...this.blasts.books])
   }
 
   /** Attach/update the wielder's held weapon: pack art only, one drawing per

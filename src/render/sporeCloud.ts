@@ -100,9 +100,10 @@ export const cloudFrame = (seed: number, f: number, half: Half): ClipFrame => {
     const dy = (y - UP) / 0.92
     for (let x = 0; x < W; x++) {
       const dx = x - HALF_W
+      const screen = screenAt(x, y)
+      if (screen >= CLOUD.veil) continue
       // The part of the way out, squared, at which this pixel of the screen gives up.
-      const ends = 1 - screenAt(x, y) / (CLOUD.veil * 1.5)
-      if (screenAt(x, y) >= CLOUD.veil) continue
+      const ends = 1 - screen / (CLOUD.veil * 1.5)
       const far = dx * dx + dy * dy
       if (far >= ends * most * most) continue
       if (far >= ends * least * least) {
@@ -121,8 +122,9 @@ export const cloudFrame = (seed: number, f: number, half: Half): ClipFrame => {
     const ry = r * CLOUD.squash
     const left = u < CLOUD.thins ? Math.min(1, u * 8) : (1 - u) / (1 - CLOUD.thins)
     for (let y = Math.max(0, Math.ceil(by - ry)); y < Math.min(H, by + ry); y++) {
+      const ny = (y - by) / ry
       for (let x = Math.max(0, Math.ceil(bx - r)); x < Math.min(W, bx + r); x++) {
-        const [nx, ny] = [(x - bx) / r, (y - by) / ry]
+        const nx = (x - bx) / r
         const d = nx * nx + ny * ny
         if (d >= 1) continue
         const screen = screenAt(x, y)

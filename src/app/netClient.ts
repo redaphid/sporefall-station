@@ -43,6 +43,7 @@ import { createElbows, type Seen } from './elbows'
 import { createOwnHands } from './ownHands'
 import { createOwnRoll, type Heading, type RollPress } from './ownRoll'
 import type { RenderView, Session } from './session'
+import { tumble } from './tumble'
 
 /**
  * Remote entities ease toward the last position a snapshot gave them. Snapshots
@@ -862,6 +863,7 @@ export class NetClientSession implements Session {
       if (this.blowsTold) we.flags &= ~SnapFlags.HitFlash
       let e = this.entities.get(we.id)
       const isNew = !e
+      const tumbling = e?.playerCtl?.roll
       e = applyWireEntity(e, we, this.tickCount)
       this.dress(e)
       if (isNew) {
@@ -886,6 +888,7 @@ export class NetClientSession implements Session {
         own = we
       } else {
         const prev = this.targets.get(we.id)
+        if (e.playerCtl) e.playerCtl.roll = tumble(tumbling, we, prev ?? we, this.tickCount)
         this.targets.set(we.id, {
           x: we.x,
           y: we.y,
@@ -1004,7 +1007,11 @@ export class NetClientSession implements Session {
     const self = this.self
     // A drafting player stands still on the host; predicting a walk would rubber-band.
     if (!self || self.dead || self.playerCtl?.downed || self.playerCtl?.draft) return
-    if (!roll && isMovementLocked(self) && !isRolling(self, this.tickCount)) return
+    const held = isMovementLocked(self)
+    // As the host has it (movementSystem): you look where you aim, wherever your
+    // feet are taking you, and a stick let go leaves you looking where you did.
+    if (!held && Math.hypot(cmd.aimX, cmd.aimY) > 0.01) self.facing = Math.atan2(cmd.aimY, cmd.aimX)
+    if (!roll && held && !isRolling(self, this.tickCount)) return
     const len = Math.hypot(cmd.moveX, cmd.moveY)
     if (len >= 0.01 || roll) this.walkSelf(self, cmd, len, roll)
     this.elbows.step(self, this.entities.values(), this.seen)
@@ -1026,7 +1033,6 @@ export class NetClientSession implements Session {
       tideFlooded(this.state.modifier, this.hostTickEstimate()) &&
       isLowTile(this.level.tiles[Math.floor(self.pos.y) * this.level.w + Math.floor(self.pos.x)])
     const speed = 4.5 * (wading ? WADE_SPEED : 1)
-    if (len >= 0.01) self.facing = Math.atan2(cmd.moveY * norm, cmd.moveX * norm)
     // A roll steers itself, at its own speed, through water and all.
     const vx = roll ? roll.x * ROLL_SPEED : cmd.moveX * norm * speed
     const vy = roll ? roll.y * ROLL_SPEED : cmd.moveY * norm * speed

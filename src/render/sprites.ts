@@ -44,6 +44,7 @@ import { CrashView, wreckScale } from './droneCrashView'
 import { burstBlocks, dustBlocks, FAN, squashMatrix, type Block } from './slamFx'
 import { ellipseSupport, extentOf, holdClear, hullSupport, placeLying, scaledSupport, type Lie, type Support } from './keepClear'
 import { drawSkidDust, skidDust } from './skidDust'
+import { SporeLayer } from './sporeCloud'
 import { stowShift, tuckIn, turned } from './holster'
 import { drawnFacing, drewAt, holstered, observeClear, stowPose, type ClearMemory } from './roomClear'
 import { ThreatField, type Sight } from './threats'
@@ -355,6 +356,7 @@ export class EntityViews {
   readonly root = new Container()
   private views = new Map<number, View>()
   private ghosts: Ghost[] = []
+  private readonly spores = new SporeLayer(this.root)
   private readonly tumble: boolean
   private readonly slam: boolean
   private indoor = false
@@ -609,6 +611,7 @@ export class EntityViews {
       // composed from their weapon-mod provenance. Grenades/thrown items keep
       // their entity sprite here.
       if (e.kind === 'projectile' && e.archetype === 'projectile') continue
+      if (e.archetype === 'spore') continue // a cloud has no body: sporeCloud.ts
       // Doors render differently open vs closed vs LOCKED (padlock art) —
       // treat state as part of identity so unlocking swaps the sprite.
       const artKey = indoorArtKey(
@@ -842,6 +845,7 @@ export class EntityViews {
     }
 
     this.updateGhosts(tick, t)
+    this.spores.update(entities, tick, alpha, cut)
   }
 
   /** Attach/update the wielder's held weapon: pack art only, one drawing per

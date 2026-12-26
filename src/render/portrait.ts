@@ -4,14 +4,16 @@
 
 import type { Texture } from 'pixi.js'
 import type { ArtRegistry } from './art'
+import { cloudTexture } from './sporeCloud'
 
-/** The ground hazards, which sprites.ts draws with the pack's flame. */
-const HAZARDS: ReadonlySet<string> = new Set(['fire', 'spore'])
+/** Mid-clip, when a lone cell's billows are at their fullest. */
+const FULL_CLOUD = 6
 
 /** The texture a card shows for an art key: a character's front view, or for
  * anything else what the world draws. */
 export const portraitTexture = (art: Pick<ArtRegistry, 'characterSet' | 'entity' | 'flameFrames'>, artKey: string): Texture => {
-  if (HAZARDS.has(artKey)) return art.flameFrames()[0] ?? art.entity(artKey)
+  if (artKey === 'fire') return art.flameFrames()[0] ?? art.entity(artKey)
+  if (artKey === 'spore') return cloudTexture(0, FULL_CLOUD, 'behind')
   const set = art.characterSet(artKey)
   for (const pose of [set?.s, set?.se, set?.e]) {
     const front = pose?.idle ?? pose?.clips?.idle?.[0]

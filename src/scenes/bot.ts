@@ -27,6 +27,8 @@ export interface BotPlan {
   /** Press Use/Throw on these sim ticks, aimed at the current target: a held
    * grenade is thrown. */
   throwAt?: readonly number[]
+  /** Fire the special on these sim ticks, the way it faces: it blasts doors. */
+  specialAt?: readonly number[]
   /** Stand still this many ticks on reaching each route point before the next
    * leg: a run that stops dead at every corner. */
   dwell?: number
@@ -73,6 +75,7 @@ export const makeBot = (plan: BotPlan): ((w: World) => InputCmd) => {
       cmd.attack = w.tick >= (plan.fireFrom ?? 0)
     }
     cmd.throwItem = plan.throwAt?.includes(w.tick) ?? false
+    cmd.special = plan.specialAt?.includes(w.tick) ?? false
     const usable = (plan.use ?? []).some((id) => {
       const e = w.byId.get(id)
       return e && !e.dead && !(e.door ? e.door.open : e.used) && Math.hypot(e.pos.x - me.pos.x, e.pos.y - me.pos.y) < 1.2

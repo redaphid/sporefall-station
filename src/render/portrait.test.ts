@@ -26,13 +26,18 @@ describe('portraitTexture', () => {
     expect(portraitTexture(wardrobe({ n: { idle: tex('n') } }), 'settler')).toBe(ball)
   })
 
-  it('a fire is its first flame, and so are spores; a pack with no flames keeps the plain picture', () => {
+  it('a fire is its first flame; a pack with no flames keeps the plain picture', () => {
     const [first, second] = [tex('flame-1'), tex('flame-2')]
-    for (const key of ['fire', 'spore']) {
-      expect(portraitTexture(wardrobe(undefined, first, second), key)).toBe(first)
-      expect(portraitTexture(wardrobe(), key)).toBe(ball)
-    }
+    expect(portraitTexture(wardrobe(undefined, first, second), 'fire')).toBe(first)
+    expect(portraitTexture(wardrobe(), 'fire')).toBe(ball)
     expect(portraitTexture(wardrobe(undefined, first), 'sporeNode')).toBe(ball)
+  })
+
+  it('spores are a cloud, whatever the pack; never the flame they used to borrow', () => {
+    const flame = tex('flame-1')
+    const cloud = portraitTexture(wardrobe(undefined, flame), 'spore')
+    expect(cloud.label).toBe('spore-cloud')
+    expect(portraitTexture(wardrobe(), 'spore')).toBe(cloud)
   })
 
   it('a pose with a clip and no still gives the first frame of the clip', () => {

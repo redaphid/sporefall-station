@@ -6,6 +6,7 @@ import { createEventReader } from '../app/eventLog'
 import type { RenderView } from '../app/session'
 import { flagOn } from '../app/featureFlags'
 import { loadSettings, type ShaderFxMode } from '../app/settings'
+import { beltY } from './anim'
 import { createArt, TILE_PX, type ArtRegistry } from './art'
 import { portraitCrop, portraitTexture } from './portrait'
 import { WORLD_LAYER_ORDER, type WorldLayerName } from './worldLayers'
@@ -369,7 +370,7 @@ export const createRenderer = async (
     reticleLayer.children.forEach((g, i) => {
       const r = reticleList[i]
       g.visible = r !== undefined
-      if (r) g.position.set(r.x * TILE_PX, r.y * TILE_PX)
+      if (r) g.position.set(r.x * TILE_PX, beltY(r.y) * TILE_PX)
     })
   }
 

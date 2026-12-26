@@ -13,6 +13,7 @@
 
 import type { Entity } from '../game/entity'
 import type { SimEvent } from '../game/types'
+import { beltY } from './anim'
 import { composeBulletTraits } from './bulletVisuals'
 
 export type DistortionKind = 'shockwave' | 'shimmer' | 'refraction' | 'bloom'
@@ -153,7 +154,7 @@ export const sustainedSpecs = (entities: readonly Entity[]): DistortionSpec[] =>
         out.push({
           kind: 'refraction',
           x: e.pos.x,
-          y: e.pos.y,
+          y: beltY(e.pos.y),
           radius: 0.9,
           // Lens strength rides the composed distort weight (already 0..0.9).
           strength: Math.min(0.5, 0.12 + traits.distort * 0.42),

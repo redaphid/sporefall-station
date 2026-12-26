@@ -15,6 +15,7 @@
 
 import { Container, Sprite } from 'pixi.js'
 import type { Entity } from '../game/entity'
+import { beltY } from './anim'
 import { TILE_PX, type ArtRegistry } from './art'
 import { EnergyFieldMesh } from './bulletShader'
 import { composeBulletTraits, TRAIL_CAP, type BulletTraits } from './bulletVisuals'
@@ -115,7 +116,7 @@ export class BulletLayer {
       const seed = hash01(e.id, 0)
 
       const wx = (e.prevPos.x + (e.pos.x - e.prevPos.x) * alpha) * TILE_PX
-      const wy = (e.prevPos.y + (e.pos.y - e.prevPos.y) * alpha) * TILE_PX
+      const wy = beltY(e.prevPos.y + (e.pos.y - e.prevPos.y) * alpha) * TILE_PX
       view.history.unshift(wx, wy)
       if (view.history.length > HISTORY_MAX * 2) view.history.length = HISTORY_MAX * 2
 

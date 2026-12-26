@@ -3,6 +3,7 @@ import { makeEntity } from '../../game/entity'
 import { THROWABLES } from '../../game/data/items'
 import { OBJECTS } from '../../game/data/objects'
 import { SnapFlags } from '../../game/snapshot'
+import { ALERT } from '../../game/systems/goalCodes'
 import { isRolling, ROLL_TICKS } from '../../game/systems/roll'
 import { PLAYER_HP } from '../../game/player'
 import { shownActivity } from '../../game/systems/activities'
@@ -13,7 +14,7 @@ import type { SealKeys } from '../../game/sealKeys'
 import { onDeathGrid } from '../../game/systems/deathBlow'
 import { INTERACT_RANGE } from '../../game/systems/interaction'
 import { objectInteract } from '../../game/systems/objects'
-import type { EntityId, InputCmd, SimEvent } from '../../game/types'
+import type { EntityId, InputCmd, SimEvent, Vec2 } from '../../game/types'
 import { emptyInput } from '../../game/types'
 import { ByteReader, ByteWriter, decodeJson, encodeJson } from '../framing/codec'
 import { MsgType } from '../types'
@@ -807,14 +808,48 @@ export interface HitNews {
   blow?: true
 }
 
+/** What the news of a new `alert` goal tells a guest besides: whom the settler
+ * is running to report, and the tile the warden it runs to stands on. The goal
+ * itself only names that warden, who can be further off than a guest can see. */
+export interface ErrandNews {
+  about?: EntityId
+  to?: [x: number, y: number]
+}
+
+/** What `packHunt` and `packRage` tell a guest besides: which hounds they are.
+ * The events name a group, and a guest has never heard of groups. */
+export interface PackNews {
+  pack?: EntityId[]
+}
+
+/** What the host looks up to say so (app/hostKnows.ts). */
+export interface HostKnows {
+  isBlow(targetId: EntityId): boolean
+  scarerOf(id: EntityId): EntityId | undefined
+  whereIs(id: EntityId): Vec2 | undefined
+  packOf(groupId: number): EntityId[]
+}
+
 /** One tick's events as the host sends them. JSON as they are, but a hit says if
- * it was a blow, and hits and deaths happen on the half-pixel grid the display
- * body falls on: that saves more than the word costs. */
-export const wireEvents = (events: readonly SimEvent[], isBlow?: (targetId: EntityId) => boolean): (SimEvent & HitNews)[] =>
+ * it was a blow, an alarmed settler who alarmed it and where help is, a pack who
+ * is in it, and
+ * hits and deaths happen on the half-pixel grid the display body falls on: that
+ * saves more than the words cost. */
+export const wireEvents = (events: readonly SimEvent[], host: Partial<HostKnows> = {}): (SimEvent & HitNews & ErrandNews & PackNews)[] =>
   events.map((ev) => {
+    if (ev.type === 'aiGoal' && ev.goal === ALERT) {
+      const about = host.scarerOf?.(ev.entityId)
+      const at = ev.targetId === undefined ? undefined : host.whereIs?.(ev.targetId)
+      const to: ErrandNews['to'] = at && [Math.floor(at.x), Math.floor(at.y)]
+      return { ...ev, ...(about !== undefined && { about }), ...(to && { to }) }
+    }
+    if (ev.type === 'packHunt' || ev.type === 'packRage') {
+      const pack = host.packOf?.(ev.groupId)
+      return pack === undefined ? ev : { ...ev, pack }
+    }
     if (ev.type !== 'hit' && ev.type !== 'death') return ev
     const at = { ...ev, x: onDeathGrid(ev.x), y: onDeathGrid(ev.y) }
-    return at.type === 'hit' && isBlow?.(at.targetId) ? { ...at, blow: true } : at
+    return at.type === 'hit' && host.isBlow?.(at.targetId) ? { ...at, blow: true } : at
   })
 
 export interface StateMsg {

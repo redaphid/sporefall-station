@@ -12,14 +12,16 @@
 // Events only, so a guest sees the same. The two things an event leaves out are
 // read off what a guest has too: a guest's bodies carry no `ai.group`, so its
 // routed raiders are the ones whose `aiGoal` says they fled as the raid broke,
-// and its pack is the `count` hounds nearest the centre the event names.
+// and its pack is the one the news names, or from an older host the `count`
+// hounds nearest the centre.
 
 import { createEventReader } from '../app/eventLog'
 import type { RenderView } from '../app/session'
+import type { PackNews } from '../net/protocol/messages'
 import { NPCS } from '../game/data/npcs'
 import type { Entity } from '../game/entity'
 import { FLEE } from '../game/systems/goalCodes'
-import type { EntityId, SimEvent } from '../game/types'
+import { SIM_RATE, type EntityId, type SimEvent } from '../game/types'
 
 export interface GroupBeatsUi {
   routs: { reason: 'leader' | 'casualties'; x: number; y: number; age: number }[]
@@ -36,8 +38,11 @@ export const GLARE_TICKS = 42
 const HOWL_PACE = 0.45
 const HOWL_LAG_MAX = 24
 /** A blow lands after the group system has run, so the rage or rout it causes is
- * the next tick's event. Beats are stamped by the frame that read them: slack. */
-const CAUSE_TICKS = 4
+ * the next tick's event. A friend's line can choke between the two and pass the
+ * second on a good while later: a second of slack. */
+const CAUSE_TICKS = SIM_RATE
+/** A roused pack answers the howl in the very same breath. */
+const ANSWER_TICKS = 4
 
 const RAID_BRAINS: ReadonlySet<string> = new Set(['raider', 'mender', 'mortar'])
 const brain = (e: Entity): string | undefined => NPCS[e.archetype]?.behavior
@@ -94,8 +99,11 @@ export const createGroupBeatsTracker = (): GroupBeatsTracker => {
 
   const rage = (ev: Of<'packRage'>, at: number, hounds: readonly Entity[]): void => {
     const far = (e: Entity, p: { x: number; y: number }): number => Math.hypot(e.pos.x - p.x, e.pos.y - p.y)
+    const named = (ev as PackNews).pack
     const pack = hounds.some((e) => e.ai)
       ? hounds.filter((e) => e.ai?.group?.id === ev.groupId)
+      : named
+      ? hounds.filter((e) => named.includes(e.id))
       : [...hounds].sort((a, b) => far(a, ev) - far(b, ev) || a.id - b.id).slice(0, ev.count)
     // The throat: the packmate just hit. A pack roused by another's howl has none
     // of its own and answers that one.
@@ -104,7 +112,7 @@ export const createGroupBeatsTracker = (): GroupBeatsTracker => {
       .sort((a, b) => bitten.get(b.id)! - bitten.get(a.id)! || a.id - b.id)[0]
     if (hurt) howls.push({ id: hurt.id, x: hurt.pos.x, y: hurt.pos.y, at })
     const last = howls.at(-1)
-    const from = last && at - last.at <= CAUSE_TICKS ? last : ev
+    const from = last && at - last.at <= ANSWER_TICKS ? last : ev
     for (const e of pack) glares.push({ id: e.id, at: at + Math.min(HOWL_LAG_MAX, Math.round(far(e, from) / HOWL_PACE)) })
   }
 

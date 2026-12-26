@@ -51,3 +51,27 @@ describe.each(SEATS)('the tells layer, on the %s', (seat) => {
     expect(strokes(layer)).toBe(0)
   })
 })
+
+it('the arrows at a snitch`s feet are drawn the same for a friend who cannot see the warden', () => {
+  const w = worldFromRows(walledRoom(48, 30), { seed: 9 })
+  const player = spawnPlayer(w, 0, 10.5, 15.5)
+  const victim = spawnNpc(w, 'civilian', 12.5, 15.5)
+  victim.health = { hp: 500, max: 500, iframes: 0 }
+  const warden = spawnNpc(w, 'warden', 25.5, 11.5)
+  warden.ai!.guard = true
+  const [sees, blind] = [new TellsLayer(), new TellsLayer()]
+  const drawn = (l: TellsLayer): string => {
+    const { bounds } = (l as unknown as { g: { context: { bounds: Record<'minX' | 'minY' | 'maxX' | 'maxY', number> } } }).g.context
+    return [strokes(l), bounds.minX, bounds.minY, bounds.maxX, bounds.maxY].map((n) => n.toFixed(3)).join(' ')
+  }
+  const screen = watch(w, 'guest')
+  let pointed = 0
+  screen.strike(() => applyDamage(w, victim, 3, player.pos.x, player.pos.y, 0, player.id))
+  screen.run(40, (v) => {
+    sees.update(v, 0)
+    blind.update({ ...v, entities: v.entities.filter((e) => e.id !== warden.id) }, 0)
+    expect(drawn(blind)).toBe(drawn(sees))
+    if (sees.last.runs[0]?.guardId === warden.id && blind.last.runs[0]?.to) pointed++
+  })
+  expect(pointed).toBeGreaterThan(20)
+})

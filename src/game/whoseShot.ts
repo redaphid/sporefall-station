@@ -1,7 +1,8 @@
 // Whose shot is that? The sim never asks: a round hits the first body in its way
 // but its shooter and the shooter's own squad. So every round the station fires
 // can hurt you, whatever it was aimed at, and that is the one thing a player has
-// to read off it before it lands.
+// to read off it before it lands. A friend's round can hurt you too. It is still a
+// friend's, and says so: they will be sorry, and nothing else out there will.
 
 import type { Entity } from './entity'
 import type { EntityId } from './types'

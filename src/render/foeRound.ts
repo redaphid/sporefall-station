@@ -1,4 +1,4 @@
-// A round the station fired, and so one that can hurt you: a dart, warm as a
+// A round the station fired, at you or past you: a dart, warm as a
 // charge's lane and a falling shell's ring are, with a dark rim round it and a hot
 // middle. The party's own rounds are a ball on a thin tail and have no rim, so the
 // two are told apart by shape, and by light and dark, before they are by colour.

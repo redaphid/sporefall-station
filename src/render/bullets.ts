@@ -6,8 +6,8 @@
 //            (one draw call for everything), with a tinted-sprite fallback when
 //            the shader can't compile;
 //   flecks — tiny orbiting shards for splinter builds.
-// A round the party did not fire can hurt you, and has a body of its own in place
-// of the core (foeRound.ts), with the same energy and flecks round it: an armed
+// A round nobody in the party fired has a body of its own in place of the core
+// (foeRound.ts), with the same energy and flecks round it: an armed
 // station and an armed player carry the same mods.
 //
 // Determinism: all animation runs off sim view-time (tick + alpha) and a hash

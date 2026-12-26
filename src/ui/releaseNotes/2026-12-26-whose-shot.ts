@@ -1,1 +1,1 @@
-export default 'Shots that can hurt you now look different'
+export default 'Enemy shots now look different from yours'

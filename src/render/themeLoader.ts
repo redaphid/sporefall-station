@@ -219,7 +219,7 @@ export const loadSpriteTextures = async (
   const artScale = chain[0]?.manifest.artScale ?? 1
   // The phone app has every file on the phone already: nothing to download, so the
   // pack stays out of its updates (deploy-web.yml, build-apk.sh).
-  const load = artLoader(BASE, chain[0]?.id === DEFAULT_THEME_ID && !Capacitor.isNativePlatform())
+  const load = artLoader(BASE, chain.some((t) => t.id === DEFAULT_THEME_ID) && !Capacitor.isNativePlatform())
   // The pixel grid of the pack a path comes from (a base-pack frame in the
   // hi-res chain is 48px art even though it is baked at the chain's density).
   const gridOf = (path: string): number => chain.find((t) => path.startsWith(t.dir))?.manifest.artScale ?? 1

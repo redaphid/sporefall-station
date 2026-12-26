@@ -12,6 +12,7 @@
 import { ELEMENTS } from '../data/elements'
 import { makeEntity, resistMult, type Entity, type EntityKind } from '../entity'
 import { addEntity, type World } from '../world'
+import { blame } from './blame'
 import { hurt, kill } from './combat'
 import { applyStatus } from './statusFx'
 import { vlen } from '../simMath'
@@ -152,8 +153,9 @@ export const elementSystem = (w: World): void => {
       const dmg = Math.ceil(owed / MICRO_HP)
       entry.prepaidMicroHp = dmg * MICRO_HP - owed || undefined
       if (dmg <= 0) continue
+      const whose = blame(w, e, dmg, kind)
       hurt(w, e.health, dmg)
-      w.events.push({ type: 'hit', x: e.pos.x, y: e.pos.y, targetId: e.id, amount: dmg })
+      w.events.push({ type: 'hit', x: e.pos.x, y: e.pos.y, targetId: e.id, amount: dmg, ...whose })
       if (e.health.hp <= 0) {
         kill(w, e)
         break

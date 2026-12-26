@@ -59,13 +59,12 @@ await host.getByRole('button', { name: 'Start game' }).click()
 await until(host, 'the host world', () => window.world?.tick > 30)
 await until(guest, 'the guest world', () => window.world?.entities?.length > 1)
 
-const now = await host.evaluate(() => Date.now())
-for (const p of [host, guest]) await p.clock.pauseAt(Math.max(now, await p.evaluate(() => Date.now())) + 1000)
+// One clock for both pages: they share a context, and to run it for each in turn
+// is to run it twice.
+await context.clock.pauseAt((await host.evaluate(() => Date.now())) + 1000)
 const step = async () => {
-  for (const p of [host, guest]) {
-    await p.clock.runFor(1000 / 60)
-    await sleep(4)
-  }
+  await context.clock.runFor(1000 / 60)
+  await sleep(8)
 }
 
 // The tank room by the airlock, emptied: the players along its west wall, the

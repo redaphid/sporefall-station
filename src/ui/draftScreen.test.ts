@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
 import type { Entity } from '../game/entity'
-import { ANSWER_HIDE_TICKS, createAnsweredHand, createDraftScreen, FLOOR_TITLE, localDraft } from './draftScreen'
+import { ANSWER_HIDE_TICKS, cardHands, cardHint, createAnsweredHand, createDraftScreen, FLOOR_TITLE, localDraft, type CardHands } from './draftScreen'
 
 const OFFER = ['pierce', 'frost', 'overload']
 
@@ -92,7 +92,7 @@ describe('draft screen', () => {
     }
     const short = show(12)
     expect(short.said).toContain('12s')
-    expect(short.beside).toContain('tap a card')
+    expect(short.beside).toContain('card')
     expect(short.foot.flexDirection).toBe('row')
     h = 720
     expect(show(11).foot.flexDirection).toBe('column')
@@ -108,6 +108,57 @@ describe('draft screen', () => {
       return parseFloat(title.style.fontSize)
     }
     expect(size(568)).toBeLessThan(size(740))
+  })
+})
+
+describe('how to take a card, said to the hands that are asking', () => {
+  const seats = (...ids: number[]) => ids.map((playerId) => ({ playerId, cursor: 0 }))
+  const none = new Set<number>()
+
+  it('a phone in two hands is told to tap, and of nothing it does not have', () => {
+    const says = cardHint(cardHands(seats(0), 0, none, 'thumbs'), 'A')
+    expect(says).toBe('Tap a card to take it')
+    expect(says).not.toMatch(/◀|SPACE|\bA\b takes|\bE\b/)
+  })
+  it('a keyboard hears its keys, and no controller button', () => {
+    const says = cardHint(cardHands(seats(0), 0, none, 'keys'), 'A')
+    expect(says).toContain('SPACE takes it')
+    expect(says).not.toMatch(/\bA\b|[Tt]ap/)
+  })
+  it('a controller hears the button it was given', () => {
+    const says = cardHint(cardHands(seats(0), 0, new Set([0]), undefined), 'RB')
+    expect(says).toContain('RB takes it')
+    expect(says).not.toMatch(/SPACE|card/)
+  })
+
+  const who: [string, ReturnType<typeof seats>, number | undefined, Set<number>, 'thumbs' | 'keys' | undefined, CardHands][] = [
+    ['two on a couch, one at the keyboard', seats(0, 1), 0, new Set([1]), 'keys', 'couch'],
+    ['the friend with the controller moved last: the keyboard still wants its keys', seats(0, 1), 0, new Set([1]), undefined, 'couch'],
+    ['the friend has picked and moved last, and the phone has not', seats(0), 0, new Set([1]), undefined, 'couch'],
+    ['the phone has picked, the friend has not', seats(1), 0, new Set([1]), 'thumbs', 'pad'],
+    ['two controllers', seats(0, 1), 0, new Set([0, 1]), undefined, 'pad'],
+    ['nobody to follow', seats(1), undefined, new Set([1]), 'keys', 'pad'],
+  ]
+  it.each(who)('%s', (_what, at, self, pads, mine, want) => expect(cardHands(at, self, pads, mine)).toBe(want))
+
+  it('everybody at the couch finds their own way in it', () => {
+    const says = cardHint('couch', 'X')
+    for (const way of ['X', 'SPACE', 'tap a card']) expect(says).toContain(way)
+  })
+
+  it('changes on the open hand when the phone is handed over, without dealing the cards again', () => {
+    const { screen, el, cards } = mount()
+    const show = (hint: string): void => screen.update(OFFER, seats(0), 12, 'full', undefined, true, hint)
+    show(cardHint('thumbs', 'A'))
+    const before = cards()
+    expect(el.textContent).toContain('Tap a card to take it')
+    show(cardHint('pad', 'A'))
+    expect(el.textContent).toContain('A takes it')
+    expect(el.textContent).not.toContain('Tap a card')
+    expect(cards()).toEqual(before)
+    // And on the next hand, dealt afresh.
+    screen.update(['magnum'], seats(0), 12, 'full', undefined, false, cardHint('keys', 'A'))
+    expect(el.textContent).toContain('SPACE takes it')
   })
 })
 

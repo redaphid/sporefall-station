@@ -73,7 +73,7 @@ import { createControllersOverlay } from './input/controllersOverlay'
 import { createKeyboard } from './input/keyboard'
 import { createScriptedInput, scriptTicks, SCRIPTS } from './input/scripted'
 import { createTouch, mergeInputs, type TouchInput } from './input/touch'
-import { useKey } from './input/useKey'
+import { takeButton, useKey } from './input/useKey'
 import type { InputSource } from './input/input'
 import { Capacitor } from '@capacitor/core'
 import { notifyOtaReady } from './app/ota'
@@ -116,7 +116,7 @@ import { createMissionPanel } from './ui/missionPanel'
 import { resolveLink } from './ui/missionModel'
 import { focusCameraTarget, focusPanRate, startFocus, tickFocus, type FocusState } from './ui/focusModel'
 import { projectToScreen } from './ui/locatorModel'
-import { createAnsweredHand, createDraftScreen, localDraft } from './ui/draftScreen'
+import { cardHands, cardHint, createAnsweredHand, createDraftScreen, localDraft } from './ui/draftScreen'
 import type { DraftLoadout } from './game/systems/draft'
 import { withDraftPicks, type DraftPickSource } from './input/draftPick'
 import { weaponStack } from './game/systems/inventory'
@@ -1500,10 +1500,25 @@ const runLoop = (
         renderer.draw(view, alpha, dt)
         hud.update(view)
         const pads = coop.debug()
+        vis = stepVisibility(vis, {
+          padJoined: anyPadActive(pads),
+          padActivity: anyPadProducing(pads),
+          touchActivity: touchSeen,
+        })
+        const touched = touchSeen
+        touchSeen = false
+        // Whose hands hold the game, for hints they can use.
+        const me = view.self
+        const held = touch?.held() ?? { walk: false, shoot: false }
+        const covered = menuOpen() || renderer.settingsUi.isOpen() || stateReplay?.active
+        const upright = !covered && !view.gameOver && !!me && !me.dead && !me.playerCtl?.downed
+        const handsFree = upright && !!own && ((own.walking && !held.walk) || (own.firing && !held.shoot))
+        const hands = whoseHands({ tick: view.tick, vis, touched, handsFree })
         // Floor draft: one card row shared by every LOCAL player still holding a
         // hand (the keyboard/touch player plus joined pads); remote peers pick on
         // their own screens.
-        const localIds = new Set(pads.flatMap((p) => (p.slot === null ? [] : [p.slot])))
+        const padIds: ReadonlySet<number> = new Set(pads.flatMap((p) => (p.slot === null ? [] : [p.slot])))
+        const localIds = new Set(padIds)
         if (view.self?.playerCtl) localIds.add(view.self.playerCtl.playerId)
         const draft = localDraft(view.entities, localIds, view.self, answered.until(view.runEpoch, view.tick))
         // The menu and the run-over screen own the moment: cards over either would
@@ -1515,6 +1530,7 @@ const runLoop = (
           draft.inPlay ? 'strip' : 'full',
           draftLoadout(view),
           draft.opening,
+          cardHint(cardHands(draft.seats, me?.playerCtl?.playerId, padIds, hands), takeButton()),
         )
         // Twin-stick aim reticles: one per joined pad with a deflected right stick,
         // anchored to that pad's player entity. Presentation only.
@@ -1524,24 +1540,12 @@ const runLoop = (
         renderer.setReticles(padAimReticles(pads, anchors))
         // Exposed-but-unjoined pad: nudge the player that any input joins.
         showPadHint(pads.some((p) => p.slot === null))
-        vis = stepVisibility(vis, {
-          padJoined: anyPadActive(pads),
-          padActivity: anyPadProducing(pads),
-          touchActivity: touchSeen,
-        })
-        const touched = touchSeen
-        touchSeen = false
         touch?.setVisible(sticksVisible(vis, caps))
         touch?.update(view, use.intent)
         // Nobody can walk until they have found out how: show it until they have.
-        const me = view.self
         if (own && me) {
           const { x, y } = me.pos
-          const held = touch?.held() ?? { walk: false, shoot: false }
-          const covered = menuOpen() || renderer.settingsUi.isOpen() || stateReplay?.active
-          const playing = !covered && !view.gameOver && !me.dead && !me.playerCtl?.downed && !me.playerCtl?.draft
-          const handsFree = playing && ((own.walking && !held.walk) || (own.firing && !held.shoot))
-          const hands = whoseHands({ tick: view.tick, vis, touched, handsFree })
+          const playing = upright && !me.playerCtl?.draft
           const mine = hands === 'thumbs' ? held : { walk: true, shoot: true }
           const cooldown = simWorld() ? me.combat?.cooldown : undefined // a guest's is always 0
           const news = lessons.see({

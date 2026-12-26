@@ -14,6 +14,7 @@
 import { draftCards, type DraftCard, type DraftLoadout } from '../game/systems/draft'
 import type { Entity } from '../game/entity'
 import { markUiChrome } from './chrome'
+import type { Hands } from './firstStepsModel'
 
 const RARITY_COLOR: Record<DraftCard['rarity'], string> = {
   common: '#9aa4b2',
@@ -106,11 +107,34 @@ export const createAnsweredHand = (): AnsweredHand => {
 export const FLOOR_TITLE = 'FLOOR CLEARED — take one mod for your weapon'
 export const OPENING_TITLE = 'LANDFALL — take one mod for your weapon'
 
+/** What holds the game at this screen: `couch` is more than one kind at once. */
+export type CardHands = Hands | 'pad' | 'couch'
+
+/** Whose hands are choosing. `mine`: what the player this screen follows (`self`)
+ * holds, undefined when the last to act was a controller, theirs or a neighbour's.
+ * Everybody else at this screen plays on a controller (`pads`: whose). */
+export const cardHands = (seats: readonly DraftSeat[], self: number | undefined, pads: ReadonlySet<number>, mine: Hands | undefined): CardHands => {
+  if (self === undefined || !seats.some((s) => s.playerId === self)) return 'pad'
+  if (!mine) return pads.has(self) ? 'pad' : 'couch'
+  return seats.length > 1 ? 'couch' : mine
+}
+
+/** How to take a card, in the words of whoever is asking. All of it to everybody
+ * was a puzzle on a phone, where nothing it named could be seen. */
+export const cardHint = (hands: CardHands, take: string): string =>
+  ({
+    thumbs: 'Tap a card to take it',
+    keys: '◀ ▶ choose  ·  SPACE takes it  ·  or click a card',
+    pad: `◀ ▶ choose  ·  ${take} takes it`,
+    couch: `◀ ▶ choose  ·  ${take} or SPACE takes it  ·  or tap a card`,
+  })[hands]
+
 export type DraftLayout = 'full' | 'strip'
 
 export interface DraftScreen {
   /** Show `offer` with each seat's cursor, or hide when `offer` is null. `loadout`
-   * (the local player's gun) marks cards that would do nothing on it. */
+   * (the local player's gun) marks cards that would do nothing on it. `hint` says
+   * how to take one (cardHint). */
   update(
     offer: readonly string[] | null,
     seats: readonly DraftSeat[],
@@ -118,6 +142,7 @@ export interface DraftScreen {
     layout?: DraftLayout,
     loadout?: DraftLoadout,
     opening?: boolean,
+    hint?: string,
   ): void
   readonly visible: boolean
   readonly layout: DraftLayout
@@ -239,7 +264,6 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
 
     const hint = document.createElement('div')
     hintEl = hint
-    hint.textContent = '◀ ▶ choose  ·  A / fire / E takes it  ·  or tap a card'
     hint.style.cssText = 'font:600 14px system-ui;color:#cfd6e4;opacity:.85;text-align:center'
     timer = document.createElement('div')
     timer.style.cssText = 'font:600 13px system-ui;color:#8a93a6'
@@ -305,7 +329,7 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
     get layout() {
       return layout
     },
-    update(offer, seats, secondsLeft, next = 'full', loadout, opening = false) {
+    update(offer, seats, secondsLeft, next = 'full', loadout, opening = false, hint = cardHint('couch', 'A')) {
       if (!offer || offer.length === 0 || seats.length === 0) {
         if (shownKey) {
           root.style.display = 'none'
@@ -324,6 +348,7 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
         applyLayout(next)
       } else if (next !== layout) applyLayout(next)
       if (next === 'full' && measureCompact()) applyLayout(next)
+      if (hintEl && hintEl.textContent !== hint) hintEl.textContent = hint
       cardEls.forEach((card, i) => {
         const here = seats.filter((s) => s.cursor === i)
         const lead = here[0]

@@ -11,7 +11,7 @@ import { hashLabel, mulberry32, type Rng } from '../rng'
 import { emptyInput, SIM_RATE, type InputCmd } from '../types'
 import type { World } from '../world'
 import { applyModPickup } from './inventory'
-import { modVerdict, type ModVerdict } from './modEffect'
+import { modVerdict, STOWED_VERDICT, type ModVerdict } from './modEffect'
 
 /** Rarity weights for the weighted draw (ROUNDS gates power by rarity tier). */
 const RARITY_WEIGHT: Record<ModRarity, number> = { common: 6, rare: 3, legendary: 1 }
@@ -20,6 +20,8 @@ export interface DraftCard {
   id: string
   name: string
   blurb: string
+  /** How it can hurt whoever takes it (ModDef.warn). */
+  warn?: string
   icon: string
   rarity: ModRarity
   /** What the pick would do on the drafting player's weapon. */
@@ -89,6 +91,9 @@ export const draftCards = (ids: readonly string[], loadout?: DraftLoadout): Draf
       const d = MODS[id]
       const card: DraftCard = { id: d.id, name: d.name, blurb: d.blurb, icon: d.icon, rarity: d.rarity }
       if (loadout) card.verdict = draftVerdict(loadout, id)
+      // What does nothing on your weapon does nothing to you. A stowed one can be swapped in.
+      const idle = card.verdict?.kind === 'inert' && card.verdict.reason !== STOWED_VERDICT.reason
+      if (d.warn && !idle) card.warn = d.warn
       return card
     })
 

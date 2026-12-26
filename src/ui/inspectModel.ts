@@ -11,7 +11,7 @@ import type { ActivityKind, ActivityPhase, AiState, Entity, ItemStack } from '..
 import { NPCS } from '../game/data/npcs'
 import { OBJECTS } from '../game/data/objects'
 import { CONSUMABLES, THROWABLES, WEAPONS, itemClass, itemName } from '../game/data/items'
-import { MODS } from '../game/data/mods'
+import { MODS, modSays } from '../game/data/mods'
 import type { SealKeys } from '../game/sealKeys'
 import { BEHAVIORS, DEFAULT_BEHAVIOR } from '../game/systems/behaviors'
 import { dispositionToward, initialPlayerHate, determineRel } from '../game/systems/relationships'
@@ -350,7 +350,7 @@ export const buildInfoCard = (e: Entity, ctx: InfoCardCtx = {}, nameFor: (archet
       rows.push({ label: 'Rarity', value: pretty(mod.rarity) })
       const v = selfModVerdict(ctx.self, mod.id)
       if (v && v.kind !== 'live') rows.push({ label: 'On your weapon', value: v.reason })
-      card.tagline = mod.blurb
+      card.tagline = modSays(mod)
     } else {
       rows.push({ label: 'Item', value: `${itemName(e.pickup.itemId)}${e.pickup.qty > 1 ? ` ×${e.pickup.qty}` : ''}` })
       if (wpn) {

@@ -47,20 +47,28 @@ export interface StateReplay {
 //
 // ON THE RUN-OVER SCREEN (down, dead, game over; screens.ts sets --sf-run-over to
 // 1) the title, loadout and buttons hold the middle and more, so it goes to the top
-// of the left column, narrower, over the player HUD that screen has greyed out.
+// of the left column, narrower, over the player HUD that screen has greyed out. The
+// line under the title ("A teammate can get you up...") is wider than the title and
+// runs beneath that column on a phone, so the caption ends above it: RUN_OVER_ROOM.
 // z-index 1 is above that screen's veil and below everything else: pause covers it.
 const RUN_OVER = 'var(--sf-run-over, 0)'
+/** From the caption's top (10px) to that line: the screen starts at 62px, then the
+ * title and a gap. A headline of two rows and ROWS_DOWN rows of text fit in it. */
+const RUN_OVER_ROOM = 98
+const ROWS_DOWN = 4
 const BASE_STYLE =
   'position:absolute;z-index:1;left:calc(var(--sf-safe-left, 0px) + 12px);' +
   `top:calc((1 - ${RUN_OVER}) * max(50% + 27px, 100% - 260px) + ${RUN_OVER} * (var(--sf-safe-top, 0px) + 10px));` +
   `width:max-content;max-width:min(420px, 50% - 64px - ${RUN_OVER} * 126px - var(--sf-safe-left, 0px));` +
-  `max-height:calc(min(50% - 39px, 248px) + ${RUN_OVER} * 100px);box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;` +
+  `max-height:calc((1 - ${RUN_OVER}) * min(50% - 39px, 248px) + ${RUN_OVER} * ${RUN_OVER_ROOM}px);box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;` +
   'font:600 12px/1.25 system-ui;font-variant-numeric:tabular-nums;padding:4px 9px;border-radius:6px;' +
   'pointer-events:none;box-shadow:0 2px 10px rgba(0,0,0,.45);transition:opacity .4s ease'
 
-/** A note is cut with an ellipsis after three lines, six in the narrow column; the
+/** Cut with an ellipsis after `rows` lines, or ROWS_DOWN on the run-over screen. The
  * console has it whole. */
-const NOTE_STYLE = `display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:calc(3 + 3 * ${RUN_OVER});overflow:hidden`
+const cutAfter = (rows: number): string =>
+  `display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:calc(${rows} + ${ROWS_DOWN - rows} * ${RUN_OVER});overflow:hidden`
+const NOTE_STYLE = cutAfter(3)
 
 /** How long the green banner stays: a glance for the headline alone, and time to
  * read a sentence when the sender wrote one. Then it fades. */
@@ -78,14 +86,22 @@ const banner = (mount: HTMLElement): HTMLDivElement => {
 }
 
 /** `details` go under the headline in `css`, one row per line of text. */
-const show = (el: HTMLDivElement, headline: string, bg: string, fg = '#fff', details = '', css = ''): void => {
+const show = (el: HTMLDivElement, headline: string | (string | Node)[], bg: string, fg = '#fff', details = '', css = ''): void => {
   el.setAttribute('style', `${BASE_STYLE};background:${bg};color:${fg};opacity:1`)
-  el.textContent = headline
+  el.replaceChildren(...[headline].flat())
   if (!details) return
   const block = document.createElement('div')
   block.style.cssText = `font-weight:500;white-space:pre-line;${css}`
   block.textContent = details
   el.append('\n', block)
+}
+
+/** Words the headline drops on the run-over screen, where a row is worth more. */
+const aside = (words: string): HTMLSpanElement => {
+  const el = document.createElement('span')
+  el.setAttribute('style', `font-size:calc((1 - ${RUN_OVER}) * 12px)`)
+  el.textContent = words
+  return el
 }
 
 /** The sender's note, on one line and in quotes, or nothing. An uploaded payload
@@ -191,24 +207,24 @@ export const startStateReplay = (
       // captured on a different build replays against different sim CODE, which
       // is not a determinism failure at all — it is the expected outcome, and a
       // viewer who does not know that will go hunting for a bug that is not
-      // there.
+      // there. It is the first row, because the run-over screen cuts the last ones.
       const skew =
         payload.meta.build && payload.meta.build !== APP_VERSION
-          ? `\ncaptured on build ${payload.meta.build}, you are on ${APP_VERSION} — likely the cause`
+          ? `captured on build ${payload.meta.build}, you are on ${APP_VERSION} — likely the cause\n`
           : ''
       // It stays, so it is thin enough to see a player through it: he stands behind
       // it in the south-west corner of a map.
       show(
         el,
-        `⚠ REPLAY DIVERGED — this link does not reproduce the sender's state`,
+        ['⚠ REPLAY DIVERGED', aside(` — this link does not reproduce the sender's state`)],
         'rgba(160,30,30,.72)',
         '#fff',
-        `${divergedAtTick !== undefined ? `first drifted at tick ${divergedAtTick}\n` : ''}` +
+        skew +
+          `${divergedAtTick !== undefined ? `first drifted at tick ${divergedAtTick}\n` : ''}` +
           `first difference: ${difference!.path}\n` +
           `expected ${difference!.expected} · got ${difference!.actual}\n` +
-          scale +
-          skew,
-        'font-size:11px;margin-top:2px',
+          scale,
+        `font-size:11px;margin-top:2px;${cutAfter(99)}`,
       )
       console.error(`sporefall: ${check.reason}`)
     }

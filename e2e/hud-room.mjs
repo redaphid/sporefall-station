@@ -401,7 +401,7 @@ for (const s of SCREENS) {
       edit(p)
       return p
     }
-    const inspect = async (link, name, { cut = false } = {}) => {
+    const inspect = async (link, name, { cut = false, dry = false } = {}) => {
       const now = await link.page.evaluate(PIECES)
       const bad = []
       if (!now.banner) bad.push('no banner')
@@ -410,6 +410,7 @@ for (const s of SCREENS) {
         const dim = hud === 'downed' ? /^(hud:|side:(?!pause|gear))/ : /^$/
         for (const [m, b] of Object.entries(now)) if (m !== 'banner' && !dim.test(m) && cross(now.banner, b)) bad.push(m)
         if (hud === 'downed' && !now['run:loadout']) bad.push('the run-over screen was not up to be measured')
+        if (dry && now['top:strip']) bad.push('the floor strip was still up')
         if (hud !== 'downed' && cross(now.banner, playerRect(ctxOpts.viewport))) bad.push('the player')
         const { width, height } = ctxOpts.viewport
         if (now.banner.l < 0 || now.banner.t < 0 || now.banner.r > width || now.banner.b > height) bad.push('the screen edge')
@@ -422,7 +423,7 @@ for (const s of SCREENS) {
           return {
             taps: el === hit || el.contains(hit),
             cut: boxes.some((b) => b.scrollHeight > b.clientHeight + 1 || b.scrollWidth > b.clientWidth + 1),
-            px: Math.min(...boxes.map((b) => parseFloat(getComputedStyle(b).fontSize))),
+            px: Math.min(...boxes.map((b) => parseFloat(getComputedStyle(b).fontSize)).filter(Boolean)), // 0: folded away
           }
         })
         if (text.taps) bad.push('it takes taps')
@@ -431,6 +432,14 @@ for (const s of SCREENS) {
       }
       report(`banner, ${hud}, ${name}: readable, touches nothing, takes no taps`, bad)
       await link.page.screenshot({ path: join(OUT, `${label}-banner-${hud}-${name}.png`) })
+    }
+    // Down on a floor with no strip, the run-over screen starts highest and leaves the
+    // banner the least room.
+    const dryFloor = async (link) => {
+      if (hud !== 'downed') return
+      await link.page.evaluate(() => void delete world.modifier)
+      await link.page.waitForFunction(() => !document.querySelector('[data-role="floor-modifier"]')?.offsetHeight, null, { timeout: 5000 }).catch(() => {})
+      await link.page.evaluate(SETTLE)
     }
     const landed = (link) => link.page.waitForFunction(() => window.__stateReplay && document.querySelector('#hp'), null, { timeout: 120000 })
     const close = async (link, name) => {
@@ -456,7 +465,8 @@ for (const s of SCREENS) {
     const hostile = await openLink(ctx, variant(`${'log\n'.repeat(400)}${'W'.repeat(9000)}`))
     await landed(hostile)
     await hostile.page.evaluate(HELPERS, safe)
-    await inspect(hostile, 'hostile-note', { cut: true })
+    await dryFloor(hostile)
+    await inspect(hostile, 'hostile-note', { cut: true, dry: hud === 'downed' })
     await close(hostile, 'hostile-note')
 
     const red = await openLink(ctx, variant(NOTE, (p) => {
@@ -467,7 +477,8 @@ for (const s of SCREENS) {
     await landed(red)
     await red.page.evaluate(HELPERS, safe)
     if (await red.page.evaluate(() => window.__stateReplay.ok)) report(`banner, ${hud}, diverged: is red`, ['it was green'])
-    await inspect(red, 'diverged')
+    await dryFloor(red)
+    await inspect(red, 'diverged', { cut: hud === 'downed', dry: hud === 'downed' })
     if (hud === 'downed') report(`banner, ${hud}, diverged: a teammate's arrow goes round it`, await mateRound(red.page))
     else report(`banner, ${hud}, diverged: the objective arrow goes round it`, await arrowRound(red.page, ctxOpts.viewport))
     await close(red, 'diverged')

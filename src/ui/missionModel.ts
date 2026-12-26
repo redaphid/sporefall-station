@@ -112,6 +112,21 @@ export const missionChipText = (
   return `Floor ${v.floor} — ${v.lockdown ? 'LOCKDOWN · ' : ''}${v.missionText}`
 }
 
+/** The chip's text and the shorter ways to say it, fullest first. The end of a goal
+ * is the room it is in, so what goes is the front: the floor's number, then the
+ * lockdown (the lamps say it too), then the goal's own words one by one. */
+export const missionChipLines = (v: Pick<MissionViewLike, 'floor' | 'missionText' | 'missionComplete' | 'lockdown'>): string[] => {
+  const whole = missionChipText(v)
+  if (v.missionComplete) return [whole]
+  const words = v.missionText.split(' ')
+  return [
+    whole,
+    ...(v.lockdown ? [`LOCKDOWN · ${v.missionText}`] : []),
+    v.missionText,
+    ...words.slice(1).map((_, i) => `…${words.slice(i + 1).join(' ')}`),
+  ]
+}
+
 /**
  * Resolve a link to its CURRENT world position: a live entity's live pos, or
  * the fixed point. `undefined` when the entity is gone/dead mid-link — callers

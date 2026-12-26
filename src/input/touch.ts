@@ -321,6 +321,13 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
     'pointer-events:none;touch-action:none' // container passes taps through; slots opt back in
   markHudBox(hotbar)
   safe.appendChild(hotbar)
+  /** The items are down here, where a thumb can pick one: the HUD need not list
+   * them again (ui/hud.ts). With the controls hidden it does. */
+  const itemsHere = (on: boolean): void => {
+    if (on) mount.style.setProperty('--sf-hud-items', 'none')
+    else mount.style.removeProperty('--sf-hud-items')
+  }
+  itemsHere(true)
 
   // Rewrite a label/dim only when it changes — same lastX guard the HUD uses.
   let lastUse = ''
@@ -391,6 +398,7 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
       // to the canvas underneath (inspect, annotations) instead of being
       // claimed here.
       controls.style.display = visible ? 'block' : 'none'
+      itemsHere(visible)
     },
     update(view: RenderView, intent?: UseIntent): void {
       const { use, useEnabled, spc, spcEnabled, throwEnabled } = computeTouchLabels(view, intent)

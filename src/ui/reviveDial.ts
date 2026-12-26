@@ -48,8 +48,10 @@ export const createReviveDial = (): ReviveDial => {
   el.width = el.height = SIZE * SHARP
   el.dataset.role = 'revive-dial'
   markHudBox(el)
-  // Left of the loadout panel (340 px wide, centred), or as near as a phone allows.
-  el.style.cssText = `position:absolute;left:max(8px, calc(50% - ${190 + SIZE}px));top:50%;transform:translateY(-50%);width:${SIZE}px;height:${SIZE}px;pointer-events:none;display:none`
+  // In the run-over screen's middle row, left of the loadout.
+  el.style.cssText =
+    `grid-column:1;grid-row:1;justify-self:end;align-self:center;width:${SIZE}px;height:${SIZE}px;max-height:100%;object-fit:contain;` +
+    'pointer-events:none;display:none'
   const c = el.getContext('2d')
   const tracker = createReviveTracker()
   return {

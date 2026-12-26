@@ -68,7 +68,7 @@ const behaviorBadge = (b: LoadoutModel['behaviors'][number]): string =>
       font-size:11px;font-weight:700;color:#e7e7ee;background:#ffffff12;border:1px solid #ffffff1f">
       ${b.icon} ${escapeHtml(b.label)}</span>`
 
-const escapeHtml = (s: string): string =>
+export const escapeHtml = (s: string): string =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 const escapeAttr = (s: string): string => escapeHtml(s)
 

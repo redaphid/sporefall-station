@@ -79,8 +79,9 @@ const PIECES = () => {
   if (over.style.display === 'flex') {
     put('run:title', textRect(over.querySelector('#headline')))
     put('run:stats', textRect(over.querySelector('#stats')))
-    put('run:loadout', over.querySelector('#loadoutHost').firstElementChild.getBoundingClientRect())
+    put('run:loadout', over.querySelector('#loadoutHost').children[1].getBoundingClientRect())
     ;[...over.querySelectorAll('#btnRow button')].forEach((b) => put(`run:${b.textContent}`, b.getBoundingClientRect()))
+    put('run:what got you', over.querySelector('[data-role="what-got-you"]')?.getBoundingClientRect())
     put('run:dial', over.querySelector('[data-role="revive-dial"]')?.getBoundingClientRect())
   }
   for (const d of document.querySelectorAll('#ui div')) {
@@ -218,9 +219,10 @@ for (const s of SCREENS) {
     return r.fulfill({ json: { id: 'x', url: 'x' }, headers: { 'access-control-allow-origin': '*' } })
   })
   const share = async () => {
-    const from = await page.evaluate(() => world.tick)
+    // Hands off the lamps too: a moment that was tampered with is not shared.
+    const from = await page.evaluate(() => ((window.handsOff = true), world.tick))
     await page.waitForFunction((t) => world.tick > t + 150, from, { timeout: 60000 })
-    await page.evaluate(() => sporefallShare(''))
+    await page.evaluate(() => sporefallShare('').finally(() => (window.handsOff = false)))
     return uploaded
   }
   const settle = () => page.evaluate(SETTLE)
@@ -268,7 +270,7 @@ for (const s of SCREENS) {
     world.revivesLeft = 0
     sporefall.verb('modifier hunted 0')
     // The lamps' words leave six seconds after a change: keep them up.
-    setInterval(() => (world.alarm = world.alarm === 1 ? 2 : 1), 2000)
+    setInterval(() => window.handsOff || (world.alarm = world.alarm === 1 ? 2 : 1), 2000)
   })
   await check('loaded')
 
@@ -338,6 +340,16 @@ for (const s of SCREENS) {
       world.gameOver = !!over.gameOver
     }
   })
+  // Go down for real first, to three things at once, so there is a list of what
+  // got him for the screen to find room for.
+  await page.evaluate(() => {
+    const p = window.me()
+    p.health.hp = 24
+    world.revivesLeft = 1 // down, not dead
+    p.fx = Object.fromEntries(['burning', 'poisoned', 'spore'].map((k) => [k, { until: world.tick + 9000 }]))
+  })
+  await page.waitForFunction(() => window.me().playerCtl.downed, null, { timeout: 60000 }).catch(() => {})
+  await page.evaluate(() => void delete window.me().fx)
   const STATES = {
     downed: { me: { downed: { bleedTicks: 1e6, reviveProgress: 0 } }, mate: [40, 0] },
     'being revived': { me: { downed: { bleedTicks: 1e6, reviveProgress: -1e6 } }, mate: [1, 0] },
@@ -365,7 +377,7 @@ for (const s of SCREENS) {
       for (const b of names)
         // Not the player HUD or the touch buttons: they are dimmed and dead under this screen.
         if (a < b && ![a, b].some((n) => /^(hud:|side:(?!pause|gear))/.test(n)) && cross(now[a], now[b])) hit.push(`${a} over ${b}`)
-    for (const n of ['run:title', 'run:loadout', 'toast', 'top:strip', ...(state === 'game over' ? [] : ['top:chip'])]) if (!now[n]) hit.push(`no ${n}`)
+    for (const n of ['run:title', 'run:loadout', 'run:what got you', 'toast', 'top:strip', ...(state === 'game over' ? [] : ['top:chip'])]) if (!now[n]) hit.push(`no ${n}`)
     for (const [n, b] of Object.entries(now)) if (/^(run:|toast)/.test(n) && (b.l < 0 || b.t < 0 || b.r > w || b.b > h)) hit.push(`${n} off the screen`)
     if (now['run:loadout'] && thin(now['run:loadout']) < 60) hit.push('no room left for the loadout')
     report(`run-over (${state}): everything keeps to itself`, hit)

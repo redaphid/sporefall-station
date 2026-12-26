@@ -145,6 +145,12 @@ describe('locatorMarkers', () => {
     expect(downed.color).not.toBe(playerColor(1))
   })
 
+  it('passes on who is still choosing a card, and says no of anybody nobody asked about', () => {
+    const at = { x: 80, y: 50, downed: false }
+    const out = locatorMarkers(self, [{ playerId: 1, ...at, choosing: true }, { playerId: 2, ...at, choosing: false }, { playerId: 3, ...at }], cam())
+    expect(out.map((m) => m.choosing)).toEqual([true, false, false])
+  })
+
   it('degenerate zero-distance (teammate on top of self) stays on-screen at centre', () => {
     const [m] = locatorMarkers(self, [{ playerId: 1, x: 50, y: 50, downed: false }], cam())
     expect(m.dist).toBe(0)

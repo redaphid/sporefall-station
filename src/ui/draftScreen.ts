@@ -11,6 +11,8 @@
 // undimmed strip along the bottom edge that lets clicks through to the world,
 // so the player who picked can see the fight they were returned to.
 
+import { createEventReader } from '../app/eventLog'
+import type { RenderView } from '../app/session'
 import { draftCards, type DraftCard, type DraftLoadout } from '../game/systems/draft'
 import type { Entity } from '../game/entity'
 import { SIM_RATE } from '../game/types'
@@ -116,6 +118,22 @@ export const OPENING_TITLE = 'LANDFALL — take one mod for your weapon'
 /** For the friends of a host who ended a run they were still in: it says who. Kept
  * short of the menu button on the smallest phone. */
 export const STARTED_OVER_TITLE = `${playerLabel(0)} STARTED OVER — take one mod`
+
+/** For everyone who did not take that step: whose it was. */
+const foundTitle = (slot: number): string => `${playerLabel(slot)} FOUND THE EXIT — take one mod`
+
+/** The line over a hand. The whole crew changes floor on one player's step into the
+ * exit, and the rest were in the middle of something. `local`: who plays on this
+ * screen; nobody is told what their own feet did. */
+export const createHandTitle = (): ((view: RenderView, local: ReadonlySet<number>, opening: boolean) => string) => {
+  const read = createEventReader()
+  let way: { floor: number; bySlot?: number } | undefined
+  return (view, local, opening) => {
+    for (const ev of read(view)) if (ev.type === 'floorChange') way = ev
+    if (opening) return view.startedOver ? STARTED_OVER_TITLE : OPENING_TITLE
+    return way?.floor === view.floor && way.bySlot !== undefined && !local.has(way.bySlot) ? foundTitle(way.bySlot) : FLOOR_TITLE
+  }
+}
 
 export type DraftLayout = 'full' | 'strip'
 

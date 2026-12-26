@@ -7,6 +7,8 @@ const LEARNED: { readonly [T in SimEvent['type']]?: readonly string[] } = {
   // Who dealt it, to a player.
   hit: ['by', 'byPlayer', 'took'],
   shock: ['amount', 'by', 'byPlayer', 'took'],
+  // Whose step into the exit it was.
+  floorChange: ['bySlot'],
 }
 
 /** `actual`, as the build that recorded `expected` would have written it.

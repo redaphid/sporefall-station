@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
 import type { Entity } from '../game/entity'
-import { ANSWER_HIDE_TICKS, createAnsweredHand, createDraftScreen, FLOOR_TITLE, handSecondsLeft, localDraft, OPENING_TITLE, STARTED_OVER_TITLE } from './draftScreen'
+import type { RenderView } from '../app/session'
+import type { SimEvent } from '../game/types'
+import { ANSWER_HIDE_TICKS, createAnsweredHand, createDraftScreen, createHandTitle, FLOOR_TITLE, handSecondsLeft, localDraft, OPENING_TITLE, STARTED_OVER_TITLE } from './draftScreen'
 
 const OFFER = ['pierce', 'frost', 'overload']
 
@@ -123,6 +125,64 @@ describe('draft screen', () => {
       return parseFloat(title.style.fontSize)
     }
     expect(size(568)).toBeLessThan(size(740))
+  })
+})
+
+describe('createHandTitle: whose step it was', () => {
+  const FOUND = 'P3 FOUND THE EXIT — take one mod'
+  const ME = new Set([1])
+  /** A phone's frames: each may bring the next batch of news, kept for a while. */
+  const phone = (local: ReadonlySet<number> = ME) => {
+    const title = createHandTitle()
+    const eventLog: { tick: number; events: SimEvent[] }[] = []
+    let tick = 0
+    return (floor: number, news: SimEvent[] = [], opening = false, over: Partial<RenderView> = {}): string => {
+      tick++
+      if (news.length) eventLog.push({ tick, events: news })
+      return title({ floor, tick, eventLog, events: [], ...over } as unknown as RenderView, local, opening)
+    }
+  }
+  const down = (floor: number, bySlot?: number): SimEvent => ({ type: 'floorChange', floor, ...(bySlot !== undefined && { bySlot }) })
+
+  it('is told to everyone else, for as long as the hand is up', () => {
+    const frame = phone()
+    expect(frame(2, [down(2, 2)])).toBe(FOUND)
+    for (let i = 0; i < 900; i++) expect(frame(2)).toBe(FOUND)
+  })
+
+  it('and not to the one who took it, on their phone or their couch', () => {
+    expect(phone(new Set([2]))(2, [down(2, 2)])).toBe(FLOOR_TITLE)
+    expect(phone(new Set([0, 2]))(2, [down(2, 2)])).toBe(FLOOR_TITLE)
+    expect(phone(new Set())(2, [down(2, 2)])).toBe(FOUND)
+  })
+
+  it('names P1 too: nobody is nobody', () => {
+    expect(phone()(2, [down(2, 0)])).toBe('P1 FOUND THE EXIT — take one mod')
+  })
+
+  it('says no name where none was given: an older host, or a floor nobody walked to', () => {
+    expect(phone()(2, [down(2)])).toBe(FLOOR_TITLE)
+    expect(phone()(2)).toBe(FLOOR_TITLE)
+  })
+
+  it('reads the news whenever it comes, before the cards or after', () => {
+    const early = phone()
+    early(1, [down(2, 2)]) // the news is here, the floor is not yet
+    expect(early(2)).toBe(FOUND)
+    const late = phone()
+    expect(late(2)).toBe(FLOOR_TITLE)
+    expect(late(2, [down(2, 2)])).toBe(FOUND)
+  })
+
+  it('does not credit an old step with a new floor, nor carry it into the next run', () => {
+    const frame = phone()
+    frame(2, [down(2, 2)])
+    expect(frame(3)).toBe(FLOOR_TITLE)
+    expect(frame(3, [down(3, 0)])).toBe('P1 FOUND THE EXIT — take one mod')
+    expect(frame(3, [down(4, 0), down(4, 2)])).toBe(FLOOR_TITLE)
+    expect(frame(4)).toBe(FOUND)
+    expect(frame(1, [], true)).toBe(OPENING_TITLE)
+    expect(frame(1, [], true, { startedOver: true })).toBe(STARTED_OVER_TITLE)
   })
 })
 

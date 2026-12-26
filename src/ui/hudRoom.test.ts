@@ -8,6 +8,7 @@ import type { RenderView } from '../app/session'
 import { makeEntity, type Entity } from '../game/entity'
 import { createHud } from './hud'
 import { hudBoxes, looseBoxes, markHudBox } from './hudRoom'
+import { underHud, type Box } from './locatorModel'
 import { createMissionPanel } from './missionPanel'
 import { installStage } from './orientation'
 import { createScreens } from './screens'
@@ -177,5 +178,31 @@ describe('print that comes and goes', () => {
     place(edge, rect(20, 300, 110, 340))
     expect(looseBoxes(mount)).toEqual([{ left: 20, top: 300, right: 110, bottom: 340 }])
     mount.remove()
+  })
+})
+
+describe('the health bar is part of the readouts, all of it', () => {
+  // 667x375: the readouts wrap at 155 px so as not to run under the mission chip. The
+  // bar they hang from does not, and the way out was flagged across the end of it.
+  const BLOCK = rect(12, 10, 155.5, 64)
+  const BAR = rect(12, 10, 174, 26)
+
+  it('a mark that clears the words but not the bar gives way to it', () => {
+    createHud(mount)
+    const bar = mount.querySelector<HTMLElement>('#hp')!.parentElement!
+    place(bar.parentElement!, BLOCK)
+    place(bar, BAR)
+    const flag = (x: number): Box => ({ left: x - 11, top: 8, right: x + 11, bottom: 26 })
+    expect(underHud(flag(182), hudBoxes(mount), false)).toBe(true)
+    // One that clears both is left alone.
+    expect(underHud(flag(186), hudBoxes(mount), false)).toBe(false)
+  })
+
+  it('goes away with the readouts', () => {
+    createHud(mount)
+    const bar = mount.querySelector<HTMLElement>('#hp')!.parentElement!
+    place(bar.parentElement!, rect(0, 0, 0, 0))
+    place(bar, rect(0, 0, 0, 0))
+    expect(hudBoxes(mount)).toEqual([])
   })
 })

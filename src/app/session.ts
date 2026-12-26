@@ -43,6 +43,9 @@ export interface RenderView {
    * objective; `secondsLeft` once the post-objective seal is counting down.
    * Absent = no lockdown. */
   lockdown?: { secondsLeft?: number }
+  /** The Spore Node this floor is about has this long before it blooms. Absent on
+   * every other floor, and once it has bloomed or died. */
+  bloom?: { secondsLeft: number }
   /** The station alarm, 0 to 3 (systems/alarm.ts). On a client it is whatever the
    * host sent, so read it through `alarmLevel` (ui/alarmModel.ts). */
   alarm?: number

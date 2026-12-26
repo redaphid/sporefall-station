@@ -11,7 +11,7 @@ import type { InputCmd } from '../game/types'
 import type { InputSource } from '../input/input'
 import type { CoopSample } from '../input/gamepadCoop'
 import { mergeCmd } from '../input/mergeCmd'
-import { missionText } from './missionText'
+import { bloomView, missionText } from './missionText'
 import type { RenderView, Session } from './session'
 
 /** Local co-op provider: one sample() of every joined pad's player input. */
@@ -143,6 +143,7 @@ export class HostSession implements Session {
       gameOver: this.world.gameOver,
       alert: stationAlerted(this.world),
       lockdown: lockdownView(this.world),
+      bloom: bloomView(this.world.mission, this.world.tick),
       alarm: this.world.alarm,
       mode: this.world.mode,
       revivesLeft: this.world.revivesLeft,

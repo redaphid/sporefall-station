@@ -11,7 +11,7 @@ import type { World } from '../game/world'
 import { coopRig, type CoopRig } from './earshotTestkit'
 import type { RenderView } from './session'
 
-type Words = Pick<RenderView, 'floor' | 'missionText' | 'missionComplete' | 'gameOver' | 'alarm' | 'lockdown' | 'revivesLeft' | 'modifier' | 'mode'>
+type Words = Pick<RenderView, 'floor' | 'missionText' | 'missionComplete' | 'gameOver' | 'alarm' | 'lockdown' | 'bloom' | 'revivesLeft' | 'modifier' | 'mode'>
 const words = (v: RenderView): Words => ({
   floor: v.floor,
   missionText: v.missionText,
@@ -19,6 +19,7 @@ const words = (v: RenderView): Words => ({
   gameOver: v.gameOver,
   alarm: v.alarm,
   lockdown: v.lockdown,
+  bloom: v.bloom,
   revivesLeft: v.revivesLeft,
   modifier: v.modifier,
   mode: v.mode,

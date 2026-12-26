@@ -42,7 +42,7 @@ import {
 } from '../net/types'
 import { createRosterDesk } from '../net/protocol/roster'
 import { hostKnows } from './hostKnows'
-import { missionText } from './missionText'
+import { bloomView, missionText } from './missionText'
 import type { RenderView, Session } from './session'
 import { foldInputRecord, newInputState, takeTickInput, type InputState } from './inputGate'
 import { linkHealth, type LinkStatus } from './linkHealth'
@@ -444,6 +444,7 @@ export class NetHostSession implements Session {
       alarm: this.world.alarm,
       alert: stationAlerted(this.world),
       lockdown: lockdownView(this.world),
+      bloom: bloomView(this.world.mission, this.world.tick),
       mode: this.world.mode,
       revivesLeft: this.world.revivesLeft,
       ...(this.world.modifier ? { modifier: { ...this.world.modifier } } : {}),
@@ -471,6 +472,7 @@ export class NetHostSession implements Session {
       gameOver: this.world.gameOver,
       alert: stationAlerted(this.world),
       lockdown: lockdownView(this.world),
+      bloom: bloomView(this.world.mission, this.world.tick),
       alarm: this.world.alarm,
       mode: this.world.mode,
       revivesLeft: this.world.revivesLeft,

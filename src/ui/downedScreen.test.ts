@@ -42,7 +42,8 @@ const DOWN: State[] = ['downed', 'revived', 'dead', 'gameOver']
 const camera = () => ({ x: 100, y: 100, zoom: 1, screenW: 740, screenH: 360 })
 
 let mount: HTMLElement
-const overlay = (): HTMLElement => mount.querySelector<HTMLElement>('#headline')!.parentElement!
+const headline = (): HTMLElement => mount.querySelector<HTMLElement>('#headline')!
+const overlay = (): HTMLElement => headline().parentElement!
 const toast = (): HTMLElement => mount.querySelector<HTMLElement>('[data-role="toast"]')!
 beforeEach(() => {
   document.body.innerHTML = ''
@@ -134,12 +135,10 @@ describe('the run-over screen keeps out of the HUD above and the toast below', (
     }
   })
 
-  it('the title, the loadout and the buttons count as one box for the arrows', () => {
+  it('the title, the line, the loadout and the buttons are each a box of their own for the arrows: one block of them leaves a phone no edge', () => {
     createScreens(mount)
-    const group = [...mount.querySelectorAll<HTMLElement>('[data-hud-box="run-over"]')]
-    expect(group.some((e) => e.id === 'headline')).toBe(true)
-    expect(group.some((e) => e.id === 'btnRow')).toBe(true)
-    expect(group.length).toBe(4)
+    const pieces = [headline(), ...['#stats', '#btnRow'].map((id) => overlay().querySelector<HTMLElement>(id)!), overlay().querySelector<HTMLElement>('#loadoutHost')!.children[1] as HTMLElement]
+    for (const el of pieces) expect(el.dataset.hudBox, el.id || 'loadout').toBe('')
   })
 
   it.each(['downed', 'revived', 'dead'] as const)('%s: no objective arrow or 🎯 over the screen, on or off screen; it returns after', (state) => {

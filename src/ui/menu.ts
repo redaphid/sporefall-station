@@ -2,6 +2,7 @@ import { APP_VERSION, otaBundleVersion } from '../app/version'
 import { markUiChrome } from './chrome'
 import { formatReleaseNotes } from './releaseNotes'
 import { installGamepadMenuNav } from './gamepadMenu'
+import { FINGER_SCROLL } from './orientation'
 import { openTestScenarios } from './testScenarios'
 
 export type GameMode = 'solo' | 'host' | 'join' | 'online'
@@ -38,8 +39,8 @@ export interface SettingsControl {
  * Covered by e2e/start-menu-fit.mjs across phone viewports + desktop.
  */
 const START_MENU_CSS = `
-.sf-start{position:absolute;inset:0;container-type:size;overflow-x:hidden;overflow-y:auto;
-  overscroll-behavior:contain;touch-action:pan-y;pointer-events:auto;background:#0b0b12;color:#eee;font:16px system-ui}
+.sf-start{position:absolute;inset:0;container-type:size;${FINGER_SCROLL};
+  overscroll-behavior:contain;pointer-events:auto;background:#0b0b12;color:#eee;font:16px system-ui}
 .sf-start__inner{box-sizing:border-box;min-height:100%;display:flex;flex-direction:column;align-items:center;
   justify-content:center;gap:clamp(4px,1.6cqh,8px);
   padding:max(clamp(8px,3cqh,20px),var(--sf-safe-top,0px)) max(16px,var(--sf-safe-right,0px))

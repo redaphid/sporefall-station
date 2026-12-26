@@ -48,22 +48,24 @@ const WORDS = () => {
     const range = document.createRange()
     range.selectNodeContents(el)
     for (const r of range.getClientRects()) if (r.width > 2 && r.height > 2) seen.push({ name, l: r.left, t: r.top, r: r.right, b: r.bottom })
-    // An arrowhead is turned, and the box round a turned box has empty corners: take its middle.
-    if (/ arrow$/.test(name)) {
-      const head = seen.find((x) => x.name === name)
-      const [x, y] = [(head.l + head.r) / 2, (head.t + head.b) / 2]
-      Object.assign(head, { l: x - 11, t: y - 11, r: x + 11, b: y + 11 })
-    }
   }
   const one = (q) => document.querySelector(q)
+  const putArrow = (name, el) => {
+    if (!el || getComputedStyle(el).display === 'none' || +getComputedStyle(el).opacity < 0.3) return
+    // An arrowhead is turned, and the box round a turned box has empty corners: take its middle.
+    const r = el.firstElementChild.getBoundingClientRect()
+    const [x, y] = [(r.left + r.right) / 2, (r.top + r.bottom) / 2]
+    seen.push({ name, l: x - 11, t: y - 11, r: x + 11, b: y + 11 })
+    put(name, el.lastElementChild)
+  }
   put('big words', one('[data-role="banner"]'))
   put('boss name', one('[data-role="boss-card"]'))
   put('toast', one('[data-role="toast"]'))
-  put('goal arrow', one('[data-mission-marker="edge"]'))
+  putArrow('goal arrow', one('[data-mission-marker="edge"]'))
   put('chip', one('[data-mission-chip]'))
   put('floor strip', one('[data-role="floor-modifier"]'))
   for (const d of document.querySelectorAll('#ui div'))
-    if (d.childElementCount === 2 && !d.dataset.missionMarker && /^➤P\d.*m$/.test(d.textContent)) put(`${d.lastElementChild.textContent.slice(0, 2)} arrow`, d)
+    if (d.childElementCount === 2 && !d.dataset.missionMarker && /^➤P\d.*m$/.test(d.textContent)) putArrow(`${d.lastElementChild.textContent.slice(0, 2)} arrow`, d)
   return seen
 }
 // Letters may touch by a hair: a glyph's box is taller than its ink.
@@ -177,6 +179,7 @@ for (const { label, safe, ...ctxOpts } of SCREENS) {
   await page.evaluate(() => {
     const me = world.entities.find((e) => e.playerCtl)
     sporefall.verb(`spawn npc boss ${me.pos.x + 2} ${me.pos.y}`)
+    sporefall.verb('modifier hunted 0') // a strip under the mission chip
     const boss = world.entities.findLast((e) => e.archetype === 'boss')
     boss.status = { stun: 1e6, sleep: 0, hitFlashUntil: 0, cloakUntil: 0 }
     Object.assign(world.mission, { complete: false, kind: 'assassinate', targetEntityId: boss.id, bossRevealed: true })
@@ -194,6 +197,7 @@ for (const { label, safe, ...ctxOpts } of SCREENS) {
       ...clashes(words),
     ])
     await page.waitForTimeout(3200)
+    if (!(await page.evaluate(WORDS)).some((x) => x.name === 'floor strip')) report('the floor strip is back afterwards', ['it is not'])
   }
   report('no page errors', errs)
   await page.context().close()

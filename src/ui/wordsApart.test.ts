@@ -87,6 +87,17 @@ describe('stepAside', () => {
     expect(walk(Array.from({ length: 200 }, (_, i) => north - 0.8 + i * 0.008))).toBe(1)
   })
 
+  it.each([
+    ['beside it', [box(180, 0, 262, H), box(338, 0, 420, H), box(180, 0, 420, 170), box(180, 230, 420, H)]],
+    ['above it', [box(0, 60, 262, 340), box(338, 60, W, 340), box(0, 60, W, 170), box(0, 230, W, 340)]],
+  ])('every spot next to the other arrow is taken by the HUD: goes past it, %s', (_, round) => {
+    const own = { x: 300, y: 200 }
+    const other = boxAround(own, HALF)
+    const at = stepAside(own, 0, W, H, HALF, [other], round)
+    expect(at).not.toBe(own)
+    for (const b of [other, ...round]) expect(meets(boxAround(at, HALF), b)).toBe(false)
+  })
+
   it('nowhere to go: stays put, and stays finite whatever it is given', () => {
     const own = { x: 100, y: 100 }
     expect(stepAside(own, 0, 200, 200, HALF, [box(0, 0, 200, 200)], [])).toBe(own)
@@ -132,10 +143,10 @@ const view = (tick: number, over: Partial<RenderView> = {}): RenderView => {
 }
 
 /** A stage with sizes: every arrow 60x40, the words as wide as they are long. */
-const stage = () => {
+const stage = (screenW = 1280, screenH = 720) => {
   const mount = document.createElement('div')
   document.body.appendChild(mount)
-  const camera = () => ({ x: 100, y: 100, zoom: 1, screenW: 1280, screenH: 720 })
+  const camera = () => ({ x: 100, y: 100, zoom: 1, screenW, screenH })
   const screens = createScreens(mount, undefined, camera)
   const panel = createMissionPanel(mount, { cameraSource: camera })
   const role = (name: string) => mount.querySelector<HTMLElement>(`[data-role="${name}"]`)!
@@ -219,6 +230,19 @@ describe('the boss’s name and the news of the floor', () => {
     expect(s.up('toast')).toBeUndefined()
   })
 
+  it('the floor strip waits out the introduction, and is back after it', () => {
+    const s = stage()
+    const modifier = { kind: 'brownout' } as unknown as RenderView['modifier']
+    s.frame(view(1, { modifier }))
+    expect(s.role('floor-modifier').style.display).toBe('block')
+    s.frame(view(2, { modifier, events: [reveal] }))
+    s.frame(view(3, { modifier }))
+    expect(s.role('floor-modifier').style.display).toBe('none')
+    vi.advanceTimersByTime(2700)
+    s.frame(view(90, { modifier }))
+    expect(s.role('floor-modifier').style.display).toBe('block')
+  })
+
   it.each([
     ['killed at once', { type: 'stationAlert', doorsOpened: 0, hunters: 0 }, 'GET TO THE LAUNCH BAY'],
     ['job done at once', { type: 'missionComplete' }, 'MISSION COMPLETE'],
@@ -254,6 +278,16 @@ describe('the arrows', () => {
     const near = { w: 200, h: 200, exit: { x: 103, y: 100 } } as unknown as RenderView['level']
     for (const tick of [3, 4]) s.frame(view(tick, { self, entities: [self, friend], level: near }))
     expect(at(s.mate(2)).left).toBeCloseTo(640 - HALF.w)
+  })
+
+  it('a crowd on a very small screen: they fill up round the player, never over them', () => {
+    const s = stage(260, 240)
+    const self = player(1, 100, 100)
+    const crowd = [2, 3, 4, 5, 6, 7].map((id) => player(id, 100, 20))
+    for (const tick of [1, 2]) s.frame(view(tick, { self, entities: [self, ...crowd] }))
+    // Tight, so the feet and head only: what must stay in sight.
+    const me = box(130 - 18, 120 - 40, 130 + 18, 120 + 12)
+    for (const { id } of crowd) expect(meets(at(s.mate(id)), me), `P${id}`).toBe(false)
   })
 
   it('friends who are down keep the place that points straight at them', () => {

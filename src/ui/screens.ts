@@ -280,7 +280,8 @@ export const createScreens = (
     }
     const text = modifierStripText(view.modifier, now < modAnnounceUntil)
     if (modStrip.textContent !== text) modStrip.textContent = text
-    modStrip.style.display = text ? 'block' : 'none'
+    // The boss's name is written across it: it waits out his introduction.
+    modStrip.style.display = text && bossCard.style.opacity !== '1' ? 'block' : 'none'
   }
 
   // ---- The BOSS: entrance card + pinned health bar ------------------------
@@ -291,8 +292,10 @@ export const createScreens = (
   const bossCard = document.createElement('div')
   bossCard.dataset.role = 'boss-card'
   bossCard.style.cssText =
-    'position:absolute;top:30%;left:50%;transform:translate(-50%,-50%) scale(.85);color:#c98ae8;' +
-    'font:900 34px system-ui;letter-spacing:.04em;text-shadow:0 0 18px #a05ae0,0 3px 8px #000;pointer-events:none;' +
+    // Below the mission chip, which a boss's bar has pushed down: a small phone has
+    // no third of the screen to spare above him.
+    'position:absolute;top:max(30%, calc(var(--sf-safe-top, 0px) + 112px));left:50%;transform:translate(-50%,-50%) scale(.85);color:#c98ae8;' +
+    'font:900 min(34px,8vmin) system-ui;letter-spacing:.04em;text-shadow:0 0 18px #a05ae0,0 3px 8px #000;pointer-events:none;' +
     'opacity:0;transition:opacity .35s,transform .35s;text-align:center;white-space:nowrap;z-index:70'
   mount.appendChild(bossCard)
   let bossCardTimer: ReturnType<typeof setTimeout> | undefined

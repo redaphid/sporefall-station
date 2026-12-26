@@ -126,6 +126,11 @@ const TINT_FADE = 1.2 // intensity/sec
 
 export const decayTint = (v: number, dt: number): number => Math.max(0, v - dt * TINT_FADE)
 
+/** How far a blast colours the whole screen. It was 0.8, four times the light on
+ * every pixel at once, and a grenade cluster was a strobe. The blast shows itself
+ * now (blast.ts); this is only its light on the walls. */
+export const BLAST_WASH = 0.2
+
 /** Warm (fire) vs cold (frost) intensity an event contributes, 0 if neither.
  * Explosions/fire-DOT hits warm the scene; shatter/shock chill it, and so does
  * a blast that freezes or electrifies. */
@@ -133,7 +138,7 @@ export const tintForEvent = (ev: SimEvent): { warm: number; cold: number } => {
   switch (ev.type) {
     case 'explosion': {
       const status = ev.element ? MODS[ev.element]?.onHit?.status : undefined
-      return status === 'frozen' || status === 'electrified' ? { warm: 0, cold: 0.8 } : { warm: 0.8, cold: 0 }
+      return status === 'frozen' || status === 'electrified' ? { warm: 0, cold: BLAST_WASH } : { warm: BLAST_WASH, cold: 0 }
     }
     case 'shatter':
       return { warm: 0, cold: 0.7 }

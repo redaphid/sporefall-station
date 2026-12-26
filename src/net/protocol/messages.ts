@@ -13,7 +13,7 @@ import type { SealKeys } from '../../game/sealKeys'
 import { onDeathGrid } from '../../game/systems/deathBlow'
 import { INTERACT_RANGE } from '../../game/systems/interaction'
 import { objectInteract } from '../../game/systems/objects'
-import type { InputCmd, SimEvent } from '../../game/types'
+import type { EntityId, InputCmd, SimEvent } from '../../game/types'
 import { emptyInput } from '../../game/types'
 import { ByteReader, ByteWriter, decodeJson, encodeJson } from '../framing/codec'
 import { MsgType } from '../types'
@@ -800,10 +800,22 @@ export const joinEvents = (waiting: Uint8Array, next: Uint8Array): Uint8Array | 
   return encodeJson(MsgType.Events, { tick: first.tick, events: [...first.events, ...events] })
 }
 
-/** One tick's events as the host sends them. JSON as they are, but a death's
- * position is cut to the grid the display body falls on. */
-export const wireEvents = (events: readonly SimEvent[]): SimEvent[] =>
-  events.map((ev) => (ev.type === 'death' ? { ...ev, x: onDeathGrid(ev.x), y: onDeathGrid(ev.y) } : ev))
+/** What a hit tells a guest besides: that it was a blow, which turns the body
+ * white and makes it flinch. A burn does neither and says nothing, and so does
+ * a host from before there was anything to say. */
+export interface HitNews {
+  blow?: true
+}
+
+/** One tick's events as the host sends them. JSON as they are, but a hit says if
+ * it was a blow, and hits and deaths happen on the half-pixel grid the display
+ * body falls on: that saves more than the word costs. */
+export const wireEvents = (events: readonly SimEvent[], isBlow?: (targetId: EntityId) => boolean): (SimEvent & HitNews)[] =>
+  events.map((ev) => {
+    if (ev.type !== 'hit' && ev.type !== 'death') return ev
+    const at = { ...ev, x: onDeathGrid(ev.x), y: onDeathGrid(ev.y) }
+    return at.type === 'hit' && isBlow?.(at.targetId) ? { ...at, blow: true } : at
+  })
 
 export interface StateMsg {
   floor: number

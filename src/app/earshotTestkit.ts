@@ -127,6 +127,9 @@ export interface CoopRigOptions {
    * host's next one waits until `deliver` has landed the last. Give `play` a
    * `lag` to set the pace. */
   radio?: number
+  /** A second lane for the snapshots, as online: it says which of them, by the
+   * order they left in, are never heard of again. */
+  loses?: (n: number) => boolean
 }
 
 /** A host and one guest. Packets to the guest wait on the wire until `deliver`
@@ -136,7 +139,8 @@ export const coopRig = async (opts: CoopRigOptions = {}) => {
   let toGuest: ((e: TransportEvent) => void) | undefined
   let guestPeer = 'guest-1'
   let up = false
-  const wire: Uint8Array[] = []
+  const wire: { bytes: Uint8Array; datagram?: boolean }[] = []
+  let datagrams = 0
   let landed: (() => void) | undefined
   const transport = (role: 'host' | 'client'): Transport => ({
     role,
@@ -147,9 +151,14 @@ export const coopRig = async (opts: CoopRigOptions = {}) => {
     sendPacket: async (_peer, bytes) => {
       if (!up) return
       if (role === 'host') {
-        wire.push(bytes.slice())
+        wire.push({ bytes: bytes.slice() })
         if (opts.radio) await new Promise<void>((r) => (landed = r))
       } else toHost?.({ type: 'data', peer: guestPeer, bytes: bytes.slice() })
+    },
+    sendDatagram: (_peer, bytes) => {
+      if (!up || role !== 'host' || !opts.loses) return false
+      if (!opts.loses(datagrams++)) wire.push({ bytes: bytes.slice(), datagram: true })
+      return true
     },
     on: (h) => {
       if (role === 'host') toHost = h
@@ -181,7 +190,7 @@ export const coopRig = async (opts: CoopRigOptions = {}) => {
   const deliver = async (packets = Infinity): Promise<void> => {
     await settle()
     for (let i = 0; i < packets && wire.length > 0; i++) {
-      toGuest!({ type: 'data', peer: 'host', bytes: wire.shift()! })
+      toGuest!({ type: 'data', peer: 'host', ...wire.shift()! })
       landed?.()
       if (opts.radio) await settle()
     }

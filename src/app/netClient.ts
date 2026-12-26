@@ -7,6 +7,7 @@ import type { Level } from '../game/levelgen/level'
 import { isSolidTile } from '../game/levelgen/level'
 import { SnapFlags } from '../game/snapshot'
 import { stairStep } from '../game/stairs'
+import { FLASH_TICKS } from '../game/systems/combat'
 import { circleFits, moveAndCollide } from '../game/systems/movement'
 import { isRolling, ROLL_SPEED } from '../game/systems/roll'
 import { isMovementLocked } from '../game/systems/statusFx'
@@ -26,6 +27,7 @@ import {
   type EventsMsg,
   type GameStartMsg,
   type GoMsg,
+  type HitNews,
   type InventoryMsg,
   type LobbyStateMsg,
   type PingMsg,
@@ -346,6 +348,8 @@ export class NetClientSession implements Session {
    * here and not on the entity: a boss that leaves our interest radius drops out
    * of the snapshots, and comes back as a brand-new entity. */
   private revealedBoss?: { id: number; maxHp: number }
+  /** This host's hits say which of them were blows. */
+  private blowsTold = false
   private state: StateMsg = {
     floor: 1,
     missionText: 'Connecting…',
@@ -710,11 +714,12 @@ export class NetClientSession implements Session {
       }
       case MsgType.Events: {
         const ev = decodeJson<EventsMsg>(msg)
-        for (const e of ev.events as SimEvent[]) {
+        for (const e of ev.events as (SimEvent & HitNews)[]) {
           // The host names the Alpha again whenever it lets us (back) in. If we
           // saw it make its entrance, it does not make another.
           if (e.type === 'bossReveal' && e.entityId === this.revealedBoss?.id) continue
           this.eventsOut.push(e)
+          if (e.type === 'hit') this.flash(e)
           if (e.type === 'floorChange') this.changeFloor(e.floor)
           else if (e.type === 'bossReveal') this.revealedBoss = { id: e.entityId, maxHp: e.maxHp }
         }
@@ -779,6 +784,19 @@ export class NetClientSession implements Session {
     this.onLevelChange?.(this.level)
   }
 
+  /** The white flash and the flinch start with the blow's own spark and sound.
+   * The snapshots say who is flashing too, but a flash is two ticks and they are
+   * three apart: a third of the blows fell between them, more on a bad line, and
+   * the rest came after the picture had stopped for the hit. */
+  private flash({ targetId, blow }: { targetId: number } & HitNews): void {
+    if (blow !== true) return // a burn, or an older host: then the snapshots must do
+    this.blowsTold = true
+    const body = this.entities.get(targetId)
+    if (!body) return
+    body.status ??= { stun: 0, sleep: 0, hitFlashUntil: 0, cloakUntil: 0 }
+    body.status.hitFlashUntil = this.tickCount + FLASH_TICKS
+  }
+
   private dress(e: Entity): void {
     this.roster.dress(e, this.snapEpoch, this.floor, e.id === this.selfId)
   }
@@ -828,6 +846,7 @@ export class NetClientSession implements Session {
     const seen = new Set<number>()
     for (const we of snap.entities) {
       seen.add(we.id)
+      if (this.blowsTold) we.flags &= ~SnapFlags.HitFlash
       let e = this.entities.get(we.id)
       const isNew = !e
       e = applyWireEntity(e, we, this.tickCount)

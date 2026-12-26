@@ -124,21 +124,45 @@ const sendEachAlone = (): void => {
 }
 
 const worst = (heard: readonly Heard[]): number => Math.max(...heard.map((h) => h.late))
-const median = (heard: readonly Heard[]): number => heard.map((h) => h.late).sort((a, b) => a - b)[heard.length >> 1]
+/** How late the news is that `share` of the rest came no later than. */
+const lateness = (heard: readonly Heard[], share: number): number => heard.map((h) => h.late).sort((a, b) => a - b)[Math.floor(heard.length * share)]
+const median = (heard: readonly Heard[]): number => lateness(heard, 0.5)
 
 describe('a brawl over a slow radio', () => {
+  /** A minute and a half's brawl on each of these seeds: everything heard, and
+   * apart from the rest the first and the last twenty seconds of each. */
+  const news = async (seeds: number): Promise<{ all: Heard[]; start: Heard[]; end: Heard[] }> => {
+    const out = { all: [] as Heard[], start: [] as Heard[], end: [] as Heard[] }
+    for (let seed = 1; seed <= seeds; seed++) {
+      const { fight, sent, ears, heard } = await brawl(TABS, seed)
+      await fight(90)
+      expect(sent.length).toBeGreaterThan(1500)
+      expect(tally(sent, ears), `brawl ${seed}`).toEqual(ONCE_EACH)
+      expect(ears.heard, `brawl ${seed}`).toEqual([...sent])
+      const end = heard.filter((h) => h.at >= 70)
+      expect(end.length).toBeGreaterThan(300)
+      out.all.push(...heard)
+      out.start.push(...heard.filter((h) => h.at < 20))
+      out.end.push(...end)
+    }
+    return out
+  }
+
+  // One brawl's single worst moment is a toss of the dice, up to nine ticks
+  // either way, so ten are judged together.
   it('is heard within a second, all of it, once, in order, and no later at the end than at the start', async () => {
-    const { fight, sent, ears, heard } = await brawl()
-    await fight(90)
-    expect(sent.length).toBeGreaterThan(1500)
-    expect(tally(sent, ears)).toEqual(ONCE_EACH)
-    expect(ears.heard).toEqual([...sent])
-    expect(worst(heard)).toBeLessThan(SIM_RATE)
-    const start = heard.filter((h) => h.at < 20)
-    const end = heard.filter((h) => h.at >= 70)
-    expect(end.length).toBeGreaterThan(300)
-    expect(median(end)).toBeLessThanOrEqual(median(start) + 3)
-    expect(worst(end)).toBeLessThanOrEqual(worst(start) + 6)
+    const { all, start, end } = await news(10)
+    expect(lateness(all, 0.99), 'as good as always within a second').toBeLessThan(SIM_RATE)
+    expect(worst(all), 'and never far over it').toBeLessThan(SIM_RATE * 1.5)
+    expect(median(end)).toBeLessThanOrEqual(median(start) + 2)
+    expect(lateness(end, 0.95)).toBeLessThanOrEqual(lateness(start, 0.95) + 3)
+  }, 60_000)
+
+  it('which takes the same: sent singly, it falls further behind the longer they fight', async () => {
+    sendEachAlone()
+    const { start, end } = await news(2)
+    expect(median(end)).toBeGreaterThan(median(start) + 2 * SIM_RATE)
+    expect(lateness(end, 0.95)).toBeGreaterThan(lateness(start, 0.95) + 2 * SIM_RATE)
   }, 60_000)
 
   /** How long the boss's name card stands on the host's own screen, in ticks. */

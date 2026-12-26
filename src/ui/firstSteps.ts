@@ -1,7 +1,8 @@
 // The two sticks, shown before a thumb has found them.
 //
 // A ring rests where each thumb falls, its nub sliding out and back: the same ring
-// that comes up under the thumb. It makes way for the real one, comes back when the
+// that comes up under the thumb. On the left nub is the player's own face, on the
+// right the gun in hand, so it is told before the words are read. It makes way for the real one, comes back when the
 // thumb lifts, and goes for good once the player has walked, or fired
 // (firstStepsModel.ts). A keyboard gets the keys instead. Nothing here takes a tap.
 
@@ -50,6 +51,9 @@ export interface FirstStepsFrame {
   playing: boolean
   /** A real stick is up under this thumb: its ring makes way. */
   held: Record<Step, boolean>
+  /** What each thumb has hold of, as a picture: him, and his gun. Asked only for a
+   * ring that shows; without one, a bare nub. */
+  picture?: (step: Step) => string | undefined
   /** Where the player stands, and through what camera. */
   at: { x: number; y: number }
   cam: CameraState
@@ -106,7 +110,7 @@ export const createFirstSteps = (mount: HTMLElement, done: Done): FirstSteps => 
       LAYER +
       `display:none;box-sizing:border-box;width:${RING}px;height:${RING}px;border-radius:50%;background:#0c0e1670;border:2px solid #ffffff80`
     el.innerHTML =
-      `<div data-nub style="${LAYER}left:31px;top:36px;width:44px;height:44px;border-radius:50%;background:#ffffffb0;box-shadow:0 0 0 1px #0006"></div>` +
+      `<div data-nub style="${LAYER}left:29px;top:34px;width:48px;height:48px;border-radius:50%;background:#e8eaf0e0 center/36px no-repeat;image-rendering:pixelated;box-shadow:0 0 0 1px #0006"></div>` +
       `<div style="${LAYER}left:0;right:0;top:11px;text-align:center;font:800 13px system-ui;letter-spacing:.6px;color:${INK};text-shadow:0 1px 2px #000,0 0 3px #000">${WORD[step]}</div>`
     safe.appendChild(el)
     rings[step] = el
@@ -126,6 +130,12 @@ export const createFirstSteps = (mount: HTMLElement, done: Done): FirstSteps => 
   }
   safe.appendChild(keys)
 
+  const drawn: Partial<Record<Step, string>> = {}
+  const draw = (step: Step, picture: string | undefined): void => {
+    if (picture === drawn[step]) return
+    drawn[step] = picture
+    rings[step].querySelector<HTMLElement>('[data-nub]')!.style.backgroundImage = picture ? `url(${picture})` : ''
+  }
   const show = (el: HTMLElement, display: string): void => {
     if (el.style.display !== display) el.style.display = display
   }
@@ -158,6 +168,7 @@ export const createFirstSteps = (mount: HTMLElement, done: Done): FirstSteps => 
         const el = rings[step]
         show(el, box && !underNews(mount, box) ? 'block' : 'none')
         if (!box) continue
+        draw(step, f.picture?.(step))
         el.style.left = `${box.left - room.left}px`
         el.style.top = `${box.top - room.top}px`
       }

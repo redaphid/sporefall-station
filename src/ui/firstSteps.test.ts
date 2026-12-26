@@ -456,6 +456,28 @@ describe('on the screen', () => {
     expect(shown()).toEqual([])
   })
 
+  it('his face on one, the gun in his hand on the other, and a bare nub where there is no picture', () => {
+    const done = nothingDone()
+    const steps = createFirstSteps(mount, done)
+    const on = (s: string): string => ring(s).querySelector<HTMLElement>('[data-nub]')!.style.backgroundImage.replaceAll('"', '')
+    const asked: string[] = []
+    let gun: string | undefined = 'data:rivet'
+    const picture = (s: string): string | undefined => (asked.push(s), s === 'walk' ? 'data:face' : gun)
+    steps.update(frame({ picture, playing: false }))
+    expect(asked, 'nothing shows: nothing to draw').toEqual([])
+    steps.update(frame({ picture }))
+    expect([on('walk'), on('shoot')]).toEqual(['url(data:face)', 'url(data:rivet)'])
+    gun = 'data:flamer'
+    steps.update(frame({ picture }))
+    expect(on('shoot')).toBe('url(data:flamer)')
+    gun = undefined
+    done.thumbs.walk = true
+    asked.length = 0
+    steps.update(frame({ picture }))
+    expect(on('shoot')).toBe('')
+    expect(asked).toEqual(['shoot'])
+  })
+
   it('makes way for the real stick, and comes back if the thumb lifts too soon', () => {
     const steps = createFirstSteps(mount, nothingDone())
     steps.update(frame({ held: { walk: true, shoot: false } }))

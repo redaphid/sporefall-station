@@ -94,7 +94,7 @@ import { bootProgress } from './ui/bootProgress'
 import { createHud } from './ui/hud'
 import { createUseHint } from './ui/useHintModel'
 import { createFirstSteps } from './ui/firstSteps'
-import { createHands, createLessons, loadDone, saveDone } from './ui/firstStepsModel'
+import { createHands, createLessons, loadDone, saveDone, type Step } from './ui/firstStepsModel'
 import { markHudBox } from './ui/hudRoom'
 import { createDebugLog } from './ui/debugLog'
 import {
@@ -1539,7 +1539,9 @@ const runLoop = (
             cooldown,
           })
           if (news) saveDone(lessons.done)
-          firstSteps.update({ hands, playing, held, at: me.pos, cam: { ...cameraSource(), ...cameraRect(view.level, x) } })
+          const picture = (step: Step): string | undefined =>
+            step === 'walk' ? renderer.entityThumb('player') : me.combat && renderer.weaponThumb(me.combat.weapon, true)
+          firstSteps.update({ hands, playing, held, picture, at: me.pos, cam: { ...cameraSource(), ...cameraRect(view.level, x) } })
         }
         coop.update(view) // cache inventory so the pad can resolve weapon-cycle presses
         screens.update(view)

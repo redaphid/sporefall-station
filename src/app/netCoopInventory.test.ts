@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ItemStack } from '../game/entity'
+import type { Entity, ItemStack } from '../game/entity'
 import { emptyInput, type InputCmd } from '../game/types'
 import type { InputSource } from '../input/input'
 import { decodeJson, encodeJson } from '../net/framing/codec'
@@ -337,6 +337,25 @@ describe('co-op client inventory (issue #57)', () => {
     expect(host.world.entities.some((e) => e.projectile && !e.dead)).toBe(true)
     // …and the client's own inventory reflects the spend.
     expect(bob.session.renderView().self!.loadout!.inventory[0].qty).toBe(2)
+  })
+
+  it('a friend who will not stop shooting still gets every throw they press for', async () => {
+    const input = makeInput()
+    const { host, bob } = await startPair(208, input.source)
+    const avatar = avatarOf(host, 1)
+    const bag = (e: Entity | undefined): number => e?.loadout?.inventory.find((s) => s.itemId === 'grenade')?.qty ?? 0
+    avatar.loadout!.inventory = [{ itemId: 'rivetDriver', qty: 1 }, { itemId: 'grenade', qty: 9 }]
+    input.set({ attack: true })
+    // 31 ticks apart: hardly two presses fall on the same part of the gun's cycle.
+    for (let left = 8; left >= 0; left--) {
+      await tickN(host, bob, 25)
+      input.set({ attack: true, throwItem: true })
+      await tickN(host, bob, 2)
+      input.set({ attack: true })
+      await tickN(host, bob, 4)
+      expect(bag(avatar)).toBe(left)
+      expect(bag(bob.session.renderView().self)).toBe(left)
+    }
   })
 
   it("syncs a weapon-mod applied on the host to the client's own weapon (mod pickup)", async () => {

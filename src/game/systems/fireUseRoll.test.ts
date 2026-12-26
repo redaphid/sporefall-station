@@ -16,9 +16,9 @@ import { deserializeWorld, serializeWorld } from '../serialize'
 import { emptyInput, type InputCmd } from '../types'
 import { tickWorld, type World } from '../world'
 import { combatSystem } from './combat'
-import { CONSUMABLES } from '../data/items'
+import { CONSUMABLES, WEAPONS } from '../data/items'
 import { ROLL_COOLDOWN, ROLL_TICKS } from './roll'
-import { frozenWorld } from '../testkit'
+import { arm, expectWorldEqual, frozenWorld, runTicks } from '../testkit'
 
 // The item cull emptied the CONSUMABLE class outright (bandage/medkit/burger/
 // adrenaline were all of it), but this file tests BUTTON ARBITRATION -- FIRE vs
@@ -310,6 +310,136 @@ describe('use→roll fallback — integration through the full tick pipeline', (
     expect(rollStarts).toBe(2)
     expect(bullets(w)).toHaveLength(0)
     expect(p.dead).toBeFalsy()
+  })
+})
+
+// Nobody lets go of the trigger to reach for a grenade. For a long while nobody who
+// held on got to throw one either: 58 presses in 60 went nowhere.
+describe('use button — with FIRE held down', () => {
+  /** What a throw has always cost, in ticks: to the next throw, and to the gun. */
+  const PRICE = 20
+  const GUNS = Object.values(WEAPONS).filter((d) => !d.natural)
+
+  /** Hold FIRE from the first tick, and press USE on the ticks in `presses`.
+   * Returns the ticks on which the weapon went off and those on which one left the bag. */
+  const hold = (w: World, p: Entity, ticks: number, presses: (t: number) => boolean) => {
+    const bag = (): number => p.loadout!.inventory.reduce((n, s) => n + (s.itemId === 'grenade' || s.itemId === STIM ? s.qty : 0), 0)
+    const shots: number[] = []
+    const spent: number[] = []
+    for (let t = 0; t < ticks; t++) {
+      const [had, waiting] = [bag(), p.combat!.cooldown]
+      runTicks(w, fire({ throwItem: presses(t), aimX: 1 }), 1)
+      if (bag() < had) spent.push(t)
+      else if (p.combat!.cooldown > waiting) shots.push(t)
+    }
+    return { shots, spent }
+  }
+  const soldier = (weapon: string, grenades = 0): { w: World; p: Entity } => {
+    const w = frozenWorld(1, 1)
+    const p = player(w)
+    arm(p, weapon)
+    p.loadout!.inventory = p.loadout!.inventory.filter((s) => s.itemId === weapon)
+    if (grenades > 0) p.loadout!.inventory.push({ itemId: 'grenade', qty: grenades })
+    return { w, p }
+  }
+
+  it.each(GUNS)('$id: every press throws, whichever tick it falls on, and costs the gun the same', ({ id, cooldownTicks }) => {
+    for (let after = 0; after < cooldownTicks; after++) {
+      const { w, p } = soldier(id, 3)
+      const press = 2 * cooldownTicks + after
+      const { shots, spent } = hold(w, p, 6 * cooldownTicks + PRICE, (t) => t === press)
+      expect(spent, `${after} ticks after a shot`).toEqual([press])
+      const next = shots.findIndex((t) => t > press)
+      expect(shots[next] - shots[next - 1], `${after} ticks after a shot`).toBe(cooldownTicks + PRICE)
+      const quiet = shots.slice(1).map((t, i) => t - shots[i])
+      expect(quiet.filter((gap) => gap !== cooldownTicks)).toHaveLength(1)
+    }
+  })
+
+  it('leaning on both buttons throws one every twenty ticks and fires nothing, until the bag is empty', () => {
+    const { w, p } = soldier('rivetDriver', 4)
+    const { shots, spent } = hold(w, p, 200, (t) => t <= 3 * PRICE)
+    expect(spent).toEqual([0, 1, 2, 3].map((n) => n * PRICE))
+    expect(shots[0]).toBe(4 * PRICE) // and then the gun speaks up again
+    expect(shots.length).toBeGreaterThan(3)
+  })
+
+  it('a gun that reloads after a run of shots gets no shorter reload out of a throw', () => {
+    const { w, p } = soldier('rivetDriver', 3)
+    p.loadout!.inventory[0].mods = [{ id: 'heavy', stacks: 1 }, { id: 'rapid', stacks: 1 }, { id: 'ricochet', stacks: 1 }]
+    const shots = hold(w, p, 300, () => false).shots
+    for (let press = 0; press < 120; press += 7) {
+      const again = soldier('rivetDriver', 3)
+      again.p.loadout!.inventory[0].mods = [{ id: 'heavy', stacks: 1 }, { id: 'rapid', stacks: 1 }, { id: 'ricochet', stacks: 1 }]
+      const thrown = hold(again.w, again.p, 300, (t) => t === press)
+      expect(thrown.spent).toEqual([press])
+      expect(thrown.shots).toEqual([...shots.filter((t) => t < press), ...shots.filter((t) => t >= press).map((t) => t + PRICE)].filter((t) => t < 300))
+    }
+  })
+
+  it('medicine goes down the same way: one dose a press, and the gun waits while you swallow', () => {
+    for (let after = 0; after < WEAPONS.rivetDriver.cooldownTicks; after++) {
+      const { w, p } = soldier('rivetDriver')
+      p.loadout!.inventory.push({ itemId: STIM, qty: 2 })
+      p.loadout!.activeSlot = 1
+      const press = 36 + after
+      hold(w, p, press, () => false)
+      p.health = { hp: 40, max: 120, iframes: 0 }
+      const { shots, spent } = hold(w, p, 60, (t) => t === 0)
+      expect(spent, `${after} ticks after a shot`).toEqual([0])
+      expect(p.health.hp).toBeGreaterThanOrEqual(70)
+      expect(p.loadout!.inventory[1]).toEqual({ itemId: STIM, qty: 1 })
+      expect(shots[0], `${after} ticks after a shot`).toBe((WEAPONS.rivetDriver.cooldownTicks - after) % WEAPONS.rivetDriver.cooldownTicks + PRICE)
+    }
+  })
+
+  it('an empty bag neither tumbles you out of your aim nor costs you a shot', () => {
+    const plain = soldier('rivetDriver')
+    const mashing = soldier('rivetDriver')
+    const { shots } = hold(plain.w, plain.p, 90, () => false)
+    expect(hold(mashing.w, mashing.p, 90, (t) => t % 18 !== 0).shots).toEqual(shots)
+    expect(mashing.p.playerCtl!.roll).toBeUndefined()
+    expectWorldEqual(mashing.w, plain.w)
+  })
+
+  it('hands that are full, frozen or not your own throw nothing', () => {
+    const cases: Record<string, (w: World, p: Entity) => void> = {
+      'mid-roll': (w, p) => (p.playerCtl!.roll = { untilTick: w.tick + 9, cooldownUntilTick: w.tick + 30, dirX: 1, dirY: 0 }),
+      stunned: (_w, p) => (p.status = { stun: 9, sleep: 0 }),
+      asleep: (_w, p) => (p.status = { stun: 0, sleep: 9 }),
+      down: (_w, p) => (p.playerCtl!.downed = { bleedTicks: 300, reviveProgress: 0 }),
+    }
+    for (const [name, befall] of Object.entries(cases)) {
+      const { w, p } = soldier('rivetDriver', 2)
+      p.combat!.cooldown = 5
+      befall(w, p)
+      combatSystem(w, fire({ throwItem: true }))
+      expect(p.loadout!.inventory.find((s) => s.itemId === 'grenade')!.qty, name).toBe(2)
+      expect(p.playerCtl!.throwReadyTick, name).toBeUndefined()
+    }
+  })
+
+  it('a save made between two throws goes on as if nothing had happened, and the wait leaves no trace', () => {
+    const { w } = soldier('rivetDriver', 5)
+    expect(JSON.stringify(serializeWorld(w))).not.toContain('throwReadyTick')
+    runTicks(w, fire({ throwItem: true, aimX: 1 }), 47)
+    const copy = deserializeWorld(JSON.parse(JSON.stringify(serializeWorld(w))))
+    for (const each of [w, copy]) runTicks(each, fire({ throwItem: true, aimX: 1 }), 31)
+    expectWorldEqual(copy, w)
+    runTicks(w, fire({ aimX: 1 }), PRICE + 1)
+    expect(JSON.stringify(serializeWorld(w))).not.toContain('throwReadyTick')
+  })
+
+  it('one throwing does not hold up the other', () => {
+    const { w, p } = soldier('rivetDriver', 2)
+    const other = spawnPlayer(w, 1, p.pos.x + 2, p.pos.y)
+    other.loadout!.inventory.push({ itemId: 'grenade', qty: 2 })
+    const both = (a: boolean, b: boolean): Map<number, InputCmd> =>
+      new Map([a, b].map((throwItem, slot) => [slot, { ...emptyInput(), attack: true, throwItem }]))
+    const left = (): number[] => [p, other].map((e) => e.loadout!.inventory.find((s) => s.itemId === 'grenade')?.qty ?? 0)
+    runTicks(w, both(true, false), 1)
+    runTicks(w, both(true, true), 1)
+    expect(left()).toEqual([1, 1])
   })
 })
 

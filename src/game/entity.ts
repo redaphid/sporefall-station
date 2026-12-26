@@ -405,6 +405,9 @@ export interface Entity {
      * + speed-burst window; `cooldownUntilTick` gates the next roll (no chaining);
      * `dirX/dirY` is the frozen roll heading (move dir, or facing when stationary). */
     roll?: { untilTick: number; cooldownUntilTick: number; dirX: number; dirY: number }
+    /** ABSOLUTE tick from which the throw button works again. Absent once it does,
+     * so a player who has not just thrown something carries no state. */
+    throwReadyTick?: number
     /** Present while this player is choosing a mod from the floor draft. */
     draft?: DraftHand
   }

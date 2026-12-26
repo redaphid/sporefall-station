@@ -78,8 +78,9 @@ jobs:
           SITE="${SITE%/}"
           mkdir -p dist/ota
           # Zip the built app (index.html at the zip root); exclude the ota/ dir
-          # so the bundle never contains itself or the manifest.
-          ( cd dist && zip -q -r -X "../bundle.zip" . -x "ota/*" )
+          # so the bundle never contains itself or the manifest. The light art
+          # stays out too: it saves a download, and here the files are the download.
+          ( cd dist && zip -q -r -X "../bundle.zip" . -x "ota/*" "assets/art-*.bin" )
           mv bundle.zip "dist/ota/${VER}.zip"
           printf '{"version":"%s","url":"%s/ota/%s.zip"}\n' "$VER" "$SITE" "$VER" > dist/ota/version.json
           echo "OTA bundle: dist/ota/${VER}.zip"

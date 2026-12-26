@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   SW_CLEANUP_OUTDATED_CACHES,
   SW_GLOB_PATTERNS,
+  SW_MAX_FILE_BYTES,
   SW_NAVIGATE_FALLBACK,
   SW_NAVIGATE_FALLBACK_DENYLIST,
   SW_RUNTIME_CACHING,
@@ -140,6 +142,18 @@ describe('the offline shell is still complete', () => {
     ]) {
       expect(SW_GLOB_PATTERNS).toContain(needed)
     }
+  })
+
+  it('keeps the light art too, so a second visit asks the network for no art at all', () => {
+    expect(SW_GLOB_PATTERNS).toContain('assets/art-*.bin')
+    // The pack is 2.8 MB. Workbox drops anything over its own 2 MiB unless told.
+    expect(SW_MAX_FILE_BYTES).toBeGreaterThan(3_500_000)
+    expect(readFileSync('vite.config.ts', 'utf8')).toContain('maximumFileSizeToCacheInBytes: SW_MAX_FILE_BYTES')
+  })
+
+  it('and keeps it out of the phone app, which has the files already', () => {
+    expect(readFileSync('.github/workflows/deploy-web.yml', 'utf8')).toMatch(/zip -q -r -X .*-x "ota\/\*" "assets\/art-\*\.bin"/)
+    expect(readFileSync('scripts/build-apk.sh', 'utf8')).toMatch(/pnpm run build\n(#.*\n)*rm -f dist\/assets\/art-\*\.bin\npnpm exec cap sync/)
   })
 
   it('leaves the 7 MB legacy sprite pack out of the install', () => {

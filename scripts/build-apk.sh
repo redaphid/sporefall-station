@@ -96,6 +96,8 @@ printf 'sdk.dir=%s\n' "$ANDROID_HOME" > "$ROOT/android/local.properties"
 # --- Build -------------------------------------------------------------------
 cd "$ROOT"
 pnpm run build
+# The light art saves a download. In the app the art files are already on the phone.
+rm -f dist/assets/art-*.bin
 pnpm exec cap sync android
 
 if [ "$BUILD_VARIANT" = "release" ]; then

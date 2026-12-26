@@ -7,6 +7,7 @@ import { VitePWA } from 'vite-plugin-pwa'
 import {
   SW_CLEANUP_OUTDATED_CACHES,
   SW_GLOB_PATTERNS,
+  SW_MAX_FILE_BYTES,
   SW_NAVIGATE_FALLBACK,
   SW_NAVIGATE_FALLBACK_DENYLIST,
   SW_RUNTIME_CACHING,
@@ -14,6 +15,7 @@ import {
 } from './src/app/swConfig'
 import { SITE_ORIGIN } from './capacitor.config'
 import { PAGES } from './src/app/pages'
+import { lightArt } from './scripts/light-art'
 import { BETAS_PREFIX, resolveBetaSlug } from './src/app/betaSlug'
 
 // BETA BUILD SWITCH. `BETA_SLUG=<branch name> pnpm run build` produces a bundle
@@ -85,6 +87,8 @@ export default defineConfig({
     __SITE_ORIGIN__: JSON.stringify(SITE_ORIGIN),
   },
   plugins: [
+    // Before the service worker, which lists what is in dist/.
+    lightArt('public'),
     // Offline-first on the WEB. The Android APK gets its offline story from the
     // bundled dist/ inside the app + Capgo OTA; the browser/home-screen install
     // gets it from this service worker. Registration is deliberately NOT
@@ -122,6 +126,7 @@ export default defineConfig({
         // safe moment. That is what makes the update atomic from the page's
         // point of view — read the note on SW_TAKEOVER before changing it.
         globPatterns: [...SW_GLOB_PATTERNS],
+        maximumFileSizeToCacheInBytes: SW_MAX_FILE_BYTES,
         navigateFallback: SW_NAVIGATE_FALLBACK,
         navigateFallbackDenylist: [...SW_NAVIGATE_FALLBACK_DENYLIST],
         ...SW_TAKEOVER,

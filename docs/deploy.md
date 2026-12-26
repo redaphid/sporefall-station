@@ -38,12 +38,33 @@ keeps a rolling `latest` prerelease. Tagged releases are handled only by
 - **OTA** — `/ota/check` is a Worker route (`src/worker/ota.ts`), ported from the
   old Pages Function.
 
+### The light art (one download on a first visit)
+
+Every sprite carries the ComfyUI flow that made it, and keeps it: the owner's rule
+(`docs/cast-walks/RUNBOOK.md`, "Every image carries its flow"). That text is seven
+eighths of the bytes. So the build adds one file and changes none:
+
+- `scripts/light-art.ts` (a Vite plugin) copies the pixels of every picture the
+  default theme can ask for into `dist/assets/art-<hash>.bin`: ~2.8 MB for 1,033
+  files of 16.7 MB. It reads the file back, compares every picture pixel for pixel,
+  and checks that every art file ships as it lies in `public/`. Any difference fails
+  the build.
+- `src/render/lightArt.ts` reads it as it downloads. Anything it cannot give (the
+  file is missing, cut off, garbled, silent for 8 s, or does not hold that picture)
+  comes from the art file, as before.
+- The phone app does not use it: its files are on the phone already. `deploy-web.yml`
+  leaves it out of the OTA zip and `build-apk.sh` out of the APK.
+- New art needs nothing: put the file in the theme and name it in its manifest.
+
+`./e2e/run-light-art.sh` checks all of this in a real browser against a server that
+misbehaves. `pnpm dev` has no pack and loads the files.
+
 ### Offline (the web service worker)
 
 The browser/home-screen install is offline-first: `vite-plugin-pwa` (configured in
 `vite.config.ts`) generates `dist/sw.js` at build time, precaching the app shell,
 every hashed JS/CSS chunk, the icons and the **default theme chain**
-(`swampspace-hires` + its `swampspace` fallback) — ~1.5 MB. `public/sprites/**`
+(`swampspace-hires` + its `swampspace` fallback) — ~36 MB. `public/sprites/**`
 (7 MB, only the legacy `city` theme and the asset-showcase page) is deliberately
 left out of the precache and picked up on demand by a `CacheFirst` runtime rule.
 

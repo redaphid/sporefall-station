@@ -65,6 +65,28 @@ describe('floor draft — dealt on floor advance', () => {
     }
   })
 
+  it('says who took the exit, and of two abreast the one whose step it was', () => {
+    const named = (events: SimEvent[]): unknown => events.find((e) => e.type === 'floorChange')
+    expect(named(takeExit(run(3), 2))).toEqual({ type: 'floorChange', floor: 2, bySlot: 2 })
+    expect(named(takeExit(run(3), 0))).toEqual({ type: 'floorChange', floor: 2, bySlot: 0 })
+    const w = run(3)
+    const ghost = player(w, 0)
+    ghost.dead = true
+    for (const id of [0, 1]) {
+      player(w, id).pos.x = w.level.exit.x + 0.5
+      player(w, id).pos.y = w.level.exit.y + 0.5
+    }
+    // P1 got there first, and got there dead.
+    expect(named(takeExit(w, 2))).toEqual({ type: 'floorChange', floor: 2, bySlot: 1 })
+  })
+
+  it('a jump that nobody walked names nobody', () => {
+    const w = run(2)
+    nextFloor(w)
+    // Strictly: a tape that says "by undefined" is not the tape that says nothing.
+    expect(w.events.at(-1)).toStrictEqual({ type: 'floorChange', floor: 2 })
+  })
+
   it('perturbs nothing else: same world as a bare nextFloor apart from the hands', () => {
     const a = run(2)
     const b = run(2)

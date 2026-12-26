@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RenderView } from '../app/session'
 import { makeEntity, type Entity } from '../game/entity'
 import type { SimEvent } from '../game/types'
-import { hudBoxes, standsAt } from './hudRoom'
+import { hudBoxes, stand, standsAt } from './hudRoom'
 import { arrowAnchor, boxAround, meets, stepAside, type Box } from './locatorModel'
 import { createMissionPanel } from './missionPanel'
 import { createScreens } from './screens'
@@ -288,6 +288,39 @@ describe('the arrows', () => {
     // Tight, so the feet and head only: what must stay in sight.
     const me = box(130 - 18, 120 - 40, 130 + 18, 120 + 12)
     for (const { id } of crowd) expect(meets(at(s.mate(id)), me), `P${id}`).toBe(false)
+  })
+
+  it('a friend out of sight and still choosing: the arrow says so, unless they have worse to say', () => {
+    const s = stage()
+    const self = player(1, 100, 100)
+    const friend = player(2, 20, 100)
+    const says = (): string => {
+      for (const tick of [1, 2]) s.frame(view(tick, { self, entities: [self, friend] }))
+      return [...s.mount.querySelectorAll<HTMLElement>('div')].find((e) => e.childElementCount === 2 && e.lastElementChild!.textContent!.startsWith('P2'))!.lastElementChild!.textContent!
+    }
+    expect(says()).toBe('P2 · 80m')
+    friend.playerCtl!.draft = { offer: ['frost'], cursor: 0, until: 600, held: 0 }
+    expect(says()).toBe('P2 CHOOSING · 80m')
+    friend.playerCtl!.downed = { bleedTicks: 900, reviveProgress: 0 }
+    expect(says()).toBe('P2 DOWN · 80m')
+    delete friend.playerCtl!.downed
+    delete friend.playerCtl!.draft
+    expect(says()).toBe('P2 · 80m')
+  })
+
+  it('an arrow steps out of the way of the words over somebody who is choosing, and back', () => {
+    const s = stage()
+    const [self, friend] = [player(1, 100, 100), player(2, 20, 100)]
+    const frames = (): Box => {
+      for (const tick of [1, 2]) s.frame(view(tick, { self, entities: [self, friend] }))
+      return at(s.mate(2))
+    }
+    const own = frames()
+    stand(s.mount, 'choosing', own)
+    expect(meets(frames(), own)).toBe(false)
+    expect(s.mate(2).style.opacity).toBe('1')
+    stand(s.mount, 'choosing')
+    expect(frames()).toEqual(own)
   })
 
   it('friends who are down keep the place that points straight at them', () => {

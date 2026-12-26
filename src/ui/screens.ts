@@ -468,7 +468,7 @@ export const createScreens = (
         // (their local position on OUR storey) with a ▲/▼ badge — never at the
         // gutter between atlas slots (stairs.ts onViewerStorey).
         const at = view.self ? onViewerStorey(view.level, view.self.pos.x, e.pos) : { ...e.pos, dz: 0 }
-        teammates.push({ playerId: e.playerCtl.playerId, x: at.x, y: at.y, downed: !!e.playerCtl.downed, dz: at.dz })
+        teammates.push({ playerId: e.playerCtl.playerId, x: at.x, y: at.y, downed: !!e.playerCtl.downed, choosing: !!e.playerCtl.draft, dz: at.dz })
       }
     }
     // Solo (no teammates) or no camera to project with → clear and bail cheaply.
@@ -494,11 +494,11 @@ export const createScreens = (
     const boxes = markers.length ? hudBoxes(mount) : []
     // On the smallest phone the run-over screen leaves no other room than what it greys out.
     const lit = markers.length && shownReason ? hudBoxes(mount, undefined, true) : boxes
-    const goal = markers.length ? standsAt(mount, 'goal') : undefined
+    const print = markers.length ? ['goal', 'choosing'].flatMap((who) => standsAt(mount, who) ?? []) : []
     const news = markers.length ? NEWS.flatMap((who) => standsAt(mount, who) ?? []) : []
     const key = markers
-      .map((m) => `${m.playerId}:${m.label}:${m.onScreen ? 'o' : 'e'}${Math.round(m.sx)},${Math.round(m.sy)}:${m.angle.toFixed(2)}:${m.dist}:${m.color}`)
-      .concat([...boxes, ...news, ...(goal ? [goal] : [])].map((b) => `${b.left},${b.top},${b.right},${b.bottom}`))
+      .map((m) => `${m.playerId}:${m.label}:${m.choosing}:${m.onScreen ? 'o' : 'e'}${Math.round(m.sx)},${Math.round(m.sy)}:${m.angle.toFixed(2)}:${m.dist}:${m.color}`)
+      .concat([...boxes, ...news, ...print].map((b) => `${b.left},${b.top},${b.right},${b.bottom}`))
       .concat(shownReason ?? '')
       .join('|')
     if (key === lastLocator) return
@@ -506,7 +506,7 @@ export const createScreens = (
     // An arrow that steps aside does not step onto the player it belongs to.
     const me = projectToScreen(view.self.pos.x, view.self.pos.y, { ...cam, ...cameraRect(view.level, view.self.pos.x) })
     const body = { left: me.x - 20, top: me.y - 44, right: me.x + 20, bottom: me.y + 16 }
-    positionMarkers(locator, locatorEls, markers, cam, { hud: boxes, lit, goal, body, hidden: (b) => underNews(mount, b) })
+    positionMarkers(locator, locatorEls, markers, cam, { hud: boxes, lit, print, body, hidden: (b) => underNews(mount, b) })
   }
 
   let shownReason: RestartReason | null = null
@@ -621,7 +621,8 @@ interface Around {
   hud: readonly Box[]
   /** Those of `hud` that must be kept clear whatever happens. */
   lit: readonly Box[]
-  goal: Box | undefined
+  /** The goal's arrow, and the words over a friend who is choosing. */
+  print: readonly Box[]
   body: Box
   hidden: (box: Box) => boolean
 }
@@ -654,10 +655,10 @@ const positionMarkers = (
   pool: Map<number, LocatorEl>,
   markers: readonly LocatorMarker[],
   screen: { screenW: number; screenH: number },
-  { hud, lit, goal, body, hidden }: Around,
+  { hud, lit, print, body, hidden }: Around,
 ): void => {
   const live = new Set<number>()
-  const taken: Box[] = goal ? [goal] : []
+  const taken: Box[] = [...print]
   // A friend who is down is found first, then the rest in their usual order, so
   // nobody's arrow changes places because somebody else's did.
   for (const m of [...markers].sort((a, b) => Number(b.downed) - Number(a.downed) || a.playerId - b.playerId)) {
@@ -672,7 +673,7 @@ const positionMarkers = (
     el.root.style.zIndex = m.downed ? '2' : '1'
     // Rotate the ➤ toward them with a live world-distance readout.
     el.arrow.style.transform = `rotate(${m.angle}rad)`
-    say(el.tag, `${m.label}${m.downed ? ' DOWN' : ''} · ${m.dist}m`)
+    say(el.tag, `${m.label}${m.downed ? ' DOWN' : m.choosing ? ' CHOOSING' : ''} · ${m.dist}m`)
     // Placed last: the tag sets the size, and the size decides where it fits.
     const half = { w: el.root.offsetWidth / 2, h: el.root.offsetHeight / 2 }
     const edge = (clear: readonly Box[]): { x: number; y: number } => arrowAnchor(m.angle, screen.screenW, screen.screenH, half, clear)

@@ -71,8 +71,10 @@ const PAUSE_CSS = `
   padding:calc(var(--sf-safe-top,0px) + var(--sf-boss-drop,0px) + 62px) max(16px,var(--sf-safe-right,0px))
     max(12px,var(--sf-safe-bottom,0px)) max(16px,var(--sf-safe-left,0px))}
 .sf-pause__gun,.sf-pause__side{display:contents}
-.sf-pause__title,.sf-pause__strip,.sf-pause__row,.sf-pause__note,.sf-pause__link{flex:none}
+.sf-pause__title,.sf-pause__room,.sf-pause__strip,.sf-pause__row,.sf-pause__note,.sf-pause__link{flex:none}
 .sf-pause__title{order:-1;font:800 40px system-ui;color:#fff;letter-spacing:6px;text-shadow:0 2px 8px #000}
+.sf-pause__room{order:-1;font:600 14px system-ui;color:#cfd3e0;margin-top:-8px}
+.sf-pause__room b{font:800 24px system-ui;color:#ffd76a;letter-spacing:4px;margin-left:6px;vertical-align:-3px}
 .sf-pause__card{flex:0 1 auto;min-height:120px;width:min(340px,100%);max-height:52cqh;overscroll-behavior:contain}
 .sf-pause__strip{width:min(340px,100%);box-sizing:border-box;padding:8px 10px;border-radius:10px;background:#141822f2;
   text-align:left;color:#e7e7ee;font:12px system-ui}
@@ -89,6 +91,7 @@ const PAUSE_CSS = `
   .sf-pause__gun{flex:0 1 340px}
   .sf-pause__side{flex:0 1 380px;box-sizing:border-box;padding:6px;${FINGER_SCROLL};overscroll-behavior:contain}
   .sf-pause__title{font-size:clamp(20px,8cqh,28px);line-height:1.1}
+  .sf-pause__room{margin-top:-4px}
   .sf-pause__card{width:100%;min-height:0;max-height:none}
   .sf-pause__strip{width:100%}
   .sf-pause__row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%}
@@ -133,6 +136,9 @@ export const createPauseOverlay = (
      * link died). The menu then shows even over the death or game-over screen,
      * which would otherwise wait for a host that is gone. Read each frame. */
     sessionOver?: () => boolean
+    /** The code of the online room this run is played in: a friend can come aboard
+     * at any time, if somebody can still tell them where. */
+    room?: string
     /** Save, fetch the newest build, go to the picker. `show` paints its status. */
     onRefresh?: (show: (text: string) => void) => void
     onShare?: (note?: string) => Promise<ShareResult>
@@ -180,7 +186,14 @@ export const createPauseOverlay = (
   seq.el.classList.add('sf-pause__strip')
   seq.el.style.marginTop = ''
   const row = box('sf-pause__row')
-  const side = box('sf-pause__side', heading, row)
+  const room = box('sf-pause__room')
+  room.dataset.role = 'pause-room'
+  if (actions.room) {
+    const code = document.createElement('b')
+    code.textContent = actions.room
+    room.append('Room', code)
+  }
+  const side = box('sf-pause__side', heading, room, row)
   el.appendChild(box('sf-pause__inner', box('sf-pause__gun', panel.el, seq.el), side))
   const btn = (label: string, primary: boolean): HTMLButtonElement => {
     const b = document.createElement('button')
@@ -343,6 +356,7 @@ export const createPauseOverlay = (
         const text = title()
         if (heading.textContent !== text) heading.textContent = text
         // Hidden, not disabled: Refresh's lockout owns `disabled`.
+        room.style.display = actions.room && !over ? '' : 'none' // nobody can join a room that has closed
         resumeBtn.style.display = (actions.canResume?.() ?? true) ? '' : 'none'
       }
       el.style.display = show ? 'flex' : 'none'

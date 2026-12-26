@@ -1251,6 +1251,7 @@ export class NetClientSession implements Session {
       gameOver: this.state.gameOver,
       alert: this.state.alert,
       lockdown: this.state.lockdown,
+      bloom: this.state.bloom,
       // The state message trails a floor change by up to half a second, and every
       // floor starts calm: the last floor's alarm says nothing about this one.
       alarm: this.state.floor === this.floor ? this.state.alarm : 0,

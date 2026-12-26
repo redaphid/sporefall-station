@@ -888,6 +888,8 @@ export interface StateMsg {
   alert?: boolean
   /** #86 lockdown (see RenderView.lockdown). Optional for back-compat. */
   lockdown?: { secondsLeft?: number }
+  /** The Spore Node's clock (see RenderView.bloom). Optional for back-compat. */
+  bloom?: { secondsLeft: number }
   /** Difficulty rules in force (host authoritative). */
   mode?: 'casual' | 'normal'
   /** Party-shared comebacks left this run (HUD; `normal` only). */

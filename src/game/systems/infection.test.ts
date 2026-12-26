@@ -42,16 +42,23 @@ describe('#64 infection — exposure turns crew at the threshold', () => {
     const input = new Map([[0, emptyInput()]])
     // Keep it dosed every tick; it should turn at ~INFECT_THRESHOLD.
     let turnedAt = -1
+    let turnedTo: string | undefined
     for (let t = 0; t < INFECT_THRESHOLD + 40; t++) {
       addStatus(w, e, 'spore', 30)
       tickWorld(w, input)
-      if (e.infected && turnedAt < 0) turnedAt = t
+      if (e.infected && turnedAt < 0) {
+        turnedAt = t
+        turnedTo = e.ai!.mode
+      }
     }
     expect(e.infected).toBe(true)
     expect(turnedAt).toBeGreaterThanOrEqual(INFECT_THRESHOLD - 2)
     expect(turnedAt).toBeLessThanOrEqual(INFECT_THRESHOLD + 5)
     expect(e.ai!.behavior).toBe('infected')
-    expect(e.ai!.mode).toBe('aggro')
+    // It turns with its hands out. With nobody left in the room to reach for, it
+    // goes looking, and does not stand there holding them out.
+    expect(turnedTo).toBe('aggro')
+    expect(['idle', 'wander']).toContain(e.ai!.mode)
   })
 
   it('FIRE is the counterplay: a burning body sheds spore and never turns', () => {

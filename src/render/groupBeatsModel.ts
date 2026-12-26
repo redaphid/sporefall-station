@@ -12,10 +12,12 @@
 // Events only, so a guest sees the same. The two things an event leaves out are
 // read off what a guest has too: a guest's bodies carry no `ai.group`, so its
 // routed raiders are the ones whose `aiGoal` says they fled as the raid broke,
-// and its pack is the `count` hounds nearest the centre the event names.
+// and its pack is the one the news names, or from an older host the `count`
+// hounds nearest the centre.
 
 import { createEventReader } from '../app/eventLog'
 import type { RenderView } from '../app/session'
+import type { PackNews } from '../net/protocol/messages'
 import { NPCS } from '../game/data/npcs'
 import type { Entity } from '../game/entity'
 import { FLEE } from '../game/systems/goalCodes'
@@ -97,8 +99,11 @@ export const createGroupBeatsTracker = (): GroupBeatsTracker => {
 
   const rage = (ev: Of<'packRage'>, at: number, hounds: readonly Entity[]): void => {
     const far = (e: Entity, p: { x: number; y: number }): number => Math.hypot(e.pos.x - p.x, e.pos.y - p.y)
+    const named = (ev as PackNews).pack
     const pack = hounds.some((e) => e.ai)
       ? hounds.filter((e) => e.ai?.group?.id === ev.groupId)
+      : named
+      ? hounds.filter((e) => named.includes(e.id))
       : [...hounds].sort((a, b) => far(a, ev) - far(b, ev) || a.id - b.id).slice(0, ev.count)
     // The throat: the packmate just hit. A pack roused by another's howl has none
     // of its own and answers that one.

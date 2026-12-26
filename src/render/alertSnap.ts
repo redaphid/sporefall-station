@@ -16,6 +16,7 @@
  */
 
 import type { TickEvents } from '../app/eventLog'
+import type { PackNews } from '../net/protocol/messages'
 import type { Entity } from '../game/entity'
 import {
   BATTLE,
@@ -68,9 +69,10 @@ const noticers = (ev: SimEvent, entities: readonly Entity[]): readonly EntityId[
     case 'aiGoal':
       return HUNTING.has(ev.goal) && OFF_GUARD.has(ev.prev) && you(ev.targetId) ? [ev.entityId] : []
     case 'packHunt':
-      // Names only the group. A co-op guest holds no group membership, so its
+      // Names only the group. A co-op guest holds no group membership, so there
+      // the news says who they are; an older host does not, and that guest's
       // hounds start their ring without the double take.
-      return you(ev.targetId) ? entities.filter((e) => e.ai?.group?.id === ev.groupId).map((e) => e.id) : []
+      return you(ev.targetId) ? ((ev as PackNews).pack ?? entities.filter((e) => e.ai?.group?.id === ev.groupId).map((e) => e.id)) : []
     default:
       return []
   }

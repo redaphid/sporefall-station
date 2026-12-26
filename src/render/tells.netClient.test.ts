@@ -4,6 +4,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { createEventLog } from '../app/eventLog'
+import { hostKnows } from '../app/hostKnows'
 import { netGuest, SELF } from '../app/netGuestTestkit'
 import type { Entity } from '../game/entity'
 import { spawnPlayer } from '../game/player'
@@ -23,9 +24,10 @@ const SNAP_EVERY = 3
 
 /** Every id each tell was seen on, by the friend. Snapshots come on time; events
  * wait on a busy link and arrive `held` ticks' worth joined in one message. The
- * link chokes on whatever follows the blow, for `choked` ticks.
+ * link chokes on whatever follows the blow, for `choked` ticks. `old`: a host
+ * from before the news said who and which.
  * `untrue` counts frames whose bubble the host's own settler does not bear out. */
-const friendSees = async (w: World, blow: () => void, ticks: number, held: number, choked = 0) => {
+const friendSees = async (w: World, blow: () => void, ticks: number, held: number, choked = 0, old = false) => {
   expect(w.entities.every((e) => e.id < SELF)).toBe(true) // the friend's own body takes the next id
   const g = await netGuest()
   const log = createEventLog()
@@ -59,9 +61,9 @@ const friendSees = async (w: World, blow: () => void, ticks: number, held: numbe
     if (i === 9) blow()
     for (const e of w.entities) if (e.dead) w.byId.delete(e.id)
     w.entities = w.entities.filter((e) => !e.dead)
-    queue.push(...w.events)
+    queue.push(...wireEvents(w.events, old ? {} : hostKnows(w)))
     if (i % held === 0 && queue.length > 0 && (i <= 9 || i > 9 + choked)) {
-      g.events(...wireEvents(queue))
+      g.events(...queue)
       queue = []
     }
   }
@@ -126,5 +128,28 @@ describe.each([3, 5, 12, 25])("on a friend's phone, when the line chokes for %i 
     const saw = await friendSees(w, () => applyDamage(w, hounds[2], 1, host.pos.x, host.pos.y, 0, host.id), 80, 1, choked)
     expect([...saw.howls]).toEqual([hounds[2].id])
     expect([...saw.glares].sort()).toEqual(ids(hounds))
+  })
+})
+
+describe('two packs mixed up in one another', () => {
+  /** The far pack's hounds stand nearer the hurt pack's middle than its own do. */
+  const mixed = () => {
+    const { w, host } = deck()
+    const [mine, others] = [3, 2].map((n) => membersOf(w, spawnPack(w, { x: 21.5, y: 15.5 }, n)!.id))
+    mine.forEach((h, i) => Object.assign(h.pos, { x: 21.5 + 3 * Math.cos(2.1 * i), y: 15.5 + 3 * Math.sin(2.1 * i) }))
+    others.forEach((h, i) => Object.assign(h.pos, { x: 21.5 + 0.6 * i, y: 15.5 }))
+    return { w, host, mine }
+  }
+
+  it('the hound that howls is the one that was hurt', async () => {
+    const { w, host, mine } = mixed()
+    const saw = await friendSees(w, () => applyDamage(w, mine[1], 1, host.pos.x, host.pos.y, 0, host.id), 60, 1)
+    expect([...saw.howls]).toEqual([mine[1].id])
+  })
+
+  it('an older host leaves the friend to guess at the nearest, and still nothing breaks', async () => {
+    const { w, host, mine } = mixed()
+    const saw = await friendSees(w, () => applyDamage(w, mine[1], 1, host.pos.x, host.pos.y, 0, host.id), 60, 1, 0, true)
+    expect(saw.glares.size).toBeGreaterThan(0)
   })
 })

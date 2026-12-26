@@ -3,6 +3,7 @@
 // no `ai`) and its events through JSON, exactly what the wire gives it.
 
 import { createEventLog, type TickEvents } from '../app/eventLog'
+import { hostKnows } from '../app/hostKnows'
 import type { Entity } from '../game/entity'
 import type { InputCmd, SimEvent } from '../game/types'
 import { runTicks } from '../game/testkit'
@@ -47,7 +48,8 @@ const toGuest = (w: World, seen: Map<number, Entity>): Entity[] => {
   return out
 }
 
-export const watch = (w: World, seat: Seat, runEpoch = 1): Screen => {
+/** `hush`: a host from before the news said whom and which (HostKnows). */
+export const watch = (w: World, seat: Seat, runEpoch = 1, hush = false): Screen => {
   const log = createEventLog()
   const seen = new Map<number, Entity>()
   let blows: (() => void)[] = []
@@ -71,7 +73,7 @@ export const watch = (w: World, seat: Seat, runEpoch = 1): Screen => {
       for (let i = 1; i <= n; i++) {
         runTicks(w, inputs, 1)
         if (blows.length > 0) land()
-        log.afterTick(w.tick, seat === 'host' ? w.events : (JSON.parse(JSON.stringify(wireEvents(w.events))) as SimEvent[]))
+        log.afterTick(w.tick, seat === 'host' ? w.events : (JSON.parse(JSON.stringify(wireEvents(w.events, hush ? {} : hostKnows(w)))) as SimEvent[]))
         if (i % stride === 0) each?.(view())
       }
     },

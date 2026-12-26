@@ -6,12 +6,13 @@ import { routToast } from '../render/groupBeatsModel'
 import { themeDisplayName } from '../render/themeState'
 import { downedText } from './downedModel'
 import { BOSS_CARD_MS, bossBar, bossRevealName, latchBossId, playerOutOfFight } from './bossModel'
-import { arrowAnchor, boxAround, locatorMarkers, playerLabel, projectToScreen, stepAside, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
+import { arrowAnchor, boxAround, locatorMarkers, meets, playerLabel, projectToScreen, stepAside, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
 import { markUiChrome } from './chrome'
 import { hudBoxes, markHudBox, markLooseBox, NEWS, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
 import { createLoadoutPanel, type WeaponThumb } from './loadoutPanel'
 import { buildLoadout, selfModVerdict } from './loadoutModel'
 import { installGamepadMenuNav } from './gamepadMenu'
+import { NEWS_BOTTOM, NEWS_LINE, NEWS_SIZE, NEWS_WIDTH } from './bigNews'
 import { createReviveDial } from './reviveDial'
 import { createTwoPressGroup, MAIN_MENU_ARMED_LABEL, MAIN_MENU_LABEL } from './twoPress'
 import { ANNOUNCE_MS, modifierKey, modifierStripText, modifierToast } from './modifierModel'
@@ -90,7 +91,8 @@ export const createScreens = (
   const banner = document.createElement('div')
   banner.dataset.role = 'banner'
   banner.style.cssText =
-    'position:absolute;top:35%;left:50%;transform:translate(-50%,-50%);color:#ffd76a;font:800 min(28px,4.4vmax) system-ui;' +
+    `position:absolute;bottom:${NEWS_BOTTOM};left:50%;transform:translateX(-50%);width:max-content;max-width:${NEWS_WIDTH};` +
+    `color:#ffd76a;font:800 ${NEWS_SIZE}/${NEWS_LINE} system-ui;` +
     'text-shadow:0 2px 6px #000;pointer-events:none;opacity:0;transition:opacity .4s;text-align:center;text-wrap:balance'
   mount.appendChild(banner)
 
@@ -221,7 +223,7 @@ export const createScreens = (
   const showBanner = (text: string, ms = 2200): void => {
     banner.textContent = text
     banner.style.opacity = '1'
-    standNews(banner, 'banner')
+    standNews(banner, 'banner', 0)
     clearTimeout(bannerTimer)
     if (ms < Infinity) bannerTimer = setTimeout(hideBanner, ms)
   }
@@ -278,7 +280,7 @@ export const createScreens = (
     const key = `${window.innerWidth}x${window.innerHeight}`
     if (key === screenKey) return
     screenKey = key
-    if (banner.style.opacity === '1') standNews(banner, 'banner')
+    if (banner.style.opacity === '1') standNews(banner, 'banner', 0)
     if (toast.style.opacity === '1') standNews(toast, 'toast', 0)
     if (bossCard.style.opacity === '1') standNews(bossCard, 'boss-card')
   }
@@ -294,11 +296,25 @@ export const createScreens = (
     'position:absolute;top:calc(var(--sf-safe-top, 0px) + var(--sf-boss-drop, 0px) + 62px);left:50%;transform:translateX(-50%);' +
     'color:#bfe6d6;font:700 12px system-ui;letter-spacing:.04em;text-shadow:0 1px 3px #000;text-align:center;' +
     `width:max-content;max-width:${TOP_COLUMN_WIDTH};box-sizing:border-box;` +
-    'background:rgba(12,14,22,.45);border-radius:999px;padding:2px 10px;pointer-events:none;z-index:70;display:none'
+    'background:rgba(12,14,22,.45);border-radius:999px;padding:2px 10px;pointer-events:none;z-index:70;display:none;transition:opacity .3s'
   markHudBox(modStrip)
   mount.appendChild(modStrip)
   let modKey = ''
   let modAnnounceUntil = 0
+  /** Is the strip under the big news? Measured once for each thing said, and again
+   * when the strip has moved or says something else: not on every frame. */
+  let stripKey = ''
+  let stripUnder = false
+  let stripNews: ReturnType<typeof standsAt>
+  const underBanner = (): boolean => {
+    const news = standsAt(mount, 'banner')
+    if (!news || modStrip.style.display === 'none') return false
+    const key = `${modStrip.textContent}|${mount.style.getPropertyValue('--sf-boss-drop')}`
+    if (news === stripNews && key === stripKey) return stripUnder
+    ;[stripNews, stripKey] = [news, key]
+    const [w, h] = [modStrip.offsetWidth / 2, modStrip.offsetHeight / 2]
+    return (stripUnder = meets(news, boxAround({ x: modStrip.offsetLeft, y: modStrip.offsetTop + h }, { w, h })))
+  }
   const updateModifier = (view: RenderView): void => {
     const key = modifierKey(view.floor, view.modifier)
     const now = performance.now()
@@ -310,6 +326,8 @@ export const createScreens = (
     if (modStrip.textContent !== text) modStrip.textContent = text
     // The boss's name is written across it: it waits out his introduction.
     modStrip.style.display = text && bossCard.style.opacity !== '1' ? 'block' : 'none'
+    // The big news only reaches it on a small phone, with a boss's bar above.
+    modStrip.style.opacity = underBanner() ? '0' : '1'
   }
 
   // ---- The BOSS: entrance card + pinned health bar ------------------------

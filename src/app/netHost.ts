@@ -560,7 +560,7 @@ export class NetHostSession implements Session {
       this.park(before)
     }
     const ghost = this.ghosts.get(slot)
-    if (!ghost || ghost.token !== token) return 'rejoin window expired'
+    if (!ghost || ghost.token !== token) return 'Away too long. Join again to start fresh'
     this.ghosts.delete(slot)
     // The parked avatar is STUNNED, not invulnerable, so a patrol can finish
     // it off while its owner is off the air. Handing the seat back anyway
@@ -570,7 +570,7 @@ export class NetHostSession implements Session {
     // it. Retire the dead ghost and say so — a plain Hello then late-joins
     // with a working body, the same deal any other newcomer gets.
     const parked = this.world.byId.get(ghost.entityId)
-    if (!parked || parked.dead) return 'your character did not survive — rejoin for a fresh one'
+    if (!parked || parked.dead) return 'You died while away. Join again to start fresh'
     p.slot = slot
     p.name = ghost.name
     p.token = token

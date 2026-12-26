@@ -2,6 +2,7 @@ import { HostSession } from './app/hostSession'
 import { cameraRect } from './game/stairs'
 import { createEventLog } from './app/eventLog'
 import { createInspect, installInspect, type Inspect } from './app/inspect'
+import { lostRunMenu } from './app/lostRunMenu'
 import { openKeptPlace, type KeptPlace } from './app/keptPlace'
 import { NetClientSession } from './app/netClient'
 import { NetHostSession } from './app/netHost'
@@ -1274,7 +1275,7 @@ const runLoop = (
   //
   // A net session cannot stop a sim other players share, so its menu opens over
   // the live game (menuGate holds the local player still) and offers only
-  // Resume and Main menu. A client whose host leaves gets that menu by itself.
+  // Resume and Main menu. A client who loses the run gets that menu by itself.
   const canPause = session instanceof HostSession
   const menuOpen = (): boolean => (session instanceof HostSession ? (session.isPaused ?? false) : menuGate.open)
   const setPaused = (p: boolean): void => {
@@ -1283,9 +1284,10 @@ const runLoop = (
   }
   if (session instanceof NetClientSession) {
     const announce = session.onPhaseChange
+    const lostRun = lostRunMenu(menuGate)
     session.onPhaseChange = (phase) => {
       announce?.(phase)
-      if (session.over) setPaused(true)
+      lostRun(phase, session.over)
     }
   }
   const netMenuTitle = (): string => (session instanceof NetClientSession ? session.menuTitle() : 'MENU')

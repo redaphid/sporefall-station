@@ -12,6 +12,7 @@ import { emptyInput, type SimEvent } from '../game/types'
 import { tickWorld, type World } from '../game/world'
 import { CHAR_FOOT_OFFSET } from '../render/anim'
 import { makeBot } from '../scenes/bot'
+import { createFallReader, type Culprit } from '../ui/whatGotYou'
 import { ENTRY_FILES, findPlayable, PLAYABLES } from './registry'
 import { buildPlayWorld } from './start'
 import { playHref, SECTIONS, shotPath, type Playable } from './types'
@@ -189,6 +190,22 @@ describe('each New scenario plays the beat its card promises', () => {
       if (w.events.some((e) => e.type === 'death')) deathTicks.push(w.tick - 1)
     })
     expect(deathTicks.some((t) => p.shot.tick - t > 0 && p.shot.tick - t <= 10)).toBe(true)
+  })
+
+  it('what-got-you: stand still, go down, and all three are on the list with the brute on top', () => {
+    const p = entry('what-got-you')
+    const readFall = createFallReader()
+    let fall: readonly Culprit[] | undefined
+    let fellAt = 0
+    watch(p, 400, (w) => {
+      fall = readFall({ self: player(w), tick: w.tick, runEpoch: 1, events: w.events })
+      if (player(w).playerCtl!.downed) fellAt ||= w.tick
+    })
+    expect(fellAt).toBeGreaterThan(p.shot.tick)
+    expect(fellAt).toBeLessThan(300)
+    expect(fall!.map((c) => c.by)).toEqual(['brute', 'sporeling', 'cinder'])
+    expect(fall!.filter((c) => c.last)).toHaveLength(1)
+    expect(fall!.reduce((sum, c) => sum + c.hp, 0)).toBe(168)
   })
 
   it('cornered: they back into the corner and hold still for the picture, then run for the gap', () => {

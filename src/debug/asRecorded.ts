@@ -1,16 +1,23 @@
 import type { SimEvent } from '../game/types'
 
+/** What events have learned to say since the first tapes were made. */
+const LEARNED: { readonly [T in SimEvent['type']]?: readonly string[] } = {
+  // The killing blow, since issue 179.
+  death: ['dir', 'force'],
+  // Who dealt it, to a player.
+  hit: ['by', 'byPlayer', 'took'],
+  shock: ['amount', 'by', 'byPlayer', 'took'],
+}
+
 /** `actual`, as the build that recorded `expected` would have written it.
  *
- * Deaths have carried the killing blow (`dir`, `force`) since issue 179. A tape
- * or a `?state=` link from before then holds bare ones, and comparing them
- * whole would call every old replay that shows a death a divergence. */
+ * A tape or a `?state=` link from before an event learned to say more holds the
+ * shorter one, and comparing them whole would call every old replay that shows
+ * a death a divergence. An event that says any of it is held to all of it. */
 export const asRecorded = (expected: readonly SimEvent[], actual: readonly SimEvent[]): SimEvent[] =>
   actual.map((ev, i) => {
     const was = expected[i]
-    if (ev.type !== 'death' || was?.type !== 'death' || was.force !== undefined) return ev
-    const bare = { ...ev }
-    delete bare.dir
-    delete bare.force
-    return bare
+    const learned = LEARNED[ev.type]
+    if (!learned || was?.type !== ev.type || learned.some((k) => k in was)) return ev
+    return Object.fromEntries(Object.entries(ev).filter(([k]) => !learned.includes(k))) as unknown as SimEvent
   })

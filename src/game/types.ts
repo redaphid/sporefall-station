@@ -84,8 +84,22 @@ export interface Annotation {
   ttlTick?: number
 }
 
+/** What a hit on a player says besides (systems/blame.ts). */
+export interface Blame {
+  /** Who dealt it: an archetype, or for harm nobody is swinging, the status
+   * that did it (data/elements.ts). Absent when there is nobody left to name. */
+  by?: string
+  /** The dealer's id when the dealer is a player: you, or a friend. */
+  byPlayer?: EntityId
+  /** The hp it really took, when that is less than the blow: you only had so
+   * much left to give. */
+  took?: number
+}
+
 export type SimEvent =
-  | { type: 'hit'; x: number; y: number; targetId: EntityId; amount: number }
+  /** On a player, a hit also says who dealt it. Those recorded before players
+   * asked do not. */
+  | ({ type: 'hit'; x: number; y: number; targetId: EntityId; amount: number } & Blame)
   /** `dir` and `force`: the killing blow's shove (systems/deathBlow.ts). `dir`
    * is its heading in 1/BLOW_DIRS turns, absent when nothing shoved the body;
    * `force` is 0..100, the blow as a percentage of the body's max hp. Both are
@@ -127,7 +141,7 @@ export type SimEvent =
    * Absent on a plain blast. The renderer tints the blast from it. */
   | { type: 'explosion'; x: number; y: number; radius: number; element?: string }
   | { type: 'shatter'; x: number; y: number; entityId: EntityId }
-  | { type: 'shock'; x: number; y: number; targetId: EntityId }
+  | ({ type: 'shock'; x: number; y: number; targetId: EntityId; amount?: number } & Blame)
   | { type: 'use'; entityId: EntityId; byId: EntityId }
   /** The mission's objective gateway (`door.objectiveGate`) was breached/unlocked
    * by the player — a point-of-no-return that turned the whole floor hostile

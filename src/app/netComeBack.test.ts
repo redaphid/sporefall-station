@@ -309,6 +309,62 @@ describe('the old line still looks open', () => {
   })
 })
 
+describe('three screens, one Bram', () => {
+  /** Every Hello this screen puts on the line from now on. */
+  const hellos = (screen: NetClientSession) => vi.spyOn(screen as unknown as { sendHello: () => void }, 'sendHello')
+
+  it('a screen that got in by a claim gives way for good to the next one', async () => {
+    const hub = new Hub()
+    const host = await hosting(hub)
+    host.hush()
+    const phone: Phone = {}
+    const first = await visit(hub, phone)
+    const body = fillPockets(host, first)
+    await first.leave()
+
+    const second = await visit(hub, phone)
+    expect(bodyOf(host, second)).toBe(body)
+    await run(1_000, host, second)
+    await run(3_000, host) // in a pocket
+
+    const said = hellos(second)
+    const third = await visit(hub, { ticket: { ...phone.ticket! } })
+    expect(bodyOf(host, third)).toBe(body)
+    expect(second.phase).toBe('rejected')
+    expect(second.peekView().missionText).toBe("You're playing on another screen")
+
+    // The third is slow to load, and says nothing for longer than a claim waits.
+    await run(3_000, host, second)
+    expect(said).not.toHaveBeenCalled()
+    expect(second.phase).toBe('rejected')
+    await run(3_000, host, second, third)
+    expect(bodyOf(host, third)).toBe(body)
+    expect(third.phase).toBe('playing')
+    expect(host.crew()).toHaveLength(2)
+  })
+
+  it('and any no after a Welcome ends the visit, on a line that stays open too', async () => {
+    const air = radio()
+    const host = new NetHostSession(3, 'Odile', still, air.end('host'), 'normal', () => clock)
+    await host.start()
+    host.beginGame()
+    const bram = new NetClientSession('Bram', still, air.end('client'), () => clock, placeOf({ ticket: { slot: 1, token: 'from last week' } }))
+    await bram.start()
+    await air.link('peerConnected')
+    await run(500, host, bram)
+    expect(bram.phase).toBe('playing')
+
+    const said = hellos(bram)
+    const [seat] = host.peersBySlot.values()
+    seat.queue.queueReliable(encodeJson(MsgType.Reject, { reason: 'Odile has had enough' }))
+    await run(3_000, host, bram)
+    expect(bram.phase).toBe('rejected')
+    expect(bram.peekView().missionText).toBe('Odile has had enough')
+    expect(said).not.toHaveBeenCalled()
+    expect((host as Host).world.entities.filter((e) => e.playerCtl && !e.dead)).toHaveLength(2)
+  })
+})
+
 describe('an old build and a new one', () => {
   /** A host from before `orNew`: the word is not there to be read. */
   const older = (host: Host): Host => {

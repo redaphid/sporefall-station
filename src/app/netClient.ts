@@ -382,7 +382,8 @@ export class NetClientSession implements Session {
   }
 
   private rejoinToken = ''
-  /** This link's Hello asked for the place the phone kept from an earlier visit. */
+  /** Our Hello asked for the place the phone kept from an earlier visit, and the
+   * host has not answered yet. */
   private claiming = false
 
   /** Clock reading of the newest byte from the host (online link health). */
@@ -652,6 +653,7 @@ export class NetClientSession implements Session {
         this.slot = welcome.slot
         this.rejoinToken = welcome.token
         this.place?.keep(welcome)
+        this.claiming = false // answered: from here on a no is a no
         // During a rejoin the host follows up with GameStart+Go; stay out of lobby.
         //
         // A Welcome can now arrive a SECOND time — the host re-answers a retried

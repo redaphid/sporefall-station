@@ -84,6 +84,7 @@ import { WebBluetoothClientTransport } from './net/transport/webBluetoothTranspo
 import { onlineTransport, RtcTransport } from './net/transport/rtcTransport'
 import { betaSlugFromBase, namespaceRoom } from './app/betaSlug'
 import type { Transport } from './net/types'
+import { beltY } from './render/anim'
 import { createRenderer, type GameRenderer } from './render/renderer'
 import type { ZoomSink } from './render/zoomModel'
 import { loadZoom, persistZoomSink } from './render/zoomPersist'
@@ -330,7 +331,7 @@ const boot = async (): Promise<void> => {
     if (!pointerScreen) return null
     const self = session?.peekView().self
     if (!self) return null
-    const ps = renderer.worldToScreen(self.pos.x, self.pos.y)
+    const ps = renderer.worldToScreen(self.pos.x, beltY(self.pos.y))
     return pointerAim(ps.x, ps.y, pointerScreen.x, pointerScreen.y)
   }
   let touch: TouchInput | undefined

@@ -11,9 +11,9 @@ import type { World } from './world'
 
 /** Default tap-pick radius in world tiles. Characters draw on a feet-anchored
  * 48px canvas over 32px tiles, so the farthest visible pixel from the entity
- * centre is the top corner: √(0.75² + 1²) = 1.25 tiles. 1.4 keeps a finger-
- * friendly margin while staying tight enough that taps feel precise. */
-export const PICK_RADIUS = 1.4
+ * centre is the top corner: √(0.75² + 1.25²) = 1.46 tiles. 1.5 reaches it while
+ * staying tight enough that taps feel precise. */
+export const PICK_RADIUS = 1.5
 
 /** Smallest comfortable tap target in screen px (half-width): below this a
  * finger can't reliably hit an entity, so the WORLD radius grows to cover it. */

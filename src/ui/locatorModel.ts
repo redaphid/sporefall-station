@@ -161,6 +161,17 @@ export interface Box {
   bottom: number
 }
 
+/** Do two boxes share any room? Side by side is not sharing. */
+export const meets = (a: Box, b: Box): boolean => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+
+/** The box of half-size `half` around `at`. */
+export const boxAround = (at: { x: number; y: number }, half: { w: number; h: number }): Box => ({
+  left: at.x - half.w,
+  top: at.y - half.h,
+  right: at.x + half.w,
+  bottom: at.y + half.h,
+})
+
 /** Clear space kept between an arrow and the HUD element it stops at. */
 const HUD_GAP = 6
 
@@ -223,6 +234,59 @@ export const arrowAnchor = (
       if (!blocked(p)) return p
     }
   return at
+}
+
+/** Clear space between two arrows that stand side by side. */
+const ARROW_GAP = 4
+/** A step along the bearing, toward the player, counts for this many steps to the side. */
+const INWARD_COST = 3
+/** How many px nearer the other side must be before an arrow crosses over to it.
+ * Two friends walking abreast trade bearings all the time; their arrows should not. */
+const CROSS_OVER = 40
+
+/**
+ * Two arrows that want the same spot stand side by side. `at` is an arrow's own
+ * place ({@link arrowAnchor}), `taken` where others already stand, `hud` what it
+ * has to keep clear of. It moves the least it can, along the screen edge rather
+ * than in toward the player. `was` is the step it took last frame: it stays on
+ * that side until the other is clearly nearer. With no room at all it stays put.
+ */
+export const stepAside = (
+  at: { x: number; y: number },
+  angle: number,
+  screenW: number,
+  screenH: number,
+  half: { w: number; h: number },
+  taken: readonly Box[],
+  hud: readonly Box[],
+  was?: { x: number; y: number },
+): { x: number; y: number } => {
+  const grown = (gap: number) => (b: Box): Box => ({
+    left: b.left - half.w - gap,
+    top: b.top - half.h - gap,
+    right: b.right + half.w + gap,
+    bottom: b.bottom + half.h + gap,
+  })
+  const inside = (b: Box, x: number, y: number): boolean => x > b.left && x < b.right && y > b.top && y < b.bottom
+  const others = taken.map(grown(ARROW_GAP))
+  if (!others.some((b) => inside(b, at.x, at.y))) return at
+  const all = [...others, ...hud.map(grown(0))]
+  const [mx, my] = [half.w + 1, half.h + 1]
+  const fits = (x: number, y: number): boolean => x >= mx && x <= screenW - mx && y >= my && y <= screenH - my && !all.some((b) => inside(b, x, y))
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)]
+  let best = at
+  let least = Infinity
+  // The nearest clear spot touches the side of something: try every such pair.
+  const xs = [at.x, ...all.flatMap((b) => [b.left, b.right])]
+  const ys = [at.y, ...all.flatMap((b) => [b.top, b.bottom])]
+  for (const x of xs)
+    for (const y of ys) {
+      const [dx, dy] = [x - at.x, y - at.y]
+      const turned = was ? dx * was.x + dy * was.y <= 0 : false
+      const cost = Math.hypot(dy * cos - dx * sin, INWARD_COST * (dx * cos + dy * sin)) + (turned ? CROSS_OVER : 0)
+      if (cost < least && fits(x, y)) [best, least] = [{ x, y }, cost]
+    }
+  return best
 }
 
 /** Where a ray from screen-centre at `angle` meets the inset screen rect. */

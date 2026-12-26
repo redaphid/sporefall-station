@@ -99,7 +99,7 @@ for (let i = 0; i < 90; i++) await step()
 
 const where = () => {
   const e = window.world.entities.find((b) => b.playerCtl?.playerId === 1)
-  return { x: e.pos.x, y: e.pos.y, rolling: (e.playerCtl.roll?.untilTick ?? 0) > window.world.tick }
+  return { x: e.pos.x, y: e.pos.y, tick: window.world.tick, rolling: (e.playerCtl.roll?.untilTick ?? 0) > window.world.tick }
 }
 const shove = (x, y) => host.evaluate(([x, y]) => {
   window.world.entities.find((b) => b.playerCtl?.playerId === 1).vel = { x, y }
@@ -148,15 +148,15 @@ for (let i = 0; i < LENGTH * 60; i++) {
 }
 await browser.close()
 
-// A step is taken every other frame, give or take one, so by two frames at a time.
-const strides = trail.slice(2).map((t, i) => ({ s: t.s, d: Math.hypot(t.guest.x - trail[i].guest.x, t.guest.y - trail[i].guest.y) }))
+// Their phone takes a step at each tick of its own, about every other frame.
+const ticks = trail.filter((t, i) => i === 0 || t.guest.tick !== trail[i - 1].guest.tick)
+const strides = ticks.slice(1).map(({ s, guest }, i) => ({ s, d: Math.hypot(guest.x - ticks[i].guest.x, guest.y - ticks[i].guest.y) / Math.max(1, guest.tick - ticks[i].guest.tick) }))
 const longest = (from, to) => Math.max(...strides.filter((t) => t.s >= from && t.s < to).map((t) => t.d))
-// A step is 0.15 tiles and a step of a roll is 0.4. What is over is catching up,
-// or two steps that fell together.
-for (const [what, from, to, most] of [['stood and were shoved', 0, RUN, 0.35], ['ran along the wall', RUN, ROLLS, 0.35], ['rolled', ROLLS, FLIPS, 0.85], ['flipped', FLIPS, LENGTH, 0.85]]) {
+// A step is 0.15 tiles and a step of a roll is 0.4. What is over is catching up.
+for (const [what, from, to, most] of [['stood and were shoved', 0, RUN, 0.25], ['ran along the wall', RUN, ROLLS, 0.25], ['rolled', ROLLS, FLIPS, 0.55], ['flipped', FLIPS, LENGTH, 0.55]]) {
   const far = longest(from, to)
-  console.log(`[figure] the furthest they moved in two frames as they ${what}: ${far.toFixed(3)} tiles`)
-  if (far > most) errors.push(`${far.toFixed(2)} tiles in two frames as they ${what}`)
+  console.log(`[figure] the longest step they took as they ${what}: ${far.toFixed(3)} tiles`)
+  if (far > most) errors.push(`${far.toFixed(2)} tiles in one step as they ${what}`)
 }
 for (const at of RESTS) {
   const t = trail[Math.round(at * 60)]

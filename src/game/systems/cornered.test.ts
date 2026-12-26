@@ -76,7 +76,12 @@ const watch = (w: World, e: Entity, p: Entity, ticks: number, each?: (t: number)
         const look = Math.cos(e.facing) * (p.pos.x - e.pos.x) + Math.sin(e.facing) * (p.pos.y - e.pos.y)
         if (look < 0) o.facedAway++
       }
-    } else far = 0 // calmed down: it may stroll wherever it likes
+    } else {
+      // Calmed down: it may stroll wherever it likes, peeping out at you included.
+      far = 0
+      turns = []
+      v = { x: 0, y: 0 }
+    }
     expect(Number.isFinite(e.pos.x + e.pos.y)).toBe(true)
   }
   return o

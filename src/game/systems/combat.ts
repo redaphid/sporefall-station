@@ -27,7 +27,7 @@ const IFRAME_TICKS = 5
 export const FLASH_TICKS = 3
 /** What a throw costs: so long until the next one, and so much longer until the gun
  * can fire. */
-const THROW_COOLDOWN = 20
+export const THROW_COOLDOWN = 20
 
 // NPC corpses no longer drop their weapon. The player carries ONE permanent
 // weapon and cannot pick another up, so a dropped gun would be a dead sparkle

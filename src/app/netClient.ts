@@ -39,7 +39,8 @@ import {
 } from '../net/protocol/messages'
 import { isKnownMsgType, MsgType, PROTOCOL_VERSION, type DropReason, type LinkPath, type Transport } from '../net/types'
 import { LINK_COPY, linkHealth, PING_INTERVAL_MS, type LinkStatus } from './linkHealth'
-import { createOwnRoll, type Heading } from './ownRoll'
+import { createOwnHands } from './ownHands'
+import { createOwnRoll, type Heading, type RollPress } from './ownRoll'
 import type { RenderView, Session } from './session'
 
 /**
@@ -309,8 +310,9 @@ export class NetClientSession implements Session {
   /** Inputs whose step the host has yet to take, each with the predicted stair
    * lock AFTER it ran — so a reconcile can resume the lock exactly where the last
    * step taken left it. */
-  private pendingInputs: { seq: number; cmd: InputCmd; lock: boolean; roll?: Heading }[] = []
+  private pendingInputs: { seq: number; cmd: InputCmd; lock: boolean }[] = []
   private readonly ownRoll = createOwnRoll()
+  private readonly ownHands = createOwnHands()
   /** From where our avatar is to where it is drawn. */
   private readonly lag = { x: 0, y: 0 }
   /** How far the host's clock ran ahead of our newest input, at each of the last
@@ -926,9 +928,9 @@ export class NetClientSession implements Session {
     // back down, and one from after it never climbs twice.
     this.stairLock = this.ackedLock
     this.stepOutOfWall()
-    const rolls = this.ownRoll.told(this.lastAckedSeq, (we.flags & SnapFlags.Rolling) !== 0)
+    this.ownRoll.told(this.lastAckedSeq, (we.flags & SnapFlags.Rolling) !== 0)
     for (const pending of this.pendingInputs) {
-      this.stepSelf(pending.cmd, rolls ? pending.roll : undefined)
+      this.stepSelf(pending.cmd, this.ownRoll.at(pending.seq))
       pending.lock = this.stairLock
     }
     this.ownRoll.show(this.self!, this.inputSeq, this.tickCount)
@@ -1038,10 +1040,12 @@ export class NetClientSession implements Session {
     // Setting off, turning, stopping and rolling do not wait their turn: told a
     // tick late, the host walks us a step further than we went.
     const last = this.sentRecords[this.sentRecords.length - 1]?.cmd
-    const urgent = cmd.roll || Math.hypot(cmd.moveX - (last?.moveX ?? 0), cmd.moveY - (last?.moveY ?? 0)) > SHARP_TURN
-    let rollSent = false
+    const throwPress = this.pendingEdges.throwItem ? this.ownHands.press(cmd, this.localInv) : undefined
+    this.ownHands.did(cmd, this.localInv)
+    const urgent = cmd.roll || (cmd.throwItem && !last?.throwItem) || Math.hypot(cmd.moveX - (last?.moveX ?? 0), cmd.moveY - (last?.moveY ?? 0)) > SHARP_TURN
+    let press: RollPress | undefined
     if ((urgent || this.tickCount % 2 === 0) && this.queue) {
-      rollSent = this.pendingEdges.roll
+      press = this.pendingEdges.roll ? 'roll' : throwPress === 'throw' ? undefined : throwPress
       const out: InputCmd = { ...cmd, hotbar: this.pendingHotbar }
       delete out.modSwap
       if (this.pendingModSwap !== undefined) out.modSwap = this.pendingModSwap
@@ -1073,7 +1077,7 @@ export class NetClientSession implements Session {
       e.prevPos.x = e.pos.x
       e.prevPos.y = e.pos.y
     }
-    const roll = this.ownRoll.step(cmd, rollSent && this.canRoll(), this.self?.facing ?? 0)
+    const roll = this.ownRoll.step(cmd, this.canRoll() ? press : undefined, this.self?.facing ?? 0)
     if (this.self) {
       const { pos } = this.self
       pos.x -= this.lag.x
@@ -1085,7 +1089,7 @@ export class NetClientSession implements Session {
       pos.y += this.lag.y
       this.ownRoll.show(this.self, cmd.seq, this.tickCount)
     }
-    this.pendingInputs.push({ seq: cmd.seq, cmd, lock: this.stairLock, roll })
+    this.pendingInputs.push({ seq: cmd.seq, cmd, lock: this.stairLock })
     if (this.pendingInputs.length > 60) this.pendingInputs.shift()
 
     // Everyone else eases toward their snapshot target, projected forward along

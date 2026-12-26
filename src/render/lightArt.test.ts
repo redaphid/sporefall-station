@@ -36,7 +36,7 @@ const serve = (bytes: Uint8Array, then: 'end' | 'break' | 'silence' = 'end', sta
 
 /** Which way each picture came. */
 const way = (t: unknown): string => ('file' in (t as object) ? 'file' : 'pack')
-const loader = async (light = true, name = 'assets/art-1.bin') => (await import('./lightArt')).artLoader('/base/', light, name)
+const loader = async (light = true, name = 'assets/art-1.bin') => (await import('./lightArt')).artSource('/base/', light, name).load
 let warned: ReturnType<typeof vi.spyOn>
 
 beforeEach(() => {
@@ -80,10 +80,10 @@ describe('the art loader', () => {
   it('back to the default theme from another: nothing is fetched or decoded twice', async () => {
     const fetch = serve(pack)
     vi.stubGlobal('fetch', fetch)
-    const { artLoader } = await import('./lightArt')
-    const once = await artLoader('/', true, 'p')(A)
-    expect(way(await artLoader('/', false, 'p')('themes/settlement/x.png'))).toBe('file')
-    expect(await artLoader('/', true, 'p')(A)).toBe(once)
+    const { artSource } = await import('./lightArt')
+    const once = await artSource('/', true, 'p').load(A)
+    expect(way(await artSource('/', false, 'p').load('themes/settlement/x.png'))).toBe('file')
+    expect(await artSource('/', true, 'p').load(A)).toBe(once)
     expect(fetch).toHaveBeenCalledTimes(1)
   })
 

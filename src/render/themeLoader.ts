@@ -8,7 +8,7 @@
 
 import { Capacitor } from '@capacitor/core'
 import { Assets, Container, Sprite, Texture, type Renderer } from 'pixi.js'
-import { artLoader, type LoadArt } from './lightArt'
+import { artSource, type ArtSource } from './lightArt'
 import {
   BASE_THEME_ID,
   CHAR_NAMES,
@@ -55,9 +55,10 @@ export const ART_FILES_AT_ONCE = 32
 /** `loaded` of `total` files are in; a file that failed counts, it is over. */
 export type ArtProgress = (loaded: number, total: number) => void
 
-/** Runs file loads ART_FILES_AT_ONCE at a time, in order, and counts each file
- * once however many sprites are cut from it. */
-const fileQueue = (onProgress?: ArtProgress) => {
+/** Runs file loads ART_FILES_AT_ONCE at a time, and counts each file once however
+ * many sprites are cut from it. In order, but for pictures still on their way in the
+ * light pack: those take their place when they are in. */
+const fileQueue = (art: ArtSource, onProgress?: ArtProgress) => {
   const waiting: (() => void)[] = []
   let active = 0
   let loaded = 0
@@ -66,6 +67,7 @@ const fileQueue = (onProgress?: ArtProgress) => {
   const run = async <T>(path: string, load: (path: string) => Promise<T>): Promise<T> => {
     const first = !paths.has(path)
     paths.add(path)
+    await art.arrived?.(path)
     if (active < ART_FILES_AT_ONCE) active++
     else await new Promise<void>((go) => waiting.push(go)) // takes over a finished file's place
     try {
@@ -88,14 +90,14 @@ const fileQueue = (onProgress?: ArtProgress) => {
  * in art.ts fills the gap — a missing asset can never blank the screen. */
 const bake = async (
   renderer: Renderer,
-  load: LoadArt,
+  art: ArtSource,
   path: string,
   size: number,
   artScale = 1,
   onSource?: (baked: Texture, src: Texture) => void,
 ): Promise<Texture | undefined> => {
   try {
-    const src = await load(path)
+    const src = await art.load(path)
     const sprite = new Sprite(src)
     // Bake to the SAME logical footprint (`size`) regardless of pack; `artScale`
     // only raises the texture's pixel DENSITY (resolution). A hi-res pack whose
@@ -153,9 +155,9 @@ export const fetchTheme = async (id: string): Promise<LoadedTheme | undefined> =
  * character grid, so the texture keeps every texel (nearest filtering) and only
  * declares that grid as its density, making one weapon texel exactly one
  * character texel on screen. */
-const bakeNative = async (load: LoadArt, path: string, density: number): Promise<Texture | undefined> => {
+const bakeNative = async (art: ArtSource, path: string, density: number): Promise<Texture | undefined> => {
   try {
-    const src = await load(path)
+    const src = await art.load(path)
     const source = src.source
     source.resolution = density
     source.scaleMode = 'nearest'
@@ -213,13 +215,13 @@ export const loadSpriteTextures = async (
   // pixi's workers load one file each and there is one per CPU core, so a phone
   // spent its wait on round trips. createImageBitmap still decodes off-thread.
   Assets.setPreferences({ preferWorkers: false })
-  const files = fileQueue(onProgress)
   // The active (most-specific) theme sets the texture density for the whole
   // bake; the base pack in the chain is only a fallback for missing keys.
   const artScale = chain[0]?.manifest.artScale ?? 1
   // The phone app has every file on the phone already: nothing to download, so the
   // pack stays out of its updates (deploy-web.yml, build-apk.sh).
-  const load = artLoader(BASE, chain.some((t) => t.id === DEFAULT_THEME_ID) && !Capacitor.isNativePlatform())
+  const art = artSource(BASE, chain.some((t) => t.id === DEFAULT_THEME_ID) && !Capacitor.isNativePlatform())
+  const files = fileQueue(art, onProgress)
   // The pixel grid of the pack a path comes from (a base-pack frame in the
   // hi-res chain is 48px art even though it is baked at the chain's density).
   const gridOf = (path: string): number => chain.find((t) => path.startsWith(t.dir))?.manifest.artScale ?? 1
@@ -239,7 +241,7 @@ export const loadSpriteTextures = async (
     const paths = resolveSpritePaths(key, chain)
     if (!paths || paths.length === 0) return undefined
     const keep = key.startsWith('char.') ? (baked: Texture, src: Texture): void => void sources.set(baked, src) : undefined
-    const tex = await files.run(paths[0], (path) => bake(renderer, load, path, size, artScale, keep))
+    const tex = await files.run(paths[0], (path) => bake(renderer, art, path, size, artScale, keep))
     const a = HAND_ANCHORS[paths[0].replace(/^themes\//, '')]
     if (tex && a) {
       const g = gridOf(paths[0])
@@ -249,7 +251,7 @@ export const loadSpriteTextures = async (
   }
   const many = async (key: string, size: number): Promise<Texture[]> => {
     const paths = resolveSpritePaths(key, chain) ?? []
-    return (await Promise.all(paths.map((p) => files.run(p, (path) => bake(renderer, load, path, size, artScale))))).filter((t): t is Texture => t !== undefined)
+    return (await Promise.all(paths.map((p) => files.run(p, (path) => bake(renderer, art, path, size, artScale))))).filter((t): t is Texture => t !== undefined)
   }
 
   // Animation-state clip: frames n = 0,1,2,… must be CONTIGUOUS from 0 in the
@@ -331,7 +333,7 @@ export const loadSpriteTextures = async (
   const weaponClip = (key: string): Promise<Texture[]> =>
     frames(key, (k) => {
       const path = resolveSpritePaths(k, chain)![0]
-      return files.run(path, () => bakeNative(load, path, gridOf(path)))
+      return files.run(path, () => bakeNative(art, path, gridOf(path)))
     })
   const heldWeapons = async (): Promise<Record<string, HeldWeaponArt>> => {
     const out: Record<string, HeldWeaponArt> = {}

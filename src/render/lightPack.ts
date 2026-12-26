@@ -60,6 +60,8 @@ export interface LightPack {
   /** The file at `path`, as soon as its bytes are in. Undefined, never a throw, once
    * it is known that they will not come: ask for the file itself. */
   get(path: string): Promise<Uint8Array<ArrayBuffer> | undefined>
+  /** Settles when `get` would answer at once. */
+  arrived(path: string): Promise<void>
 }
 
 type Index = Map<string, { at: number; bytes: number }>
@@ -85,18 +87,19 @@ export const readLightPack = (chunks: () => Promise<Uint8Array | undefined>, fai
   let body = new Uint8Array(0)
   let have = 0 // of the body
   let over = false
-  const waiting = new Map<string, ((file: Uint8Array<ArrayBuffer> | undefined) => void)[]>()
+  const waiting = new Map<string, (() => void)[]>()
 
-  const answer = (path: string): Uint8Array<ArrayBuffer> | undefined => {
+  const isIn = (row: { at: number; bytes: number }): boolean => row.at + row.bytes <= have
+  /** Nothing more will come for it: it is in, it is not ours, or it is all over. */
+  const settled = (path: string): boolean => {
     const row = index?.get(path)
-    return row && row.at + row.bytes <= have ? body.slice(row.at, row.at + row.bytes) : undefined
+    return over || (!!index && (!row || isIn(row)))
   }
   const settle = (): void => {
     for (const [path, asks] of waiting) {
-      const file = answer(path)
-      if (!file && !over && (!index || index.has(path))) continue
+      if (!settled(path)) continue
       waiting.delete(path)
-      for (const ask of asks) ask(file)
+      for (const go of asks) go()
     }
   }
   const pump = async (): Promise<void> => {
@@ -127,11 +130,17 @@ export const readLightPack = (chunks: () => Promise<Uint8Array | undefined>, fai
       over = true
       settle()
     })
+  const arrived = (path: string): Promise<void> =>
+    new Promise((go) => {
+      if (settled(path)) go()
+      else waiting.set(path, [...(waiting.get(path) ?? []), go])
+    })
   return {
-    get: (path) =>
-      new Promise((resolve) => {
-        waiting.set(path, [...(waiting.get(path) ?? []), resolve])
-        settle()
-      }),
+    arrived,
+    async get(path) {
+      await arrived(path)
+      const row = index?.get(path)
+      return row && isIn(row) ? body.slice(row.at, row.at + row.bytes) : undefined
+    },
   }
 }

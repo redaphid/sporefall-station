@@ -41,17 +41,22 @@ const openPack = (url: string): LightPack => {
   })
 }
 
-/** Loads one art file by its path under the site ("themes/<id>/<file>.png"). */
-export type LoadArt = (path: string) => Promise<Texture>
+/** Art by its path under the site ("themes/<id>/<file>.png"). */
+export interface ArtSource {
+  load(path: string): Promise<Texture>
+  /** Settles once `load` has nothing left to wait for but a download of its own.
+   * Whoever loads a few files at a time waits here first, and holds nobody up. */
+  arrived?(path: string): Promise<unknown>
+}
 
 let pack: LightPack | undefined
 /** A texture per file for the life of the page, as pixi's own cache keeps them. */
 const drawn = new Map<string, Promise<Texture | undefined>>()
 
 /** `light`: try the pack first. It holds the default theme and nothing else. */
-export const artLoader = (base: string, light: boolean, name = PACK): LoadArt => {
+export const artSource = (base: string, light: boolean, name = PACK): ArtSource => {
   const file = (path: string): Promise<Texture> => Assets.load<Texture>(base + path)
-  if (!light || !name || typeof createImageBitmap !== 'function') return file
+  if (!light || !name || typeof createImageBitmap !== 'function') return { load: file }
   const from = (pack ??= openPack(base + name))
   const draw = async (path: string): Promise<Texture | undefined> => {
     const png = await from.get(path)
@@ -65,8 +70,11 @@ export const artLoader = (base: string, light: boolean, name = PACK): LoadArt =>
       return undefined
     }
   }
-  return async (path) => {
-    if (!drawn.has(path)) drawn.set(path, draw(path))
-    return (await drawn.get(path)) ?? file(path)
+  return {
+    arrived: from.arrived,
+    async load(path) {
+      if (!drawn.has(path)) drawn.set(path, draw(path))
+      return (await drawn.get(path)) ?? file(path)
+    },
   }
 }

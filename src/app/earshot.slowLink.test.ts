@@ -61,7 +61,9 @@ const brawl = async (link = TABS, seed?: number) => {
   const rig = await coopRig({
     makeWorld: (own) => hall(seed ?? own),
     hostInput: brawler(() => rig.hostSession.renderView()),
-    guestInput: (guest) => brawler(() => guest().peekView()),
+    // The guest aims by the hall itself, not by their screen: how a phone draws
+    // the fight must not decide how it goes, or how much there is to tell of it.
+    guestInput: () => brawler(() => ({ self: rig.hostSession.world.entities.find((e) => e.playerCtl?.playerId === 1), entities: rig.hostSession.world.entities })),
     radio: link.bytes,
   })
   let now = 0

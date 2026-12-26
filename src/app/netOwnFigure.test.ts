@@ -9,7 +9,9 @@
 import { describe, expect, it } from 'vitest'
 import type { Entity } from '../game/entity'
 import { isSolidTile, type Level } from '../game/levelgen/level'
+import { spawnNpc } from '../game/populate'
 import { circleOverlapsTile } from '../game/systems/movement'
+import { spawnObject } from '../game/systems/objects'
 import { ROLL_SPEED, ROLL_TICKS } from '../game/systems/roll'
 import { emptyInput, SIM_DT, type InputCmd } from '../game/types'
 import { createWorld, type World } from '../game/world'
@@ -37,6 +39,7 @@ interface Line {
 }
 const CLEAN: Line = { lag: 1, jitter: 0, loss: 0 }
 const BAD: Line = { lag: 5, jitter: 5, loss: 0.08 }
+const SLOW: Line = { lag: 9, jitter: 6, loss: 0 }
 
 /** Everybody else goes home, and takes the doors along. */
 const empty = (w: World): void => {
@@ -180,6 +183,9 @@ const corridor = async (line: Line, keys: (tick: number) => Partial<InputCmd> = 
     level,
     ground,
     body,
+    mate: hostBody,
+    /** Anything on the floor, as the friend sees it. */
+    shown: (id: number): Entity => friend.peekView().entities.find((e) => e.id === id)!,
     own,
     play,
     place,
@@ -198,6 +204,8 @@ const corridor = async (line: Line, keys: (tick: number) => Partial<InputCmd> = 
 }
 
 const biggest = (steps: number[]): number => Math.max(...steps)
+/** How deep two bodies are in one another. */
+const inside = (a: Entity, b: Entity, girth: number): number => Math.max(0, girth - Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y))
 const round = (n: number): number => Math.round(n * 1e6) / 1e6
 /** Round and round on the clearing, a new way every `every` ticks. */
 const about = (every: number) => (t: number) => {
@@ -437,6 +445,139 @@ describe('walking', () => {
   })
 })
 
+describe('somebody in the way', () => {
+  const things: [string, number, (p: Awaited<ReturnType<typeof corridor>>, x: number, y: number) => Entity][] = [
+    ['a crate', 0.75, (p, x, y) => spawnObject(p.host.world, 'crate', x - 0.5, y - 0.5)],
+    ['a teammate who will not budge', 0.7, (p, x, y) => (p.place(p.mate, x, y), p.mate)],
+    ['a spire', 0.7, (p, x, y) => {
+      const spire = spawnNpc(p.host.world, 'hivespire', x, y)
+      delete spire.ai // it only has to stand there
+      spire.hive = { nextSpawnAt: Infinity, nextSpreadAt: Infinity, children: [] }
+      return spire
+    }],
+  ]
+  for (const [what, girth, put] of things)
+    for (const [name, line] of [['clean', CLEAN], ['bad', BAD]] as const)
+      it(`${what}, on a ${name} line, is leaned on and not stood in`, async () => {
+        for (let way = 0; way < 4; way++) {
+          const a = (way * Math.PI) / 2
+          const p = await corridor(line, (t) => (t >= 30 && t < 160 ? { moveX: Math.cos(a), moveY: Math.sin(a) } : {}), 40 + way)
+          const thing = put(p, p.ground.x + Math.cos(a) * 1.6, p.ground.y + Math.sin(a) * 1.6)
+          let [theirs, mine] = [0, 0]
+          await p.play(160, () => {
+            theirs = Math.max(theirs, inside(p.body, thing, girth))
+            const seen = p.shown(thing.id)
+            if (seen) mine = Math.max(mine, inside(p.own(), seen, girth))
+          })
+          expect(theirs, 'they did meet').toBeGreaterThan(0.1)
+          expect(mine, `way ${way}, the host had them ${theirs} deep`).toBeLessThan(theirs + 0.2)
+          expect(biggest(p.strides()), `way ${way}`).toBeLessThan(WALK * 0.9)
+          await p.play(40)
+          const seen = p.shown(thing.id)
+          expect(p.gap(), `way ${way}, at rest`).toBeLessThan(ROUNDING)
+          expect(Math.hypot(seen.pos.x - thing.pos.x, seen.pos.y - thing.pos.y), `way ${way}, at rest`).toBeLessThan(ROUNDING)
+        }
+      })
+
+  it('goes along when shoved, on the friend’s own screen, from the first push', async () => {
+    const p = await corridor(CLEAN, (t) => (t >= 20 ? { moveX: 1 } : {}))
+    const crate = spawnObject(p.host.world, 'crate', p.ground.x + 0.3, p.ground.y - 0.5)
+    let [before, moved] = [0, 0]
+    await p.play(50, () => {
+      const seen = p.shown(crate.id)
+      if (!seen || moved || seen.pos.x < p.ground.x + 0.8 + ROUNDING) return
+      moved = 1
+      before = crate.pos.x - (p.ground.x + 0.8)
+    })
+    expect(moved).toBe(1)
+    expect(before, 'the host had hardly heard of it').toBeLessThan(0.1)
+  })
+
+  it('left where it is, it stays there, give or take a hand’s breadth', async () => {
+    for (let luck = 1; luck <= 6; luck++) {
+      const p = await corridor(BAD, (t) => (t < 20 ? {} : t < 80 ? { moveX: 1 } : { moveX: -1 }), luck)
+      const crate = spawnObject(p.host.world, 'crate', p.ground.x + 0.6, p.ground.y - 0.5)
+      const at: number[] = []
+      await p.play(120, () => void at.push(p.shown(crate.id)?.pos.x ?? 0))
+      expect(crate.pos.x).toBeGreaterThan(p.ground.x + 3)
+      expect(Math.max(...at), `luck ${luck}`).toBeLessThan(crate.pos.x + 0.2)
+      expect(Math.max(...at.slice(1).map((x, i) => at[i] - x)), `luck ${luck}`).toBeLessThan(WALK)
+      expect(Math.abs(at[at.length - 1] - crate.pos.x), `luck ${luck}`).toBeLessThan(ROUNDING)
+    }
+  })
+
+  it('gone in a puff of splinters lets them walk on without a lurch', async () => {
+    for (const line of [CLEAN, BAD]) {
+      const p = await corridor(line, (t) => (t >= 10 ? { moveX: -1 } : {}), 3)
+      const crate = spawnObject(p.host.world, 'crate', p.ground.x - 2, p.ground.y - 0.5)
+      await p.play(30)
+      p.strides()
+      crate.dead = true
+      await p.play(20)
+      expect(biggest(p.strides())).toBeLessThan(WALK * 0.95)
+      await p.play(1)
+      expect(p.own().pos.x).toBeLessThan(p.ground.x - 2)
+    }
+  })
+})
+
+describe('in single file', () => {
+  /** The host walks on ahead for `ticks`, the way `way` says, a body's length and
+   * a bit in front of a friend who does as they do. */
+  const march = async (line: Line, luck: number, ticks: number, way: (t: number) => number, friendsWay = way) => {
+    const p = await corridor(line, (t) => ({ moveX: friendsWay(t) }), luck)
+    p.place(p.body, p.ground.x - p.ground.reach, p.ground.y)
+    p.place(p.mate, p.ground.x - p.ground.reach + 1.15, p.ground.y)
+    const at: { deep: number; ahead: number; x: number; own: number }[] = []
+    let frame = 0
+    await p.play(ticks, () => {
+      const seen = p.shown(p.mate.id)
+      at.push({ deep: inside(p.own(), seen, 0.7), ahead: seen.pos.x - p.mate.pos.x, x: seen.pos.x, own: p.own().pos.x })
+      if (++frame % 2 === 0) p.place(p.mate, p.mate.pos.x + WALK * way(frame / 2), p.mate.pos.y)
+    })
+    return at.slice(24)
+  }
+
+  it('they see themselves behind their teammate, not inside them', async () => {
+    for (const line of [CLEAN, BAD])
+      for (let luck = 1; luck <= 6; luck++) {
+        const at = await march(line, luck, 45, () => 1)
+        expect(Math.max(...at.map((f) => f.deep)), `lag ${line.lag}, luck ${luck}`).toBeLessThan(0.2)
+        expect(Math.max(...at.map((f) => f.ahead)), `lag ${line.lag}, luck ${luck}: moved up no further than they are`).toBeLessThan(WALK * 2)
+        expect(biggest(at.slice(1).map((f, i) => Math.abs(f.x - at[i].x))), `lag ${line.lag}, luck ${luck}`).toBeLessThan(WALK * 2.2)
+      }
+  })
+
+  it('they never bump into a teammate who is walking on, however slow the post', async () => {
+    for (let luck = 1; luck <= 12; luck++) {
+      const at = await march(SLOW, luck, 60, () => 1)
+      const steps = at.slice(2).map((f, i) => f.own - at[i].own)
+      expect(Math.min(...steps), `luck ${luck}`).toBeGreaterThan(WALK * 0.7)
+      expect(biggest(steps), `luck ${luck}`).toBeLessThan(WALK * 1.7)
+      expect(Math.max(...at.map((f) => f.deep)), `luck ${luck}`).toBeLessThan(0.05)
+    }
+  })
+
+  it('a teammate they turn away from walks on, with no spring in their step', async () => {
+    for (const line of [CLEAN, BAD])
+      for (let luck = 1; luck <= 6; luck++) {
+        const at = await march(line, luck, 48, () => 1, (t) => (t < 30 ? 1 : -1))
+        const steps = at.slice(1).map((f, i) => f.x - at[i].x)
+        expect(biggest(steps), `lag ${line.lag}, luck ${luck}`).toBeLessThan(WALK * 2.01)
+        expect(Math.min(...steps), `lag ${line.lag}, luck ${luck}`).toBeGreaterThan(-WALK / 2)
+      }
+  })
+
+  it('a teammate who stops or turns back is where they are again in a moment', async () => {
+    for (const then of [0, -1])
+      for (let luck = 1; luck <= 6; luck++) {
+        const at = await march(BAD, luck, 60, (t) => (t < 30 ? 1 : t < 45 ? then : 0))
+        expect(Math.abs(at[at.length - 1].ahead), `then ${then}, luck ${luck}`).toBeLessThan(ROUNDING)
+        expect(biggest(at.slice(1).map((f, i) => Math.abs(f.x - at[i].x))), `then ${then}, luck ${luck}`).toBeLessThan(WALK * 2.2)
+      }
+  })
+})
+
 describe('a dodge roll', () => {
   const once = (at: number, o: Partial<InputCmd>) => (t: number) => ({ moveX: 0.6, moveY: 0.8, ...(t === at ? { roll: true, ...o } : {}) })
 
@@ -557,5 +698,130 @@ describe('a dodge roll', () => {
     await p.play(60)
     expect(p.gap()).toBeLessThan(0.21)
     expect(p.friend.predictionCorrections).toBe(before)
+  })
+})
+
+// Out of grenades, the throw button is a backflip. Everyone finds out the same way.
+describe('a backflip off the throw button', () => {
+  const walk = { moveX: 0.6, moveY: 0.8 }
+  const once = (at: number, o: Partial<InputCmd> = {}) => (t: number) => ({ ...walk, ...(t === at ? { throwItem: true, ...o } : {}) })
+  /** A friend whose bag is down to `grenades`, and whose phone has heard. */
+  const down = async (line: Line, keys: (t: number) => Partial<InputCmd>, grenades = 0, luck = 1) => {
+    const p = await corridor(line, keys, luck)
+    p.body.loadout!.inventory = [{ itemId: 'rivetDriver', qty: 1 }, ...(grenades ? [{ itemId: 'grenade', qty: grenades }] : [])]
+    p.body.loadout!.activeSlot = 0
+    return p
+  }
+
+  it('starts on the press, long before the host can have heard it', async () => {
+    for (const at of [30, 31]) {
+      const p = await down({ lag: 12, jitter: 0, loss: 0 }, once(at))
+      await p.play(at)
+      p.strides()
+      p.tumbling.length = 0
+      await p.play(5)
+      const [, press, second, ...rolling] = p.strides()
+      expect(biggest([press, second]), 'on the press itself the legs still walk').toBeLessThan(WALK)
+      expect(biggest(rolling.map((s) => Math.abs(s - ROLL / 2))), `pressed on tick ${at}`).toBeLessThan(0.02)
+      expect(p.tumbling).toEqual(Array(10).fill(true))
+      expect(p.body.playerCtl!.roll).toBeUndefined()
+    }
+  })
+
+  it('goes the way the host flips them, however late the stick turns and wherever they aim', async () => {
+    const turns: [string, (t: number) => Partial<InputCmd>][] = [
+      ['a flick', (t) => (t < 30 ? walk : t < 32 ? { moveX: -1 } : {})],
+      ['a turn on the heel', (t) => ({ moveX: t < 30 ? 1 : -1 })],
+      ['a still thumb', () => ({ aimX: -0.6, aimY: 0.8 })],
+      ['a walk aimed behind', () => ({ moveY: 1, aimX: 0, aimY: -1 })],
+    ]
+    for (const [name, stick] of turns) {
+      for (const at of [30, 31]) {
+        const p = await down(CLEAN, (t) => ({ ...stick(t), throwItem: t === at }))
+        await p.play(30)
+        p.strides()
+        await p.play(40)
+        expect(biggest(p.strides()), `${name}, on tick ${at}`).toBeLessThan((ROLL / 2) * 1.25)
+        expect(p.gap(), `${name}, on tick ${at}`).toBeLessThan(0.36)
+      }
+    }
+  })
+
+  it('is one smooth tumble on a clean line, and ends where the host ends it', async () => {
+    const p = await down(CLEAN, (t) => (t < 31 ? walk : t < 33 ? { moveX: -1, throwItem: t === 31 } : {}))
+    await p.play(31)
+    p.strides()
+    p.tumbling.length = 0
+    await p.play(40)
+    expect(biggest(p.strides())).toBeLessThan((ROLL / 2) * 1.25)
+    expect(p.tumbling.filter(Boolean)).toHaveLength(ROLL_TICKS * 2)
+    expect(p.tumbling.lastIndexOf(true)).toBe(ROLL_TICKS * 2 - 1)
+    expect(p.gap()).toBeLessThan(ROUNDING)
+  })
+
+  it('after flip on a bad line, never throws them after themselves', async () => {
+    let [mine, theirs] = [0, 0]
+    for (let luck = 1; luck <= 4; luck++) {
+      const p = await down(BAD, (t) => ({ ...about(20)(t), throwItem: t % 60 === 24 }), 0, luck)
+      p.host.tick()
+      await p.play(20)
+      p.strides()
+      await p.play(400, () => {
+        if (p.body.playerCtl!.roll) theirs++
+      })
+      mine += p.tumbling.filter(Boolean).length
+      expect(biggest(p.strides()), `luck ${luck}`).toBeLessThan(ROLL * 0.75)
+    }
+    expect(theirs).toBeGreaterThan(0)
+    expect(mine).toBe(4 * 7 * ROLL_TICKS * 2)
+  })
+
+  it('waits for the last grenade to be gone', async () => {
+    for (const line of [CLEAN, BAD]) {
+      const p = await down(line, (t) => ({ ...about(20)(t), throwItem: t % 60 === 24 }), 2)
+      const flips: number[] = []
+      for (let k = 0; k < 4; k++) {
+        p.strides()
+        p.tumbling.length = 0
+        await p.play(60)
+        expect(biggest(p.strides()), `press ${k + 1}`).toBeLessThan(ROLL * 0.75)
+        flips.push(p.tumbling.filter(Boolean).length)
+      }
+      expect(flips).toEqual([0, 0, ROLL_TICKS * 2, ROLL_TICKS * 2])
+    }
+  })
+
+  it('is not promised while the gun is still warm', async () => {
+    // Leaning on the trigger, the button does nothing at all.
+    const p = await down(BAD, (t) => ({ ...about(20)(t), attack: true, throwItem: t % 7 === 3 && t % 18 !== 0 }))
+    let theirs = 0
+    await p.play(200, () => {
+      if (p.body.playerCtl!.roll) theirs++
+    })
+    expect(p.tumbling.filter(Boolean).length).toBeLessThanOrEqual(theirs)
+  })
+
+  it('that the phone did not see coming is believed at once, and paid for: no second one for free', async () => {
+    // A shot, and a tap just as the gun cools: only the host can tell which came first.
+    let caught = 0
+    for (let after = 14; after < 24; after++) {
+      const at = 40 + after
+      const p = await down({ lag: 3, jitter: 0, loss: 0 }, (t) => ({ ...walk, attack: t === 40, throwItem: t === at, roll: t === at + ROLL_TICKS + 8 }))
+      let theirs = 0
+      await p.play(at)
+      p.strides()
+      p.tumbling.length = 0
+      await p.play(50, () => {
+        if ((p.body.playerCtl!.roll?.untilTick ?? 0) > p.host.world.tick) theirs++
+      })
+      const mine = p.tumbling.filter(Boolean).length
+      if (theirs > 0) caught++
+      // One tumble, short of the frames before the host's word came, and not a second.
+      expect(mine, `${after} ticks after the shot, host ${theirs}`).toBeLessThanOrEqual(ROLL_TICKS * 2)
+      expect(mine, `${after} ticks after the shot, host ${theirs}`).toBeGreaterThanOrEqual(ROLL_TICKS * 2 - 12)
+      expect(biggest(p.strides()), `${after} ticks after the shot`).toBeLessThan(ROLL * 3)
+      expect(p.gap()).toBeLessThan(0.75)
+    }
+    expect(caught).toBe(10)
   })
 })

@@ -182,6 +182,7 @@ const HUD_GAP = 6
  * keeps the arrow pointing the right way. A box over the screen centre (the
  * run-over screen) leaves nothing to back into, so there the arrow takes the
  * nearest clear spot along the edge, if any. Empty and non-finite boxes are ignored.
+ * `from` starts it there instead of at the edge: at something in view, under the HUD.
  */
 export const arrowAnchor = (
   angle: number,
@@ -189,6 +190,7 @@ export const arrowAnchor = (
   screenH: number,
   half: { w: number; h: number },
   boxes: readonly Box[],
+  from?: { x: number; y: number },
 ): { x: number; y: number } => {
   const hw = Number.isFinite(half.w) ? half.w : 0
   const hh = Number.isFinite(half.h) ? half.h : 0
@@ -197,7 +199,7 @@ export const arrowAnchor = (
   // A label wider than the usual inset gets a wider one, so it stays whole.
   const edgeAt = (a: number): { x: number; y: number } =>
     edgePoint(a, screenW, screenH, Math.max(EDGE_MARGIN, hw + 1), Math.max(EDGE_MARGIN, hh + 1))
-  const edge = edgeAt(angle)
+  const edge = from ?? edgeAt(angle)
   const dx = edge.x - cx
   const dy = edge.y - cy
   const inside = (b: Box, x: number, y: number): boolean => x > b.left && x < b.right && y > b.top && y < b.bottom
@@ -234,6 +236,17 @@ export const arrowAnchor = (
       if (!blocked(p)) return p
     }
   return at
+}
+
+/** How far a mark must come out from under the HUD before it stands on its target
+ * again. Whoever hugs a wall there would otherwise see it blink. */
+const OUT_BY = 10
+
+/** Is a mark in `box` under any of `hud`? `was`: it was, a frame ago. */
+export const underHud = (box: Box, hud: readonly Box[], was: boolean): boolean => {
+  const by = was ? OUT_BY : 0
+  const wide = { left: box.left - by, top: box.top - by, right: box.right + by, bottom: box.bottom + by }
+  return hud.some((b) => meets(wide, b))
 }
 
 /** Clear space between two arrows that stand side by side. */

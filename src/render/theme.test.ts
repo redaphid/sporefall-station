@@ -395,6 +395,13 @@ describe('shipped theme packs', () => {
     expect(unnamed, `archetypes with no themed name in ${id}`).toEqual([])
   })
 
+  it.each(['swampspace', 'swampspace-hires'])('%s names a hatch and a wooden door apart, shut and open', (id) => {
+    const names = [{ id, dir: '', manifest: validateManifest(load(id)).manifest }]
+    expect(['door', 'door.open', 'indoor:door', 'indoor:door.open'].map((key) => themedName(key, names))).toEqual([
+      'Wooden Door', 'Open Door', 'Bulkhead Hatch', 'Open Hatch',
+    ])
+  })
+
   it.each(['swampspace', 'swampspace-hires'])('%s never names an NPC with its bare archetype id', (id) => {
     const { manifest } = validateManifest(load(id))
     // e.g. `"pod": "Pod"` would satisfy the check above while still reading as

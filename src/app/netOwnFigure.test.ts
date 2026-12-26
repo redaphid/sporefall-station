@@ -287,6 +287,34 @@ describe('a shove', () => {
     }
   })
 
+  it('against the frame of a doorway they are walking into carries them round it, on both phones alike', async () => {
+    for (const line of [CLEAN, BAD]) {
+      let push = { moveX: 0, moveY: 0 }
+      const p = await corridor(line, () => push)
+      for (const [i, [x, y]] of doorways(p.level).slice(0, 4).entries()) {
+        for (const side of [0, 1]) {
+          push = { moveX: 0, moveY: 0 }
+          p.place(p.body, x + 0.5, y + 2.4)
+          await p.play(25)
+          p.strides()
+          p.friend.predictionCorrections = 0
+          // At the frame, a hair inside its corner, as a thumb in a hurry would.
+          const a = Math.atan2(-1.4, side ? 0.4 : -0.4)
+          push = { moveX: Math.cos(a), moveY: Math.sin(a) }
+          await p.play(30)
+          push = { moveX: 0, moveY: 0 }
+          await p.play(25)
+          const at = `door ${i}, corner ${side}`
+          expect(p.body.pos.y, `${at}: through it`).toBeLessThan(y + 1)
+          expect(p.own().pos.y, `${at}: on their own phone too`).toBeLessThan(y + 1)
+          expect(p.gap(), at).toBeLessThan(ROUNDING)
+          expect(biggest(p.strides()), at).toBeLessThan(WALK * 1.1)
+          if (line === CLEAN) expect(p.friend.predictionCorrections, at).toBe(0)
+        }
+      }
+    }
+  })
+
   it('that leaves a wall between them and themselves does not leave them pushing at it', async () => {
     const p = await corridor(CLEAN)
     let walls = 0

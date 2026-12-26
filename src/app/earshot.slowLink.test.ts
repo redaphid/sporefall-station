@@ -145,7 +145,8 @@ describe('a brawl over a slow radio', () => {
       out.start.push(...heard.filter((h) => h.at < 20))
       out.end.push(...heard.filter((h) => h.at >= 70))
     }
-    expect(out.end.length / seeds, 'enough still to tell of, brawl for brawl').toBeGreaterThan(300)
+    // One brawl may go quiet at the end; all of them together may not.
+    expect(out.end.length).toBeGreaterThan(300 * seeds)
     return out
   }
 

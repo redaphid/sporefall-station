@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, matchesGlob, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   SW_CLEANUP_OUTDATED_CACHES,
@@ -37,8 +38,24 @@ describe('the version endpoint is never cached by the service worker', () => {
   })
 
   it('still caches the art it is supposed to', () => {
-    expect(matches('/themes/swampspace/tiles.png')).toBe(true)
+    expect(matches('/themes/settlement/manifest.json')).toBe(true)
+    expect(matches('/themes/swampspace-mine/tiles.png')).toBe(true)
     expect(matches('/sprites/city/mutant.png')).toBe(true)
+  })
+
+  it('but no file of a theme that has a pack: that would answer for a month, whatever was published since', () => {
+    // Asked for only when the pack is broken, and then it must be this build's.
+    expect(matches('/themes/swampspace/tiles/floor-0.png')).toBe(false)
+    expect(matches('/themes/swampspace-hires/tiles/floor-0.png')).toBe(false)
+  })
+
+  it('says so in one breath: the matcher is copied into sw.js as text, and can name nothing from here', () => {
+    for (const { urlPattern } of SW_RUNTIME_CACHING) {
+      // eslint-disable-next-line @typescript-eslint/no-implied-eval
+      const alone = new Function(`return (${urlPattern.toString()})`)() as typeof urlPattern
+      expect(alone({ url: new URL('/themes/settlement/x.png', ORIGIN), sameOrigin: true })).toBe(true)
+      expect(alone({ url: new URL('/themes/swampspace/x.png', ORIGIN), sameOrigin: true })).toBe(false)
+    }
   })
 
   it('never caches a cross-origin request', () => {
@@ -132,20 +149,31 @@ describe('the worker never takes over on its own', () => {
 })
 
 describe('the offline shell is still complete', () => {
-  it('precaches the app shell and the default theme chain', () => {
+  const kept = (path: string): boolean => SW_GLOB_PATTERNS.some((p) => matchesGlob(path, p))
+  const shipped = (dir: string): string[] =>
+    readdirSync(join('public', dir), { recursive: true, withFileTypes: true })
+      .filter((f) => f.isFile())
+      .map((f) => join(relative('public', f.parentPath), f.name))
+
+  it('precaches the app shell, and both themes the Settings offer', () => {
     // swampspace-hires falls back to swampspace, so offline play needs BOTH.
-    for (const needed of [
-      'index.html',
-      'assets/**/*.{js,css}',
-      'themes/swampspace-hires/**/*.{json,png,webp}',
-      'themes/swampspace/**/*.{json,png,webp}',
-    ]) {
-      expect(SW_GLOB_PATTERNS).toContain(needed)
+    for (const needed of ['index.html', 'scenes.html', 'assets/index-9f2a1c.js', 'assets/art-0079d59e3ffe.bin', 'themes/index.json', 'themes/swampspace-hires/manifest.json', 'themes/swampspace/manifest.json', 'playable/ambush.webp']) {
+      expect(kept(needed), needed).toBe(true)
     }
   })
 
-  it('keeps the light art too, so a second visit asks the network for no art at all', () => {
-    expect(SW_GLOB_PATTERNS).toContain('assets/art-*.bin')
+  it('not one of the two thousand art files: a first visit is on somebody’s phone plan', () => {
+    const art = shipped('themes').filter((f) => f.endsWith('.png'))
+    expect(art.length).toBeGreaterThan(1900)
+    expect(art.filter(kept)).toEqual([])
+    // Everything else of a packed theme is kept, or it would be missing offline: the
+    // pack holds PNGs and nothing else. (The curation notes are for us.)
+    const rest = [...shipped('themes/swampspace-hires'), ...shipped('themes/swampspace')].filter((f) => !/\.(png|md)$/.test(f))
+    expect(rest.length).toBeGreaterThan(1)
+    expect(rest.filter((f) => !kept(f))).toEqual([])
+  })
+
+  it('keeps the light art, so a second visit asks the network for no art at all', () => {
     // The pack is 2.8 MB. Workbox drops anything over its own 2 MiB unless told.
     expect(SW_MAX_FILE_BYTES).toBeGreaterThan(3_500_000)
     expect(readFileSync('vite.config.ts', 'utf8')).toContain('maximumFileSizeToCacheInBytes: SW_MAX_FILE_BYTES')

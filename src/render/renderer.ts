@@ -685,7 +685,7 @@ export const createRenderer = async (
         playerMarkers.update(shown, view.self?.id, alpha, view.tick)
         verbMarkers.update(shown, alpha, view.tick, minds, entities.startled(), view.self?.pos)
         statusFx.update(shown, alpha, view.tick)
-        bullets.update(shown, alpha, view.tick)
+        bullets.update(shown, alpha, view.tick, view.entities)
         effects.update(view.tick, alpha)
         steam.update(view.eventLog ?? [{ tick: view.tick, events: view.events }], view.entities, view.tick, onStorey)
       }

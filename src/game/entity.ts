@@ -356,6 +356,11 @@ export interface Entity {
    * for it. Absent from an older host. The host never sets it. */
   engagedShown?: true
 
+  /** CLIENT render mirror: the host says nobody in the party fired this round
+   * (a net/protocol flag bit). Absent from an older host. The host never sets
+   * it; read both through whoseShot.isFoeRound. */
+  foeShown?: true
+
   health?: {
     hp: number
     max: number

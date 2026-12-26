@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { isSolidTile } from '../game/levelgen/level'
 import { emptyInput, type InputCmd } from '../game/types'
 import type { InputSource } from '../input/input'
 import { frameMessage } from '../net/framing/chunkedStream'
@@ -304,10 +305,9 @@ describe('a DROPPED snapshot degrades gracefully', () => {
 
 describe('projectiles are exempt from projection', () => {
   /**
-   * Thrown items fly at 7-9 tiles/s, so a 400 ms gap already carries them 3.6
-   * tiles — past SNAP_DIST — and they teleport. Projecting them would slide them
-   * fast PAST the impact point. They keep the old constant and no projection, so
-   * their drawn path must be BIT-IDENTICAL to the pre-fix ease.
+   * Thrown items fly at 7-9 tiles/s. Projecting them would slide them fast PAST
+   * the impact point. They keep the old constant and no projection, so between
+   * long silences their drawn path must be BIT-IDENTICAL to the pre-fix ease.
    *
    * expected pre-fix: PASSES, by construction — that is the point. This test
    * pins projectile behaviour as unchanged, and it fails loudly if someone later
@@ -468,5 +468,86 @@ describe('a line that STUTTERS tells the same story, only unevenly', () => {
     const stop = 12
     const seen = await ride(r, (t) => walk(Math.min(t, stop)), { trip: () => 1 }, 30)
     expect(Math.max(...seen.slice(4).map((p) => p.drawn))).toBeLessThan(walk(stop) + PER * 2.5)
+  })
+})
+
+describe('a long silence, and then somebody is far off', () => {
+  /**
+   * A roll covers 4.8 tiles in 12 ticks. When the letters of those ticks are
+   * lost, the next one has the teammate past SNAP_DIST, and they were put there
+   * in one frame, as if they had never been in between. How long the step took is
+   * on the letter: at a speed somebody can go, they went.
+   */
+  const ROLL = 0.4
+  /** The first row where `pattern` fits: '.' is open ground, '#' is wall. */
+  const ground = (r: Rig, pattern: string): { x: number; y: number } => {
+    const { level } = r.bob.session.renderView()
+    for (let y = 1; y < level.h - 1; y++)
+      for (let x = 1; x + pattern.length < level.w; x++)
+        if ([...pattern].every((c, i) => isSolidTile(level, x + i, y) === (c === '#'))) return { x: x + 0.5, y: y + 0.5 }
+    throw new Error(`nowhere like ${pattern}`)
+  }
+  const OPEN = '.'.repeat(11)
+  /** Seen standing at tick 6, then nothing until `tick`, when they are `far` on. */
+  const leap = async (far: number, tick: number, { pattern = OPEN, archetype = 'player' } = {}) => {
+    const r = await rig()
+    const { x, y } = ground(r, pattern)
+    const at = (d: number) => [wire(REMOTE, x + d, y, archetype)]
+    await r.send(3, at(0))
+    r.run(3)
+    await r.send(6, at(0))
+    r.run(tick - 6)
+    await r.send(tick, at(far))
+    const [first] = r.run(1)
+    const e = r.bob.session.renderView().entities.find((q) => q.id === REMOTE)!
+    const { kind, prevPos } = e
+    const from = prevPos.x - x
+    const drawn = [first, ...r.run(13)].map((p) => p.x - x)
+    return { kind, from, drawn, steps: drawn.map((d, i) => d - (drawn[i - 1] ?? 0)) }
+  }
+
+  it('a teammate who rolled meanwhile is seen to go, not to be gone', async () => {
+    const { drawn, steps } = await leap(12 * ROLL, 18)
+    expect(Math.max(...steps)).toBeLessThan(0.8)
+    expect(Math.min(...steps), 'and never backwards').toBeGreaterThanOrEqual(0)
+    expect(drawn.filter((d) => d > 1 && d < 4).length).toBeGreaterThanOrEqual(3)
+    expect(drawn[13]).toBeCloseTo(12 * ROLL, 1)
+  })
+
+  it('the next letter, midway, does not cut it short', async () => {
+    const r = await rig()
+    const { x, y } = ground(r, OPEN)
+    const drawn: number[] = [0]
+    await r.send(3, [wire(REMOTE, x, y)])
+    r.run(12)
+    for (const [tick, d] of [[15, 4.8], [16, 4.95], [17, 5.1]]) {
+      await r.send(tick, [wire(REMOTE, x + d, y)])
+      drawn.push(r.run(1)[0].x - x)
+    }
+    drawn.push(...r.run(12).map((p) => p.x - x))
+    expect(Math.max(...drawn.slice(1).map((d, i) => d - drawn[i]))).toBeLessThan(0.8)
+    expect(Math.abs(drawn.at(-1)! - 5.1)).toBeLessThan(0.7)
+  })
+
+  it('a bullet too: it is seen to fly', async () => {
+    const { kind, steps } = await leap(9 * (14 / SIM_HZ), 15, { archetype: 'projectile' })
+    expect(kind).toBe('projectile')
+    expect(Math.max(...steps)).toBeLessThan(1.2)
+    expect(steps.filter((s) => s > 0.4).length).toBeGreaterThanOrEqual(3)
+  })
+
+  it.each<[string, number, number, string]>([
+    ['faster than anybody goes', 4.8, 9, OPEN],
+    ['through a wall', 4, 26, '..#..'],
+    ['so far that it would be a sprint', 8, 60, OPEN],
+  ])('%s: they are put there at once', async (_name, far, tick, pattern) => {
+    const { drawn, steps } = await leap(far, tick, { pattern })
+    expect(steps[0]).toBeCloseTo(far, 1)
+    for (const d of drawn) expect(d).toBeCloseTo(far, 1)
+  })
+
+  it('and whoever is put there does not come sliding in from where they were', async () => {
+    const { from, drawn } = await leap(4.8, 9)
+    expect(from).toBeCloseTo(drawn[0], 9)
   })
 })

@@ -11,7 +11,7 @@ import { FLASH_TICKS } from '../game/systems/combat'
 import { circleFits, moveAndCollide } from '../game/systems/movement'
 import { isRolling, ROLL_SPEED } from '../game/systems/roll'
 import { isMovementLocked } from '../game/systems/statusFx'
-import { SIM_DT, type InputCmd, type SimEvent } from '../game/types'
+import { SIM_DT, type InputCmd, type SimEvent, type Vec2 } from '../game/types'
 import type { InputSource } from '../input/input'
 import { SendQueue } from '../net/channel/sendQueue'
 import { createRoster, type RosterMsg } from '../net/protocol/roster'
@@ -67,14 +67,22 @@ import type { RenderView, Session } from './session'
 const SMOOTH = 0.3 // fraction of the remaining error a remote entity closes per tick
 /**
  * Projectiles keep the OLD, tighter, unprojected chase. They fly at 7-9 tiles/s
- * (`data/items.ts`), so a 400 ms gap already carries them 3.6 tiles — past
- * `SNAP_DIST` — and they honestly teleport. Projecting them would instead slide
- * them fast PAST the impact point, on the one entity class whose exact position
+ * (`data/items.ts`), and bullets at twice that. Projecting them would slide them
+ * fast PAST the impact point, on the one entity class whose exact position
  * is about to matter, and they are too short-lived for a two-snapshot velocity
  * estimate to be worth much anyway.
  */
 const SMOOTH_PROJECTILE = 0.45
 const SNAP_DIST = 2.5
+/**
+ * Past SNAP_DIST somebody either was moved, or moved while the letters were lost:
+ * a roll is 4.8 tiles in 12 ticks. The letter says how long the step took. At a
+ * speed something in this station can reach (tiles a tick; the fastest bullet
+ * does about 0.7), it went there, and is drawn going. Beyond LEAP_DIST the way
+ * would be a sprint, so there they are put, as anyone is who was moved.
+ */
+const LEAP_SPEED = 0.8
+const LEAP_DIST = 6
 /**
  * Our own avatar walks by our own guess, for as long as the host's word bears it
  * out. Now and then it does not: shoved, stopped by a body, or steered by a
@@ -979,6 +987,14 @@ export class NetClientSession implements Session {
     return false
   }
 
+  /** Whether one could go straight from `a` to `b`. */
+  private wayIsClear(a: Vec2, b: Vec2): boolean {
+    const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * 4)
+    for (let i = 1; i < n; i++)
+      if (this.blocked(Math.floor(a.x + ((b.x - a.x) * i) / n), Math.floor(a.y + ((b.y - a.y) * i) / n))) return false
+    return true
+  }
+
   private canRoll(): boolean {
     const self = this.self
     return !!self && !self.dead && !self.playerCtl?.downed && !self.playerCtl?.draft && !isMovementLocked(self)
@@ -1132,13 +1148,15 @@ export class NetClientSession implements Session {
       }
       const dx = tx - e.pos.x
       const dy = ty - e.pos.y
-      if (Math.hypot(dx, dy) > SNAP_DIST) {
+      const far = Math.hypot(dx, dy)
+      const went = Math.hypot(stepX, stepY) <= span * LEAP_SPEED && far <= LEAP_DIST
+      if (far > SNAP_DIST && !(went && this.wayIsClear(e.pos, { x: tx, y: ty }))) {
         e.pos.x = tx
         e.pos.y = ty
         e.prevPos.x = tx
         e.prevPos.y = ty
       } else {
-        const k = e.kind === 'projectile' ? SMOOTH_PROJECTILE : SMOOTH
+        const k = (e.kind === 'projectile' ? SMOOTH_PROJECTILE : SMOOTH) * Math.min(1, SNAP_DIST / far)
         e.pos.x += dx * k
         e.pos.y += dy * k
       }

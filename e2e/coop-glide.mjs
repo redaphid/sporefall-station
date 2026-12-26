@@ -1,14 +1,16 @@
 /**
  * A friend on a poor line watches the host go up and down the causeway: a host
  * page and a guest page side by side. The host walks, turns about, stops short,
- * and rolls; the friend only stands and watches.
+ * and rolls; the friend only stands and watches. Then the host rolls once more
+ * just as the line goes dead for half a second.
  *
  * Both pages are the real build over ?transport=tabs, run in lockstep on a fake
  * clock: 60 frames to the second on any machine, one screenshot every other
  * frame. Every letter between them is held up a while, by a different amount
  * each time but the same amounts every run. It fails if the friend ever sees
- * the host run at a pace no legs have, step backwards mid-stride, or stand
- * where they have not yet been.
+ * the host run at a pace no legs have, step backwards mid-stride, stand where
+ * they have not yet been, or be in one place and then another without the way
+ * between.
  *
  *   BASE_URL=http://127.0.0.1:4990 node e2e/coop-glide.mjs
  *
@@ -58,7 +60,7 @@ const open = async (who, query, dice) => {
     window.__poorLine = false
     BroadcastChannel.prototype.postMessage = function (msg) {
       if (!window.__poorLine) return post.call(this, msg)
-      last = Math.max(last, Date.now() + LAG + luck() * LUCK)
+      last = Math.max(last, window.__deadUntil ?? 0, Date.now() + LAG + luck() * LUCK)
       // First in, first out, whatever a timer makes of a fraction of a millisecond.
       line.push(msg)
       setTimeout(() => post.call(this, line.shift()), last - Date.now())
@@ -102,7 +104,7 @@ const where = () => {
 }
 const down = (...keys) => async () => { for (const k of keys) await host.keyboard.down(k) }
 const up = (...keys) => async () => { for (const k of keys) await host.keyboard.up(k) }
-const [EAST, WEST, SHORT, ROLL, LENGTH] = [0.5, 3, 5.5, 8, 11]
+const [EAST, WEST, SHORT, ROLL, DEAD, LENGTH] = [0.5, 3, 5.5, 8, 11, 14]
 /** What the host does, by the second they do it in. */
 const scenes = [
   [EAST, down('KeyD')],
@@ -116,6 +118,10 @@ const scenes = [
   [ROLL, down('KeyA')],
   [ROLL + 0.5, () => host.keyboard.press('KeyF')],
   [ROLL + 1.5, up('KeyA')],
+  [DEAD, down('KeyD')],
+  [DEAD + 0.45, () => host.evaluate(() => void (window.__deadUntil = Date.now() + 550))],
+  [DEAD + 0.5, () => host.keyboard.press('KeyF')],
+  [DEAD + 1.5, up('KeyD')],
 ]
 const trail = []
 let film = 0
@@ -141,6 +147,10 @@ for (const [what, from, to, way] of [['walked east', EAST + 0.6, WEST, 1], ['wal
   if (least < 0) errors.push(`${(-least).toFixed(2)} tiles backwards as they ${what}`)
   if (most > WALK * 2.6) errors.push(`a step of ${most.toFixed(2)} tiles as they ${what}`)
 }
+// They do catch up at a run, as whoever hears late of a roll must draw it.
+const longest = Math.max(...during(DEAD, LENGTH).map(Math.abs))
+console.log(`[glide] as the line went dead, the friend saw them go ${longest.toFixed(3)} tiles in a tick`)
+if (longest > 0.85) errors.push(`gone from one place and there in another, ${longest.toFixed(1)} tiles off`)
 /** How far past everywhere the host had yet been did the friend see them? */
 const ahead = Math.max(...trail.map((t, i) => {
   const been = trail.slice(Math.max(0, i - 90), i + 1).map((q) => q.host.x)

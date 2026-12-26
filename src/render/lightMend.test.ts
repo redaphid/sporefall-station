@@ -13,7 +13,7 @@ damp[3000] ^= 1
 let hold: Map<string, Map<string, Response>>
 const inHold = async (cache: string): Promise<Uint8Array> => new Uint8Array(await hold.get(cache)!.get(URL_)!.clone().arrayBuffer())
 const keep = (cache: string, bytes: Uint8Array<ArrayBuffer>): void => void hold.set(cache, new Map([[URL_, new Response(bytes)]]))
-const ship = vi.fn((_url: string, _o?: RequestInit): Promise<Response> => Promise.resolve(new Response(GOOD)))
+const ship = vi.fn<(url: string, how?: RequestInit) => Promise<Response>>(() => Promise.resolve(new Response(GOOD)))
 
 beforeEach(() => {
   hold = new Map([['images', new Map()]])

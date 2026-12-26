@@ -247,7 +247,7 @@ describe('which pack', () => {
 describe('a pack that went bad in the offline copy', () => {
   const NAME = 'assets/art-1.bin'
   const URL_ = 'http://localhost:3000/assets/art-1.bin'
-  const mended = vi.fn((_url: string) => Promise.resolve(true))
+  const mended = vi.fn<(url: string) => Promise<boolean>>(() => Promise.resolve(true))
   const source = async (bytes: Uint8Array) => {
     vi.doMock('./lightMend', () => ({ mendKept: mended }))
     vi.stubGlobal('location', { href: 'http://localhost:3000/?seed=3' })

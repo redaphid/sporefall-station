@@ -4,6 +4,8 @@
 // owner closes a menu with disarmAll(), because a tap never focuses the button
 // and so never blurs it.
 
+import { say } from './say'
+
 export interface TwoPressGroup {
   /** Make `b` arm on its first press (showing `armedLabel`) and run `act` on its second. */
   wire(b: HTMLButtonElement, armedLabel: string, act: () => void): void
@@ -23,7 +25,7 @@ export const createTwoPressGroup = (): TwoPressGroup => {
       const { background, color } = b.style
       const disarm = (): void => {
         delete b.dataset.armed
-        b.textContent = label
+        say(b, label)
         b.style.background = background
         b.style.color = color
       }

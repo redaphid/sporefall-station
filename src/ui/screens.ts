@@ -20,6 +20,7 @@ import { createWorldHint } from './worldHintModel'
 import { createFallReader } from './whatGotYou'
 import { createWhatGotYouPanel } from './whatGotYouPanel'
 import { unsealedText } from './missionModel'
+import { say } from './say'
 
 export interface Screens {
   update(view: RenderView): void
@@ -528,9 +529,8 @@ const positionMarkers = (
     el.root.style.color = m.color
     el.root.style.zIndex = m.downed ? '2' : '1'
     // Rotate the ➤ toward them with a live world-distance readout.
-    el.arrow.textContent = '➤'
     el.arrow.style.transform = `rotate(${m.angle}rad)`
-    el.tag.textContent = `${m.label}${m.downed ? ' DOWN' : ''} · ${m.dist}m`
+    say(el.tag, `${m.label}${m.downed ? ' DOWN' : ''} · ${m.dist}m`)
     // Placed last: the tag sets the size, and the size decides where it fits.
     const half = { w: el.root.offsetWidth / 2, h: el.root.offsetHeight / 2 }
     const at = m.onScreen ? { x: m.sx, y: m.sy } : arrowAnchor(m.angle, screen.screenW, screen.screenH, half, boxes)

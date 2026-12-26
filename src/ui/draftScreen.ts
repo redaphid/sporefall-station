@@ -113,8 +113,9 @@ export const createAnsweredHand = (): AnsweredHand => {
 
 export const FLOOR_TITLE = 'FLOOR CLEARED — take one mod for your weapon'
 export const OPENING_TITLE = 'LANDFALL — take one mod for your weapon'
-/** For the friends of a host who ended a run they were still in: it says who. */
-export const STARTED_OVER_TITLE = `${playerLabel(0)} STARTED OVER — take one mod for your weapon`
+/** For the friends of a host who ended a run they were still in: it says who. Kept
+ * short of the menu button on the smallest phone. */
+export const STARTED_OVER_TITLE = `${playerLabel(0)} STARTED OVER — take one mod`
 
 export type DraftLayout = 'full' | 'strip'
 

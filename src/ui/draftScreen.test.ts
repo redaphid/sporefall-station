@@ -72,7 +72,7 @@ describe('draft screen', () => {
   it('tells the friends of a host who gave up on the run who that was', () => {
     const { screen, el } = mount()
     screen.update(OFFER, [{ playerId: 1, cursor: 0 }], 12, 'full', undefined, STARTED_OVER_TITLE)
-    expect(el.textContent).toContain('P1 STARTED OVER — take one mod for your weapon')
+    expect(el.textContent).toContain('P1 STARTED OVER — take one mod')
   })
 
   it('counts on the host\'s clock where there is one, up to the last second and never below it', () => {

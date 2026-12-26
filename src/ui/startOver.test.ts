@@ -161,6 +161,12 @@ describe('while the question is open', () => {
     expect(line()).toBe('P2 and P3 are still up. Start over anyway?')
   })
 
+  it('a friend who has died for good has no run left to end', () => {
+    ask('down', 'up', 'dead')
+    expect(line()).toBe('P2 is still up. Start over anyway?')
+    expect(labels()).toEqual(['Keep playing', 'End it for both'])
+  })
+
   it('a friend who leaves is not counted', () => {
     ask('down', 'up', 'up')
     show('down', 'up')

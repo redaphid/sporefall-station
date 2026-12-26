@@ -40,6 +40,7 @@ import {
 } from '../net/protocol/messages'
 import { isKnownMsgType, MsgType, PROTOCOL_VERSION, type DropReason, type LinkPath, type Transport } from '../net/types'
 import { HOST_AWAY, LINK_COPY, linkHealth, PING_INTERVAL_MS, STALLED_AFTER_MS, WAITING_AFTER_TICKS, type LinkStatus } from './linkHealth'
+import { crewNewsLine } from './crewWatch'
 import { createElbows, type Seen } from './elbows'
 import type { KeptPlace } from './keptPlace'
 import { createOwnHands } from './ownHands'
@@ -538,12 +539,20 @@ export class NetClientSession implements Session {
     }
   }
 
+  /** Tell the host we are going, so that the crew does not wonder about our
+   * phone. Our place is held all the same. */
+  sayBye(): void {
+    this.queue?.queueReliable(encodeJson(MsgType.Bye, {}))
+  }
+
   /** Leave on purpose (Main menu): hang up without the reconnect a drop would
-   * start. The host sees the peer go and holds its avatar as for any drop. */
+   * start. The host holds our avatar as for any drop. */
   async close(): Promise<void> {
     // A host that already left keeps that verdict: quitting from the HOST LEFT
     // menu must not repaint it as a lost connection on the way out.
     this.departure ??= 'we-left'
+    this.sayBye()
+    await this.queue?.flushed()
     await this.transport.stop()
   }
 
@@ -1352,6 +1361,7 @@ export class NetClientSession implements Session {
       missionText,
       ...(this.waiting() ? { waiting: HOST_AWAY } : {}),
       startedOver: this.startedOver,
+      crewNews: crewNewsLine(this.state.crew, this.slot),
       // Ids are handed out again on the next floor, half a second before the news is.
       sealKeys: this.state.floor === this.floor ? this.state.sealKeys : undefined,
       missionComplete: this.state.missionComplete,

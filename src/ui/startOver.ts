@@ -31,6 +31,14 @@ const DEAF_MS = 700
 
 const STYLE = 'font:600 16px system-ui;padding:10px 26px;border-radius:8px;cursor:pointer;white-space:nowrap;'
 
+/** From the left end of the first button to the right end of the last. By layout, not
+ * by where it lands on the glass: a phone held upright shows the page on its side. */
+const span = (els: readonly HTMLElement[]): number => {
+  const on = els.filter((el) => el.offsetWidth > 0)
+  if (on.length === 0) return 0
+  return Math.max(...on.map((el) => el.offsetLeft + el.offsetWidth)) - Math.min(...on.map((el) => el.offsetLeft))
+}
+
 export interface StartOverAsk {
   /** Make `b` run `act`: at once, or after asking. */
   wire(b: HTMLButtonElement, act: () => void): void
@@ -93,14 +101,11 @@ export const createStartOverAsk = (row: HTMLElement, line: HTMLElement, asking: 
 
   const ask = (from: HTMLButtonElement, act: () => void): void => {
     asking()
-    const covered = wired.filter((b) => b.offsetWidth > 0).map((b) => b.getBoundingClientRect())
     const others = ([...row.children] as HTMLElement[]).filter((el) => !answers.includes(el as HTMLButtonElement))
-    const all = others.filter((el) => el.offsetWidth > 0).map((el) => el.getBoundingClientRect())
-    const span = (of: DOMRect[]): number => (of.length ? Math.max(...of.map((r) => r.right)) - Math.min(...of.map((r) => r.left)) : 0)
-    const wide = span(covered)
+    const wide = span(wired)
     // The words keep their height, or the row would move from under the thumb.
     line.style.minHeight = `${line.offsetHeight}px`
-    open = { from, act, hidden: others.map((el) => [el, el.style.display]), wide, rest: span(all) - wide }
+    open = { from, act, hidden: others.map((el) => [el, el.style.display]), wide, rest: span(others) - wide }
     for (const el of others) el.style.display = 'none'
     for (const b of answers) b.style.display = ''
     end.textContent = ''

@@ -35,7 +35,7 @@ export interface Screen {
 const toGuest = (w: World, seen: Map<number, Entity>): Entity[] => {
   const alive = w.entities.filter((e) => !e.dead)
   const snap = decodeSnapshot(
-    encodeSnapshot({ tick: w.tick, epoch: 1, floor: w.floor, alarm: w.alarm, lastInputSeq: 0, entities: alive.map((e) => toWireEntity(e, w.tick)) }),
+    encodeSnapshot({ tick: w.tick, epoch: 1, floor: w.floor, alarm: w.alarm, lastInputSeq: 0, entities: alive.map((e) => toWireEntity(e, w.tick, w.byId)) }),
   )
   const out = snap.entities.map((we) => {
     const e = applyWireEntity(seen.get(we.id), we, w.tick)

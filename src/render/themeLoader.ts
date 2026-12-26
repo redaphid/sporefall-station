@@ -51,14 +51,19 @@ const GRENADE_PX = 14
 /** Art files in flight at once. The pack is ~1000 small files, so the wait is
  * mostly round trips: this keeps a 50 Mbps, 60 ms link busy. */
 export const ART_FILES_AT_ONCE = 32
+/** Pictures out of the light pack, once they are in, cost no round trip, only the
+ * unpacking: on a slow chip 128 at once take three quarters of the time that 32 do.
+ * All of them at once are quicker still, and freeze the screen for a third of a second. */
+export const LIGHT_PICTURES_AT_ONCE = 128
 
 /** `loaded` of `total` files are in; a file that failed counts, it is over. */
 export type ArtProgress = (loaded: number, total: number) => void
 
-/** Runs file loads ART_FILES_AT_ONCE at a time, and counts each file once however
+/** Runs file loads so many at a time, and counts each file once however
  * many sprites are cut from it. In order, but for pictures still on their way in the
  * light pack: those take their place when they are in. */
 const fileQueue = (art: ArtSource, onProgress?: ArtProgress) => {
+  const atOnce = art.arrived ? LIGHT_PICTURES_AT_ONCE : ART_FILES_AT_ONCE
   const waiting: (() => void)[] = []
   let active = 0
   let loaded = 0
@@ -68,7 +73,7 @@ const fileQueue = (art: ArtSource, onProgress?: ArtProgress) => {
     const first = !paths.has(path)
     paths.add(path)
     await art.arrived?.(path)
-    if (active < ART_FILES_AT_ONCE) active++
+    if (active < atOnce) active++
     else await new Promise<void>((go) => waiting.push(go)) // takes over a finished file's place
     try {
       return await load(path)

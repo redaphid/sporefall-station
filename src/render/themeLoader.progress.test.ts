@@ -9,7 +9,7 @@ import { Capacitor } from '@capacitor/core'
 import { Assets, Texture, type Renderer } from 'pixi.js'
 import { BASE_THEME_ID, DEFAULT_THEME_ID, emptyManifest, validateManifest, type LoadedTheme, type ThemeChain } from './theme'
 import { artSource } from './lightArt'
-import { ART_FILES_AT_ONCE, loadSpriteTextures } from './themeLoader'
+import { ART_FILES_AT_ONCE, LIGHT_PICTURES_AT_ONCE, loadSpriteTextures } from './themeLoader'
 
 vi.mock('./lightArt', { spy: true })
 
@@ -156,7 +156,8 @@ describe('how many files load at once', () => {
     expect(pending.map((f) => f.url)).toEqual(last.map(([path]) => path))
     for (const [, go] of onTheWay) go()
     await turn()
-    expect(pending).toHaveLength(ART_FILES_AT_ONCE)
+    expect(pending).toHaveLength(LIGHT_PICTURES_AT_ONCE)
+    expect(LIGHT_PICTURES_AT_ONCE, 'and never the whole pack in one breath').toBeLessThan(total / 4)
     await drain()
     await done
     expect(seen.at(-1)).toEqual([total, total])

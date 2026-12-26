@@ -24,6 +24,8 @@ import { cos, sin } from '../simTrig'
 const IFRAME_TICKS = 5
 /** Ticks a struck body stays white, counted from the tick that struck it. */
 export const FLASH_TICKS = 3
+/** What a throw costs: so long until the next one, and so much longer until the gun
+ * can fire. */
 const THROW_COOLDOWN = 20
 
 // NPC corpses no longer drop their weapon. The player carries ONE permanent
@@ -552,6 +554,7 @@ export const combatSystem = (w: World, inputs: Map<number, InputCmd>): void => {
     // for mid-roll or while stunned is not silently dropped.
     const swap = inputs.get(e.playerCtl.playerId)?.modSwap
     if (swap !== undefined) applyModSwap(e, swap)
+    if (w.tick >= (e.playerCtl.throwReadyTick ?? Infinity)) delete e.playerCtl.throwReadyTick
     if (isRolling(e, w.tick)) continue // mid-roll: hands full — no attack/ability/throw
     if (e.status && (e.status.stun > 0 || e.status.sleep > 0)) continue
     if (isImmobilized(e)) continue // frozen/electrified can't act
@@ -569,11 +572,17 @@ export const combatSystem = (w: World, inputs: Map<number, InputCmd>): void => {
     // there's NOTHING usable, dodge-roll instead — the "backflip on the use key"
     // fallback (the ONLY place the fire↔use arbitration ever rolls). A roll that
     // starts here ends the player's turn (continue) so a same-tick fire can't also
-    // land; tryStartRoll self-gates on the roll cooldown (no chaining). Gated on
-    // combat.cooldown so use/roll share the item-use cadence.
-    if (cmd.throwItem && e.combat.cooldown <= 0) {
-      if (useHeld(w, e)) e.combat.cooldown = THROW_COOLDOWN
-      else if (tryStartRoll(w, e, cmd.moveX, cmd.moveY)) continue // nothing usable → backflip
+    // land; tryStartRoll self-gates on the roll cooldown (no chaining).
+    // A throw keeps its own time. The gun's is running on nearly every tick FIRE is
+    // held, so waiting for it made the button dead for anyone shooting. The gun
+    // still pays: it stays quiet THROW_COOLDOWN ticks longer than it would have, so
+    // slipping a throw in between two shots gains nothing. The backflip does wait
+    // for the gun, or an empty bag would tumble a player out of their own aim.
+    if (cmd.throwItem && e.playerCtl.throwReadyTick === undefined) {
+      if (useHeld(w, e)) {
+        e.playerCtl.throwReadyTick = w.tick + THROW_COOLDOWN
+        e.combat.cooldown = Math.max(0, e.combat.cooldown) + THROW_COOLDOWN
+      } else if (e.combat.cooldown <= 0 && tryStartRoll(w, e, cmd.moveX, cmd.moveY)) continue // nothing usable → backflip
     }
 
     if (!cmd.attack || e.combat.cooldown > 0) continue

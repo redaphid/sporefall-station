@@ -21,8 +21,8 @@ const beating = async (o: CoopRigOptions = {}, how: Partial<PlayOptions> = {}) =
   rig.host.readers.push((v) => (hostFall = hostReads(v)))
   await rig.play({ frames: 30, ...how }) // the guest finds their feet
   guest.health!.iframes = 0
-  const thugs: Entity[] = ['brute', 'robot'].map((a, i) => spawnNpc(w, a, guest.pos.x + (i ? 0.9 : -0.9), guest.pos.y))
-  for (const t of thugs) Object.assign(t.ai!, { mode: 'aggro', targetId: guest.id })
+  const mutants: Entity[] = ['brute', 'robot'].map((a, i) => spawnNpc(w, a, guest.pos.x + (i ? 0.9 : -0.9), guest.pos.y))
+  for (const t of mutants) Object.assign(t.ai!, { mode: 'aggro', targetId: guest.id })
   guest.fx = { burning: { until: w.tick + 90 } }
   const truth: Record<string, number> = {}
   let counted = -1

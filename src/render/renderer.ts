@@ -30,7 +30,7 @@ import { VerbMarkerLayer } from './verbMarkerLayer'
 import { createMinds } from './minds'
 import { createHaptics } from './haptics'
 import { nativeHapticDriver } from './hapticsDriver'
-import { HurtEdge } from './hurtEdge'
+import { healthLost, HurtEdge, shareOf } from './hurtEdge'
 import {
   addHitstop,
   alertWash,
@@ -595,8 +595,8 @@ export const createRenderer = async (
       const juicing = fx !== 'off'
       /** This frame shows a hit heavy enough to stop on. */
       let contact = false
-      /** Blows that landed on the local player since the last frame. */
-      let blows = 0
+      /** Health that blows have cost the local player since the last frame. */
+      let lost = 0
       // Event-driven juice: sparks/gibs, camera shake, hitstop, element tint, and
       // haptics. Draw runs every frame; new events come only with a new tick.
       if (view.tick !== lastEventTick) {
@@ -611,8 +611,6 @@ export const createRenderer = async (
             view.self != null &&
             (('targetId' in ev && ev.targetId === view.self.id) ||
               ('entityId' in ev && ev.entityId === view.self.id))
-          // Red at the edges only when it's the local player getting hurt.
-          const selfHurt = isSelf && (ev.type === 'hit' || ev.type === 'death')
           // Spark/gib layer + element-flavoured recolour.
           if (ev.type === 'hit') {
             effects.spawn('hit', ev.x, ev.y, view.tick)
@@ -647,7 +645,7 @@ export const createRenderer = async (
             // Only blasts are warm, and the light of ten is not ten times the light.
             warm = Math.max(warm, t.warm)
             cold = Math.min(1, cold + t.cold)
-            if (selfHurt) blows++
+            if (isSelf) lost += healthLost(ev)
           }
         }
         camera.shake(burst(shakes, ticks))
@@ -773,7 +771,7 @@ export const createRenderer = async (
       const alarm = juicing && !view.gameOver ? alertWash(!!view.alert, elapsed) : 0
       const sw = app.screen.width
       const sh = app.screen.height
-      if (juicing) hurtEdge.update(blows, vitals, view.gameOver, dt, sw, sh)
+      if (juicing) hurtEdge.update(shareOf(lost, self?.health?.hp ?? 0), vitals, view.gameOver, dt, sw, sh)
       else hurtEdge.clear()
       storeyFade = Math.max(0, storeyFade - dt / STOREY_FADE_S)
       for (const [ov, a] of [

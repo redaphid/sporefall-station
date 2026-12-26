@@ -5,19 +5,28 @@
 // very shots that were doing it. So the middle stays clear, and the red holds for
 // as long as the blows keep coming: a beating is one long red, not a strobe.
 //
+// Then every scratch was as red as a mauling. On the deep floors the edges were red
+// more than half the time, mostly on people in good health, and an alarm that is
+// always ringing is furniture. So it is as deep as the blow took of what you had.
+//
 // Presentation only, on the caller's own clock; nothing here reaches the sim.
 
 import { BufferImageSource, type Container, Sprite, Texture } from 'pixi.js'
+import type { SimEvent } from '../game/types'
 import { screenAt } from './cellClips'
-import { lowHealthVignette, type SelfVitals, VIGNETTE_MAX } from './juice'
+import { HEARTBEAT, lowHealthVignette, type SelfVitals, VIGNETTE_MAX } from './juice'
 
 export const HURT = {
-  /** How red one blow turns it. The next goes deeper, up to `VIGNETTE_MAX`. */
-  blow: 0.45,
+  /** The share of what health you had that turns it as red as it gets. Less is paler
+   * in proportion, and blows add up. */
+  dire: 0.4,
   /** Seconds it stays after the last blow. It cannot dim and redden again faster
    * than this, and a whole screen must not blink more than three times a second. */
   hold: 0.35,
-  /** How fast it lets go after that, a second. */
+  /** How fast it eases while they keep coming, a second: a drizzle of scratches must
+   * not add up to a mauling. Too slow to blink. */
+  ease: 0.25,
+  /** How fast it lets go after the last one, a second. */
   fade: 1.8,
   /** How far in it comes, as a share of the short side of the screen. */
   reach: 0.25,
@@ -33,6 +42,16 @@ export const edgeAt = (x: number, y: number, w: number, h: number): number => {
   const near = (d: number): number => Math.max(0, 1 - d / reach)
   return Math.min(1, near(Math.min(x, w - x)) ** 2 + near(Math.min(y, h - y)) ** 2)
 }
+
+/** The health an event on you says it cost. A death says only that it was all of it. */
+export const healthLost = (ev: SimEvent): number => {
+  if (ev.type === 'death') return 1
+  return ev.type === 'hit' || ev.type === 'shock' ? (ev.took ?? ev.amount ?? 0) : 0
+}
+
+/** What share of your health that was, 0 to 1, when `left` is what you have now. One
+ * that leaves you nothing took everything, however small it was. */
+export const shareOf = (lost: number, left: number): number => (lost > 0 ? lost / (lost + Math.max(0, left)) : 0)
 
 /** Its pixels, in the screen's own: as big on a tablet, for its size, as on a phone. */
 export const grainOf = (w: number, h: number): number => Math.max(2, Math.round(Math.min(w, h) / 200))
@@ -67,16 +86,19 @@ export class HurtEdge {
     root.addChild(this.sprite)
   }
 
-  /** One drawn frame. `blows`: how many landed on you since the last one. */
-  update(blows: number, vitals: SelfVitals | null, gameOver: boolean, dt: number, w: number, h: number): void {
-    if (blows > 0) {
-      // From wherever the pulse had got to: a blow never makes it paler.
-      this.red = Math.min(VIGNETTE_MAX, Math.max(this.red, this.sprite.alpha) + blows * HURT.blow)
+  /** One drawn frame. `share`: how much of your health the blows since the last one
+   * took (`shareOf`), 0 for none. */
+  update(share: number, vitals: SelfVitals | null, gameOver: boolean, dt: number, w: number, h: number): void {
+    if (share > 0) {
+      const deeper = this.red + (VIGNETTE_MAX * share) / HURT.dire
+      // With little left to lose, any blow at all is as red as the pulse gets, so
+      // none ever makes it paler.
+      this.red = Math.min(VIGNETTE_MAX, Math.max(deeper, lowHealthVignette(vitals, gameOver, HEARTBEAT / 2)))
       this.hold = HURT.hold
     } else {
-      const over = Math.max(0, dt - this.hold)
-      this.hold = Math.max(0, this.hold - dt)
-      this.red = Math.max(0, this.red - over * HURT.fade)
+      const held = Math.min(dt, this.hold)
+      this.hold -= held
+      this.red = Math.max(0, this.red - held * HURT.ease - (dt - held) * HURT.fade)
     }
     // The heart waits for the blow to pass, and then starts from nothing: the two
     // of them out of step would blink faster than either.

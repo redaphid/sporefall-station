@@ -1221,7 +1221,7 @@ const runLoop = (
     wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   })
   const onMainMenu = (): void => void quitToMenu()
-  const screens = createScreens(uiMount, onRestart, cameraSource, onNewSeed, renderer.weaponThumb, onMainMenu)
+  const screens = createScreens(uiMount, onRestart, cameraSource, onNewSeed, renderer.weaponThumb, onMainMenu, renderer.entityThumb)
   // Mission panel + objective hyperlinks: tapping a linked objective row starts a
   // VIEW-ONLY camera focus (focusModel.ts) — an animated glide to the target and
   // back. Nothing here writes sim state; determinism is untouched.

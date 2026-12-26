@@ -15,6 +15,7 @@ import { destroyObject, isObject, resistsDamage } from './objects'
 import { resolveWeapon, type CarriedElements, type ResolvedWeapon } from './resolveWeapon'
 import { isRolling, tryStartRoll } from './roll'
 import { applyModSwap, pelletShares, planPull, recharging } from './modSequence'
+import { blame } from './blame'
 import { deathBlow, NO_BLOW, type BlowSource, type DeathBlow } from './deathBlow'
 import { meleeDamage } from './modEffect'
 import { spawnSporeBurst } from './spore'
@@ -156,6 +157,7 @@ export const applyDamage = (
   // A RALLIED raider (a live leader in earshot) shrugs off a quarter of it.
   amount = Math.round(amount * resistMult(target, 'physical') * groupDamageMult(target, w.tick))
   if (resistsDamage(target, amount)) return null // e.g. a barrel shrugs off a weak hit
+  const whose = blame(w, target, amount, attackerId)
   // Any landed blow, even a clamped 0-damage one, counts as a hurt. The
   // iframes/roll/downed/resist early-outs above never reach this line.
   hurt(w, target.health, amount)
@@ -171,7 +173,7 @@ export const applyDamage = (
     target.vel.x += (dx / len) * knockback
     target.vel.y += (dy / len) * knockback
   }
-  w.events.push({ type: 'hit', x: target.pos.x, y: target.pos.y, targetId: target.id, amount })
+  w.events.push({ type: 'hit', x: target.pos.x, y: target.pos.y, targetId: target.id, amount, ...whose })
 
   // A landed blow breaks a lockpick channel — the one non-movement interrupt.
   // Only LANDED blows: iframes/roll/downed early-outs above never reach here.

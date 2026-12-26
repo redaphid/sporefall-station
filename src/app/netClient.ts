@@ -11,7 +11,7 @@ import { FLASH_TICKS } from '../game/systems/combat'
 import { circleFits, moveAndCollide } from '../game/systems/movement'
 import { isRolling, ROLL_SPEED } from '../game/systems/roll'
 import { isMovementLocked } from '../game/systems/statusFx'
-import { SIM_DT, type InputCmd, type SimEvent, type Vec2 } from '../game/types'
+import { emptyInput, SIM_DT, type InputCmd, type SimEvent, type Vec2 } from '../game/types'
 import type { InputSource } from '../input/input'
 import { SendQueue } from '../net/channel/sendQueue'
 import { createRoster, type RosterMsg } from '../net/protocol/roster'
@@ -38,7 +38,7 @@ import {
   type WireSnapshot,
 } from '../net/protocol/messages'
 import { isKnownMsgType, MsgType, PROTOCOL_VERSION, type DropReason, type LinkPath, type Transport } from '../net/types'
-import { LINK_COPY, linkHealth, PING_INTERVAL_MS, type LinkStatus } from './linkHealth'
+import { HOST_AWAY, LINK_COPY, linkHealth, PING_INTERVAL_MS, WAITING_AFTER_TICKS, type LinkStatus } from './linkHealth'
 import { createElbows, type Seen } from './elbows'
 import { createOwnHands } from './ownHands'
 import { createOwnRoll, type Heading, type RollPress } from './ownRoll'
@@ -348,6 +348,9 @@ export class NetClientSession implements Session {
   /** Local tick count when the newest snapshot landed, so the host's tick can
    * be carried forward between snapshots (they arrive every few ticks). */
   private tickAtSnap = 0
+  /** Local tick count when the host's game last sent us anything. Counted in our
+   * own ticks: a phone that slept itself has not been kept waiting. */
+  private hostSpokeAt = 0
   private lastAckedSeq = 0
   /** Our OWN player's authoritative inventory, streamed by the host on change. */
   private localInv?: InventoryMsg
@@ -393,7 +396,15 @@ export class NetClientSession implements Session {
       else if (ev.type === 'data') {
         this.lastHeardAt = this.now()
         if (ev.datagram) this.onMessage(ev.bytes)
-        else this.reader.push(ev.bytes, (m) => this.onMessage(m))
+        else {
+          let whole = false
+          this.reader.push(ev.bytes, (m) => {
+            whole = true
+            this.onMessage(m)
+          })
+          // The middle of a long letter: over a slow radio one can take seconds.
+          if (!whole) this.hostSpokeAt = this.tickCount
+        }
       }
     })
   }
@@ -605,6 +616,7 @@ export class NetClientSession implements Session {
   }
 
   private handleMessage(msg: Uint8Array): void {
+    if (msg[0] !== MsgType.Pong) this.hostSpokeAt = this.tickCount
     switch (msg[0]) {
       case MsgType.Snapshot:
         this.applySnapshot(decodeSnapshot(msg))
@@ -778,10 +790,17 @@ export class NetClientSession implements Session {
    */
   /** The host tick right now: the newest snapshot's tick carried forward by
    * the local ticks since it landed (snapshots come every few ticks). Used only
-   * to count down host-tick deadlines on the HUD, such as a weapon recharge. */
+   * to count down host-tick deadlines on the HUD, such as a weapon recharge. It
+   * stops with the host: no clock runs out in a world that stands still. */
   private hostTickEstimate(): number {
     if (this.lastSnapTick < 0) return 0
-    return this.lastSnapTick + Math.max(0, this.tickCount - this.tickAtSnap)
+    const upTo = Math.min(this.tickCount, this.hostSpokeAt + WAITING_AFTER_TICKS)
+    return this.lastSnapTick + Math.max(0, upTo - this.tickAtSnap)
+  }
+
+  /** The line is open and the host's game has stopped talking down it. */
+  private waiting(): boolean {
+    return this.phase === 'playing' && this.tickCount - this.hostSpokeAt > WAITING_AFTER_TICKS
   }
 
   private changeFloor(floor: number): void {
@@ -1047,6 +1066,45 @@ export class NetClientSession implements Session {
     }
   }
 
+  /** Post `cmd` with every press since the last letter. `lastWord`: nothing may
+   * follow it for a long while, so it cannot be left to the lane that loses some. */
+  private send(queue: SendQueue, cmd: InputCmd, lastWord = false): void {
+    const out: InputCmd = { ...cmd, hotbar: this.pendingHotbar }
+    delete out.modSwap
+    if (this.pendingModSwap !== undefined) out.modSwap = this.pendingModSwap
+    delete out.draftPick
+    if (this.pendingDraftPick !== undefined) out.draftPick = this.pendingDraftPick
+    const record: InputRecord = { cmd: out, edges: edgeBits(this.pendingEdges) }
+    this.sentRecords.push(record)
+    if (this.sentRecords.length > this.inputRedundancy) this.sentRecords.shift()
+    const hasPureEdge =
+      this.pendingEdges.roll ||
+      this.pendingEdges.throwItem ||
+      this.pendingHotbar >= 0 ||
+      this.pendingModSwap !== undefined ||
+      this.pendingDraftPick !== undefined
+    if (hasPureEdge) {
+      this.sentTaps.push(record)
+      if (this.sentTaps.length > MAX_UNACKED_TAPS) this.sentTaps.shift()
+    }
+    if (hasPureEdge || lastWord) queue.queueReliable(encodeInputBundle([record]))
+    queue.queueSnapshot(encodeInputBundle(this.sentRecords))
+    this.pendingEdges = { attack: false, interact: false, special: false, roll: false, throwItem: false }
+    this.pendingHotbar = -1
+    this.pendingModSwap = undefined
+    this.pendingDraftPick = undefined
+  }
+
+  /** This phone's screen is going dark, and no tick will run until it is lit. Say
+   * that the thumbs are off the controls while there is time to say it: left to
+   * itself the host waits a second to be sure (LET_GO_TICKS), and that is a long
+   * way to walk with nobody looking. */
+  letGo(): void {
+    const facing = this.sentRecords.at(-1)?.cmd
+    if (this.phase !== 'playing' || !this.queue || !facing) return
+    this.send(this.queue, { ...emptyInput(), seq: ++this.inputSeq, aimX: facing.aimX, aimY: facing.aimY }, true)
+  }
+
   tick(): void {
     this.tickCount++
     this.watchLink()
@@ -1059,6 +1117,9 @@ export class NetClientSession implements Session {
     } finally {
       this.sampling = false
     }
+    // Everything pressed at a stopped world would reach the host at once when its
+    // phone wakes. We stand where we are, and may look about.
+    if (this.waiting()) cmd = { ...emptyInput(), aimX: cmd.aimX, aimY: cmd.aimY }
     cmd.seq = ++this.inputSeq
     this.pendingEdges.attack ||= cmd.attack
     this.pendingEdges.interact ||= cmd.interact
@@ -1086,30 +1147,7 @@ export class NetClientSession implements Session {
     let press: RollPress | undefined
     if ((urgent || this.tickCount % 2 === 0) && this.queue) {
       press = this.pendingEdges.roll ? 'roll' : throwPress === 'throw' ? undefined : throwPress
-      const out: InputCmd = { ...cmd, hotbar: this.pendingHotbar }
-      delete out.modSwap
-      if (this.pendingModSwap !== undefined) out.modSwap = this.pendingModSwap
-      delete out.draftPick
-      if (this.pendingDraftPick !== undefined) out.draftPick = this.pendingDraftPick
-      const record: InputRecord = { cmd: out, edges: edgeBits(this.pendingEdges) }
-      this.sentRecords.push(record)
-      if (this.sentRecords.length > this.inputRedundancy) this.sentRecords.shift()
-      const hasPureEdge =
-        this.pendingEdges.roll ||
-        this.pendingEdges.throwItem ||
-        this.pendingHotbar >= 0 ||
-        this.pendingModSwap !== undefined ||
-        this.pendingDraftPick !== undefined
-      if (hasPureEdge) {
-        this.queue.queueReliable(encodeInputBundle([record]))
-        this.sentTaps.push(record)
-        if (this.sentTaps.length > MAX_UNACKED_TAPS) this.sentTaps.shift()
-      }
-      this.queue.queueSnapshot(encodeInputBundle(this.sentRecords))
-      this.pendingEdges = { attack: false, interact: false, special: false, roll: false, throwItem: false }
-      this.pendingHotbar = -1
-      this.pendingModSwap = undefined
-      this.pendingDraftPick = undefined
+      this.send(this.queue, cmd)
     }
 
     // Predict own movement immediately
@@ -1244,6 +1282,7 @@ export class NetClientSession implements Session {
       level: this.level ?? emptyLevel(),
       floor: this.state.floor,
       missionText,
+      ...(this.waiting() ? { waiting: HOST_AWAY } : {}),
       // Ids are handed out again on the next floor, half a second before the news is.
       sealKeys: this.state.floor === this.floor ? this.state.sealKeys : undefined,
       missionComplete: this.state.missionComplete,

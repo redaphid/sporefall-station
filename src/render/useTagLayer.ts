@@ -7,6 +7,7 @@
 import { Container, Graphics, Text } from 'pixi.js'
 import type { Box } from '../ui/locatorModel'
 import type { UseTag } from '../ui/useHintModel'
+import { CHAR_FOOT_OFFSET } from './anim'
 import { TILE_PX } from './art'
 import { FONT_PX, KEY_GAP, KEY_H, keyWidth, PAD_X, TAG_H, tagScale, tagSize, tagSpot, textWidth, type Side } from './useTag'
 
@@ -23,18 +24,18 @@ const TAIL = 5
 const chip = (g: Graphics, x: number, y: number, w: number, h: number): Graphics => g.rect(x + 1, y, w - 2, h).rect(x, y + 1, 1, h - 2).rect(x + w - 1, y + 1, 1, h - 2)
 
 type Reach = Readonly<{ up: number; down: number; across: number }>
-/** Room round a pair of feet, in tiles, as a box on the glass. */
+/** Room round the boots of whoever stands at `at`, in tiles, as a box on the glass. */
 const roomFor =
   ({ up, down, across }: Reach) =>
   (at: { x: number; y: number }, { scale, position }: Container): Box => {
     const tile = TILE_PX * scale.x
-    const [x, y] = [position.x + at.x * tile, position.y + at.y * tile]
+    const [x, y] = [position.x + at.x * tile, position.y + (at.y + CHAR_FOOT_OFFSET) * tile]
     return { left: x - across * tile, top: y - up * tile, right: x + across * tile, bottom: y + down * tile }
   }
 /** The player's own sprite. */
-const bodyBox = roomFor({ up: 1.05, down: 0.5, across: 0.35 })
+const bodyBox = roomFor({ up: 1.55, down: 0, across: 0.35 })
 /** A fallen friend, and the call for help drawn round them. */
-const fallenBox = roomFor({ up: 1.9, down: 0.75, across: 0.95 })
+const fallenBox = roomFor({ up: 2.4, down: 0.25, across: 0.95 })
 
 const printed = (fill: number): Text => {
   const t = new Text({ text: '', style: { fontFamily: 'monospace', fontSize: FONT_PX, fontWeight: 'bold', fill }, resolution: 2 })

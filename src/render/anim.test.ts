@@ -107,11 +107,11 @@ describe('facingDir', () => {
 })
 
 describe('feet anchoring (charFootPx / charSpriteBounds)', () => {
-  it('puts the feet half a tile below the entity centre', () => {
-    expect(CHAR_FOOT_OFFSET).toBe(0.5)
-    expect(charFootPx(10, 32)).toBe(336) // (10 + 0.5) * 32
-    expect(charFootPx(0, 32)).toBe(16)
-    expect(charFootPx(-1, 32)).toBe(-16)
+  it('puts the feet a quarter tile below the entity centre', () => {
+    expect(CHAR_FOOT_OFFSET).toBe(0.25)
+    expect(charFootPx(10, 32)).toBe(328) // (10 + 0.25) * 32
+    expect(charFootPx(0, 32)).toBe(8)
+    expect(charFootPx(-1, 32)).toBe(-24)
   })
 
   it('keeps the feet pixel INVARIANT when the sprite canvas grows', () => {
@@ -126,8 +126,8 @@ describe('feet anchoring (charFootPx / charSpriteBounds)', () => {
     // Entity centred on tile row 10 (y=10.5 centre): sprite top reaches into
     // row 9's pixels — the overlap the bigger canvas exists to create.
     const b = charSpriteBounds(10.5, 32, 48)
-    expect(b.bottom).toBe(352) // bottom of tile row 10
-    expect(b.top).toBe(304) // above 320 = top of row 10 → into row 9
+    expect(b.bottom).toBe(344) // inside tile row 10, which ends at 352
+    expect(b.top).toBe(296) // above 320 = top of row 10 → into row 9
     expect(b.top).toBeLessThan(10 * 32)
   })
 })
@@ -232,8 +232,8 @@ import type { Entity } from '../game/entity'
 
 describe('tap-pick covers the whole visible character sprite', () => {
   const halfW = CHAR_PX / 2 / TILE_PX // 0.75 tiles
-  const foot = CHAR_FOOT_OFFSET // +0.5 tiles below centre
-  const top = foot - CHAR_PX / TILE_PX // −1.0 tiles above centre
+  const foot = CHAR_FOOT_OFFSET // +0.25 tiles below centre
+  const top = foot - CHAR_PX / TILE_PX // −1.25 tiles above centre
 
   it('every corner of the 48px canvas is inside PICK_RADIUS', () => {
     for (const [dx, dy] of [
@@ -253,7 +253,7 @@ describe('tap-pick covers the whole visible character sprite', () => {
       archetype: 'mutant',
       pos: { x: 10, y: 10 },
     } as unknown as Entity
-    // Head centre sits ~1 tile above the entity centre on the 48px canvas.
+    // Head centre sits over a tile above the entity centre on the 48px canvas.
     expect(pickNearestEntity([e], 10, 10 + top + 0.1, PICK_RADIUS)).toBe(e)
     // The old radius (1.2) would have missed the canvas's top corners.
     expect(Math.hypot(halfW, top)).toBeGreaterThan(1.2)

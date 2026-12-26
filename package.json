@@ -61,6 +61,7 @@
     "test:e2e:start-menu": "bash e2e/run-start-menu-fit.sh",
     "test:e2e:hud-room": "bash e2e/run-hud-room.sh",
     "test:e2e:pause-room": "bash e2e/run-pause-room.sh",
+    "test:e2e:thumb-room": "bash e2e/run-thumb-room.sh",
     "test:e2e:deep-link": "bash e2e/run-deep-link-wins.sh",
     "test:e2e:group-scenarios": "bash e2e/run-group-scenarios.sh",
     "e2e:seq-mods": "bash e2e/run-sequenced-mods.sh"

@@ -19,7 +19,7 @@
 
 import type { RenderView } from '../app/session'
 import { cameraRect, onViewerStorey, storeyBadge } from '../game/stairs'
-import { missionObjectives, missionChipText, resolveLink, type Objective, type ObjectiveLink } from './missionModel'
+import { missionObjectives, missionChipLines, missionChipText, resolveLink, type Objective, type ObjectiveLink } from './missionModel'
 import { arrowAnchor, boxAround, pointMarker, type CameraState } from './locatorModel'
 import { playerOutOfFight } from './bossModel'
 import { markUiChrome } from './chrome'
@@ -133,6 +133,14 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
     `border:3px solid ${GOLD};box-shadow:0 0 10px ${GOLD},inset 0 0 10px ${GOLD};` +
     'animation:sporefall-focus-pulse 1.1s ease-in-out infinite'
   markers.appendChild(ring)
+
+  /** The fullest of `lines` that fits the chip uncut. Measured only when it changes. */
+  const sayWhole = (lines: readonly string[]): void => {
+    for (const line of lines) {
+      say(chip, line)
+      if (chip.scrollWidth <= chip.clientWidth) return
+    }
+  }
 
   // ---- per-frame update, cheap change-detection everywhere.
   let lastChip = ''
@@ -249,12 +257,18 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
       })
 
       // Chip: hide entirely when there is nothing to say (game over).
-      const chipText = rows.length === 0 ? '' : `${missionChipText(view)} ${expanded ? '▾' : '▸'}`
-      if (chipText !== lastChip) {
-        lastChip = chipText
-        chip.textContent = chipText
+      const fold = expanded ? '▾' : '▸'
+      const chipText = rows.length === 0 ? '' : `${missionChipText(view)} ${fold}`
+      // A turned phone or a resized window is another width: say it anew.
+      const chipKey = `${chipText}|${window.innerWidth}x${window.innerHeight}`
+      if (chipKey !== lastChip) {
+        lastChip = chipKey
         chip.style.display = chipText ? '' : 'none'
-        if (!chipText) setExpanded(false)
+        if (chipText) sayWhole(missionChipLines(view).map((line) => `${line} ${fold}`))
+        else {
+          say(chip, '')
+          setExpanded(false)
+        }
       }
 
       // Rows: rebuild only when content/links actually changed.

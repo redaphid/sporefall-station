@@ -41,7 +41,7 @@ export const createHud = (mount: HTMLElement, onModSwap?: (a: number, b: number)
     </div>
     <div id="info" style="margin-top:4px;opacity:.9"></div>
     <div id="revives" data-role="revives" style="display:none;width:fit-content;margin-top:2px;font:700 12px system-ui"></div>
-    <div id="hotbar" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px"></div>
+    <div id="hotbar" style="display:var(--sf-hud-items, flex);flex-wrap:wrap;gap:4px;margin-top:6px"></div>
   `
   mount.appendChild(root)
   const hpBar = root.querySelector<HTMLElement>('#hp')!

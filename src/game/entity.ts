@@ -350,6 +350,12 @@ export interface Entity {
    * through attackPhases.shownAttack. */
   attackShown?: AttackState
 
+  /** CLIENT render mirror: the host says this NPC is after somebody
+   * (`ai.mode === 'aggro'`; a net/protocol flag bit). It comes before
+   * `aimShown`, which waits for the gun to be out: this is when the hand goes
+   * for it. Absent from an older host. The host never sets it. */
+  engagedShown?: true
+
   health?: {
     hp: number
     max: number

@@ -58,6 +58,9 @@ export interface ModDef {
   name: string
   /** Kid-readable one-liner shown on the draft card + tap-inspect (#41/#51). */
   blurb: string
+  /** How it can hurt the one holding it, in a few words. Every place that shows
+   * the blurb shows this too (`modSays`), and ownHarm.test.ts asks the sim. */
+  warn?: string
   /** Single-glyph badge for the hotbar + card. */
   icon: string
   category: ModCategory
@@ -139,6 +142,7 @@ export const MODS: Record<string, ModDef> = {
     id: 'shock', name: 'Tesla Rounds', icon: '🌩️', category: 'behavior', rarity: 'rare',
     maxStacks: 1,
     blurb: 'Zaps and stuns — arcs through anything wet.',
+    warn: 'If you are wet, it zaps you too',
     onHit: { status: 'electrified', ticks: 45 },
   },
 
@@ -166,6 +170,7 @@ export const MODS: Record<string, ModDef> = {
     id: 'explosive', name: 'Explosive', icon: '💣', category: 'behavior', rarity: 'rare',
     maxStacks: 3,
     blurb: 'Shots blow up on impact.',
+    warn: 'Up close it hurts you too',
     behavior: { explodeRadius: 1.6, explodeDamage: 14 },
   },
   split: {
@@ -195,9 +200,13 @@ export const MODS: Record<string, ModDef> = {
     id: 'detonator', name: 'Detonator', icon: '☠️', category: 'trigger', rarity: 'legendary',
     maxStacks: 3,
     blurb: 'Enemies explode when they die — chain the carnage.',
+    warn: 'Up close it hurts you too',
     trigger: { event: 'kill', explode: { radius: 2, damage: 24 } },
   },
 }
+
+/** The whole of what a mod says for itself, where there is room for one line. */
+export const modSays = (mod: ModDef): string => (mod.warn ? `${mod.blurb} ${mod.warn}.` : mod.blurb)
 
 /** A registry-checked mod id (used by the addMod verb + draft). */
 export const isModId = (id: string): id is keyof typeof MODS => Object.prototype.hasOwnProperty.call(MODS, id)

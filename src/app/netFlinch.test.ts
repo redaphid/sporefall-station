@@ -97,6 +97,7 @@ describe('every blow the host sees land, the friend sees land', () => {
     ['online, one snapshot in five lost', { loses: (n) => n % 5 === 2 }, { lag: jitter }],
     ['online, most snapshots lost', { loses: (n) => n % 6 !== 0 }, { lag: () => 6 }],
     ['the friend`s phone draws every third frame', {}, { guestDraws: (i) => i % 6 === 0 }],
+    ['a radio, one packet at a time', { radio: 244 }, { lag: () => 2 }],
   ])('%s', async (_name, opts, line) => {
     const rig = await rigOf({ hostInput: gunner(1), guestInput: () => gunner(-1), ...opts })
     const whites = watch(rig)
@@ -232,10 +233,20 @@ describe('phones that have not been updated', () => {
     expect(g.session.peekView().entities.some((e) => e.id === 21)).toBe(false)
   })
 
+  it('costs a radio less than it did: a hit lands on the half-pixel, and that pays for the word', () => {
+    const size = (evs: SimEvent[]): number => JSON.stringify(evs).length
+    const raw: SimEvent = { type: 'hit', x: 14.283917465021, y: 9.7120034417762, targetId: 31, amount: 3 }
+    const [told] = wireEvents([raw], () => true)
+    expect(told).toMatchObject({ targetId: 31, amount: 3, blow: true })
+    expect(size([told])).toBeLessThan(size([raw]))
+    for (const axis of ['x', 'y'] as const) expect(Math.abs((told as typeof raw)[axis] - raw[axis])).toBeLessThanOrEqual(1 / 128)
+  })
+
   it('leaves the host`s own events alone, and says nothing when not asked', () => {
     const events: SimEvent[] = [{ type: 'hit', x: 1, y: 1, targetId: 3, amount: 2 }, { type: 'explosion', x: 1, y: 1, radius: 2 }]
     const before = structuredClone(events)
     expect(wireEvents(events, (id) => id === 3)).toEqual([{ ...events[0], blow: true }, events[1]])
+    expect(wireEvents(events, (id) => id === 4)).toEqual(before)
     expect(wireEvents(events)).toEqual(before)
     expect(events).toEqual(before)
   })

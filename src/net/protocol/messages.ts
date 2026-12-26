@@ -800,20 +800,21 @@ export const joinEvents = (waiting: Uint8Array, next: Uint8Array): Uint8Array | 
   return encodeJson(MsgType.Events, { tick: first.tick, events: [...first.events, ...events] })
 }
 
-/** What a hit tells a guest besides: whether it was a blow, which turns the body
- * white and makes it flinch, or a burn, which does not. An older host says
- * neither. */
+/** What a hit tells a guest besides: that it was a blow, which turns the body
+ * white and makes it flinch. A burn does neither and says nothing, and so does
+ * a host from before there was anything to say. */
 export interface HitNews {
-  blow?: boolean
+  blow?: true
 }
 
-/** One tick's events as the host sends them. JSON as they are, but a death's
- * position is cut to the grid the display body falls on, and a hit says whether
- * it was a blow. */
+/** One tick's events as the host sends them. JSON as they are, but a hit says if
+ * it was a blow, and hits and deaths happen on the half-pixel grid the display
+ * body falls on: that saves more than the word costs. */
 export const wireEvents = (events: readonly SimEvent[], isBlow?: (targetId: EntityId) => boolean): (SimEvent & HitNews)[] =>
   events.map((ev) => {
-    if (ev.type === 'death') return { ...ev, x: onDeathGrid(ev.x), y: onDeathGrid(ev.y) }
-    return ev.type === 'hit' && isBlow ? { ...ev, blow: isBlow(ev.targetId) } : ev
+    if (ev.type !== 'hit' && ev.type !== 'death') return ev
+    const at = { ...ev, x: onDeathGrid(ev.x), y: onDeathGrid(ev.y) }
+    return at.type === 'hit' && isBlow?.(at.targetId) ? { ...at, blow: true } : at
   })
 
 export interface StateMsg {

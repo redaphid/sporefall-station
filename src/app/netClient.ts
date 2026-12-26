@@ -788,10 +788,10 @@ export class NetClientSession implements Session {
    * three apart: a third of the blows fell between them, more on a bad line, and
    * the rest came after the picture had stopped for the hit. */
   private flash({ targetId, blow }: { targetId: number } & HitNews): void {
-    if (blow === undefined) return // an older host: the snapshots will have to do
+    if (blow !== true) return // a burn, or an older host: then the snapshots must do
     this.blowsTold = true
     const body = this.entities.get(targetId)
-    if (!blow || !body) return
+    if (!body) return
     body.status ??= { stun: 0, sleep: 0, hitFlashUntil: 0, cloakUntil: 0 }
     body.status.hitFlashUntil = this.tickCount + FLASH_TICKS
   }

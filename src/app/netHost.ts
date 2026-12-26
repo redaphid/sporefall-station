@@ -213,6 +213,7 @@ export class NetHostSession implements Session {
     const go: GoMsg = { startTick: this.world.tick, entityIds: { [p.slot]: entityId } }
     p.queue.queueReliable(encodeJson(MsgType.GameStart, this.gameStartMsg()))
     p.queue.queueReliable(encodeJson(MsgType.Go, go))
+    p.queue.queueReliable(encodeJson(MsgType.State, this.stateMsg()))
     const events = [revealInForce(this.world), blackoutInForce(this.world)].filter((ev) => ev !== undefined)
     if (events.length > 0) p.queue.queueReliable(encodeJson(MsgType.Events, { tick: this.world.tick, events }))
   }
@@ -256,6 +257,7 @@ export class NetHostSession implements Session {
     const go: GoMsg = { startTick: this.world.tick, entityIds }
     this.broadcastJson(MsgType.GameStart, start)
     this.broadcastJson(MsgType.Go, go)
+    this.broadcastJson(MsgType.State, this.stateMsg())
   }
 
   /**

@@ -46,6 +46,8 @@ export const createHud = (mount: HTMLElement, onModSwap?: (a: number, b: number)
   `
   mount.appendChild(root)
   const hpBar = root.querySelector<HTMLElement>('#hp')!
+  // The bar does not wrap: on a narrow phone it reaches past the block it heads.
+  markHudBox(hpBar.parentElement!)
   const healFlash = createHealFlash(hpBar.parentElement!, hpBar)
   const purse = root.querySelector<HTMLElement>('#purse')!
   const special = root.querySelector<HTMLElement>('#special')!

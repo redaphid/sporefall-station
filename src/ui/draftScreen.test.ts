@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
 import type { Entity } from '../game/entity'
-import { ANSWER_HIDE_TICKS, createAnsweredHand, createDraftScreen, FLOOR_TITLE, localDraft } from './draftScreen'
+import { ANSWER_HIDE_TICKS, createAnsweredHand, createDraftScreen, FLOOR_TITLE, handSecondsLeft, localDraft, OPENING_TITLE, STARTED_OVER_TITLE } from './draftScreen'
 
 const OFFER = ['pierce', 'frost', 'overload']
 
@@ -62,11 +62,26 @@ describe('draft screen', () => {
 
   it('titles an opening hand as a landfall pick and flips back on a floor hand', () => {
     const { screen, el } = mount()
-    screen.update(OFFER, [{ playerId: 0, cursor: 0 }], 12, 'full', undefined, true)
+    screen.update(OFFER, [{ playerId: 0, cursor: 0 }], 12, 'full', undefined, OPENING_TITLE)
     expect(el.textContent).toContain('LANDFALL')
-    screen.update(OFFER, [{ playerId: 0, cursor: 0 }], 11, 'full', undefined, false)
+    screen.update(OFFER, [{ playerId: 0, cursor: 0 }], 11)
     expect(el.textContent).toContain('FLOOR CLEARED')
     expect(el.textContent).not.toContain('LANDFALL')
+  })
+
+  it('tells the friends of a host who gave up on the run who that was', () => {
+    const { screen, el } = mount()
+    screen.update(OFFER, [{ playerId: 1, cursor: 0 }], 12, 'full', undefined, STARTED_OVER_TITLE)
+    expect(el.textContent).toContain('P1 STARTED OVER — take one mod')
+  })
+
+  it('counts on the host\'s clock where there is one, up to the last second and never below it', () => {
+    expect(handSecondsLeft(600, { tick: 45 })).toBe(19)
+    expect(handSecondsLeft(600, { tick: 9000, simTick: 45 })).toBe(19)
+    expect(handSecondsLeft(2400, { tick: 75, simTick: 1845 })).toBe(19)
+    expect(handSecondsLeft(600, { tick: 0, simTick: 599 })).toBe(1)
+    expect(handSecondsLeft(600, { tick: 0, simTick: 600 })).toBe(0)
+    expect(handSecondsLeft(600, { tick: 0, simTick: 900 })).toBe(0)
   })
 
   it('shrinks the cards on a phone-height stage, and back when it grows', () => {

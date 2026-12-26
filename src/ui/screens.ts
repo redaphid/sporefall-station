@@ -15,6 +15,7 @@ import { buildLoadout, selfModVerdict } from './loadoutModel'
 import { installGamepadMenuNav } from './gamepadMenu'
 import { NEWS_BOTTOM, NEWS_LINE, NEWS_SIZE, NEWS_WIDTH } from './bigNews'
 import { createReviveDial } from './reviveDial'
+import { createStartOverAsk } from './startOver'
 import { createTwoPressGroup, MAIN_MENU_ARMED_LABEL, MAIN_MENU_LABEL } from './twoPress'
 import { ANNOUNCE_MS, modifierKey, modifierStripText, modifierToast } from './modifierModel'
 import { createSealHint } from './sealHintModel'
@@ -143,9 +144,13 @@ export const createScreens = (
   const whatGotYou = createWhatGotYouPanel(entityThumb)
   middleRow.append(reviveDial.el, loadout.el, whatGotYou.el)
 
+  const stats = overlay.querySelector<HTMLElement>('#stats')!
+  const btnRow = overlay.querySelector<HTMLElement>('#btnRow')!
+  const quitGroup = createTwoPressGroup()
+  const startOver = createStartOverAsk(btnRow, stats, () => quitGroup.disarmAll())
   const newseedBtn = overlay.querySelector<HTMLButtonElement>('#newseed')!
   if (onNewSeed) {
-    newseedBtn.addEventListener('click', () => {
+    startOver.wire(newseedBtn, () => {
       overlay.style.display = 'none'
       onNewSeed()
     })
@@ -174,7 +179,7 @@ export const createScreens = (
   if (onRestart) {
     // Host/solo own "play again": rebuild the run in place — NO page reload, so a
     // co-op BLE connection survives and clients resume over the same link.
-    restartBtn.addEventListener('click', () => {
+    startOver.wire(restartBtn, () => {
       overlay.style.display = 'none'
       onRestart()
     })
@@ -191,7 +196,6 @@ export const createScreens = (
   // report no offsetParent) and skips the disabled/hidden client variants.
   // Main menu ends the run for everyone at this table, so it takes two presses
   // (twoPress.ts) like the pause menu's copy.
-  const quitGroup = createTwoPressGroup()
   const mainMenuBtn = document.createElement('button')
   if (onMainMenu) {
     mainMenuBtn.textContent = MAIN_MENU_LABEL
@@ -199,13 +203,12 @@ export const createScreens = (
     mainMenuBtn.style.cssText = newseedBtn.style.cssText
     mainMenuBtn.style.display = ''
     quitGroup.wire(mainMenuBtn, MAIN_MENU_ARMED_LABEL, onMainMenu)
-    overlay.querySelector<HTMLElement>('#btnRow')!.appendChild(mainMenuBtn)
+    btnRow.appendChild(mainMenuBtn)
   }
-  installGamepadMenuNav(() => [restartBtn, newseedBtn, mainMenuBtn])
-  const stats = overlay.querySelector<HTMLElement>('#stats')!
+  installGamepadMenuNav(() => [restartBtn, newseedBtn, mainMenuBtn, ...startOver.answers])
   // Each on its own, not as one group: on a small phone the room that is left for
   // a teammate's arrow is beside the buttons, under the ends of the long line.
-  for (const el of [headline, stats, loadout.el, overlay.querySelector<HTMLElement>('#btnRow')!]) markHudBox(el)
+  for (const el of [headline, stats, loadout.el, btnRow]) markHudBox(el)
 
   /** Where an announcement stands, as laid out: measured when it is made, and when
    * the screen has changed under it (restandNews), not on every frame. A
@@ -583,12 +586,13 @@ export const createScreens = (
         }
       }
       if (view.waiting) updateWaiting(view.waiting, affordance.visible)
+      startOver.update(view, affordance.visible)
       updateCrew(view.crewNews, affordance.visible)
       if (affordance.visible) {
         // Every frame: the clock runs, and teammates come, go down and get up.
         // Only a host or a solo player (who can restart) has the seconds.
         const next = view.gameOver ? undefined : downedText(view, !!onRestart)
-        const line = next ?? `Made it to floor ${view.floor} · ${view.self?.playerCtl?.cash ?? 0} scrip collected`
+        const line = startOver.line ?? next ?? `Made it to floor ${view.floor} · ${view.self?.playerCtl?.cash ?? 0} scrip collected`
         if (stats.textContent !== line) stats.textContent = line
         // The strip may wrap, so it is measured.
         const strip = modStrip.offsetHeight

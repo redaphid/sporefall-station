@@ -405,8 +405,8 @@ describe('use button — with FIRE held down', () => {
   it('hands that are full, frozen or not your own throw nothing', () => {
     const cases: Record<string, (w: World, p: Entity) => void> = {
       'mid-roll': (w, p) => (p.playerCtl!.roll = { untilTick: w.tick + 9, cooldownUntilTick: w.tick + 30, dirX: 1, dirY: 0 }),
-      stunned: (_w, p) => (p.status = { stun: 9, sleep: 0 }),
-      asleep: (_w, p) => (p.status = { stun: 0, sleep: 9 }),
+      stunned: (_w, p) => (p.status = { stun: 9, sleep: 0, hitFlashUntil: 0, cloakUntil: 0 }),
+      asleep: (_w, p) => (p.status = { stun: 0, sleep: 9, hitFlashUntil: 0, cloakUntil: 0 }),
       down: (_w, p) => (p.playerCtl!.downed = { bleedTicks: 300, reviveProgress: 0 }),
     }
     for (const [name, befall] of Object.entries(cases)) {

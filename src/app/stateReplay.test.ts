@@ -249,9 +249,19 @@ describe('the banner is a caption anyone can read', () => {
   })
 
   // Down, the line that says who can get you up runs under this corner, 109px from the
-  // top at its highest. Whatever the link has to say ends above it.
-  it('knocked down, neither a red verdict nor a long note reaches the line about getting up', () => {
+  // top at its highest, or 97 on the smallest phone, whose title is smaller. Whatever the
+  // link has to say ends above it.
+  it.each([
+    [740, 360, 34],
+    [568, 320, 24],
+    [320, 568, 24],
+  ])('knocked down at %i x %i, neither a red verdict nor a long note reaches the line about getting up', (w, h, title) => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal('innerWidth', w)
+    vi.stubGlobal('innerHeight', h)
+    const vmin = Math.min(w, h) / 100
+    expect(Math.min(34, Math.max(24, 25 * vmin - 56))).toBe(title)
+    const room = 57.2 + 1.2 * title
     const red = captureWithRewind(0xbad)
     ;(red.world.entities[0] as { pos: { x: number } }).pos.x += 0.25
     red.meta.build = 'W'.repeat(9000)
@@ -263,12 +273,14 @@ describe('the banner is a caption anyone can read', () => {
     }
     for (const el of [bannerIn(runReplay(red).mount)!, landed('log\n'.repeat(500)).el]) {
       const words = el.lastElementChild!
-      expect(css(el, 1)).toContain('max-height:calc((1 - 1) * min(50% - 39px, 248px) + 1 * 98px)')
+      expect(css(el, 1)).toContain('+ 1 * (57.2px + 1.2 * clamp(24px, 25vmin - 56px, 34px)));')
       expect(css(el, 1)).toContain('+ 1 * (var(--sf-safe-top, 0px) + 10px))')
-      // Two rows of headline and these, at 15px a row, with the padding.
-      expect(4 + 2 * 15 + rows(words, 1) * 15 + 4).toBeLessThanOrEqual(98)
+      // The headline and these, at 15px a row, with the padding.
+      const headline = el.textContent!.startsWith('▶') ? 1 : 2
+      expect(4 + headline * 15 + rows(words, 1) * 15 + 4).toBeLessThanOrEqual(room)
       expect(rows(words, 0)).toBeGreaterThanOrEqual(3)
     }
+    vi.unstubAllGlobals()
   })
 
   it('a red verdict gives the likely cause first, so it is never what gets cut', () => {

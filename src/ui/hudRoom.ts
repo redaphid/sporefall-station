@@ -10,10 +10,24 @@ import { toStage } from './orientation'
  * is never wider). The player HUD wraps before it. */
 export const TOP_COLUMN_WIDTH = 'min(78vw, 340px)'
 
+/** The title of the run-over screen. The stage is as high as the window's short side,
+ * turned or not: under 360 px of it the words give way, so the loadout keeps its room. */
+export const RUN_OVER_TITLE = 'clamp(24px, 25vmin - 56px, 34px)'
+export const RUN_OVER_TEXT = 'clamp(14px, 5vmin - 2px, 16px)'
+/** Is this the smallest kind of phone, where words have to be left out? */
+export const shortStage = (): boolean => Math.min(window.innerWidth, window.innerHeight) < 360
+/** The same question for a style sheet. */
+export const onShortStage = (css: string): string => `@media (max-width:359.98px){${css}}@media (max-height:359.98px){${css}}`
+
 /** Off-screen arrows keep clear of `el`. Elements that share a `group` count as
  * one box, so an arrow does not hop between the buttons of a cluster. */
 export const markHudBox = (el: HTMLElement, group = ''): void => {
   el.dataset.hudBox = group
+}
+
+/** `el` and all in it lie under the veil of the run-over screen: greyed out, and dead. */
+export const markVeiled = (el: HTMLElement): void => {
+  el.dataset.hudVeiled = ''
 }
 
 /** Where `el` is, in stage px. Undefined when it is not laid out. */
@@ -69,12 +83,13 @@ export const underNews = (mount: HTMLElement, box: Box): boolean =>
   })
 
 /** The marked elements on screen right now, in stage px. Hidden ones are left out,
- * and so is all inside `but`: whoever is asking is not in its own way. */
-export const hudBoxes = (mount: HTMLElement, but?: HTMLElement): Box[] => {
+ * and so is all inside `but`: whoever is asking is not in its own way. `lit`: only
+ * what the run-over screen has not greyed out. */
+export const hudBoxes = (mount: HTMLElement, but?: HTMLElement, lit = false): Box[] => {
   const boxes: Box[] = []
   const groups = new Map<string, Box>()
   for (const el of mount.querySelectorAll<HTMLElement>('[data-hud-box]')) {
-    if (but?.contains(el)) continue
+    if (but?.contains(el) || (lit && el.closest('[data-hud-veiled]'))) continue
     const box = stageBox(el)
     if (!box) continue
     const group = el.dataset.hudBox

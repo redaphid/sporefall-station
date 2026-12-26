@@ -297,6 +297,36 @@ describe('each New scenario plays the beat its card promises', () => {
     expect(through(true)).toBeGreaterThan(player(buildPlayWorld(entry('spore-hatch').start)).health!.max)
   })
 
+  it('knock-knock: one grenade off the floor opens the sealed hatch, and all three next door come through it', () => {
+    const p = entry('knock-knock')
+    const through = new Set<number>()
+    let [opened, turned] = [-1, -1]
+    const w = watch(p, 200, (w) => {
+      const husks = w.entities.filter((e) => e.archetype === 'mutant')
+      if (opened < 0 && w.entities.find((e) => e.door)!.door!.open) {
+        opened = w.tick
+        for (const h of husks) expect(h.ai!.mode).not.toBe('aggro') // nobody had seen you
+      }
+      if (turned < 0 && husks.every((h) => h.pos.x < h.prevPos.x)) turned = w.tick
+      for (const h of husks) if (h.pos.x < 9) through.add(h.id)
+    })
+    expect(opened).toBeGreaterThan(p.demo!.throwAt![0])
+    expect(opened).toBeLessThan(p.shot.tick)
+    expect(turned).toBeGreaterThan(opened)
+    expect(turned).toBeLessThan(opened + 40)
+    expect(through.size).toBe(3)
+    expect(player(w).loadout!.inventory.find((s) => s.itemId === 'grenade')!.qty).toBe(2)
+  })
+
+  it('knock-knock: throw nothing, and they never come', () => {
+    const w = buildPlayWorld(entry('knock-knock').start)
+    for (let i = 0; i < 600; i++) {
+      tickWorld(w, new Map([[0, emptyInput()]]))
+      for (const h of w.entities.filter((e) => e.ai)) expect(h.pos.x).toBeGreaterThan(9.5)
+    }
+    expect(w.entities.find((e) => e.door)!.door!.open).toBe(false)
+  })
+
   it('crooked-doors: through all three doorways on a held stick, clipping every frame and hanging on none', () => {
     const p = entry('crooked-doors')
     const doors = [{ x: 8.5, y: 4.5 }, { x: 14.5, y: 8.5 }, { x: 20.5, y: 3.5 }]

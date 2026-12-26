@@ -236,9 +236,10 @@ export class NetClientSession implements Session {
   private runEpoch = 0
   private floor = 1
   private entities = new Map<number, Entity>()
-  /** Per remote entity: the newest snapshot position, the one before it, and the
-   * client ticks each landed on — everything client-side velocity inference needs. */
-  private targets = new Map<number, { x: number; y: number; px: number; py: number; t: number; pt: number }>()
+  /** Per remote entity: the newest snapshot position, the one before it, how many
+   * of the host's ticks lie between them (`made`: the newest one's), and the
+   * client tick it landed on — everything client-side velocity inference needs. */
+  private targets = new Map<number, { x: number; y: number; px: number; py: number; t: number; made: number; span: number }>()
   private selfId = -1
   private self?: Entity
   /** Where the newest snapshot put us, which prediction then moves on from. */
@@ -875,12 +876,15 @@ export class NetClientSession implements Session {
         this.targets.set(we.id, {
           x: we.x,
           y: we.y,
-          // First sighting: previous == current, so the span below is 0 and
-          // nothing is projected until a SECOND snapshot has measured a velocity.
+          // First sighting: previous == current, so the span is 0 and nothing
+          // is projected until a SECOND snapshot has measured a velocity.
           px: prev?.x ?? we.x,
           py: prev?.y ?? we.y,
           t: this.tickCount,
-          pt: prev?.t ?? this.tickCount,
+          made: snap.tick,
+          // By the host's clock. By ours, two snapshots the line had bunched up
+          // showed a walk at three times its pace.
+          span: snap.tick - (prev?.made ?? snap.tick),
         })
       }
     }
@@ -1091,7 +1095,7 @@ export class NetClientSession implements Session {
       if (!e || id === this.selfId) continue
       const stepX = target.x - target.px
       const stepY = target.y - target.py
-      const span = target.t - target.pt
+      const { span } = target
       // A step longer than SNAP_DIST was a TELEPORT (respawn, floor change, a
       // host-side shove), not motion. Inferring a velocity from it would fling
       // the sprite across the room at the speed of the teleport.

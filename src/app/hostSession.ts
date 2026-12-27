@@ -11,6 +11,7 @@ import type { InputCmd } from '../game/types'
 import type { InputSource } from '../input/input'
 import type { CoopSample } from '../input/gamepadCoop'
 import { mergeCmd } from '../input/mergeCmd'
+import { createHandRest } from './handRest'
 import { bloomView, missionText } from './missionText'
 import type { RenderView, Session } from './session'
 
@@ -34,6 +35,7 @@ export class HostSession implements Session {
   self!: Entity
   private runEpoch = 0
   private inputs = new Map<number, InputCmd>()
+  private readonly hands = createHandRest()
   /** M5: net layer deposits latest per-player commands here. */
   readonly remoteInputs = new Map<number, InputCmd>()
 
@@ -124,6 +126,7 @@ export class HostSession implements Session {
     }
     if (this.isPaused) return
     for (const [playerId, cmd] of this.remoteInputs) this.inputs.set(playerId, cmd)
+    this.hands.calm(this.world, this.inputs)
     this.onTickInputs?.(this.inputs)
     tickWorld(this.world, this.inputs)
   }

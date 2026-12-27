@@ -135,6 +135,21 @@ describe('floor draft over co-op', () => {
     expect(bob.session.renderView().self!.playerCtl!.draft).toBeUndefined()
   })
 
+  it("a friend who is still hammering when the host takes the stairs takes no card by it, but does by a tap", async () => {
+    let t = 0
+    const thumb: InputSource = { sample: () => ({ ...emptyInput(), attack: t++ % 4 < 2 }) }
+    const picks = withDraftPicks(thumb)
+    const { host, bob, avatar } = await startPair(picks)
+    await step(host, bob, 6)
+    descend(host)
+    await step(host, bob, 60)
+    expect(avatar.playerCtl!.draft?.offer).toEqual(floorDraftOffer(SEED, 1))
+    expect(weaponStack(avatar)!.mods ?? []).toEqual([])
+    picks.pick(1)
+    await step(host, bob, 4)
+    expect(weaponStack(avatar)!.mods).toEqual([{ id: floorDraftOffer(SEED, 1)[1], stacks: 1 }])
+  })
+
   it('a drafting client does not predict a walk the host will not make', async () => {
     const input = makeInput()
     const { host, bob, avatar } = await startPair(input.source)

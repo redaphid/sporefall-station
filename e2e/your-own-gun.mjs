@@ -110,7 +110,7 @@ const tap = async (page, who, ...buttons) => {
   }
 }
 const sofa = async (n, { width = 1280, height = 720, touch = false } = {}) => {
-  const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, deviceScaleFactor: 2 })
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, deviceScaleFactor: touch ? 2 : 1 })
   const page = await context.newPage()
   page.errors = []
   page.on('pageerror', (e) => page.errors.push(String(e)))

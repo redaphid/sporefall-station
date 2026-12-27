@@ -22,10 +22,12 @@ afterEach(() => void vi.useRealTimers())
 
 type Heard = (e: TransportEvent) => void
 
-const airlock = async ({ medium = 'bluetooth' as LinkMedium, run = true } = {}) => {
+/** `callTakes`: from the dial until the line is up. It is listed all that time. */
+const airlock = async ({ medium = 'bluetooth' as LinkMedium, run = true, callTakes = 0, delay = 20 } = {}) => {
   let atHost: Heard = () => {}
   let atTam: Heard = () => {}
   let up = false
+  let calling = false
   /** How many of each letter still go unheard, whoever says them. */
   const lost = new Map<number, number>()
   const said = { hello: 0, dials: 0 }
@@ -47,7 +49,7 @@ const airlock = async ({ medium = 'bluetooth' as LinkMedium, run = true } = {}) 
         return
       }
       const copy = new Uint8Array(bytes)
-      setTimeout(() => up && deliver(copy), 20)
+      setTimeout(() => up && deliver(copy), delay)
     }
   }
   const [out, back] = [air(), air()]
@@ -72,12 +74,17 @@ const airlock = async ({ medium = 'bluetooth' as LinkMedium, run = true } = {}) 
       out(bytes, (b) => atHost({ type: 'data', peer: 'tam', bytes: b }))
     },
     on: (h) => ((atTam = h), () => {}),
-    peers: () => (up ? ['host'] : []),
+    peers: () => (up || calling ? ['host'] : []),
     reconnect: async () => {
       said.dials++
       if (jammed) throw new Error('no such device')
       if (up) atHost({ type: 'peerDisconnected', peer: 'tam', reason: 'remote' })
-      connect()
+      if (callTakes === 0) return connect()
+      calling = true
+      setTimeout(() => {
+        calling = false
+        connect()
+      }, callTakes)
     },
   }
 
@@ -95,7 +102,7 @@ const airlock = async ({ medium = 'bluetooth' as LinkMedium, run = true } = {}) 
     }
   }
   connect()
-  await vi.advanceTimersByTimeAsync(500)
+  await vi.advanceTimersByTimeAsync(500 + 4 * delay)
   if (run) {
     host.beginGame()
     await wait(1000)
@@ -175,6 +182,19 @@ describe.each([
     expect(a.seats()).toEqual(['0 Odile', '1 Tam'])
   })
 
+  it('and over the radio nobody claims to know whose fault it is', async () => {
+    const a = await airlock({ run })
+    const board = new Set<string>()
+    a.tam.onLooking = () => board.add(a.tam.lineWords())
+    a.breaks()
+    a.deafen()
+    for (let i = 0; i < 80; i++) {
+      board.add(a.tam.lineWords())
+      await a.wait(1_000)
+    }
+    expect([...board]).toEqual(['Bluetooth dropped — reconnecting…'])
+  })
+
   it('online every word arrives: a host who is asleep does not wake up to nine knocks', async () => {
     const a = await airlock({ run, medium: 'online' })
     a.breaks()
@@ -184,4 +204,16 @@ describe.each([
     await a.wait(6_000)
     expect(a.tam.phase).toBe('ended')
   })
+})
+
+it('a line that takes its time to come up is not a host who takes theirs', async () => {
+  for (let callTakes = 0; callTakes <= 2_900; callTakes += 100) {
+    const a = await airlock({ run: false, medium: 'online', callTakes, delay: 300 })
+    const board: string[] = []
+    a.tam.onLooking = () => board.push(a.tam.lineWords())
+    a.breaks()
+    await a.wait(12_000)
+    expect(a.tam.phase, `${callTakes}`).toBe('lobby')
+    expect([...new Set(board)], `${callTakes}`).toEqual(['Connection lost — reconnecting…'])
+  }
 })

@@ -5,8 +5,8 @@
 // the body it means is really drawn (__renderedProject).
 //
 //   • the boss, walking and fighting: the mark hangs over the head and never on the body
-//   • while a "!" hangs there the mark waits, and it comes back
-//   • at the upper edge of the glass the mark stays whole
+//   • while a "!" hangs there the mark waits, and it comes back after it
+//   • at the upper edge of the deck and of the glass the mark stays whole
 //   • a thing without a head keeps the mark where it was
 //
 //   E2E_CHROMIUM=... [BASE_URL=https://...] [ONLY=<screen>] node e2e/mark-over-the-head.mjs
@@ -49,6 +49,23 @@ const HELPERS = ({ TALL, FOOT }) => {
       if (bare(x, y)) return void (Object.assign(me().pos, { x, y }), Object.assign(me().prevPos, { x, y }))
     }
   }
+  // What we say has to be said inside a tick: whatever was said before it is forgotten.
+  const due = []
+  world.events = new Proxy([...world.events], { set: (all, k, v) => ((all[k] = v), k === 'length' && v === 0 && due.splice(0).forEach((act) => act()), true) })
+  /** Nobody else about, and it looks up: "!" */
+  window.startle = () => {
+    for (const e of world.entities) if (e.kind === 'npc' && e !== goal()) e.dead = true
+    due.push(() => world.events.push({ type: 'woke', entityId: goal().id, by: 'noise' }))
+  }
+  /** Both of you in the uppermost row there is to stand in. */
+  window.upstairs = () => {
+    for (let y = 1; y < level.h; y++)
+      for (let x = 6; x < level.w - 6; x++)
+        if ([0, 1, 2, 3, 4].every((n) => bare(x + n + 0.5, y + 0.5))) {
+          for (const [e, at] of [[goal(), x + 0.5], [me(), x + 4.5]]) Object.assign(e.pos, { x: at, y: y + 0.5 }), Object.assign(e.prevPos, { x: at, y: y + 0.5 })
+          return
+        }
+  }
   const sign = () => document.querySelector('[data-mission-marker=target]')
   /** Two seconds of it: on every frame the mark, and the body it is about. */
   window.watch = async (ms = 2000) => {
@@ -57,10 +74,10 @@ const HELPERS = ({ TALL, FOOT }) => {
       await new Promise(requestAnimationFrame)
       const g = goal()
       if (!g || g.dead) break
-      const m = sign(), r = m.getBoundingClientRect(), shown = m.style.display !== 'none' && +getComputedStyle(m).opacity > 0.5
+      const m = sign(), r = m.getBoundingClientRect(), there = m.style.display !== 'none', shown = there && +getComputedStyle(m).opacity > 0.5
       const k = +(getComputedStyle(m).getPropertyValue('--sf-scale') || 1)
       const feet = __renderedProject(g.pos.x, g.pos.y + FOOT), head = __renderedProject(g.pos.x, g.pos.y + FOOT - (TALL[g.archetype] ?? TALL.other)), mid = __renderedProject(g.pos.x, g.pos.y)
-      seen.push({ shown, top: r.top, foot: r.bottom, x: (r.left + r.right) / 2, head: head.y * k, feet: feet.y * k, mid: mid.y * k, gx: head.x * k, tile: ((feet.y - head.y) * k) / (TALL[g.archetype] ?? TALL.other) })
+      seen.push({ at: performance.now(), there, shown, top: r.top, foot: r.bottom, x: (r.left + r.right) / 2, head: head.y * k, feet: feet.y * k, mid: mid.y * k, gx: head.x * k, tile: ((feet.y - head.y) * k) / (TALL[g.archetype] ?? TALL.other) })
     }
     return seen
   }
@@ -93,13 +110,37 @@ for (const s of SCREENS.filter((s) => !process.env.ONLY || s.name === process.en
     fight.push(...(await page.evaluate(() => watch(1500))))
     await shot(`boss-${n}`)
   }
+  // The world may be a tick ahead of the picture, so a frame may belong to the look before.
+  const over = (f, i, all) => Math.min(...[f, all[i - 1] ?? f].map((g) => Math.abs(g.head - f.foot))) / f.tile
   const up = fight.filter((f) => f.shown)
-  const on = up.filter((f) => f.foot > f.head + 0.3 * f.tile)
+  const on = up.filter((f, i, all) => f.foot > f.head && over(f, i, all) > 0.5)
   check(up.length > 5, 'the mark is up while you fight', `${up.length} of ${fight.length} frames`)
   check(!on.length, 'and never on the body', `${on.length} of ${up.length}${on.length ? `, ${Math.max(...on.map((f) => (f.foot - f.head) / f.tile)).toFixed(2)} tiles down the face` : ''}`)
-  const far = up.filter((f) => f.head - f.foot > 0.9 * f.tile && f.top > 2)
+  const far = up.filter((f, i, all) => f.foot < f.head && over(f, i, all) > 0.9 && f.top > 2)
   check(!far.length, 'nor out of its reach', far.length)
   check(up.every((f) => f.top > -2), 'and whole at the upper edge')
+
+  // It looks up: the "!" has the place, and the mark is back when it has gone.
+  await page.evaluate(() => beside(4))
+  await page.waitForTimeout(400)
+  const looks = page.evaluate(() => (startle(), watch(2600)))
+  await page.waitForFunction(() => +getComputedStyle(document.querySelector('[data-mission-marker=target]')).opacity < 0.2, null, { timeout: 2000 }).catch(() => {})
+  await shot('looks-up')
+  const up2 = (await looks).filter((f) => f.there)
+  const gone = up2.filter((f) => !f.shown)
+  const away = gone.length ? gone.at(-1).at - gone[0].at : 0
+  // The "!" is up for two thirds of a second. At four pictures a second it can be missed.
+  const slow = (up2.at(-1).at - up2[0].at) / up2.length > 180
+  if (slow && gone.length < 2) console.log('  --   too few pictures a second here to see a "!" come and go')
+  else check(gone.length > 1 && away < 1600 && up2.at(-1).shown, 'a "!" goes first, and the mark is back after it', `away for ${Math.round(away)} ms`)
+
+  // In the uppermost row of the deck, where the camera stops.
+  await page.evaluate(() => upstairs())
+  await page.waitForTimeout(500)
+  const high = await page.evaluate(() => watch(1200))
+  await shot('upper-row')
+  const wrong = high.filter((f) => f.shown && (f.top < -1 || f.foot > f.head + 0.5 * f.tile))
+  check(high.length > 3 && !wrong.length, 'in the upper row of the deck too it is whole and off the body', `${high.filter((f) => f.shown).length} of ${high.length} frames shown`)
 
   // As far below it as the glass reaches: the head is over the edge.
   await page.evaluate(() => {

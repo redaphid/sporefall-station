@@ -3,6 +3,7 @@
 // Something hums on the floor of the pump room. Whoever steps on it first has it, and
 // until now only one of them was ever told what it was.
 import { beforeEach, describe, expect, it } from 'vitest'
+import { createEventLog } from '../app/eventLog'
 import type { RenderView } from '../app/session'
 import { MODS } from '../game/data/mods'
 import { makeEntity, type Entity } from '../game/entity'
@@ -10,6 +11,9 @@ import { spawnPlayer } from '../game/player'
 import { weaponStack } from '../game/systems/inventory'
 import { runTicks, walledRoom, worldFromRows } from '../game/testkit'
 import { addEntity, type World } from '../game/world'
+import { playerColor } from '../render/playerIdentity'
+import { createPlateReader, FOUND_TICKS } from './plateModel'
+import { createPlates } from './plates'
 import { createScreens } from './screens'
 
 let mount: HTMLElement
@@ -24,72 +28,173 @@ const lay = (w: World, modId: string, under: Entity): void => {
   e.pickup = { itemId: modId, qty: 1 }
   addEntity(w, e)
 }
-/** `sofa`: who else plays on this screen. */
-const evening = (sofa: number[] | undefined) => {
-  const w = worldFromRows(walledRoom(24, 12), { floor: 3, hostile: false })
-  const people = [0, 1, 2].map((slot) => spawnPlayer(w, slot, 4.5 + slot * 6, 5.5))
+const called = (id: string): string => `${MODS[id].icon} ${MODS[id].name}`
+
+/** `sofa`: who else plays on this screen. `logged`: with the page's event log, as in
+ * the game, or with the newest tick's events alone. */
+const evening = (sofa: number[] | undefined, logged = true) => {
+  const w = worldFromRows(walledRoom(40, 12), { floor: 3, hostile: false })
+  const people = [0, 1, 2, 3].map((slot) => spawnPlayer(w, slot, 4.5 + slot * 6, 5.5))
   const screens = createScreens(mount)
+  const plates = createPlates(mount)
+  const reader = createPlateReader()
+  const log = createEventLog()
   const toast = mount.querySelector<HTMLElement>('[data-role="toast"]')!
-  const step = (): string => {
+  let runEpoch = 1
+  const view = (): RenderView => ({ entities: w.entities, events: w.events, ...(logged && { eventLog: log.entries }), tick: w.tick, runEpoch, level: w.level, floor: w.floor, missionText: '', missionComplete: false, gameOver: false, self: people[0], ...(sofa && { sofa }) })
+  /** So many ticks between one frame and the next. */
+  const step = (ticks = 1): string => {
     toast.textContent = ''
-    runTicks(w, new Map(), 1)
-    const view: RenderView = { entities: w.entities, events: w.events, tick: w.tick, runEpoch: 1, level: w.level, floor: w.floor, missionText: '', missionComplete: false, gameOver: false, self: people[0], ...(sofa && { sofa }) }
-    screens.update(view)
+    for (let t = 0; t < ticks; t++) {
+      runTicks(w, new Map(), 1)
+      log.afterTick(w.tick, w.events)
+    }
+    const v = view()
+    plates.update(v)
+    screens.update(v)
     return toast.textContent
   }
   step()
-  return { w, people, step }
+  /** The two lines on a plate where the gun and the scrip stand. */
+  const plate = (slot: number): string[] => [...mount.querySelector(`[data-role=plate][data-slot="${slot}"]`)!.children].slice(1, 3).map((e) => e.textContent)
+  const gunLine = (slot: number): HTMLElement => mount.querySelector<HTMLElement>(`[data-role=plate][data-slot="${slot}"]`)!.children[1] as HTMLElement
+  const again = (): void => void runEpoch++
+  return { w, people, step, plate, gunLine, view, reader, again }
 }
 
-describe('a mod on the floor', () => {
-  it('player two walks over it, and it says so, and whose it is', () => {
-    const { w, people, step } = evening([1])
+describe.each([true, false])('a mod on the floor (event log: %s)', (logged) => {
+  it('player two walks over it: their own plate says what it is, for two seconds, in their colour', () => {
+    const { w, people, step, plate, gunLine } = evening([1], logged)
+    const before = plate(1)
     lay(w, 'frost', people[1])
-    expect(step()).toBe(`P2 · Got ${MODS.frost.icon} ${MODS.frost.name}!`)
+    expect(step(), 'and the middle of the screen says nothing').toBe('')
     expect(weaponStack(people[1])?.mods).toHaveLength(1)
-    expect(weaponStack(people[0])?.mods ?? []).toHaveLength(0)
-    expect(step()).toBe('')
+    expect(plate(1)).toEqual([`Got ${called('frost')}`, before[1]])
+    expect(gunLine(1).className).toBe('sf-found')
+    expect(gunLine(1).parentElement!.style.getPropertyValue('--who')).toBe(playerColor(1))
+    for (let t = 1; t < FOUND_TICKS; t++) {
+      step()
+      expect(plate(1)[0], `${t} ticks on`).toBe(`Got ${called('frost')}`)
+    }
+    step()
+    expect([plate(1), gunLine(1).className]).toEqual([before, ''])
   })
 
-  it('and player one is called by name as well, while somebody sits beside them', () => {
-    const { w, people, step } = evening([1])
-    lay(w, 'pierce', people[0])
-    expect(step()).toBe(`P1 · Got ${MODS.pierce.icon} ${MODS.pierce.name}!`)
+  it('four of them, four mods, one tick: everybody reads their own', () => {
+    const { w, people, step, plate } = evening([1, 2, 3], logged)
+    const ids = ['pierce', 'homing', 'frost', 'lifesteal']
+    ids.forEach((id, i) => lay(w, id, people[i]))
+    expect(step()).toBe(`P1 · Got ${called('pierce')}!`)
+    expect([1, 2, 3].map((slot) => plate(slot)[0])).toEqual(ids.slice(1).map((id) => `Got ${called(id)}`))
   })
+})
 
-  it('alone it is said as it always was', () => {
+describe('what is said about it', () => {
+  it('alone, player one reads what they always read', () => {
     const { w, people, step } = evening(undefined)
     lay(w, 'pierce', people[0])
-    expect(step()).toBe(`Got ${MODS.pierce.icon} ${MODS.pierce.name}!`)
+    expect(step()).toBe(`Got ${called('pierce')}!`)
   })
 
   it('a friend’s on a phone of their own is their news, not ours', () => {
-    for (const sofa of [undefined, [1]]) {
-      const { w, people, step } = evening(sofa)
-      lay(w, 'pierce', people[2])
-      expect(step(), `${sofa}`).toBe('')
-      expect(weaponStack(people[2])?.mods).toHaveLength(1)
-    }
+    const { w, people, step, plate } = evening([1])
+    const before = plate(1)
+    lay(w, 'pierce', people[2])
+    expect(step()).toBe('')
+    expect(weaponStack(people[2])?.mods).toHaveLength(1)
+    expect(plate(1)).toEqual(before)
   })
 
-  it('what is no use is measured by the hands that found it, not by player one’s', () => {
-    const { w, people, step } = evening([1])
+  it('no use is measured by the hands that found it, not by player one’s', () => {
+    const { w, people, step, plate } = evening([1])
     weaponStack(people[1])!.itemId = 'pressureLance'
     people[1].combat!.weapon = 'pressureLance'
     lay(w, 'homing', people[1])
-    expect(step()).toBe(`P2 · Got ${MODS.homing.icon} ${MODS.homing.name} — no effect on melee`)
+    step()
+    expect(plate(1)).toEqual([`Got ${called('homing')}`, 'no effect on melee'])
     lay(w, 'homing', people[0])
-    expect(step()).toBe(`P1 · Got ${MODS.homing.icon} ${MODS.homing.name}!`)
+    expect(step()).toBe(`P1 · Got ${called('homing')}!`)
+    weaponStack(people[0])!.itemId = 'pressureLance'
+    people[0].combat!.weapon = 'pressureLance'
+    lay(w, 'pierce', people[0])
+    expect(step()).toBe(`P1 · Got ${called('pierce')} — no effect on melee`)
   })
 
   it('one more of what is full already does nothing, and says that', () => {
-    const { w, people, step } = evening([1])
-    const said: string[] = []
-    for (let i = 0; i < 12 && !said.at(-1)?.includes('MAXED'); i++) {
+    const { w, people, step, plate } = evening([1])
+    const said: string[][] = []
+    for (let i = 0; i < 12 && said.at(-1)?.[1] !== 'MAXED'; i++) {
       lay(w, 'pierce', people[1])
-      said.push(step())
+      step()
+      said.push(plate(1))
     }
-    expect(said.at(-1)).toBe(`P2 · ${MODS.pierce.icon} ${MODS.pierce.name} — MAXED`)
-    expect(new Set(said.slice(0, -1))).toEqual(new Set([`P2 · Got ${MODS.pierce.icon} ${MODS.pierce.name}!`]))
+    expect(said.at(-1)).toEqual([called('pierce'), 'MAXED'])
+    expect(new Set(said.slice(0, -1).map((s) => s[0]))).toEqual(new Set([`Got ${called('pierce')}`]))
   })
+
+  it('the second find takes the place of the first, and has its own two seconds', () => {
+    const { w, people, step, plate } = evening([1])
+    lay(w, 'frost', people[1])
+    step()
+    for (let t = 0; t < FOUND_TICKS - 5; t++) step()
+    lay(w, 'pierce', people[1])
+    step()
+    for (let t = 1; t < FOUND_TICKS; t++) {
+      expect(plate(1)[0]).toBe(`Got ${called('pierce')}`)
+      step()
+    }
+  })
+
+  it('a slow frame, with the find in the middle of it, reads it all the same', () => {
+    const { w, people, step, plate } = evening([1])
+    lay(w, 'frost', people[1])
+    step(6)
+    expect(plate(1)[0]).toBe(`Got ${called('frost')}`)
+  })
+
+  it('whoever falls with it in their hands: the fall is what the plate says', () => {
+    const { w, people, step, reader, view } = evening([1])
+    lay(w, 'frost', people[1])
+    step()
+    expect(reader.of(view())[0].found?.what).toBe(`Got ${called('frost')}`)
+    people[1].health!.hp = 0
+    people[1].playerCtl!.downed = { bleedTicks: 600, reviveProgress: 0 }
+    step()
+    const [p] = reader.of(view())
+    expect(p.fall).toBeTruthy()
+    const shown = [...mount.querySelector('[data-role=plate]')!.children].filter((e) => (e as HTMLElement).style.display !== 'none').map((e) => e.className)
+    expect(shown).toEqual(['sf-life', 'sf-fell'])
+  })
+
+  it('a new run begins with empty hands, and an empty line', () => {
+    const { w, people, step, plate, again } = evening([1])
+    const before = plate(1)
+    lay(w, 'frost', people[1])
+    step()
+    again()
+    w.events = []
+    step(0)
+    expect(plate(1)).toEqual(before)
+  })
+})
+
+it('on a low glass with three or more, the find stands where the mods stand, and goes again', () => {
+  const real = HTMLElement.prototype.getBoundingClientRect
+  HTMLElement.prototype.getBoundingClientRect = function () {
+    const [w, h] = this.dataset.role === 'plates' ? [740, 360] : [168, 34]
+    return { left: 0, top: 0, right: w, bottom: h, width: w, height: h, x: 0, y: 0, toJSON: () => ({}) }
+  }
+  try {
+    const { w, people, step } = evening([1, 2])
+    const parts = (): string[] =>
+      [...mount.querySelector('[data-role=plate][data-slot="1"]')!.children].flatMap((e, i) => ((e as HTMLElement).style.display === 'none' ? [] : [['life', 'gun', 'purse', 'mods', 'things', 'fell'][i]]))
+    expect(parts()).toEqual(['life'])
+    lay(w, 'frost', people[1])
+    step()
+    expect(parts()).toEqual(['life', 'gun'])
+    for (let t = 0; t < FOUND_TICKS; t++) step()
+    expect(parts()).toEqual(['life', 'mods'])
+  } finally {
+    HTMLElement.prototype.getBoundingClientRect = real
+  }
 })

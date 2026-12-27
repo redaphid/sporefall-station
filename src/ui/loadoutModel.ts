@@ -115,13 +115,17 @@ export const selfModVerdict = (self: Entity | undefined, modId: string): ModVerd
   return modVerdict(def, weaponStack(self!)?.mods ?? [], modId)
 }
 
-/** What walking over a mod got them. One that does nothing on their weapon says so. */
-export const foundText = (finder: Entity, modId: string, maxed: boolean): string => {
+/** What walking over a mod got them, and `but`: what is wrong with it, if anything is. */
+export interface Found {
+  what: string
+  but?: string
+}
+export const foundWords = (finder: Entity, modId: string, maxed: boolean): Found => {
   const mod = MODS[modId]
   const name = `${mod?.icon ?? '🔧'} ${mod?.name ?? modId}`
-  if (maxed) return `${name} — MAXED`
+  if (maxed) return { what: name, but: 'MAXED' }
   const verdict = selfModVerdict(finder, modId)
-  return verdict && verdict.kind !== 'live' ? `Got ${name} — ${verdict.reason}` : `Got ${name}!`
+  return { what: `Got ${name}`, ...(verdict && verdict.kind !== 'live' && { but: verdict.reason }) }
 }
 
 /** A shard, shrapnel or blast badge names the status its element applies. */

@@ -79,6 +79,16 @@ export const hapticForEvent = (ev: SimEvent, self?: HapticSelf): HapticCmd | nul
   }
 }
 
+const STEPS: readonly HapticStyle[] = ['light', 'medium', 'heavy']
+
+/** The same pulse for something past the edge of the picture (nearness.ts): each third
+ * of a screen takes a step off it, until there is nothing left to feel. */
+export const soften = (cmd: HapticCmd, near: number): HapticCmd | null => {
+  if (near >= 1) return cmd
+  const style = STEPS[STEPS.indexOf(cmd.style) - Math.ceil((1 - near) * STEPS.length)]
+  return style ? { ...cmd, style, ...(cmd.vibrateMs ? { vibrateMs: cmd.vibrateMs * near } : {}) } : null
+}
+
 /** The side-effecting surface — real impl wraps @capacitor/haptics; tests pass
  * a spy. `isNative` gates EVERY buzz so non-phone platforms never call in. */
 export interface HapticDriver {
@@ -97,8 +107,9 @@ const weight = (cmd: HapticCmd): number => STYLE_WEIGHT[cmd.style] + (cmd.vibrat
 
 export interface Haptics {
   /** Feed the events of the ticks since the last call, like Sound.handle. One
-   * buzz fits in GLOBAL_GAP_MS, so the heaviest of them gets it. */
-  handle(events: readonly SimEvent[], self?: HapticSelf): void
+   * buzz fits in GLOBAL_GAP_MS, so the heaviest of them gets it. `felt`: how much of
+   * each reaches this screen, 0..1. */
+  handle(events: readonly SimEvent[], self?: HapticSelf, felt?: (ev: SimEvent) => number): void
 }
 
 /**
@@ -122,8 +133,11 @@ export const createHaptics = (driver: HapticDriver, getSettings: () => GameSetti
   }
 
   return {
-    handle(events, self): void {
-      const cmds = events.flatMap((ev) => hapticForEvent(ev, self) ?? [])
+    handle(events, self, felt = () => 1): void {
+      const cmds = events.flatMap((ev) => {
+        const cmd = hapticForEvent(ev, self)
+        return (cmd && soften(cmd, felt(ev))) ?? []
+      })
       for (const cmd of cmds.sort((a, b) => weight(b) - weight(a))) fire(cmd)
     },
   }

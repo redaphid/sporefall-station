@@ -177,8 +177,8 @@ const run = async () => {
     return window.__project(e.pos.x, e.pos.y)
   }, ids.warden)
   await page.mouse.move(warden.x, warden.y)
-  await page.mouse.down()
-  await page.mouse.up()
+  await page.mouse.down({ button: 'right' })
+  await page.mouse.up({ button: 'right' })
   await settle()
 
   const sel = await page.evaluate((id) => {
@@ -200,7 +200,7 @@ const run = async () => {
   sel.ringPresent ? ok('selection highlight ring present') : fail('no selection ring after tap')
 
   // Tapping empty space clears the selection (dismiss).
-  await page.mouse.click(20, 700)
+  await page.mouse.click(20, 700, { button: 'right' })
   await settle()
   const cleared = await page.evaluate(() => window.__world.entities.filter((x) => x.selected).length)
   cleared === 0 ? ok('tap on empty space cleared the selection') : fail(`selection not cleared (${cleared} still selected)`)

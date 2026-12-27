@@ -1,0 +1,107 @@
+// @vitest-environment happy-dom
+//
+// Cleo is lost, and shouts "follow my arrow". There are two gold arrows. One is
+// Cleo's. The other is the reason they came down here.
+//
+// The colours are read off the real screens, not out of the list they come from:
+// the lobby, the hands of cards, and the arrows at the edge.
+import { beforeEach, describe, expect, it } from 'vitest'
+import { HostSession } from '../app/hostSession'
+import type { RenderView } from '../app/session'
+import type { Entity } from '../game/entity'
+import { emptyInput } from '../game/types'
+import { MAX_PLAYERS } from '../net/types'
+import { hexColor } from '../render/playerIdentity'
+import { markerStyle } from '../render/playerMarkers'
+import { createDraftScreen } from './draftScreen'
+import { FOCUS_SHADOW } from './gamepadMenu'
+import { createLobbyUi } from './menu'
+import { createMissionPanel } from './missionPanel'
+import { createScreens } from './screens'
+
+const SLOTS = Array.from({ length: MAX_PLAYERS }, (_, slot) => slot)
+let mount: HTMLElement
+beforeEach(() => {
+  document.body.innerHTML = ''
+  mount = document.createElement('div')
+  document.body.appendChild(mount)
+})
+/** However the page chooses to write a colour, as `#rrggbb`. */
+const hex = (css: string): string => {
+  const rgb = css.match(/\d+/g)
+  return css.startsWith('#') ? css.toLowerCase() : `#${rgb!.slice(0, 3).map((n) => Number(n).toString(16).padStart(2, '0')).join('')}`
+}
+
+const inLobby = (isHost: boolean): string[] => {
+  const ui = createLobbyUi(mount, isHost)
+  ui.setPlayers(SLOTS.map((slot) => ({ slot, name: `Hand ${slot + 1}` })))
+  return [...mount.querySelectorAll<HTMLElement>('#players > div b')].map((b) => hex(b.style.color))
+}
+/** Each at a screen of their own, and then each on a couch with somebody else. */
+const onCards = (): { chips: string[]; alone: string[]; couch: string[] } => {
+  const screen = createDraftScreen(mount, () => {})
+  const frames = (playerId: number, others: number[]): string => {
+    screen.update(['pierce', 'frost', 'overload'], [{ playerId, cursor: 1 }, ...others.map((o) => ({ playerId: o, cursor: 0 }))], 12)
+    return hex(mount.querySelectorAll<HTMLElement>('.draft-card')[1].style.outline.match(/#\w+|rgb\([^)]*\)/)![0])
+  }
+  const alone = SLOTS.map((slot) => frames(slot, []))
+  const couch = SLOTS.map((slot) => frames(slot, [(slot + 1) % MAX_PLAYERS]))
+  screen.update(['pierce', 'frost', 'overload'], SLOTS.map((playerId) => ({ playerId, cursor: 1 })), 12)
+  const chips = [...mount.querySelectorAll<HTMLElement>('.draft-card span')].filter((s) => /^P\d$/.test(s.textContent!))
+  return { alone, couch, chips: chips.map((s) => hex(s.style.background || s.style.backgroundColor)) }
+}
+/** Seven friends scattered a long way off, and the goal further still. */
+const atTheEdge = () => {
+  const session = new HostSession(7, { sample: emptyInput })
+  const self = session.self!
+  const me = { ...self.pos }
+  const friends = SLOTS.slice(1).map((slot): Entity => {
+    const e = { ...structuredClone(self), id: 9000 + slot, pos: { x: me.x + 40, y: me.y - 12 + slot * 4 } }
+    e.playerCtl!.playerId = slot
+    return e
+  })
+  const camera = () => ({ ...me, zoom: 1, screenW: 852, screenH: 393 })
+  const view: RenderView = { ...session.renderView(), entities: [self, ...friends] }
+  createScreens(mount, undefined, camera).update(view)
+  createMissionPanel(mount, { cameraSource: camera }).update(view)
+  const arrows = [...mount.querySelectorAll<HTMLElement>('*')].filter((e) => e.children.length === 0 && /^P\d · \d+m$/.test(e.textContent!))
+  const worn = (e: HTMLElement | null): string => (!e ? '' : e.style.color ? hex(e.style.color) : worn(e.parentElement))
+  return {
+    friends: Object.fromEntries(arrows.map((e) => [e.textContent!.split(' ')[0], worn(e)])),
+    goal: hex(mount.querySelector<HTMLElement>('[data-mission-marker="edge"]')!.style.color),
+  }
+}
+const atTheirFeet = SLOTS.map((slot) => hexColor(markerStyle({ slot, self: false, downed: false }).color))
+
+describe('one colour each', () => {
+  it('the colour you are given in the lobby is the one at your feet', () => {
+    expect(inLobby(true)).toEqual(atTheirFeet)
+    mount.replaceChildren()
+    expect(inLobby(false)).toEqual(atTheirFeet)
+  })
+
+  it('and behind your number on the cards, and round the card when two share a screen', () => {
+    const { chips, couch } = onCards()
+    expect(chips).toEqual(atTheirFeet)
+    expect(couch).toEqual(atTheirFeet)
+  })
+
+  it('alone at the screen the frame is the menu’s own: a blue one round a blue card is no frame', () => {
+    expect(new Set(onCards().alone)).toEqual(new Set([FOCUS_SHADOW.match(/#\w{6}/)![0]]))
+  })
+
+  it('and on the arrow that says where you are, which is never the goal’s', () => {
+    const { friends, goal } = atTheEdge()
+    expect(friends).toEqual(Object.fromEntries(SLOTS.slice(1).map((slot) => [`P${slot + 1}`, atTheirFeet[slot]])))
+    expect(goal).toBe('#ffd76a')
+    expect(Object.values(friends)).not.toContain(goal)
+  })
+
+  it('a name on the list is a name, whatever it is made of', () => {
+    const ui = createLobbyUi(mount, true)
+    ui.setPlayers([{ slot: 0, name: '<i style="color:gold">P3</i>' }, { slot: 2, name: '' }])
+    const rows = [...mount.querySelectorAll('#players > div')]
+    expect(rows.map((r) => r.textContent)).toEqual(['P1 · <i style="color:gold">P3</i>', 'P3 · '])
+    expect(mount.querySelector('#players i')).toBeNull()
+  })
+})

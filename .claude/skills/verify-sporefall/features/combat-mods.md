@@ -10,7 +10,7 @@ The player fights through a floor with one permanent gun. Damage is scaled by ea
 
 ## How to get to it (user POV)
 
-- In any run, move with WASD or the arrow keys (left stick on touch), aim with the mouse (right stick), and hold Space or J to fire.
+- In any run, move with WASD or the arrow keys (left stick on touch), aim with the mouse (right stick), and hold the left mouse button, Space or J to fire. The right mouse button opens the info card of what it points at.
 - Walk over a mod pickup to slot it into the weapon's mod bar under the HP bar.
 - `?scenario=armed` starts on floor 3 with a heavily modded machine gun (see [scenario deep links](./scenario-deep-links.md)).
 

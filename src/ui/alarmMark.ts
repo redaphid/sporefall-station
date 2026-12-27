@@ -6,7 +6,7 @@
 import type { RenderView } from '../app/session'
 import { ALARM_LAMPS, alarmLevel, alarmMark } from './alarmModel'
 import { wantsCalm } from './healFlash'
-import { markHudBox } from './hudRoom'
+import { markHudBox, markVeiled, onShortStage } from './hudRoom'
 
 /** How long a newly lit lamp stays bright: as long as the toast is up. */
 const NEW_MS = 2200
@@ -34,7 +34,8 @@ const injectCss = (): void => {
 [data-lamp][data-lit] [data-rays]{stroke:var(--lamp)}
 [data-lamp][data-new]{filter:brightness(1.35) drop-shadow(0 0 4px var(--lamp))}
 [data-lamp][data-new=pop]{animation:sporefall-alarm-lamp .55s cubic-bezier(.2,.8,.3,1) 1}
-@keyframes sporefall-alarm-lamp{from{transform:scale(2.4)}to{transform:scale(1)}}`
+@keyframes sporefall-alarm-lamp{from{transform:scale(2.4)}to{transform:scale(1)}}
+${onShortStage('[data-run-over] [data-alarm-cost]{display:none!important}')}` // a friend's arrow needs the corner more
   document.head.appendChild(style)
 }
 
@@ -44,6 +45,7 @@ export const createAlarmMark = (mount: HTMLElement): { update(view: RenderView):
   box.dataset.role = 'alarm'
   box.setAttribute('role', 'img')
   markHudBox(box)
+  markVeiled(box)
   // Clear of the touch buttons below and the mission chip to the left. No z-index,
   // like the hp bar: menus, cards and the run-over screen all belong on top.
   box.style.cssText =

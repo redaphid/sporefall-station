@@ -1,5 +1,6 @@
 import { APP_VERSION, otaBundleVersion } from '../app/version'
 import { MAX_PLAYERS } from '../net/types'
+import { playerColor, playerLabel } from '../render/playerIdentity'
 import { markUiChrome } from './chrome'
 import { BACK_LABEL, createPage, padOnPage, pageButton, pageDiv } from './fullPage'
 import { formatReleaseNotes } from './releaseNotes'
@@ -336,6 +337,16 @@ const STOP_HOSTING_LABEL = 'Stop hosting? Press again'
 /** What a host reads once there is nobody left to wait for. */
 export const FULL_HOUSE = "Everyone's here. The room is full"
 
+/** A hand on the list, by number and in the colour the station will know them by. */
+const lobbyRow = ({ slot, name }: { slot: number; name: string }): HTMLElement => {
+  const row = pageDiv('row')
+  const who = document.createElement('b')
+  who.textContent = playerLabel(slot)
+  who.style.color = playerColor(slot)
+  row.append(who, ` · ${name}`)
+  return row
+}
+
 /** `onLeave`: go back to the menu. Offered for as long as the lobby is up. */
 export const createLobbyUi = (mount: HTMLElement, isHost: boolean, onLeave?: () => void): LobbyUi => {
   const { page, column } = createPage('lobby')
@@ -407,7 +418,7 @@ export const createLobbyUi = (mount: HTMLElement, isHost: boolean, onLeave?: () 
         full = !full
         showStatus()
       }
-      playersEl.replaceChildren(...players.map((p) => pageDiv('row', `P${p.slot + 1} · ${p.name}`)))
+      playersEl.replaceChildren(...players.map(lobbyRow))
     },
     setStatus(text): void {
       status = text

@@ -5,39 +5,8 @@ import {
   exitFullscreen,
   fullscreenSupported,
   isFullscreen,
-  shouldHideCursor,
-  type CursorState,
   type FullscreenGate,
 } from './fullscreenModel'
-
-describe('shouldHideCursor', () => {
-  const state = (over: Partial<CursorState> = {}): CursorState => ({
-    paused: false,
-    gameOver: false,
-    selfDead: false,
-    ...over,
-  })
-
-  it('hides the cursor during active play', () => {
-    expect(shouldHideCursor(state())).toBe(true)
-  })
-
-  it('shows the cursor while paused (so the pause buttons are clickable)', () => {
-    expect(shouldHideCursor(state({ paused: true }))).toBe(false)
-  })
-
-  it('shows the cursor on the game-over screen', () => {
-    expect(shouldHideCursor(state({ gameOver: true }))).toBe(false)
-  })
-
-  it('shows the cursor when the local player is dead (death screen owns the moment)', () => {
-    expect(shouldHideCursor(state({ selfDead: true }))).toBe(false)
-  })
-
-  it('any non-play condition wins over the others', () => {
-    expect(shouldHideCursor(state({ paused: true, gameOver: true, selfDead: true }))).toBe(false)
-  })
-})
 
 describe('canRequestFullscreen', () => {
   const gate = (over: Partial<FullscreenGate> = {}): FullscreenGate => ({

@@ -249,9 +249,19 @@ describe('the banner is a caption anyone can read', () => {
   })
 
   // Down, the line that says who can get you up runs under this corner, 109px from the
-  // top at its highest. Whatever the link has to say ends above it.
-  it('knocked down, neither a red verdict nor a long note reaches the line about getting up', () => {
+  // top at its highest, or 97 on the smallest phone, whose title is smaller. Whatever the
+  // link has to say ends above it.
+  it.each([
+    [740, 360, 34],
+    [568, 320, 24],
+    [320, 568, 24],
+  ])('knocked down at %i x %i, neither a red verdict nor a long note reaches the line about getting up', (w, h, title) => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal('innerWidth', w)
+    vi.stubGlobal('innerHeight', h)
+    const vmin = Math.min(w, h) / 100
+    expect(Math.min(34, Math.max(24, 25 * vmin - 56))).toBe(title)
+    const room = 57.2 + 1.2 * title
     const red = captureWithRewind(0xbad)
     ;(red.world.entities[0] as { pos: { x: number } }).pos.x += 0.25
     red.meta.build = 'W'.repeat(9000)
@@ -263,11 +273,48 @@ describe('the banner is a caption anyone can read', () => {
     }
     for (const el of [bannerIn(runReplay(red).mount)!, landed('log\n'.repeat(500)).el]) {
       const words = el.lastElementChild!
-      expect(css(el, 1)).toContain('max-height:calc((1 - 1) * min(50% - 39px, 248px) + 1 * 98px)')
+      expect(css(el, 1)).toContain('+ 1 * (57.2px + 1.2 * clamp(24px, 25vmin - 56px, 34px)));')
       expect(css(el, 1)).toContain('+ 1 * (var(--sf-safe-top, 0px) + 10px))')
-      // Two rows of headline and these, at 15px a row, with the padding.
-      expect(4 + 2 * 15 + rows(words, 1) * 15 + 4).toBeLessThanOrEqual(98)
+      // The headline and these, at 15px a row, with the padding.
+      const headline = el.textContent!.startsWith('▶') ? 1 : 2
+      expect(4 + headline * 15 + rows(words, 1) * 15 + 4).toBeLessThanOrEqual(room)
       expect(rows(words, 0)).toBeGreaterThanOrEqual(3)
+    }
+    vi.unstubAllGlobals()
+  })
+
+  it.each([320, 340, 359, 360, 375, 390, 412, 720])('on a stage %i px high it starts below three rows of mods and ends on the glass', (h) => {
+    const css = landed('Odile, hatch nine').el.getAttribute('style')!
+    /** A length as the browser works it out: nobody down, no notch. */
+    const px = (prop: string): number => {
+      const sum = css.match(new RegExp(`;${prop}:calc\\((.*?)\\);`))![1]
+        .replaceAll('var(--sf-run-over, 0)', '0')
+        .replaceAll(/var\(--sf-safe-\w+, 0px\)/g, '0')
+        .replaceAll(/([\d.]+)%/g, (_, n) => String((n / 100) * h))
+        .replaceAll(/([\d.]+)vmin/g, (_, n) => String((n / 100) * h))
+        .replaceAll('px', '')
+      return Function('min', 'max', 'clamp', `return ${sum}`)(Math.min, Math.max, (lo: number, x: number, hi: number) => Math.max(lo, Math.min(x, hi)))
+    }
+    expect(px('top')).toBeGreaterThanOrEqual(196)
+    expect(px('max-height')).toBeGreaterThanOrEqual(8 + 6 * 15)
+    expect(px('top') + px('max-height')).toBeLessThanOrEqual(h - 10)
+  })
+
+  it('leaves out words where there is no room for them: "you have control" on the run-over screen, half the verdict on a short stage', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const folded = 'font-size:calc((1 - var(--sf-run-over, 0)) * 12px)'
+    const green = landed(undefined).el
+    expect(green.textContent).toBe('▶ LIVE — you have control')
+    expect(green.querySelector('span')!.textContent).toBe(' — you have control')
+    expect(green.querySelector('span')!.getAttribute('style')).toBe(folded)
+    const red = captureWithRewind(0xbad)
+    ;(red.world.entities[0] as { pos: { x: number } }).pos.x += 0.25
+    try {
+      vi.stubGlobal('innerWidth', 568)
+      vi.stubGlobal('innerHeight', 320)
+      expect(bannerIn(runReplay(red).mount)!.textContent).toMatch(/^⚠ REPLAY DIVERGED\n/)
+    } finally {
+      vi.unstubAllGlobals()
     }
   })
 

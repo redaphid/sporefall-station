@@ -8,6 +8,8 @@
 //   • they come back: it takes them in again, and comes closer once they stay
 //   • one paces over the edge: it does not pump
 //   • the first falls for good: it goes to the one still playing
+//   • the first has a mouse: while the camera steps back, the ring stays under the
+//     pointer and the gun stays on the ring, and a shot at a far mutant hits it
 //
 // Run: ./e2e/run-couch-camera.sh   (own port + own-server verification)
 // Pictures and the film land in $E2E_OUT/couch-camera/.
@@ -38,7 +40,9 @@ const PADS = `
 `
 
 const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined })
+const only = process.env.ONLY
 const scene = async (name, viewport, play) => {
+  if (only && only !== name) return
   console.log(name)
   const videoDir = join(OUT, `video-${name}`)
   rmSync(videoDir, { recursive: true, force: true })
@@ -150,6 +154,57 @@ await scene('tv', TV, async ({ page, shot, join, stand, walk, arrows }) => {
   await page.evaluate(() => (window.players()[0].dead = true))
   const left = (await walk([0, 0], 3500)).at(-1)
   check('the first is dead for good: it goes to the one still playing', left.on.at(-1).x, (x) => near(x, TV.width / 2, 3))
+})
+
+await scene('mouse', TV, async ({ page, shot, join, stand, walk }) => {
+  await join(2)
+  await stand(30, 34)
+  await walk([0, 0], 6000)
+  await page.mouse.move(300, 180)
+  const at = [1010, 250]
+  await page.mouse.move(...at)
+  await page.waitForTimeout(300)
+  await page.evaluate(() => {
+    window.__aim = []
+    const look = () => {
+      requestAnimationFrame(look)
+      const me = window.players()[0]
+      const r = document.querySelector('[data-role="aim-ring"]').getBoundingClientRect()
+      const ring = [r.left + r.width / 2, r.top + r.height / 2]
+      const own = window.__project(me.pos.x, me.pos.y - 0.4)
+      const off = me.facing - Math.atan2(ring[1] - own.y, ring[0] - own.x)
+      window.__aim.push({ ring: r.width ? ring.map(Math.round) : null, off: Math.abs((Math.atan2(Math.sin(off), Math.cos(off)) * 180) / Math.PI) })
+    }
+    look()
+  })
+  const apart = await walk([0, 1], 7000)
+  check('the camera stepped back while they aimed', Math.min(...sizes(apart)).toFixed(1), (z) => z < 28)
+  const aim = await page.evaluate(() => window.__aim)
+  check('the ring stayed under the pointer, on every frame', [...new Set(aim.map((a) => JSON.stringify(a.ring)))], [JSON.stringify(at)])
+  // The gun follows at the sim's own beat, a tick behind the picture.
+  check('and the gun on the ring: degrees off, at worst', Math.max(...aim.map((a) => a.off)).toFixed(1), (d) => d < 2)
+  const far = await page.evaluate(() => {
+    const me = window.players()[0]
+    const known = new Set(window.world.entities.map((e) => e.id))
+    window.sporefall.verb(`spawn npc mutant ${me.pos.x + 9} ${me.pos.y}`)
+    const m = window.world.entities.find((e) => !known.has(e.id))
+    m.speed = 0
+    m.health.hp = m.health.max = 9999
+    m.ai.dormant = true
+    return m.id
+  })
+  await page.waitForTimeout(300)
+  const m = await page.evaluate((id) => {
+    const { pos } = window.world.entities.find((e) => e.id === id)
+    return window.__project(pos.x, pos.y - 0.4)
+  }, far)
+  await page.mouse.move(m.x, m.y)
+  await page.waitForTimeout(200)
+  await shot('aim')
+  await page.mouse.down()
+  await page.waitForTimeout(1200)
+  await page.mouse.up()
+  check('stepped back, a shot at the mutant under the ring hits it', await page.evaluate((id) => 9999 - window.world.entities.find((e) => e.id === id).health.hp, far), (hurt) => hurt > 0)
 })
 
 const PHONE = { width: 740, height: 360 }

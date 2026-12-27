@@ -56,7 +56,6 @@ import {
   enterFullscreen,
   fullscreenSupported,
   isFullscreen,
-  shouldHideCursor,
 } from './ui/fullscreenModel'
 import type { Entity } from './game/entity'
 import { emptyInput, SIM_DT, type InputCmd } from './game/types'
@@ -72,6 +71,8 @@ import {
 } from './input/stickVisibility'
 import { createControllersOverlay } from './input/controllersOverlay'
 import { createKeyboard } from './input/keyboard'
+import { createMouse, type Mouse } from './input/mouse'
+import { createAimRing } from './ui/aimRing'
 import { createScriptedInput, scriptTicks, SCRIPTS } from './input/scripted'
 import { createTouch, mergeInputs, type TouchInput } from './input/touch'
 import { takeButton, useKey } from './input/useKey'
@@ -113,7 +114,7 @@ import { createLobbyUi, pickHost, pickMode, type GameMode } from './ui/menu'
 import { TEST_SCENARIOS_HASH } from './ui/testScenarios'
 import { createScreens, restartAffordance } from './ui/screens'
 import { createOverlay } from './ui/overlay'
-import { installStage, lockLandscape, toStage } from './ui/orientation'
+import { installStage, lockLandscape } from './ui/orientation'
 import { createMissionPanel } from './ui/missionPanel'
 import { resolveLink } from './ui/missionModel'
 import { focusCameraTarget, focusPanRate, startFocus, tickFocus, type FocusState } from './ui/focusModel'
@@ -129,6 +130,7 @@ import { WEAPONS } from './game/data/items'
 interface OwnHands {
   walking: boolean
   firing: boolean
+  mouse?: Mouse
 }
 
 /** The rewind ring, plus the single action the pause menu needs from it. Both
@@ -327,32 +329,29 @@ const boot = async (): Promise<void> => {
   // keyboard a provider that turns it into a CONTINUOUS aim vector from the local
   // player toward the cursor — so a keyboard player's bullet follows the mouse to
   // any angle instead of snapping to one of the 8 WASD headings. Mouse pointers
-  // only; touch keeps its own on-screen aim stick. The provider reads the live
+  // only, and only while the mouse is what moves (input/mouse.ts); touch keeps its
+  // own on-screen aim stick. The provider reads the live
   // container transform via renderer.worldToScreen, so it agrees pixel-for-pixel
   // with what's drawn. Nothing here touches the sim — aimX/aimY already ride the
   // InputCmd (and the wire) as a continuous heading.
-  let pointerScreen: { x: number; y: number } | null = null
-  window.addEventListener('pointermove', (ev) => {
-    if (ev.pointerType === 'touch') return
-    // STAGE coordinates — the same space renderer.worldToScreen reports in
-    // (pixi globals are canvas-local, and the canvas fills the stage). Using
-    // the canvas's bounding rect would be the ROTATED element's axis-aligned
-    // box, which is not the origin we want. See ui/orientation.ts.
-    pointerScreen = toStage(ev.clientX, ev.clientY)
-  })
+  // STAGE coordinates — the same space renderer.worldToScreen reports in (pixi
+  // globals are canvas-local, and the canvas fills the stage). Using the canvas's
+  // bounding rect would be the ROTATED element's axis-aligned box, which is not the
+  // origin we want. See ui/orientation.ts.
+  const mouse = script || demoBot ? undefined : createMouse()
   const readPointerAim = (): Aim | null => {
-    if (!pointerScreen) return null
-    const self = session?.peekView().self
+    const pointer = mouse?.at()
+    const self = pointer && session?.peekView().self
     if (!self) return null
     const ps = renderer.worldToScreen(self.pos.x, beltY(self.pos.y))
-    return pointerAim(ps.x, ps.y, pointerScreen.x, pointerScreen.y)
+    return pointerAim(ps.x, ps.y, pointer.x, pointer.y)
   }
   let touch: TouchInput | undefined
   let input: InputSource = script
     ? createScriptedInput(script)
     : demoBot
       ? { sample: () => (session instanceof HostSession ? demoBot(session.world) : emptyInput()) }
-      : createKeyboard(readPointerAim)
+      : createKeyboard(readPointerAim, mouse?.trigger)
   if (!script && !demoBot && navigator.maxTouchPoints > 0) {
     touch = createTouch(uiMount, zoomSink)
     input = mergeInputs(input, touch)
@@ -380,7 +379,7 @@ const boot = async (): Promise<void> => {
     })
   const ungated = input
   // What this player's own hands are doing. A script's or a demo's are nobody's.
-  const own: OwnHands = { walking: false, firing: false }
+  const own: OwnHands = { walking: false, firing: false, mouse }
   const played = !script && !demoBot
   input = {
     sample: () => {
@@ -1181,14 +1180,13 @@ const runLoop = (
     answered.mark(hand.until, view.runEpoch, view.tick)
     draftPicks.pick(index)
   })
-  // Hide the OS cursor during ACTIVE play so it never obscures the view. CSS
-  // only (`cursor: none` on the canvas) — mouse AIM reads the cursor's ABSOLUTE
-  // position (the window `pointermove` tracker → aim.pointerAim), so we must NOT
-  // use Pointer Lock (relative deltas would break aiming). The cursor returns on
-  // pause / death / game-over (their buttons must stay clickable) and it's a
-  // harmless no-op on touch/gamepad, which have no OS cursor. Overlays live on
-  // #ui (a sibling of the canvas), so their own cursor is unaffected.
-  const canvas = renderer.app.canvas
+  // The OS cursor is hidden over the canvas while they can shoot, and a ring marks
+  // the spot instead (ui/aimRing.ts). It is back whenever there is something to
+  // click: a menu, a hand of cards, the end of the run. Overlays live on #ui (a
+  // sibling of the canvas) and keep their own. CSS only: mouse aim reads the cursor's
+  // ABSOLUTE position (input/mouse.ts), and Pointer Lock would give relative deltas.
+  // Set on the canvas's parent, for pixi writes "inherit" on the canvas itself when
+  // the mouse first moves, and the arrow lay over the fight again.
   let cursorHidden = false
   // Save-game plumbing (solo/host only — `persister` is undefined otherwise).
   // The authoritative world lives on the HostSession and is REPLACED wholesale
@@ -1295,10 +1293,12 @@ const runLoop = (
   // hit-test) ABOVE the stick zones. The card's mission-locate action reuses the
   // mission panel's beginFocus — one camera-focus machinery, no duplication.
   const appMount = (renderer.app.canvas.parentElement as HTMLElement | null) ?? uiMount
+  const aimRing = createAimRing(appMount)
   const commOverlay = createOverlay(appMount, cameraSource, {
     cardMount: uiMount,
     onFocus: beginFocus,
     thumbnail: (artKey) => renderer.entityThumb(artKey),
+    mouseShoots: !!own?.mouse,
   })
   touch?.setInspectHandler((mode, x, y) => commOverlay.inspectAt(mode === 'tap' ? 'chip' : 'card', x, y))
   const overlay = createControllersOverlay(uiMount)
@@ -1526,6 +1526,7 @@ const runLoop = (
           padJoined: anyPadActive(pads),
           padActivity: anyPadProducing(pads),
           touchActivity: touchSeen,
+          mouseActivity: own?.mouse?.stirred(),
         })
         const touched = touchSeen
         touchSeen = false
@@ -1551,6 +1552,12 @@ const runLoop = (
           handTitle(view, localIds, draft.opening),
           cardHint(cardHands(draft.seats, me?.playerCtl?.playerId, padIds, hands), takeButton()),
         )
+        // Their hand is on a mouse only while nothing covers the fight and no stick of
+        // their own has it: then its button is a trigger, and a ring marks its aim.
+        const playing = upright && !me.playerCtl?.draft
+        const mySlot = me?.playerCtl?.playerId
+        own?.mouse?.frame(playing, mySlot !== undefined && anyPadProducing(pads.filter((p) => p.slot === mySlot)))
+        aimRing.update(playing ? own?.mouse?.sight() : undefined)
         choosingTag.update(view, localIds, menuOpen() || renderer.settingsUi.isOpen() ? undefined : cameraSource())
         // Twin-stick aim reticles: one per joined pad with a deflected right stick,
         // anchored to that pad's player entity. Presentation only.
@@ -1565,7 +1572,6 @@ const runLoop = (
         // Nobody can walk until they have found out how: show it until they have.
         if (own && me) {
           const { x, y } = me.pos
-          const playing = upright && !me.playerCtl?.draft
           const mine = hands === 'thumbs' ? held : { walk: true, shoot: true }
           const cooldown = simWorld() ? me.combat?.cooldown : undefined // a guest's is always 0
           const news = lessons.see({
@@ -1614,10 +1620,9 @@ const runLoop = (
           }),
           networked ? Math.max(0, anchors.length - 1) : 0,
         )
-        const hide = shouldHideCursor({ paused, gameOver: view.gameOver, selfDead: !!view.self?.dead })
-        if (hide !== cursorHidden) {
-          canvas.style.cursor = hide ? 'none' : ''
-          cursorHidden = hide
+        if (playing !== cursorHidden) {
+          appMount.style.cursor = playing ? 'none' : ''
+          cursorHidden = playing
         }
         frameErrors = noteFrameOk(frameErrors)
       },

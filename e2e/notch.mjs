@@ -17,7 +17,7 @@ const PILED = () => {
     if (!el || el.getClientRects().length === 0 || +getComputedStyle(el).opacity < 0.1) return undefined
     const range = document.createRange()
     range.selectNodeContents(el)
-    return el.matches('button,[data-role=link-chip],[data-role=alarm]') ? el.getBoundingClientRect() : range.getBoundingClientRect()
+    return el.matches('button,[data-role=link-chip],[data-role=alarm]') || el.childElementCount === 2 ? el.getBoundingClientRect() : range.getBoundingClientRect()
   }
   const boss = document.querySelector('[data-role="boss-bar"]')
   const row = {
@@ -25,6 +25,8 @@ const PILED = () => {
     menu: document.querySelector('[data-role=pause-button]'),
     ping: document.querySelector('[data-role=link-chip]'),
     lamps: document.querySelector('[data-role=alarm]'),
+    words: document.querySelector('#stats'),
+    ...Object.fromEntries([...document.querySelectorAll('div')].filter((d) => d.childElementCount === 2 && /^P\d.*m$/.test(d.lastElementChild.textContent)).map((d) => [d.lastElementChild.textContent.slice(0, 2), d])),
     goal: document.querySelector('[data-mission-chip]'),
     'boss name': boss?.querySelector('#bossName'),
     'boss bar': boss?.querySelector('#bossHp')?.parentElement,
@@ -109,16 +111,19 @@ const all = async (page, name) => {
 }
 
 /** The arrows, for as long as it takes the others to walk once round. */
-const around = async (page, how) => {
+const around = async (page, how, name, least) => {
   const { width, height, ...insets } = HELD[how]
   await page.setViewportSize({ width, height })
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets })
   await sleep(700)
+  await page.evaluate(`window.piled = ${PILED}`)
   const worst = await page.evaluate(async (safe) => {
     const worst = {}
+    const piled = new Set()
     const sides = new Set()
-    for (const until = performance.now() + 7000; performance.now() < until; await new Promise(requestAnimationFrame))
+    for (const until = performance.now() + 7000; performance.now() < until; await new Promise(requestAnimationFrame)) {
+      for (const each of window.piled()) piled.add(each.replace(/ by.*/, ''))
       for (const tag of document.querySelectorAll('body div')) {
         const goal = tag.dataset.missionMarker === 'edge'
         if (!goal && !(tag.childElementCount === 2 && /^P\d.*m$/.test(tag.lastElementChild.textContent))) continue
@@ -129,10 +134,11 @@ const around = async (page, how) => {
         worst[who] = Math.max(worst[who] ?? -999, Math.round(by))
         if (!goal) sides.add(`${Math.sign(Math.round((r.left + r.right - innerWidth) / 200))},${Math.sign(Math.round((r.top + r.bottom - innerHeight) / 200))}`)
       }
-    return { worst, sides: sides.size }
+    }
+    return { worst, sides: sides.size, piled: [...piled] }
   }, insets)
-  check(Object.keys(worst.worst).length >= 2 && Object.values(worst.worst).every((by) => by <= 0) && worst.sides >= 7, `arrows all the way round, ${how}`, JSON.stringify(worst))
-  await page.screenshot({ path: join(OUT, `notch-around-${how.replace(/\W+/g, '-')}.png`) })
+  check(Object.keys(worst.worst).length >= 2 && Object.values(worst.worst).every((by) => by <= 0) && worst.sides >= least && worst.piled.length === 0, `${name}: arrows all the way round, ${how}`, JSON.stringify(worst))
+  await page.screenshot({ path: join(OUT, `notch-around-${name}-${how.replace(/\W+/g, '-')}.png`) })
   await cdp.detach()
 }
 
@@ -216,17 +222,23 @@ await playAll({
     await all(page, 'down')
     // The others at every bearing, far out: their arrows go right round the glass.
     await host.evaluate(() => {
-      world.entities.find((e) => e.playerCtl?.playerId === 1).playerCtl.downed = undefined
+      const me = world.entities.find((e) => e.playerCtl?.playerId === 1)
       let turn = 0
       setInterval(() => {
-        const me = world.entities.find((e) => e.playerCtl?.playerId === 1)
+        if (me.playerCtl.downed) me.playerCtl.downed.bleedTicks = 900
         me.health.hp = me.health.max
         turn += 0.12
         for (const [i, e] of world.entities.filter((e) => e.playerCtl && e !== me).entries())
           e.pos = { x: me.pos.x + 30 * Math.cos(turn + i * 2.2), y: me.pos.y + 30 * Math.sin(turn + i * 2.2) }
       }, 60)
     })
-    for (const how of ['camera left', 'short, camera right', 'upright']) await around(page, how)
+    // Down, most of the page is words: the arrows take what room there is.
+    for (const how of ['camera left', 'short, camera right', 'upright']) await around(page, how, 'down', 2)
+    await host.evaluate(() => {
+      world.entities.find((e) => e.playerCtl?.playerId === 1).playerCtl.downed = undefined
+    })
+    await sleep(800)
+    for (const how of ['camera left', 'short, camera right', 'upright']) await around(page, how, 'up', 7)
   },
   lobby: async () => {
     const host = await (await phone('Odile')).open()

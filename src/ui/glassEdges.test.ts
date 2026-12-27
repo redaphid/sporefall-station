@@ -10,7 +10,7 @@ import type { RenderView } from '../app/session'
 import { makeEntity, type Entity } from '../game/entity'
 import { hudBoxes, markGlassEdges } from './hudRoom'
 import { installLinkChip } from './linkChip'
-import { boxAround, meets, type Box } from './locatorModel'
+import { arrowAnchor, boxAround, meets, type Box } from './locatorModel'
 import { createMissionPanel } from './missionPanel'
 import { createScreens } from './screens'
 
@@ -109,6 +109,30 @@ describe('what the phone keeps for itself', () => {
     expect(under().length, 'with nothing said about the glass it would').toBeGreaterThan(20)
     glassOn(mount)
     expect(under()).toEqual([])
+  })
+
+  it('hemmed in, it finds the room there is beside the camera, and not over the words', () => {
+    // "You're down" on a friend's 844x390 phone, as measured there.
+    const [vitals, thumbs]: Box[] = [
+      { left: 59, top: 10, right: 221, bottom: 98 },
+      { left: 659, top: 159, right: 777, bottom: 277 },
+    ]
+    const said: Box[] = [
+      { left: 600, top: 10, right: 787, bottom: 44 }, // ping, menu, gear
+      { left: 255, top: 34, right: 589, bottom: 57 }, // the goal
+      { left: 297, top: 62, right: 547, bottom: 103 }, // "you're down"
+      { left: 144, top: 109, right: 700, bottom: 129 }, // who can help
+      { left: 132, top: 158, right: 236, bottom: 262 }, // how long
+      { left: 252, top: 135, right: 592, bottom: 285 }, // the gun
+      { left: 238, top: 291, right: 606, bottom: 333 }, // the buttons
+    ]
+    const page = [vitals, thumbs, ...said, ...strips]
+    const half = { w: 22, h: 17 }
+    const over = Array.from({ length: 120 }, (_, i) => i * 3).filter((deg) => {
+      const at = boxAround(arrowAnchor((deg * Math.PI) / 180, W, H, half, page), half)
+      return page.some((b) => meets(b, at))
+    })
+    expect(over).toEqual([])
   })
 
   it('the goal under the camera is pointed at from beside it', () => {

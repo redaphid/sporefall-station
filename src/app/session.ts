@@ -77,6 +77,9 @@ export interface RenderView {
   waiting?: string
   /** Guests only: the host began this run with the last one still going. */
   startedOver?: boolean
+  /** Friends who said goodbye, by slot, for as long as their body stands about. Not
+   * the ones who only went quiet: they may be back. Absent when there are none. */
+  gone?: readonly number[]
   /** A friend's phone went quiet, came back or left, while it is news. */
   crewNews?: CrewLineNews
   /** This floor's modifier as the HUD and renderer show it. Absent = clean floor. */

@@ -152,6 +152,56 @@ describe('someone else is down too', () => {
   })
 })
 
+describe('somebody said goodbye and left their body standing', () => {
+  const left = (w: World, self: Entity, gone: number[], timed = true): string | undefined =>
+    downedText({ mode: w.mode, self, entities: w.entities, gone }, timed)
+
+  it('nobody is told to wait for it, and up they get', () => {
+    const { w, people: [me] } = party(2)
+    down(w, me)
+    expect(left(w, me, [1])).toBe("You'll get up on your own in 30s, minus guns and scrip")
+    expect(left(w, me, [])).toContain('A teammate can get you up')
+    runTicks(w, new Map(), 900)
+    expect(left(w, me, [1])).toBeUndefined()
+    expect(me.dead).toBeFalsy()
+  })
+
+  it('a friend who is still here can come, whoever else has gone', () => {
+    const { w, people: [me] } = party(3)
+    down(w, me)
+    expect(left(w, me, [1])).toBe("A teammate can get you up, or you'll get up in 30s, minus guns and scrip")
+  })
+
+  it('one down, one gone: nobody is coming, and that is the end of it', () => {
+    const { w, people: [me, mate] } = party(3)
+    down(w, mate)
+    mate.playerCtl!.downed!.bleedTicks = 2000
+    down(w, me)
+    expect(left(w, me, [2])).toBe('Nobody is left to reach you. You die for good in 30s')
+    expect(left(w, me, [2], false)).toBe('Nobody is left to reach you. You die for good soon')
+    expect(left(w, me, [])).toContain('A teammate must reach you')
+    runTicks(w, new Map(), 900)
+    expect(me.dead).toBe(true)
+  })
+
+  it('the one who left was down: no rescue, while the one who stayed still can', () => {
+    const { w, people: [me, mate] } = party(3)
+    down(w, mate)
+    mate.playerCtl!.downed!.bleedTicks = 2000
+    down(w, me)
+    expect(left(w, me, [1])).toBe('A teammate must reach you in 30s, or you die for good')
+  })
+
+  it('fallen right beside it: it does haul you up, so the line says so', () => {
+    const { w, people: [me, mate] } = party(2)
+    down(w, me)
+    beside(mate, me)
+    expect(left(w, me, [1])).toContain('is getting you up')
+    runTicks(w, new Map(), 90)
+    expect(left(w, me, [1])).toBeUndefined()
+  })
+})
+
 describe('a phone that does not know the clock', () => {
   it('never makes up a number', () => {
     const { w, people: [me, mate] } = party(3)

@@ -195,14 +195,15 @@ export const createScreens = (
   // overlay's lifetime; it idles cheaply while the overlay is hidden (its buttons
   // report no offsetParent) and skips the disabled/hidden client variants.
   // Main menu ends the run for everyone at this table, so it takes two presses
-  // (twoPress.ts) like the pause menu's copy.
+  // (twoPress.ts) like the pause menu's copy. A host with a friend still up is asked
+  // instead (startOver.ts): it ends the room for them, not only the run.
   const mainMenuBtn = document.createElement('button')
   if (onMainMenu) {
     mainMenuBtn.textContent = MAIN_MENU_LABEL
     mainMenuBtn.dataset.role = 'gameover-main-menu'
     mainMenuBtn.style.cssText = newseedBtn.style.cssText
     mainMenuBtn.style.display = ''
-    quitGroup.wire(mainMenuBtn, MAIN_MENU_ARMED_LABEL, onMainMenu)
+    quitGroup.wire(mainMenuBtn, MAIN_MENU_ARMED_LABEL, onMainMenu, onRestart && (() => startOver.leave(mainMenuBtn, onMainMenu)))
     btnRow.appendChild(mainMenuBtn)
   }
   installGamepadMenuNav(() => [restartBtn, newseedBtn, mainMenuBtn, ...startOver.answers])

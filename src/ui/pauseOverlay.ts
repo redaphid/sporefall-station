@@ -11,6 +11,7 @@ import { buildLoadout } from './loadoutModel'
 import { buildSequence } from './sequenceModel'
 import { installGamepadMenuNav } from './gamepadMenu'
 import { FINGER_SCROLL } from './orientation'
+import { createStartOverAsk } from './startOver'
 import { createTwoPressGroup, MAIN_MENU_ARMED_LABEL, MAIN_MENU_LABEL } from './twoPress'
 import { createSequenceStrip, stripChips } from './sequenceStrip'
 import {
@@ -73,7 +74,7 @@ const PAUSE_CSS = `
 .sf-pause__gun,.sf-pause__side{display:contents}
 .sf-pause__title,.sf-pause__room,.sf-pause__strip,.sf-pause__row,.sf-pause__note,.sf-pause__link{flex:none}
 .sf-pause__title{order:-1;font:800 40px system-ui;color:#fff;letter-spacing:6px;text-shadow:0 2px 8px #000}
-.sf-pause__room{order:-1;font:600 14px system-ui;color:#cfd3e0;margin-top:-8px}
+.sf-pause__room{order:-1;font:600 14px system-ui;color:#cfd3e0;margin-top:-8px;min-height:30px;align-content:center;text-wrap:balance}
 .sf-pause__room b{font:800 24px system-ui;color:#ffd76a;letter-spacing:4px;margin-left:6px;vertical-align:-3px}
 .sf-pause__card{flex:0 1 auto;min-height:120px;width:min(340px,100%);max-height:52cqh;overscroll-behavior:contain}
 .sf-pause__strip{width:min(340px,100%);box-sizing:border-box;padding:8px 10px;border-radius:10px;background:#141822f2;
@@ -139,6 +140,9 @@ export const createPauseOverlay = (
     /** The code of the online room this run is played in: a friend can come aboard
      * at any time, if somebody can still tell them where. */
     room?: string
+    /** The room is this phone's, so leaving ends the run for whoever is in it: with
+     * friends aboard, Main menu asks first (startOver.ts). */
+    ownsRoom?: boolean
     /** Save, fetch the newest build, go to the picker. `show` paints its status. */
     onRefresh?: (show: (text: string) => void) => void
     onShare?: (note?: string) => Promise<ShareResult>
@@ -188,11 +192,10 @@ export const createPauseOverlay = (
   const row = box('sf-pause__row')
   const room = box('sf-pause__room')
   room.dataset.role = 'pause-room'
-  if (actions.room) {
-    const code = document.createElement('b')
-    code.textContent = actions.room
-    room.append('Room', code)
-  }
+  const code = document.createElement('b')
+  code.textContent = actions.room ?? ''
+  const roomLine = actions.room ? ['Room', code] : []
+  room.append(...roomLine)
   const side = box('sf-pause__side', heading, room, row)
   el.appendChild(box('sf-pause__inner', box('sf-pause__gun', panel.el, seq.el), side))
   const btn = (label: string, primary: boolean): HTMLButtonElement => {
@@ -207,15 +210,25 @@ export const createPauseOverlay = (
   // New Seed, Run it back and Main menu each end the run, so each takes two
   // presses (twoPress.ts). Closing the menu disarms them all.
   const runEnders = createTwoPressGroup()
-  const twoPress = (role: string, label: string, armedLabel: string, act: () => void): HTMLButtonElement => {
+  const twoPress = (role: string, label: string, armedLabel: string, act: () => void, instead?: () => boolean): HTMLButtonElement => {
     const b = btn(label, false)
     b.dataset.role = role
-    runEnders.wire(b, armedLabel, act)
+    runEnders.wire(b, armedLabel, act, instead)
     return b
   }
+  // The question takes the room's line for its words, right over the buttons.
+  const leaving = actions.ownsRoom ? createStartOverAsk(row, room, () => runEnders.disarmAll()) : undefined
+  for (const b of leaving?.answers ?? []) {
+    b.className = 'sf-pause__btn'
+    b.style.font = b.style.padding = ''
+  }
+  let asked: string | undefined
   if (actions.onNewSeed) row.appendChild(twoPress('pause-new-seed', '🎲 New Seed', '🎲 Wipe this run? Press again', actions.onNewSeed))
   if (actions.onRestart) row.appendChild(twoPress('pause-run-it-back', 'Run it back', 'Restart this run? Press again', actions.onRestart))
-  const mainMenuBtn = actions.onMainMenu ? twoPress('pause-main-menu', MAIN_MENU_LABEL, MAIN_MENU_ARMED_LABEL, actions.onMainMenu) : null
+  const quit = actions.onMainMenu
+  const mainMenuBtn: HTMLButtonElement | null = quit
+    ? twoPress('pause-main-menu', MAIN_MENU_LABEL, MAIN_MENU_ARMED_LABEL, quit, leaving && (() => leaving.leave(mainMenuBtn!, quit)))
+    : null
   if (mainMenuBtn) row.appendChild(mainMenuBtn)
   const onRefresh = actions.onRefresh
   if (onRefresh) {
@@ -333,7 +346,8 @@ export const createPauseOverlay = (
     back: {
       buttons: [PAD_B],
       run: () => {
-        if (!resumeBtn.disabled && resumable()) resumeBtn.click()
+        if (leaving?.line) leaving.keep()
+        else if (!resumeBtn.disabled && resumable()) resumeBtn.click()
       },
     },
     home: () => (resumable() ? resumeBtn : mainMenuBtn),
@@ -350,14 +364,22 @@ export const createPauseOverlay = (
       el.style.background = over ? '#0b0b12' : '#0009'
       if (show && !wasPaused) panel.update(buildLoadout(view.self)) // refresh on open
       if (!show) runEnders.disarmAll()
+      leaving?.update(view, show)
       if (show) {
         lastView = view
         paintSeq()
         const text = title()
         if (heading.textContent !== text) heading.textContent = text
         // Hidden, not disabled: Refresh's lockout owns `disabled`.
-        room.style.display = actions.room && !over ? '' : 'none' // nobody can join a room that has closed
-        resumeBtn.style.display = (actions.canResume?.() ?? true) ? '' : 'none'
+        room.style.display = (actions.room || leaving) && !over ? '' : 'none' // nobody can join a room that has closed
+        if (leaving?.line !== asked) {
+          asked = leaving?.line
+          room.replaceChildren(...(asked ? [asked] : roomLine))
+        }
+        if (!asked) {
+          resumeBtn.style.display = (actions.canResume?.() ?? true) ? '' : 'none'
+          if (mainMenuBtn) mainMenuBtn.style.gridColumn = resumable() ? '' : '1 / -1' // by itself, it has the row
+        }
       }
       el.style.display = show ? 'flex' : 'none'
       if (show && !wasPaused) panel.el.scrollTop = 0 // back at the gun's name, however far the last look went

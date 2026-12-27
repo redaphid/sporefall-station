@@ -1359,6 +1359,7 @@ const runLoop = (
           canResume: () => !(session instanceof NetClientSession && session.over),
           sessionOver: () => session instanceof NetClientSession && session.over,
           room,
+          ownsRoom: session instanceof NetHostSession,
         }),
     weaponThumb: renderer.weaponThumb,
   })

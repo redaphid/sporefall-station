@@ -1368,6 +1368,7 @@ export class NetClientSession implements Session {
       ...(this.waiting() ? { waiting: HOST_AWAY } : {}),
       startedOver: this.startedOver,
       crewNews: crewNewsLine(this.state.crew, this.slot),
+      gone: this.state.gone,
       // Ids are handed out again on the next floor, half a second before the news is.
       sealKeys: this.state.floor === this.floor ? this.state.sealKeys : undefined,
       missionComplete: this.state.missionComplete,

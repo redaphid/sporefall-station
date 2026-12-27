@@ -312,7 +312,7 @@ describe('whose is what', () => {
 
   it('no bar of health, no gun and no scrip on the screen while watching: they would be taken for the friend\'s', () => {
     const hud = createHud(mount)
-    const block = q('#hp').parentElement!.parentElement!
+    const block = q('#kit').parentElement!
     hud.update(view())
     expect(shown(block)).toBe(true)
     hud.update(view({ watching: by(odile) }))

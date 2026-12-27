@@ -79,6 +79,11 @@ friend's (`src/app/sofa.ts`): no card, no dark, a line in player one's corner th
 says what became of them, and an arrow back to the body. With the last one down the
 card comes. `e2e/run-sofa-fall.sh` films it.
 
+Everybody else on this screen has a plate (`src/ui/plates.ts`, `src/ui/plateModel.ts`):
+name in their colour, health, gun, scrip, mods, what they can throw, or what became of
+them, in the words of player one's corner. A plate takes the first corner that has
+nothing in it and stays there; whoever walks behind it shines through. `e2e/run-sofa-plates.sh` films two, three and four.
+
 Every controller works in every menu (`src/ui/gamepadMenu.ts`). Each has its own memory
 of what it holds, so a stick that drifts holds nothing down for the others.
 

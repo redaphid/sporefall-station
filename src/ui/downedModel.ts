@@ -46,10 +46,12 @@ export interface Fall {
 
 const oneOf = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`)
 
+export const outForGood = (slot: number): Fall => ({ head: `${playerLabel(slot)} is out for good`, tail: '' })
+
 /** Said to everybody on the sofa, so by name: "you" would be any of them. */
 export const fallOf = ({ entities }: Pick<RenderView, 'entities'>, who: Entity): Fall | undefined => {
   const name = playerLabel(who.playerCtl!.playerId)
-  if (who.dead) return { head: `${name} is out for good`, tail: '' }
+  if (who.dead) return outForGood(who.playerCtl!.playerId)
   const downed = who.playerCtl!.downed
   if (!downed) return undefined
   const team = entities.filter((e) => e.playerCtl && !e.dead && e.id !== who.id)

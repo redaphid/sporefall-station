@@ -707,7 +707,7 @@ export const createRenderer = async (
       if (!frozen) {
         entities.setSight({ view: viewRect, brownout: view.modifier?.kind === 'brownout' })
         entities.update(shown, alpha, view.tick, view.floor, view.eventLog ?? [{ tick: view.tick, events: view.events }])
-        playerMarkers.update(shown, view.self?.id, alpha, view.tick)
+        playerMarkers.update(shown, view.self?.id, alpha, view.tick, view.sofa)
         verbMarkers.update(shown, alpha, view.tick, minds, entities.startled(), eyes?.pos)
         statusFx.update(shown, alpha, view.tick)
         bullets.update(shown, alpha, view.tick, view.entities)

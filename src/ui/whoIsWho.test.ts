@@ -4,7 +4,7 @@
 // Cleo's. The other is the reason they came down here.
 //
 // The colours are read off the real screens, not out of the list they come from:
-// the lobby, the hands of cards, and the arrows at the edge.
+// the lobby, the hands of cards, the arrows at the edge, and the corners of one TV.
 import { beforeEach, describe, expect, it } from 'vitest'
 import { HostSession } from '../app/hostSession'
 import type { RenderView } from '../app/session'
@@ -15,8 +15,10 @@ import { hexColor } from '../render/playerIdentity'
 import { markerStyle } from '../render/playerMarkers'
 import { createDraftScreen } from './draftScreen'
 import { FOCUS_SHADOW } from './gamepadMenu'
+import { createHud } from './hud'
 import { createLobbyUi } from './menu'
 import { createMissionPanel } from './missionPanel'
+import { createPlates } from './plates'
 import { createScreens } from './screens'
 
 const SLOTS = Array.from({ length: MAX_PLAYERS }, (_, slot) => slot)
@@ -95,6 +97,19 @@ describe('one colour each', () => {
     expect(friends).toEqual(Object.fromEntries(SLOTS.slice(1).map((slot) => [`P${slot + 1}`, atTheirFeet[slot]])))
     expect(goal).toBe('#ffd76a')
     expect(Object.values(friends)).not.toContain(goal)
+  })
+
+  it('on one TV: on the ring at your feet and behind your name, player one like the rest', () => {
+    const session = new HostSession(7, { sample: emptyInput })
+    const crew = [0, 1, 2, 3].map((slot) => Object.assign(structuredClone(session.self!), { id: 900 + slot, playerCtl: { ...session.self!.playerCtl, playerId: slot } }) as Entity)
+    const view: RenderView = { ...session.renderView(), entities: crew, self: crew[0], sofa: [1, 2, 3] }
+    createHud(mount).update(view)
+    createPlates(mount).update(view)
+    const names = [...mount.querySelectorAll<HTMLElement>('[data-role="whose"], .sf-who')]
+    expect(names.map((e) => e.textContent)).toEqual(['P1', 'P2', 'P3', 'P4'])
+    const rings = [0, 1, 2, 3].map((slot) => hexColor(markerStyle({ slot, self: slot === 0, downed: false, sofa: true }).color))
+    expect(rings).toEqual(atTheirFeet.slice(0, 4))
+    expect(names.map((e) => hex(e.style.background || e.style.backgroundColor))).toEqual(rings)
   })
 
   it('a name on the list is a name, whatever it is made of', () => {

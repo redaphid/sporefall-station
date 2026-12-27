@@ -379,14 +379,7 @@ export class NetClientSession implements Session {
   private revealedBoss?: { id: number; maxHp: number }
   /** This host's hits say which of them were blows. */
   private blowsTold = false
-  private state: StateMsg = {
-    floor: 1,
-    missionText: 'Connecting…',
-    missionComplete: false,
-    gameOver: false,
-    alarm: 0,
-    huds: {},
-  }
+  private state: StateMsg = nothingSaid(1)
 
   private rejoinToken = ''
   /** Our Hello asked for the place the phone kept from an earlier visit, and the
@@ -764,12 +757,11 @@ export class NetClientSession implements Session {
         // that re-baselines the floor in either direction.
         this.floor = start.floor ?? 1
         this.level = generateLevel(this.seed, this.floor)
-        // Keep the HUD's floor number honest from the first frame too; otherwise
-        // it reads "1" over a floor-3 map until the next State message. This also
-        // resets the monotonic HUD clamp in the `State` handler, so a new run's
-        // floor 1 is not held up at the old run's floor 5.
-        this.state.floor = this.floor
-        this.state.alarm = 0 // a run starts calm; a late join hears otherwise within half a second
+        // The orders come right behind, but a frame can be drawn before they land,
+        // and what the last run had to say (that it was over, say) is not true of
+        // this one. Only the floor is known, which keeps the HUD's number honest
+        // and lets the clamp in the `State` handler go of the old run's floor 5.
+        this.state = { ...nothingSaid(this.floor), mode: this.state.mode }
         // Fresh run (initial start OR a host "play again" after game-over): drop
         // the previous run's entities so nothing stale lingers before snapshots.
         this.entities.clear()
@@ -1389,6 +1381,9 @@ export class NetClientSession implements Session {
     }
   }
 }
+
+/** What a friend knows of a run before the host has told them anything. */
+const nothingSaid = (floor: number): StateMsg => ({ floor, missionText: '', missionComplete: false, gameOver: false, alarm: 0, huds: {} })
 
 let cachedEmpty: Level | null = null
 const emptyLevel = (): Level => {

@@ -131,6 +131,10 @@ describe('floor draft at the couch', () => {
     expect(hand.querySelectorAll('.draft-card')).toHaveLength(3)
     expect(hand.textContent).toContain('auto-takes')
     expect(hand).not.toBe(el.querySelector('.draft-screen'))
+    // The same cards over everything again: there is nothing to keep clear of now.
+    screen.update(offer, [{ playerId: 1, cursor: 0 }], 10, 'full')
+    expect(inTheWay()).toEqual([])
+    screen.update(offer, [{ playerId: 1, cursor: 0 }], 10, 'strip')
     // Another hand while the strip is up: that one, not the one before.
     screen.update([...offer].reverse(), [{ playerId: 1, cursor: 0 }], 10, 'strip')
     expect(inTheWay()).toHaveLength(1)

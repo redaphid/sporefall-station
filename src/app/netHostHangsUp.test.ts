@@ -28,6 +28,8 @@ const air = vi.hoisted(() => {
     line: false,
     /** Out of range: a call rings for ever. */
     far: false,
+    /** How long the radio takes to accept a packet. */
+    slow: 0,
     /** The laptop's end of the notifications, when a laptop has joined. */
     laptop: undefined as ((bytes: number[]) => void) | undefined,
     /** What went out over the air and what was done to the radio, in order. */
@@ -54,6 +56,7 @@ const air = vi.hoisted(() => {
     notifyGattCharacteristicChanged: async ({ characteristic, value }: { characteristic: string; value: number[] }) => {
       if (!state.serving) throw new Error('Characteristic not found')
       if (!state.line) throw new Error('Central not connected')
+      if (state.slow) await new Promise((r) => setTimeout(r, state.slow))
       state.log.push(`notify ${value[TYPE_AT]}`)
       if (state.laptop) state.laptop(value)
       else tell('characteristicChanged', { characteristic, value })
@@ -212,7 +215,7 @@ const airlock = async (way: Way) => {
 
 beforeEach(() => {
   clock = 0
-  Object.assign(air, { serving: false, line: false, far: false, laptop: undefined, log: [] })
+  Object.assign(air, { serving: false, line: false, far: false, slow: 0, laptop: undefined, log: [] })
   air.ears.clear()
   tabs.clear()
   vi.stubGlobal('BroadcastChannel', Channel)
@@ -311,12 +314,28 @@ describe.each(WAYS.filter((w) => w.name !== 'two tabs'))('$name: nobody said a w
     expect(room.bram.hostLeft).toBe(false)
   })
 
+  it('a slow radio with a great deal still to say: the service stays up until the word is out', async () => {
+    const room = await airlock(way)
+    air.slow = 60
+    air.log.length = 0
+    room.host.beginGame()
+    void room.host.close()
+    await run(1000)
+    expect(air.log.slice(-2)).toEqual([`notify ${MsgType.Bye}`, 'service down'])
+    expect(air.log.length).toBeGreaterThan(3)
+    expect(room.bram.hostLeft).toBe(true)
+  })
+
   it('a phone that slept on it still gets to call', async () => {
     const room = await airlock(way)
+    air.serving = false
     way.lose()
-    await run(1000)
+    await run(5000)
     clock += 10 * 60_000
-    await run(4000)
+    await run(5000)
+    expect(room.bram.phase).toBe('reconnecting')
+    air.serving = true
+    await run(5000)
     expect(room.bram.phase).toBe('lobby')
   })
 })

@@ -281,7 +281,8 @@ describe('whom it follows', () => {
 
   it('the living have their own eyes, whatever a seat says', () => {
     const p = four()
-    expect(crowd(p, here, p[0]!, watching(p[3]!)).lead).toBe(p[0])
+    p[3]!.pos.x += STOREY_STRIDE
+    expect(ids(crowd(p, here, p[0]!, watching(p[3]!)))).toEqual([0, 1, 2])
   })
 
   it('the friend here is on another storey: the eyes go there after a blink, and hold whoever is there too', () => {

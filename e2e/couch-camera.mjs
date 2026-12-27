@@ -151,9 +151,20 @@ await scene('tv', TV, async ({ page, shot, join, stand, walk, arrows }) => {
 
   await stand(20, 30)
   await walk([0, 0], 4000)
-  await page.evaluate(() => (window.players()[0].dead = true))
-  const left = (await walk([0, 0], 3500)).at(-1)
+  await page.evaluate(() => {
+    window.players()[0].dead = true
+    window.__dark = 0
+    const look = () => (requestAnimationFrame(look), (window.__dark = Math.max(window.__dark, +document.querySelector('[data-role="seat-lids"]').style.opacity)))
+    look()
+  })
+  await walk([0, 0], 1500)
+  await shot('first-is-dead')
+  // Long enough for the dead to have sat down beside them (app/seat.ts).
+  const left = (await walk([0, 0], 4500)).at(-1)
   check('the first is dead for good: it goes to the one still playing', left.on.at(-1).x, (x) => near(x, TV.width / 2, 3))
+  check('and never goes dark on them', await page.evaluate(() => window.__dark), 0)
+  check('the dead sit beside them: a small bar, not a card over the fight', await page.locator('[data-role="seat-bar"]').isVisible(), true)
+  await shot('beside')
 })
 
 await scene('mouse', TV, async ({ page, shot, join, stand, walk }) => {

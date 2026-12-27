@@ -59,6 +59,8 @@ const cases = {
       if (!query) await Promise.all([shot(r.host, 'menu'), shot(r.page, 'waits')])
       check(/The host dropped out/.test(await words(r.page)), 'Bram reads whom they wait for', (await words(r.page)).slice(0, 200))
       await goBack(r.host)
+      await r.host.getByText(`Back in room ${r.code}`).waitFor({ timeout: 10_000 })
+      if (!query) await shot(r.host, 'note')
       const ms = await until(async () => (await playing(r.page)) && (await playing(r.third)))
       check(ms !== null, `everybody is in it again (${((Date.now() - t0) / 1000).toFixed(1)} s after the thumb, ${ms} ms after the button)`)
       const now = [await settled(r.page), await seen(r.host), await seen(r.third)]
@@ -194,9 +196,9 @@ const cases = {
     await sleep(1000)
     await r.host.locator('[data-role="pause-button"]').tap()
     await sleep(400)
-    for (const answer of ['Main menu', 'Quit']) {
+    for (const answer of ['Main menu', 'End it for both']) {
       await r.host.locator('.sf-pause__row').getByRole('button', { name: answer, exact: true }).tap()
-      await sleep(200)
+      await sleep(400)
     }
     const ms = await until(async () => /HOST LEFT/.test(await words(r.page)), 10_000)
     check(ms !== null && ms < 4_000, `${name}: Bram knows at once (${ms} ms)`, (await words(r.page)).slice(0, 160))

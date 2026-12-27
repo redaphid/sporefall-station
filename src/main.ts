@@ -1203,8 +1203,13 @@ const showResumedToast = (mount: HTMLElement, text: string): void => {
     'font:600 13px system-ui;color:#fff;background:#000a;padding:6px 14px;border-radius:9px;' +
     'pointer-events:none;white-space:nowrap;transition:opacity .5s;opacity:1'
   mount.appendChild(el)
-  setTimeout(() => (el.style.opacity = '0'), 2200)
-  setTimeout(() => el.remove(), 2800)
+  // The first picture of a run can take a slow phone longer than these words stay.
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      setTimeout(() => (el.style.opacity = '0'), 3200)
+      setTimeout(() => el.remove(), 3800)
+    }),
+  )
 }
 
 const runLoop = (

@@ -78,8 +78,8 @@ const cases = {
   'the page dies without a word': async (name) => {
     const r = await room()
     await sleep(11_000) // the log is written now and then; this page is out of luck
-    const tick = await r.host.evaluate(() => world.tick)
     const written = (await log(r.host)).world.tick
+    const tick = await r.host.evaluate(() => world.tick)
     // Ten seconds, and up to two until there is time between two pictures.
     check(tick - written < 13 * 30 && tick - written >= 0, `${name}: the log was ${((tick - written) / 30).toFixed(1)} s old`)
     const ctx = r.host.context()
@@ -167,9 +167,11 @@ const cases = {
     await beside.goto(r.host.url())
     check(/^Solo run/.test(await first(beside)), `${name} for a second page while the first one hosts`, await first(beside))
     await beside.close()
-    // An older game wrote it, or it is from yesterday.
+    // An older game wrote it, or it is from yesterday. Or the game was updated between
+    // the page going and the button, and would lay this floor out another way by now.
     for (const [what, change] of [
       ['into a run an older game wrote down', (j) => ({ v: j.v - 1 })],
+      ['into a station that is built otherwise now', (j) => ({ world: { ...j.world, levelChecksum: j.world.levelChecksum + 1 } })],
       ['after an hour', (j) => ({ savedAt: j.savedAt - 61 * 60_000 })],
     ]) {
       await r.host.reload()

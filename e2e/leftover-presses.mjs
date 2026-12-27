@@ -208,7 +208,7 @@ for (const how of Object.keys(HANDS)) {
     const r = await room({ plug: plugIn, scale: 1 })
     await settle(r.page)
     await hammer(r.page, how, '', 600)
-    await r.host.close()
+    await r.host.evaluate(() => window.__sporefall.close()) // home, by the menu
     // On this screen the roll button is "back". A is the one that would leave.
     const gone = await hammer(r.page, how, 'host-left', HAMMERED, A)
     const s = await look(r.page)

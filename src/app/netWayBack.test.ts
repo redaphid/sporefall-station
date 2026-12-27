@@ -3,6 +3,8 @@ import { walledRoom, worldFromRows } from '../game/testkit'
 import { serializeWorld } from '../game/serialize'
 import { emptyInput } from '../game/types'
 import { createWorld, type World } from '../game/world'
+import { weaponStack } from '../game/systems/inventory'
+import { withDraftPicks, type DraftPickSource } from '../input/draftPick'
 import type { InputSource } from '../input/input'
 import { FakeRtcNet } from '../net/transport/fakeRtc'
 import { RtcTransport, type RtcOptions } from '../net/transport/rtcTransport'
@@ -65,17 +67,19 @@ const crossing = async ({ direct = true, guests = 1, makeWorld }: { direct?: boo
   }
   const deps = pocket()
   const caller = newCaller()
+  const wheel = withDraftPicks(stand)
   const makeHost = (t: RtcTransport): NetHostSession =>
-    new NetHostSession(3, 'Odile', stand, t, 'casual', undefined, makeWorld ?? ((seed, mode) => worldFromRows(walledRoom(40, 12), { seed, mode, hostile: false })))
+    new NetHostSession(3, 'Odile', wheel, t, 'casual', undefined, makeWorld ?? ((seed, mode) => worldFromRows(walledRoom(40, 12), { seed, mode, hostile: false })))
   let line = phone('host', caller)
   let host = makeHost(line)
   await host.start()
   const log = (await openLog(deps))!
-  const crew: { me: NetClientSession; line: RtcTransport; phases: string[]; ticket?: Ticket }[] = []
+  const crew: { me: NetClientSession; line: RtcTransport; phases: string[]; ticket?: Ticket; thumb: DraftPickSource }[] = []
   const board = async (name: string, ticket?: Ticket) => {
     const t = phone('client')
-    const friend = { line: t, phases: [] as string[], ticket: undefined as Ticket | undefined, me: undefined as unknown as NetClientSession }
-    friend.me = new NetClientSession(name, walk, t, undefined, { ticket, keep: (k) => void (friend.ticket = k), forget: () => void (friend.ticket = undefined) })
+    const thumb = withDraftPicks(walk)
+    const friend = { line: t, phases: [] as string[], ticket: undefined as Ticket | undefined, me: undefined as unknown as NetClientSession, thumb }
+    friend.me = new NetClientSession(name, thumb, t, undefined, { ticket, keep: (k) => void (friend.ticket = k), forget: () => void (friend.ticket = undefined) })
     friend.me.onPhaseChange = (p) => friend.phases.push(p)
     await friend.me.start()
     crew.push(friend)
@@ -106,6 +110,7 @@ const crossing = async ({ direct = true, guests = 1, makeWorld }: { direct?: boo
     sail,
     log,
     write,
+    wheel,
     get host() {
       return host
     },
@@ -325,6 +330,63 @@ describe('who was in it', () => {
     expect(f.host.renderView().self?.playerCtl?.playerId).toBe(0)
     expect(f.crew[0].me.phase).toBe('playing')
     expect(bodies(f.host.world)).toMatchObject([{ slot: 1 }])
+  })
+
+  it('the captain was down: down they are again, with the time that was left, and Bram gets them up', async () => {
+    const f = await crossing()
+    const bram = () => f.host.world.byId.get(f.host.peersBySlot.get(1)!.entityId!)!
+    f.host.self.playerCtl!.downed = { bleedTicks: 600, reviveProgress: 0 }
+    await f.sail(1_000)
+    const left = f.host.self.playerCtl!.downed!.bleedTicks
+    expect(left).toBeLessThan(580)
+    f.reload()
+    await f.sail(40_000) // longer than they had, and nobody was there to count
+    const entry = (await f.comeBack())!
+    expect(entry.run.world.entities.find((e) => e.playerCtl?.playerId === 0)!.playerCtl!.downed!.bleedTicks).toBe(left)
+    await f.sail(3_000)
+    expect(f.host.self.playerCtl!.downed!.bleedTicks).toBeLessThan(left)
+    expect(f.crew[0].me.phase).toBe('playing')
+    expect(f.host.world.gameOver).toBe(false)
+    // Bram walks to the far wall and stays there, as Bram does. Somebody lies at it.
+    Object.assign(f.host.self.pos, { x: 38, y: bram().pos.y })
+    await f.sail(12_000)
+    expect(f.host.self.playerCtl!.downed).toBeUndefined()
+    expect(f.host.self.dead).toBeFalsy()
+  })
+
+  it('the cards lay on the table: they still do, for whoever had not taken one, and for as long as was left', async () => {
+    const f = await crossing({ guests: 2, makeWorld: () => createWorld(3, 1, 'normal') })
+    const { exit } = f.host.world.level
+    f.host.world.mission.exitUnlocked = true
+    Object.assign(f.host.self.pos, { x: exit.x + 0.5, y: exit.y + 0.5 })
+    await f.sail(500)
+    expect(f.host.world.floor).toBe(2)
+    f.crew[1].thumb.pick(1) // Cleo knows what they like
+    await f.sail(1_000)
+    const table = (w: World) =>
+      [0, 1, 2].map((slot) => {
+        const e = w.entities.find((q) => q.playerCtl?.playerId === slot)!
+        const { draft } = e.playerCtl!
+        return { offer: draft?.offer, left: draft && draft.until - w.tick, mods: weaponStack(e)!.mods ?? [] }
+      })
+    const before = table(f.host.world)
+    expect(before.map((p) => [!!p.offer, p.mods.length])).toEqual([[true, 0], [true, 0], [false, 1]])
+    f.reload()
+    await f.sail(30_000) // longer than a hand is ever held
+    expect(table((await f.comeBack())!.run.world)).toEqual(before)
+    await f.sail(4_000)
+    for (const [i, { me }] of f.crew.entries()) {
+      expect(me.phase).toBe('playing')
+      expect(me.renderView().self!.playerCtl!.draft?.offer, `on the phone of P${i + 2}`).toEqual(before[i + 1].offer)
+    }
+    f.wheel.pick(0)
+    f.crew[0].thumb.pick(2)
+    await f.sail(1_000)
+    const [odile, bram, cleo] = table(f.host.world)
+    expect([odile.offer, bram.offer, cleo.offer]).toEqual([undefined, undefined, undefined])
+    expect(odile.mods).toEqual([{ id: before[0].offer![0], stacks: 1 }])
+    expect(bram.mods).toEqual([{ id: before[1].offer![2], stacks: 1 }])
+    expect(cleo.mods).toEqual(before[2].mods)
   })
 
   it('a friend whose phone was dark when the page went still has their seat', async () => {

@@ -90,24 +90,37 @@ const LOOK = () => {
 }
 const look = (page) => page.evaluate(LOOK).catch((e) => ({ gone: String(e).slice(0, 60) }))
 
-/** Hammer for ten seconds, four or five presses in each, and never a pause. */
+/** The page writes down itself when it was first led astray. Asked from outside all the
+ * time, and hammered on as well, a slow one gets to nothing else, not even its line. */
+const settle = async (page) => {
+  await page.evaluate(() => void (window.stillHere = true))
+  const { run } = await look(page)
+  await page.evaluate((run) => {
+    delete sessionStorage.astray
+    const astray = (how) => void (sessionStorage.astray ??= JSON.stringify({ how, at: Date.now() }))
+    addEventListener('pagehide', () => astray('left the page'))
+    setInterval(() => {
+      const v = window.__sporefall?.peekView?.()
+      if (v ? v.runEpoch !== run : window.world !== (window.ranHere ??= window.world)) astray('another run')
+      else if (document.querySelector('[data-armed]')) astray('half way out')
+    }, 50)
+  }, run)
+}
+/** Hammer for ten seconds, four or five presses in each, and never a pause. Returns how
+ * it was led astray and after how many ms, or null. */
 const hammer = async (page, how, name, ms = HAMMERED, button) => {
-  const was = (await look(page)).run
   const stop = await HANDS[how].start(page, button)
   const t0 = Date.now()
-  let shots = 0
-  let gone = null
-  while (Date.now() - t0 < ms) {
-    const s = await look(page)
-    if (!gone && (!s.here || s.armed || s.run !== was)) gone = { after: Date.now() - t0, ...s }
-    if (name && Date.now() - t0 > shots * 1000 && shots < 4) await page.screenshot({ path: join(OUT, `left-${name}-${how}-${shots++}.png`) }).catch(() => {})
-    await sleep(70)
+  for (let s = 0; name && how === 'roll' && s < 3; s++) {
+    await sleep(t0 + s * 1000 - Date.now())
+    await page.screenshot({ path: join(OUT, `left-${name}-${how}-${s}.png`) }).catch(() => {})
   }
+  await sleep(t0 + ms - Date.now())
   if (name) await page.screenshot({ path: join(OUT, `left-${name}-${how}-end.png`) }).catch(() => {})
   await stop()
-  return gone
+  const astray = await page.evaluate(() => sessionStorage.astray && JSON.parse(sessionStorage.astray)).catch(() => ({ how: 'gone', at: Date.now() }))
+  return astray ? { how: astray.how, after: astray.at - t0 } : null
 }
-const settle = (page) => page.evaluate(() => void (window.stillHere = true))
 
 /** Somebody's run, on a floor with nobody else on it. */
 const alone = async () => {
@@ -159,7 +172,7 @@ for (const how of Object.keys(HANDS)) {
     const what = forGood ? 'dead for good' : 'down'
     cases[`friend ${what}, ${how}`] = async (name) => {
       console.log(name, `(${Math.round(performance.now() / 1000)} s)`)
-      const r = await room({ plug: plugIn })
+      const r = await room({ plug: plugIn, scale: 1 })
       await settle(r.page)
       const was = await look(r.page)
       // Odile stands right there and is no help: the card has to stay for the whole of it.
@@ -192,7 +205,7 @@ for (const how of Object.keys(HANDS)) {
   }
   cases[`host left, ${how}`] = async (name) => {
     console.log(name, `(${Math.round(performance.now() / 1000)} s)`)
-    const r = await room({ plug: plugIn })
+    const r = await room({ plug: plugIn, scale: 1 })
     await settle(r.page)
     await hammer(r.page, how, '', 600)
     await r.host.close()

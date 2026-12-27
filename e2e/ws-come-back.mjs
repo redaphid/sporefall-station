@@ -9,7 +9,7 @@
 
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { check, crew, dial, expire, OUT, playAll, room, seen, settled } from './crew.mjs'
+import { check, crew, dial, expire, OUT, playAll, pocket, room, seen, settled } from './crew.mjs'
 
 const OLD = process.env.OLD_URL?.replace(/\/$/, '')
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
@@ -20,7 +20,108 @@ const leaveByMenu = async (page) => {
   await page.locator('[data-role="start-menu"]').waitFor({ timeout: 20000 })
 }
 
+const bury = (host) =>
+  host.evaluate(() => {
+    world.revivesLeft = 0
+    world.entities.find((e) => e.playerCtl?.playerId === 1).dead = true
+  })
+/** Odile takes the stairs, and the first card that is offered. */
+const stairs = async (host) => {
+  const next = await host.evaluate(() => {
+    const { mission, level, floor } = world
+    mission.exitUnlocked = true
+    const { pos, prevPos } = world.entities.find((e) => e.playerCtl)
+    for (const p of [pos, prevPos]) Object.assign(p, { x: level.exit.x + 0.5, y: level.exit.y + 0.5 })
+    return floor + 1
+  })
+  await host.waitForFunction((next) => world.floor === next, next, { timeout: 20000 })
+  await host.evaluate(() => {
+    for (const e of world.entities) e.ai ? (e.dead = true) : delete e.playerCtl?.draft
+  })
+}
+/** What Bram's page has on it, each state once, from now on. */
+const note = (page) =>
+  page.evaluate(() => {
+    const up = (el) => !!el && el.getClientRects().length > 0
+    const t0 = performance.now()
+    window.noted = []
+    const look = () => {
+      const s = window.__sporefall
+      const who = document.querySelector('[data-role=seat-who]')
+      const card = document.querySelector('#headline')
+      const news = [...document.querySelectorAll('[data-role=banner],[data-role=toast]')].filter((el) => up(el) && Number(getComputedStyle(el).opacity) > 0.5).map((el) => `"${el.textContent}"`)
+      const what = [s?.phase, up(card) && card.textContent, up(who) && who.textContent, ...news].filter(Boolean).join(', ')
+      if (window.noted.at(-1)?.what !== what) window.noted.push({ t: Math.round(performance.now() - t0), what })
+    }
+    setInterval(look, 50)
+    look()
+  })
+const watching = (page) =>
+  page.waitForFunction(() => /Watching P1/.test(document.querySelector('[data-role=seat-who]')?.textContent ?? '') && document.querySelector('[data-role=seat-who]').getClientRects().length > 0, null, { timeout: 25000 }).then(() => true, () => false)
+const inSeat = async (r, name, slot) => {
+  const up = await watching(r.page)
+  const now = await r.page.evaluate(() => {
+    const s = window.__sporefall
+    const { self, entities, floor } = s.peekView()
+    return { phase: s.phase, slot: s.slot, dead: !!self?.dead, sees: entities.filter((e) => !e.playerCtl).length, floor, noted: window.noted }
+  })
+  const story = now.noted.map((n) => `${(n.t / 1000).toFixed(1)}s ${n.what}`).join(' > ')
+  console.log(`       ${story}`)
+  check(up && now.phase === 'playing' && now.slot === slot, `${name}: back in the same seat, watching P1`, story)
+  check(now.dead && (await crew(r.host)).length === 1, 'still dead, and nobody new', JSON.stringify(await crew(r.host)))
+  check(!now.noted.some((n) => /^(rejected|ended)/.test(n.what)), 'and never shown the door', story)
+  await sleep(700)
+  const there = await r.page.evaluate(() => window.__sporefall.peekView().entities.filter((e) => !e.playerCtl).length)
+  check(there > 3 && now.floor === (await r.host.evaluate(() => world.floor)), 'and they see the room that P1 is in', there)
+}
+
 const cases = {
+  'dead for good, and the line goes': async (name) => {
+    const r = await room({ film: 'dead-line' })
+    await bury(r.host)
+    check(await watching(r.page), 'Bram watches Odile')
+    const slot = await r.page.evaluate(() => window.__sporefall.slot)
+    await note(r.page)
+    await r.page.evaluate(() => window.cutLines())
+    await r.page.waitForFunction(() => window.__sporefall.phase === 'reconnecting', null, { timeout: 15000 })
+    await sleep(600)
+    await r.page.screenshot({ path: join(OUT, 'dead-line-away.png') })
+    await r.page.waitForFunction(() => window.__sporefall.phase !== 'reconnecting', null, { timeout: 40000 })
+    await inSeat(r, name, slot)
+    await r.page.screenshot({ path: join(OUT, 'dead-line-back.png') })
+  },
+  'dead for good, and the phone nods off': async (name) => {
+    const r = await room()
+    await bury(r.host)
+    check(await watching(r.page), 'Bram watches Odile')
+    const slot = await r.page.evaluate(() => window.__sporefall.slot)
+    await note(r.page)
+    const wake = await pocket(r)
+    await sleep(30000)
+    await wake()
+    await sleep(9000)
+    await inSeat(r, name, slot)
+  },
+  'killed while away, and the team two floors on': async (name) => {
+    const r = await room({ film: 'dead-stairs' })
+    const slot = await r.page.evaluate(() => window.__sporefall.slot)
+    await note(r.page)
+    const wake = await pocket(r, { cut: true })
+    await bury(r.host)
+    await sleep(500)
+    await stairs(r.host)
+    await sleep(500)
+    await stairs(r.host)
+    await sleep(4000)
+    await wake()
+    await r.page.waitForFunction(() => window.__sporefall.phase === 'reconnecting', null, { timeout: 20000 }).catch(() => {})
+    await r.page.waitForFunction(() => window.__sporefall.phase !== 'reconnecting', null, { timeout: 40000 })
+    const told = await r.page.waitForFunction(() => window.noted.some((n) => /You died while you were away/.test(n.what)), null, { timeout: 8000 }).then(() => true, () => false)
+    await sleep(500)
+    await r.page.screenshot({ path: join(OUT, 'dead-stairs-back.png') })
+    await inSeat(r, name, slot)
+    check(told, 'and they hear what became of them')
+  },
   'left by the menu, back by the code': async (name) => {
     const r = await room({ film: 'menu' })
     await leaveByMenu(r.page)

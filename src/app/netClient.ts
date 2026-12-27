@@ -40,7 +40,7 @@ import {
 } from '../net/protocol/messages'
 import { isKnownMsgType, MsgType, PROTOCOL_VERSION, type DropReason, type LinkPath, type Transport } from '../net/types'
 import { HOST_AWAY, LINK_COPY, linkHealth, PING_INTERVAL_MS, STALLED_AFTER_MS, WAITING_AFTER_TICKS, type LinkStatus } from './linkHealth'
-import { crewNewsLine } from './crewWatch'
+import { crewNewsLine, NEWS_TICKS, type CrewLineNews } from './crewWatch'
 import { createElbows, type Seen } from './elbows'
 import type { KeptPlace } from './keptPlace'
 import { createOwnHands } from './ownHands'
@@ -267,6 +267,12 @@ export class NetClientSession implements Session {
   private targets = new Map<number, { x: number; y: number; px: number; py: number; t: number; made: number; span: number }>()
   private selfId = -1
   private self?: Entity
+  /** The body as it was one floor up, until a snapshot from down here has its say. */
+  private cameDown?: Entity
+  /** We were alive when the line went, and have not heard since. */
+  private leftAlive = false
+  /** Our tick when we came back and were told that this is no longer so. */
+  private missedOwnDeathAt?: number
   /** Where the newest snapshot put us, which prediction then moves on from. */
   private selfAtSnap?: { x: number; y: number }
   private readonly atSnap = (id: number): { x: number; y: number } | undefined => (id === this.selfId ? this.selfAtSnap : this.targets.get(id))
@@ -458,6 +464,7 @@ export class NetClientSession implements Session {
   }
 
   private lookForHost(): void {
+    this.leftAlive ||= !!this.self && !this.self.dead
     this.setPhase('reconnecting')
     this.lookedMs = 0
     void this.reconnectLoop(++this.search)
@@ -784,7 +791,8 @@ export class NetClientSession implements Session {
         // the previous run's entities so nothing stale lingers before snapshots.
         this.entities.clear()
         this.targets.clear()
-        this.self = undefined
+        this.self = this.cameDown = this.missedOwnDeathAt = undefined
+        this.leftAlive = false
         this.roster.clear()
         // ...AND the id we bind `self` by. This used to be the one thing GameStart
         // did NOT reset, and it was load-bearing: `Go` is a SEPARATE message, so a
@@ -883,6 +891,12 @@ export class NetClientSession implements Session {
     return this.lastSnapTick + Math.max(0, upTo - this.tickAtSnap)
   }
 
+  /** The body may be floors behind, with no card over it to say what happened. */
+  private ownDeathNews(): CrewLineNews | undefined {
+    const at = this.missedOwnDeathAt
+    return at !== undefined && this.tickCount - at < NEWS_TICKS ? { n: -1 - at, text: 'You died while you were away' } : undefined
+  }
+
   /** The line is open and the host's game has stopped talking down it. */
   private waiting(): boolean {
     return this.phase === 'playing' && this.tickCount - this.hostSpokeAt > WAITING_AFTER_TICKS
@@ -894,7 +908,12 @@ export class NetClientSession implements Session {
     this.level = generateLevel(this.seed, floor)
     this.entities.clear()
     this.targets.clear()
-    if (!this.self?.dead) this.self = undefined // the dead stay dead: only a new run brings them back
+    // The dead stay dead: only a new run brings them back. Of the living, the first
+    // snapshot from down here says whether they still are.
+    if (!this.self?.dead) {
+      this.cameDown = this.self ?? this.cameDown
+      this.self = undefined
+    }
     this.revealedBoss = undefined // ids are recycled: the next boss announces itself
     this.stairLock = false
     this.ackedLock = false
@@ -1019,7 +1038,15 @@ export class NetClientSession implements Session {
     // Every living player is in every snapshot (netHost.sendSnapshots, pass 1),
     // and the host takes the dead out of the world. So a snapshot without us is
     // the only word we get. Without it we walked on as a ghost.
-    if (this.self && !seen.has(this.self.id)) this.self.dead = true
+    // On new stairs the body is still the one from upstairs: the others may have
+    // taken them while this phone was off the air, and its player was not with them.
+    this.self ??= this.cameDown
+    this.cameDown = undefined
+    if (this.self && !seen.has(this.self.id)) {
+      if (this.leftAlive) this.missedOwnDeathAt = this.tickCount
+      this.self.dead = true
+    }
+    this.leftAlive = false
   }
 
   /** The newest of our inputs whose step the host has taken by its tick `hostTick`.
@@ -1377,7 +1404,7 @@ export class NetClientSession implements Session {
       missionText,
       ...(this.waiting() ? { waiting: HOST_AWAY } : {}),
       startedOver: this.startedOver,
-      crewNews: crewNewsLine(this.state.crew, this.slot),
+      crewNews: this.ownDeathNews() ?? crewNewsLine(this.state.crew, this.slot),
       gone: this.state.gone,
       // Ids are handed out again on the next floor, half a second before the news is.
       sealKeys: this.state.floor === this.floor ? this.state.sealKeys : undefined,

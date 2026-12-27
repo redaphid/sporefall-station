@@ -23,7 +23,7 @@ const phone = () => {
     },
     removeItem: (k: string) => void kept.delete(k),
   }
-  let holder: symbol | undefined
+  const holders = new Map<string, symbol>()
   let clock = 1_000_000_000
   const page = (): LogDeps & { close(): void } => {
     const me = Symbol('page')
@@ -32,14 +32,14 @@ const phone = () => {
       now: () => clock,
       locks: {
         request: async (name: string, _: LockOptions, held: (lock: Lock | null) => unknown) => {
-          if (holder) return held(null)
-          holder = me
+          if (holders.has(name)) return held(null)
+          holders.set(name, me)
           await held({ name, mode: 'exclusive' })
-          if (holder === me) holder = undefined
+          if (holders.get(name) === me) holders.delete(name)
         },
       } as unknown as LogDeps['locks'],
       close: () => {
-        if (holder === me) holder = undefined
+        for (const [name, page] of holders) if (page === me) holders.delete(name)
       },
     }
   }

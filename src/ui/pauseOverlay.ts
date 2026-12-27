@@ -2,7 +2,7 @@
 // and the Resume / New Seed / Run it back / Refresh / Share state actions.
 // DOM only. The session owns pause itself; this paints and dispatches.
 
-import type { ControllerLine } from '../app/controllerOff'
+import type { CardLine } from '../app/controllerOff'
 import type { RenderView } from '../app/session'
 import type { ShareResult } from '../app/stateShare'
 import { previewSwaps, type ModSwapQueue } from '../input/modSwapQueue'
@@ -146,9 +146,10 @@ export const createPauseOverlay = (
     /** Which time they have come back to this menu from out of sight, 0 for never
      * (app/outOfSight.ts). Read each frame. */
     back?: () => number
-    /** Whose controller has gone dark, or is back, if that is why they are here
-     * (app/controllerOff.ts). Read each frame. */
-    controllers?: () => ControllerLine | null
+    /** Why they are here, when the title does not say: whose controller has gone dark,
+     * or is back (app/controllerOff.ts), or what the host gave as its reason
+     * (app/whyOver.ts). Read each frame. */
+    line?: () => CardLine | null
     /** The code of the online room this run is played in: a friend can come aboard
      * at any time, if somebody can still tell them where. */
     room?: string
@@ -218,7 +219,7 @@ export const createPauseOverlay = (
   pads.style.display = 'none'
   let padsSaid = ''
   const paintPads = (): void => {
-    const line = actions.controllers?.() ?? null
+    const line = actions.line?.() ?? null
     const said = JSON.stringify(line)
     if (said === padsSaid) return
     padsSaid = said
@@ -232,7 +233,7 @@ export const createPauseOverlay = (
     })
     const hint = document.createElement('small')
     hint.textContent = line.hint
-    pads.replaceChildren(...who.flatMap((b, i) => (i > 0 ? [' and ', b] : [b])), who.length > 0 ? `: ${line.text}` : line.text, hint)
+    pads.replaceChildren(...who.flatMap((b, i) => (i > 0 ? [' and ', b] : [b])), who.length > 0 ? `: ${line.text}` : line.text, ...(line.hint ? [hint] : []))
   }
   const showShut = (shut: boolean): void => {
     if (shut === shutNote.isConnected) return

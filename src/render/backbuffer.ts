@@ -133,7 +133,7 @@ const FRAGMENT = /* glsl */ `
       }
     }
 
-    vec2 uv = clamp(vUv + disp / asp, vec2(0.001), vec2(0.999));
+    vec2 uv = clamp(vUv + disp / asp, 0.0, 1.0); // a wider margin smears the last column of a TV
     vec3 col = texture2D(uScene, uv).rgb;
 
     // KALEIDOSCOPIC BLOOM (fractal_kaleidoscope.frag: kaleidoscopeCoords

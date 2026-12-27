@@ -172,8 +172,9 @@ export interface GamepadMenuNavOptions {
   home?: () => MenuNavControl | null
   /** True while this menu is up without anybody having asked for it: a run is over,
    * a host has left. Presses left over from the game do nothing in it, neither from
-   * the pad nor from the keys and the mouse (restedHands.ts). */
-  uninvited?: () => boolean
+   * the pad nor from the keys and the mouse (restedHands.ts). A number that changes
+   * means they have been out of sight and come back to it. */
+  uninvited?: () => boolean | number
   /** Controls the cursor never lands on by itself, such as the way out. With nothing
    * else live there is no cursor, and nothing to confirm, until a direction is
    * pressed or a tap puts it there. */
@@ -315,7 +316,7 @@ export const installGamepadMenuNav = (
     const rows = liveRows()
     const counts = rows.map((r) => r.length)
     const hidden = options.suppress?.()
-    doorman?.watch(uninvited())
+    doorman?.watch(uninvited(), Number(options.uninvited?.() ?? 0))
     if (hidden) {
       resync = 'reopened'
       away = null

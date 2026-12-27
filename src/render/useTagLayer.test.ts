@@ -3,19 +3,20 @@
 // The tag in the real renderer: one sign to a door, the camera's zoom undone,
 // and no sign at all when there is nothing to say.
 
-import { Container, Text } from 'pixi.js'
+import { Container, Text, type Graphics } from 'pixi.js'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import type { RenderView } from '../app/session'
 import { makeEntity, type Entity } from '../game/entity'
 import { spawnPlayer } from '../game/player'
 import { spawnObject } from '../game/systems/objects'
 import { runTicks, walledRoom, worldFromRows } from '../game/testkit'
+import type { InputCmd } from '../game/types'
 import { addEntity, type World } from '../game/world'
-import { createUseSigns } from '../ui/useSigns'
+import { createUseSigns, type UseSign } from '../ui/useSigns'
 import { CHAR_FOOT_OFFSET } from './anim'
 import { createRenderer, type GameRenderer } from './renderer'
 import { tagSize } from './useTag'
-import { UseTagLayer } from './useTagLayer'
+import { UseSignsLayer, UseTagLayer } from './useTagLayer'
 
 vi.mock('pixi.js', async (load) => (await import('./rendererTestkit')).fakePixi(await load()))
 vi.mock('./themeLoader', async () => (await import('./rendererTestkit')).fakeThemeLoader)
@@ -137,6 +138,8 @@ describe('the layer', () => {
     expect(read({}, 'B')).toEqual(['B', 'Open'])
     expect(read({ text: 'Blocked', acts: false })).toEqual(['Blocked'])
     expect(read({ text: 'Close' })).toEqual(['Close'])
+    expect(read({}, 'E', 'B')).toEqual(['E', 'B', 'Open'])
+    expect(read({}, 'B')).toEqual(['B', 'Open'])
   })
 
   it('keeps off the player, from wherever they stand and however close the camera', () => {
@@ -155,5 +158,153 @@ describe('the layer', () => {
         expect(over, `zoom ${zoom}, player ${dx.toFixed(2)},${dy.toFixed(2)} from the thing, tag at ${x},${y}`).toBe(false)
       }
     }
+  })
+})
+
+describe('a sign for everybody on the sofa', () => {
+  type Box = { left: number; top: number; right: number; bottom: number }
+  const SCREEN = { width: 740, height: 360 }
+  const world = new Container()
+  world.position.set(370 - 10 * 32, 180 - 6 * 32)
+  const by = (slot: number, id: number, x: number, y: number, over: Partial<UseSign> = {}): UseSign => {
+    const self = { x, y: y + 1.1 }
+    return { id, x, y, text: 'Take 10 scrip', acts: true, alpha: 1, below: false, self, fallen: [], readers: [slot], keys: ['B'], stand: [self], ...over }
+  }
+  const meets = (a: Box, b: Box): boolean => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+  /** A body, from the hair to the boots. */
+  const body = ({ x, y }: { x: number; y: number }): Box => {
+    const [px, boots] = [370 + (x - 10) * 32, 180 + (y - 6 + CHAR_FOOT_OFFSET) * 32]
+    return { left: px - 10, top: boots - 48, right: px + 10, bottom: boots }
+  }
+  const clear = (layer: UseSignsLayer, taken: Box[] = []): void => {
+    const boxes = layer.shown.map((s) => s.box)
+    const bodies = layer.shown.flatMap((s) => s.sign.stand.map(body))
+    boxes.forEach((b, i) => {
+      for (const other of [...boxes.slice(i + 1), ...taken, ...bodies]) expect(meets(b, other), `${i}: ${JSON.stringify(b)} on ${JSON.stringify(other)}`).toBe(false)
+    })
+  }
+
+  it('four at four things in a row, a tile and a half apart: four signs, and none lies on another, on a body or on a plate', () => {
+    const plates = [{ left: 0, top: 330, right: 740, bottom: 360 }, { left: 0, top: 0, right: 200, bottom: 100 }]
+    for (const apart of [1.5, 2, 3, 5]) {
+      const layer = new UseSignsLayer()
+      const signs = [0, 1, 2, 3].map((i) => by(i, 10 + i, 10 + (i - 1.5) * apart, 6))
+      layer.update(signs, world, SCREEN, () => plates)
+      expect(layer.shown.map((s) => s.sign), `${apart} tiles apart`).toEqual(signs)
+      clear(layer, plates)
+      expect(wordsIn(layer.root)).toHaveLength(8)
+    }
+  })
+
+  it('the first hangs as it would alone, whoever else has one', () => {
+    const [alone, both] = [new UseSignsLayer(), new UseSignsLayer()]
+    alone.update([by(0, 10, 10, 6)], world, SCREEN, () => [])
+    both.update([by(0, 10, 10, 6), by(1, 11, 12, 6)], world, SCREEN, () => [])
+    expect(both.shown[0].box).toEqual(alone.shown[0].box)
+  })
+
+  it('two things to say about one door: one sign on the other, and only the one by the door points at it', () => {
+    const layer = new UseSignsLayer()
+    const [no, yes] = [by(0, 10, 9.7, 6, { x: 10, text: 'Needs keycard', acts: false, keys: [] }), by(1, 10, 10.4, 6, { x: 10, text: 'Unlock' })]
+    layer.update([no, yes], world, SCREEN, () => [])
+    clear(layer)
+    const [low, high] = layer.shown
+    expect([low.side, high.side, low.box.top - high.box.bottom]).toEqual(['above', 'above', 2])
+    expect((low.box.left + low.box.right) / 2).toBeCloseTo((high.box.left + high.box.right) / 2, 0)
+    const plates = layer.root.children.map((tag) => tag.children[0].getLocalBounds())
+    expect(plates[0].maxY, 'its tail').toBe(25)
+    expect(plates[1].maxY, 'no tail').toBe(20)
+  })
+
+  it('stays where it hangs when the friend it shared the wall with goes, and theirs goes with them', () => {
+    const layer = new UseSignsLayer()
+    // A HUD that comes and goes puts the second one beside its thing.
+    const chip = [{ left: 400, top: 120, right: 500, bottom: 160 }]
+    const [mine, theirs] = [by(0, 10, 6, 6), by(1, 11, 12, 6)]
+    layer.update([mine, theirs], world, SCREEN, () => chip)
+    const { side, box } = layer.shown[1]
+    expect(side).toBe('right')
+    // What was in the way leaves a little room, not ample room: it does not hop back.
+    const scrap = [{ left: 400, top: 100, right: 500, bottom: 124 }]
+    layer.update([theirs], world, SCREEN, () => scrap)
+    expect(layer.shown.map((s) => [s.sign.id, s.side, s.box])).toEqual([[11, side, box]])
+    expect(wordsIn(layer.root)).toEqual(['B', 'Take 10 scrip'])
+    layer.update([], world, SCREEN, () => scrap)
+    expect([layer.shown, wordsIn(layer.root)]).toEqual([[], []])
+    expect(layer.root.children).toHaveLength(2)
+  })
+
+  it('asks what else is on the glass once, however many there are, and never for nothing', () => {
+    const layer = new UseSignsLayer()
+    const taken = vi.fn(() => [])
+    layer.update([], world, SCREEN, taken)
+    expect(taken).not.toHaveBeenCalled()
+    layer.update([by(0, 10, 6, 6), by(1, 11, 12, 6), by(2, 12, 15, 6)], world, SCREEN, taken)
+    expect(taken).toHaveBeenCalledTimes(1)
+  })
+
+  it('one whose thing has left the glass makes no room for itself', () => {
+    const layer = new UseSignsLayer()
+    layer.update([by(0, 10, 99, 6), by(1, 11, 10, 6)], world, SCREEN, () => [])
+    expect(layer.shown.map((s) => s.sign.id)).toEqual([11])
+  })
+
+  it('its edge is in the colour it is given, all of it, and changes with it', () => {
+    const layer = new UseTagLayer()
+    const edge = (over: Partial<UseSign>): { color: number; alpha: number } => {
+      layer.update(by(1, 10, 10, 6, over), world, SCREEN, () => [])
+      const { style } = (layer.root.children[0] as Graphics).context.instructions[1].data as { style: { color: number; alpha: number } }
+      return { color: style.color, alpha: style.alpha }
+    }
+    expect(edge({ color: 0x97ffc0 })).toEqual({ color: 0x97ffc0, alpha: 1 })
+    expect(edge({ color: 0x75cdff })).toEqual({ color: 0x75cdff, alpha: 1 })
+    expect(edge({}).alpha).toBeCloseTo(0.6)
+    expect(edge({ acts: false }).alpha).toBeCloseTo(0.3)
+    expect(edge({ acts: false, color: 0x97ffc0 })).toEqual({ color: 0x97ffc0, alpha: 1 })
+  })
+
+  it('red print is for a pick that broke, and is gone with it', () => {
+    const layer = new UseTagLayer()
+    const print = (over: Partial<UseSign>): unknown => {
+      layer.update(by(1, 10, 10, 6, over), world, SCREEN, () => [])
+      return (layer.root.children.at(-1) as Text).style.fill
+    }
+    const [usual, dim] = [print({}), print({ acts: false })]
+    expect([print({ ink: 0xff8a7a }), print({ ink: 0xff8a7a, acts: false }), print({})]).toEqual([0xff8a7a, 0xff8a7a, usual])
+    expect(dim).not.toBe(usual)
+  })
+})
+
+describe('player two in the real picture', () => {
+  /** Two of them, each at something, drawn as main.ts draws them. */
+  const evening = async (w: World, ticks: number, inputs = new Map<number, Partial<InputCmd>>()) => {
+    const r = await createRenderer(document.createElement('div'), document.createElement('div'))
+    const signs = createUseSigns()
+    const keyOf = (slot: number): string => ['E', 'B'][slot]
+    r.setLevel(w.level)
+    for (let t = 0; t < ticks; t++) {
+      runTicks(w, t === ticks - 5 ? inputs : new Map(), 1)
+      const view = { ...viewOf(w), sofa: [1] }
+      r.setUseSigns(signs.update(view, keyOf).signs, keyOf)
+      r.draw(view, 0, 1 / 60)
+    }
+    return r.signsNow().map(({ sign }) => [sign.readers.map((s) => s + 1).join(), ...sign.keys, sign.text].join(' '))
+  }
+  const at = (w: World, tx: number, d: Partial<NonNullable<Entity['door']>> = {}): Entity => {
+    const e = door(w, d)
+    e.pos.x = e.prevPos.x = tx + 0.5
+    return e
+  }
+
+  it('a lock and a door: a sign each, the lock’s once', async () => {
+    const w = room((w) => (at(w, 12), at(w, 17, { locked: true, lockLevel: 2 })))
+    spawnPlayer(w, 1, 17.5, 7.6)
+    expect((await evening(w, 40)).sort()).toEqual(['1 E Open', '2 B Pick lock · 3.5s'])
+  })
+
+  it('they pick it, and player one’s door still says what it says', async () => {
+    const w = room((w) => (at(w, 12), at(w, 17, { locked: true, lockLevel: 2 })))
+    spawnPlayer(w, 1, 17.5, 7.6)
+    expect((await evening(w, 40, new Map([[1, { interact: true }]]))).sort()).toEqual(['1 E Open', '2 Picking… stand still'])
   })
 })

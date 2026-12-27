@@ -7,7 +7,7 @@ import { spawnPlayer } from '../game/player'
 import { kill } from '../game/systems/combat'
 import { runTicks, walledRoom, worldFromRows } from '../game/testkit'
 import type { World } from '../game/world'
-import { standInFor } from './sofa'
+import { forWhom, perSeat, seatsHere, standInFor } from './sofa'
 
 const sofa = (n = 3, revives = 5): { w: World; people: Entity[]; who: (here?: number[], self?: Entity) => number | undefined } => {
   const w = worldFromRows(walledRoom(40, 40))
@@ -92,5 +92,57 @@ describe('whose picture it is', () => {
     w.entities.push({ ...people[0], id: 99, playerCtl: undefined } as Entity)
     expect(standInFor({ entities: w.entities, self: people[0], gameOver: false }, new Set([0]))).toBeUndefined()
     expect(standInFor({ entities: w.entities, self: undefined, gameOver: false }, new Set([0]))).toBeUndefined()
+  })
+})
+
+describe('who sits here', () => {
+  const view = (n: number, slots?: number[]) => {
+    const { w, people } = sofa(n)
+    return { w, people, view: { entities: w.entities, self: people[0] as Entity | undefined, ...(slots && { sofa: slots }) } }
+  }
+
+  it('the one the screen follows first, then the others by slot, and nobody from another phone', () => {
+    const { people, view: v } = view(4, [3, 1])
+    expect(seatsHere(v)).toEqual([people[0], people[1], people[3]])
+    expect(seatsHere({ ...v, self: people[3], sofa: [1, 0] })).toEqual([people[3], people[0], people[1]])
+    expect(seatsHere({ ...v, self: people[1] }), 'a list with your own slot in it').toEqual([people[1], people[3]])
+  })
+
+  it('alone it is one, before the first picture it is none, and a slot with no body is nobody yet', () => {
+    const { people, view: v } = view(2)
+    expect(seatsHere(v)).toEqual([people[0]])
+    expect(seatsHere({ ...v, self: undefined })).toEqual([])
+    expect(seatsHere({ ...v, sofa: [7] })).toEqual([people[0]])
+  })
+
+  it('each seat keeps its own thing while somebody sits in it, and a new one starts clean', () => {
+    const { people, view: v } = view(3, [1, 2])
+    let made = 0
+    const seats = perSeat(() => ({ n: ++made }))
+    const first = seats(v)
+    expect(first.map(([e]) => e)).toEqual(people)
+    expect(seats(v).map(([, t]) => t)).toEqual(first.map(([, t]) => t))
+    const without = seats({ ...v, sofa: [2] })
+    expect(without.map(([, t]) => t)).toEqual([first[0][1], first[2][1]])
+    const back = seats(v)
+    expect([back[0][1], back[2][1]]).toEqual([first[0][1], first[2][1]])
+    expect(back[1][1]).not.toBe(first[1][1])
+  })
+
+  it('the first seat is the screen’s own, and is there with nobody in it', () => {
+    const { people, view: v } = view(1)
+    const seats = perSeat(() => ({}))
+    const [[nobody, thing]] = seats({ ...v, self: undefined })
+    expect(nobody).toBeUndefined()
+    expect(seats(v)).toEqual([[people[0], thing]])
+    expect(seats(v)[0][1]).toBe(thing)
+  })
+
+  it('a line says whose it is only where somebody else could take it for theirs', () => {
+    const { people, view: v } = view(2, [1])
+    expect(forWhom(v, people[1], 'Sealed.')).toBe('P2 · Sealed.')
+    expect(forWhom(v, people[0], 'Sealed.')).toBe('P1 · Sealed.')
+    expect(forWhom({ ...v, sofa: undefined }, people[0], 'Sealed.')).toBe('Sealed.')
+    expect(forWhom({ ...v, sofa: [] }, people[0], 'Sealed.')).toBe('Sealed.')
   })
 })

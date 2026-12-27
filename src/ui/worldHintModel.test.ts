@@ -261,3 +261,47 @@ describe('on a co-op guest', () => {
     expect(mount.textContent).toContain("Door blocked. You're standing in it")
   })
 })
+
+describe('everybody on one sofa reads one line', () => {
+  const evening = () => {
+    const c = corridor()
+    const mate = spawnPlayer(c.w, 1, 9.5, 1.5)
+    const hint = createWorldHint(nameOf)
+    const both = (slot: number, cmd: Partial<InputCmd>, sofa: number[] | undefined = [1]): string | undefined => {
+      runTicks(c.w, new Map([[slot, cmd]]), 1)
+      return hint.update({ tick: c.w.tick, events: c.w.events, self: c.p, entities: c.w.entities, ...(sofa && { sofa }) })
+    }
+    return { ...c, mate, both }
+  }
+
+  it('whoever stands in the door is called by name, player one too', () => {
+    const a = evening()
+    stand(a.mate, DOOR_X + 0.5)
+    expect(a.both(0, press)).toBe('Door blocked. P2 is standing in it')
+    const b = evening()
+    stand(b.p, DOOR_X + 0.5)
+    expect(b.both(0, press)).toBe('Door blocked. P1 is standing in it')
+  })
+
+  it('player two alone at a blocked door is told, with player one at the far end', () => {
+    const { w, p, mate, both } = evening()
+    stand(p, 1.5)
+    stand(mate, 7.6)
+    const npc = spawnNpc(w, 'mutant', DOOR_X + 0.4, 1.5)
+    npc.status = { stun: 999, sleep: 0, hitFlashUntil: 0, cloakUntil: 0 }
+    expect(both(1, press)).toBe('Door blocked. mutant is standing in it')
+  })
+
+  it('a dispenser says who had the last of it; a friend’s on another phone is still none of our business', () => {
+    const run = (sofa?: number[]) => {
+      const e = evening()
+      spawnObject(e.w, 'vending', 10, 1)
+      return e.both(1, press, sofa)
+    }
+    expect(run([1])).toBe('P2 · Nutrient Dispenser: +10 scrip. That was the last of it')
+    const c = evening()
+    spawnObject(c.w, 'vending', 10, 1)
+    runTicks(c.w, new Map([[1, press]]), 1)
+    expect(createWorldHint(nameOf).update({ tick: c.w.tick, events: c.w.events, self: c.p, entities: c.w.entities })).toBeUndefined()
+  })
+})

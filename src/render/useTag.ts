@@ -11,6 +11,8 @@ export interface TagSpot {
   x: number
   y: number
   side: Side
+  /** Not right by its thing, but past something else that is. */
+  far?: true
 }
 
 /** Clear glass kept round the tag, at the screen edge and at the HUD. */
@@ -71,6 +73,7 @@ export const tagSpot = (q: {
   prefer: Side
   /** The side it is on now, which it leaves only for ample room elsewhere. */
   was?: Side
+  wasFar?: boolean
   screen: { w: number; h: number }
   taken: readonly Box[]
 }): TagSpot | undefined => {
@@ -106,12 +109,12 @@ export const tagSpot = (q: {
 
   const other: Side = q.prefer === 'below' ? 'above' : 'below'
   const order: Side[] = [...(q.was ? [q.was] : []), q.prefer, other, 'right', 'left']
-  const spots = order.map(spot)
+  const past = (side: Side): TagSpot => ({ ...spot(side, size.h + TAG_MARGIN), far: true })
+  const spots = order.map((side, i) => (i === 0 && q.was && q.wasFar ? past(side) : spot(side)))
   if (q.was) {
     const home = spot(q.prefer)
     if (lost(home, AMPLE_MARGIN) < 0.5) return home
   }
   // With somebody's sign on every side of it: over the top of that one, or under it.
-  const beyond = [q.prefer, other].map((side) => spot(side, size.h + TAG_MARGIN))
-  return [...spots, ...beyond].find((s) => lost(s) < 0.5) ?? spots.reduce((a, b) => (lost(b) < lost(a) ? b : a))
+  return [...spots, past(q.prefer), past(other)].find((s) => lost(s) < 0.5) ?? spots.reduce((a, b) => (lost(b) < lost(a) ? b : a))
 }

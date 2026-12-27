@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { Box } from '../ui/locatorModel'
-import { TAG_MARGIN, tagScale, tagSize, tagSpot, type Side } from './useTag'
+import { keyWidth, stackSpot, TAG_MARGIN, tagScale, tagSize, tagSpot, type Side } from './useTag'
 
 const PHONE = { w: 740, h: 360 }
 const TILE = 32
@@ -113,5 +113,62 @@ describe('the size of the print', () => {
     expect(tagSize('Open', ['E']).w).toBeGreaterThan(tagSize('Open', []).w)
     expect(tagSize('Open', ['Button 17']).w).toBeGreaterThan(tagSize('Open', ['E']).w)
     expect(tagSize('Open', ['E']).h).toBe(tagSize('Open', []).h)
+  })
+})
+
+describe('more than one sign', () => {
+  const screen = PHONE
+  const on: Box = { left: 300, top: 160, right: 420, bottom: 180 }
+  const stack = (over: Partial<Parameters<typeof stackSpot>[0]> = {}) => stackSpot({ on, side: 'above', size: OPEN, screen, taken: [], ...over })
+
+  it('lies on the outer side of the one that hangs there, middle on middle, and does not touch it', () => {
+    const s = stack()!
+    expect([s.side, s.x + OPEN.w / 2, on.top - (s.y + OPEN.h)]).toEqual(['above', 360, 2])
+    const under = stack({ side: 'below' })!
+    expect([under.side, under.x + OPEN.w / 2, under.y - on.bottom]).toEqual(['below', 360, 2])
+    expect(stack({ side: 'right' })!.y, 'beside the thing there is room over it as well').toBe(s.y)
+  })
+
+  it('gives up where the glass ends or something is in the way, and slides in from the edge', () => {
+    expect(stack({ on: { ...on, top: 24, bottom: 44 } })).toBeUndefined()
+    expect(stack({ on: { ...on, top: 28, bottom: 48 } })).toBeDefined()
+    expect(stack({ side: 'below', on: { ...on, top: 314, bottom: 334 } })).toBeUndefined()
+    expect(stack({ side: 'below', on: { ...on, top: 310, bottom: 330 } })).toBeDefined()
+    for (const h of [{ left: 0, top: 0, right: 740, bottom: 139 }, { left: 0, top: 157, right: 740, bottom: 159 }]) expect(stack({ taken: [h] }), JSON.stringify(h)).toBeUndefined()
+    for (const h of [{ left: 0, top: 0, right: 740, bottom: 138 }, { left: 0, top: 158, right: 740, bottom: 159 }, { left: 0, top: 0, right: 360 - OPEN.w / 2, bottom: 360 }, { left: 360 + OPEN.w / 2, top: 0, right: 740, bottom: 360 }])
+      expect(stack({ taken: [h] }), JSON.stringify(h)).toBeDefined()
+    expect(stack({ on: { left: 0, top: 160, right: 20, bottom: 180 } })!.x).toBe(TAG_MARGIN)
+    expect(stack({ on: { left: 720, top: 160, right: 740, bottom: 180 } })!.x).toBe(740 - TAG_MARGIN - OPEN.w)
+  })
+
+  it('with something on every side it goes over the top of that, or under, before it lies on anything', () => {
+    const at = { x: 370, y: 180 }
+    const near = (['above', 'below', 'left', 'right'] as const).map((side) => boxOf(place(at, OPEN, [], side)!, OPEN))
+    const s = place(at, OPEN, near)!
+    expect([s.side, s.y + OPEN.h + TAG_MARGIN]).toEqual(['above', near[0].top])
+    const roof = { left: 0, top: 0, right: 740, bottom: near[0].top }
+    const under = place(at, OPEN, [...near, roof])!
+    expect([under.side, under.y - TAG_MARGIN]).toEqual(['below', near[1].bottom])
+  })
+
+  it('and out there it stays until there is ample room by its thing: it does not hop in and out', () => {
+    const at = { x: 370, y: 180 }
+    const near = (['above', 'below', 'left', 'right'] as const).map((side) => boxOf(place(at, OPEN, [], side)!, OPEN))
+    const out = place(at, OPEN, near)!
+    expect(out.far).toBe(true)
+    const again = (taken: readonly Box[], wasFar = true) => tagSpot({ at, tile: TILE, size: OPEN, prefer: 'above', was: 'above', wasFar, screen: PHONE, taken })!
+    // Just room enough by the thing, for one that hangs there already.
+    const tight = [{ left: 0, top: near[0].top - 20, right: 740, bottom: near[0].top - TAG_MARGIN - 1 }]
+    const past = [{ left: near[0].right + 8, top: near[0].top, right: 740, bottom: near[0].bottom }]
+    expect(again(tight, false)).toMatchObject({ y: near[0].top })
+    expect(again(past)).toEqual(out)
+    expect(again([])).toEqual(place(at, OPEN, []))
+    expect(again([]).far).toBeUndefined()
+  })
+
+  it('two keys take the room of two keys, and not a third', () => {
+    const [none, one, two] = [[], ['E'], ['E', 'B']].map((keys) => tagSize('Open', keys).w)
+    expect(one - none).toBe(keyWidth('E') + 5 - 3)
+    expect(two - one).toBe(keyWidth('B') + 2)
   })
 })

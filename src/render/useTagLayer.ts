@@ -57,7 +57,7 @@ export class UseTagLayer {
   private readonly text = printed(0xffffff)
   /** What the plate was last drawn for. */
   private drawn = ''
-  private on: { id: number; side: Side } | undefined
+  private on: { id: number; side: Side; far?: true } | undefined
 
   constructor() {
     this.root.eventMode = 'none'
@@ -91,6 +91,7 @@ export class UseTagLayer {
         size: box,
         prefer: tag.below ? 'below' : 'above',
         was: this.on?.id === tag.id && this.on.side !== (tag.below ? 'above' : 'below') ? this.on.side : undefined,
+        wasFar: this.on?.far,
         screen: glass,
         taken: inTheWay,
       })
@@ -100,7 +101,7 @@ export class UseTagLayer {
       this.on = undefined
       return undefined
     }
-    this.on = { id: tag.id, side: spot.side }
+    this.on = { id: tag.id, side: spot.side, far: spot.far }
     // Whole pixels, or the print shimmers as the camera eases.
     this.root.position.set(Math.round(spot.x), Math.round(spot.y))
     this.root.scale.set(scale)

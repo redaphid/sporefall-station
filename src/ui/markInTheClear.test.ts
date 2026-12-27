@@ -84,7 +84,7 @@ describe('an arrow that starts at something in view', () => {
       const rad = (deg * Math.PI) / 180
       expect(arrowAnchor(rad, W, H, EDGE, HUD, undefined)).toEqual(arrowAnchor(rad, W, H, EDGE, HUD))
     }
-    expect(arrowAnchor(0, W, H, EDGE, [])).toEqual({ x: W - 29, y: H / 2 })
+    expect(arrowAnchor(0, W, H, EDGE, []), 'eight px from the end of the glass').toEqual({ x: W - EDGE.w - 8, y: H / 2 })
   })
 })
 

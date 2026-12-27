@@ -84,6 +84,11 @@ name in their colour, health, gun, scrip, mods, what they can throw, or what bec
 them, in the words of player one's corner. A plate takes the first corner that has
 nothing in it and stays there; whoever walks behind it shines through. `e2e/run-sofa-plates.sh` films two, three and four.
 
+With two or more on one screen "you" is any of you, so nobody's ring is white
+(`src/render/playerMarkers.ts`): each has a full one in their own colour, the same as
+on their plate, their cards and their arrow, with as many gaps as their number for
+eyes that take mint and orange for one colour. Alone again, player one's is white.
+
 Every controller works in every menu (`src/ui/gamepadMenu.ts`). Each has its own memory
 of what it holds, so a stick that drifts holds nothing down for the others.
 

@@ -68,6 +68,7 @@ import { emptyInput, SIM_DT, type InputCmd } from './game/types'
 import { padAimReticles, pointerAim, type Aim, type ReticleAnchor } from './input/aim'
 import { anyPadActive, createGamepadCoop } from './input/gamepadCoop'
 import { withSharedPads } from './input/sharedPads'
+import { withMenu } from './input/spentPresses'
 import {
   anyPadProducing,
   detectTouchCaps,
@@ -388,14 +389,15 @@ const boot = async (): Promise<void> => {
   // What this player's own hands are doing. A script's or a demo's are nobody's.
   const own: OwnHands = { walking: false, firing: false, mouse }
   const played = !script && !demoBot
-  input = {
+  const hands: InputSource = {
     sample: () => {
-      const cmd = ungated.sample() // still drained, so edges pressed in the menu do not fire after it
+      const cmd = ungated.sample()
       own.walking = played && Math.hypot(cmd.moveX, cmd.moveY) > 0.3
       own.firing = played && cmd.attack
-      return menuGate.open ? emptyInput() : cmd
+      return cmd
     },
   }
+  input = withMenu(hands, () => menuGate.open)
 
   const session = await createSession(mode, {
     seed,

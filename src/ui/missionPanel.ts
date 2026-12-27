@@ -23,7 +23,7 @@ import { cameraRect, onViewerStorey, storeyBadge } from '../game/stairs'
 import { isLate, missionObjectives, missionChipLines, missionChipText, resolveLink, type Objective, type ObjectiveLink } from './missionModel'
 import { arrowAnchor, boxAround, ownBody, pointMarker, stepAside, underHud, type CameraState } from './locatorModel'
 import { playerOutOfFight } from './bossModel'
-import { markUiChrome } from './chrome'
+import { markUiChrome, handBackKeys } from './chrome'
 import { hudBoxes, markHudBox, markLooseBox, stand, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
 import type { CameraSource } from './screens'
 import { say } from './say'
@@ -85,6 +85,7 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
 
   const chip = document.createElement('button')
   chip.dataset.missionChip = ''
+  handBackKeys(chip)
   markUiChrome(chip) // press-exempt UI chrome (chrome.ts) — never a game press
   markHudBox(chip)
   // Quiet chrome: smaller, dimmer — a reference card, not a headline over the world.

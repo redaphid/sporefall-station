@@ -6,7 +6,8 @@
 //   • a click is a shot, a held button goes on, a menu or a lost window lets go
 //   • a hand of cards, a button: clicked, and no shot leaves
 //   • the right button opens the card, and the browser keeps its own menu shut
-//   • a finger or their own controller takes the aim, a nudge of the mouse takes it back
+//   • a finger takes the aim, a nudge of the mouse takes it back; their own controller
+//     keeps it until it is unplugged
 //   • a page stood on end: the ring is still under the pointer, and the shot goes there
 //
 // Run: ./e2e/run-mouse.sh   (own port + own-server verification)
@@ -218,7 +219,7 @@ await scene(
 await scene(
   'hands',
   { ...desk, hasTouch: true },
-  async ({ page, ring, move, shot }) => {
+  async ({ page, ring, move, shot, shots }) => {
     const sticks = () => page.evaluate(() => document.querySelector('[data-stick-zone="left"]').getClientRects().length > 0 && getComputedStyle(document.querySelector('[data-stick-zone="left"]')).visibility !== 'hidden')
     await move(400, 200)
     check('a laptop with a touch screen: the mouse has the aim', await ring(), [400, 200])
@@ -233,12 +234,30 @@ await scene(
       await page.evaluate((on) => window.press(0, on), on)
       await page.waitForTimeout(300)
     }
-    const slot = await page.evaluate(() => window.world.entities.filter((e) => e.playerCtl).length)
+    // The first controller is player one's own. From then on the gun listens to it alone.
+    check('their own controller takes it', [await page.evaluate(() => window.world.entities.filter((e) => e.playerCtl).length), await ring()], [1, null])
+    await shots()
     await move(430, 230)
-    await page.evaluate(() => (window.__pads[0].axes = [1, 0, 0, 0]))
-    await page.waitForTimeout(400)
-    // A controller that is player two leaves player one their mouse.
-    check(slot > 1 ? 'a friend’s controller does not take it' : 'their own controller takes it', await ring(), slot > 1 ? [430, 230] : null)
+    check('and a nudge does not take it back: no ring where no shot would go', await ring(), null)
+    await page.mouse.down()
+    await page.waitForTimeout(700)
+    await page.mouse.up()
+    check('nor does the button shoot', await shots(), 0)
+    await shot('controller')
+    await page.evaluate(() => (window.__pads = []))
+    await page.waitForTimeout(300)
+    await move(520, 140)
+    check('unplugged: the ring is back', await ring(), [520, 140])
+    await page.evaluate(() => (window.__shots = []))
+    await page.mouse.down()
+    await page.mouse.up()
+    await page.waitForTimeout(500)
+    const [went, want] = await page.evaluate(([x, y]) => {
+      const me = window.world.entities.find((e) => e.playerCtl)
+      const p = window.__project(me.pos.x, me.pos.y - 0.4)
+      return [window.__shots[0], Math.round((Math.atan2(y - p.y, x - p.x) * 180) / Math.PI)]
+    }, [520, 140])
+    check('and a shot goes to it', [went, want], ([a, b]) => Math.abs(((a - b + 540) % 360) - 180) <= 4)
   },
   { init: PAD },
 )

@@ -1452,11 +1452,12 @@ const runLoop = (
 
   let acc = 0
   let last = performance.now()
-  // One loop from here on. Pixi's own would go on drawing in the turns we give to the
-  // post, and it drew what we had put up a turn earlier.
-  renderer.app.ticker.stop()
-  // Alone, there is no post to wait for.
+  // Alone, there is no post to wait for: the browser gives the turns, and Pixi draws in a
+  // loop of its own. With friends there is one loop, for Pixi's would go on drawing in
+  // the turns we give to the post.
+  if (networked) renderer.app.ticker.stop()
   const nextFrame = networked ? createMailFirst() : requestAnimationFrame
+  const draw = networked ? () => renderer.app.render() : undefined
   const showFrameError = createFrameErrorBanner(uiMount)
   let frameErrors = initialFrameErrors()
   const frame = (now: number): void => {
@@ -1672,7 +1673,7 @@ const runLoop = (
         acc = 0
       },
       () => nextFrame(frame),
-      () => renderer.app.render(),
+      draw,
     )
     if (whole) frameErrors = noteFrameOk(frameErrors)
   }

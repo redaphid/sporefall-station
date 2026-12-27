@@ -149,6 +149,13 @@ describe('news of the floor, and YOU ARE DOWN', () => {
     expect([up('banner'), up('toast'), up('boss-card')?.includes('APEX PREDATOR')]).toEqual([undefined, UNSEALED, true])
   })
 
+  it('and nobody talks into it', () => {
+    const { frame, said } = stage()
+    frame([BOSS])
+    frame([DOORS])
+    expect(said()).toEqual([undefined, UNSEALED])
+  })
+
   it('the world standing still is said below for as long as it does, not for two seconds', () => {
     const { frame, said } = stage()
     const waiting = { waiting: 'Waiting for P2' }

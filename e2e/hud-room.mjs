@@ -35,6 +35,8 @@ mkdirSync(OUT, { recursive: true })
 const phone = { hasTouch: true, isMobile: true, deviceScaleFactor: 2 }
 const SCREENS = [
   { label: 'desktop-1280x720', viewport: { width: 1280, height: 720 } },
+  { label: 'tv-1920x1080', viewport: { width: 1920, height: 1080 } },
+  { label: 'laptop-1366x768', viewport: { width: 1366, height: 768 } },
   { label: 'phone-852x393', viewport: { width: 852, height: 393 }, ...phone },
   { label: 'phone-740x360', viewport: { width: 740, height: 360 }, ...phone },
   { label: 'phone-844x390-notch', viewport: { width: 844, height: 390 }, ...phone, safe: { left: 47, right: 47, bottom: 21 } },

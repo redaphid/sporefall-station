@@ -73,6 +73,13 @@ describe('up, and a step aside up there', () => {
     expect(clearOf(box(174, 254, 394, 276), 1280, [left, right], 188)).toEqual({ up: 0, aside: 0 })
   })
 
+  it('as low as can be, and not over something that was never in the way', () => {
+    const high = box(0, 150, 200, 160)
+    const at = { up: SAID.bottom - (CARDS.top - APART), aside: 0 }
+    expect(clearOf(SAID, W, [CARDS, high], 0)).toEqual(at)
+    expect(clearOf(SAID, W, [high, CARDS], 0)).toEqual(at)
+  })
+
   it('never lower than they stand, though there is room down there', () => {
     const [over, foot] = [box(0, 230, W, 262), box(0, 300, W, 320)]
     expect(clearOf(SAID, W, [over, foot], 100)).toEqual({ up: SAID.bottom - (over.top - APART), aside: 0 })

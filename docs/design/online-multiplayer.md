@@ -135,7 +135,11 @@ The behaviour below is measured by `e2e/ws-online-reliability.mjs`, which puts
   things, and the relay says which (`host-` with `remote` or `error`). A host who
   closed it has left: HOST LEFT at once, the same menu their Bye uses. One whose
   line broke gets a minute to come back (`HOST_AWAY_MS`), and the guest reads
-  "The host dropped out — waiting…" meanwhile. A guest whose own line was down at
+  "The host dropped out — waiting…" meanwhile. The relay may be long in noticing: a
+  phone that goes into a lift says nothing. So a guest who has dialled again, was let
+  in, and then got no answer for two seconds reads the same. Said once, it stands until the
+  game goes on or the guest's own line breaks: a host who is back at the door has not
+  answered yet. A guest whose own line was down at
   the moment the host left is told on the next dial (`nohost` with `left`). A slow
   or lost frame never ends the run. A host the relay still lists but that never
   answers gives up after 90 s as CONNECTION LOST. No online text says Bluetooth:

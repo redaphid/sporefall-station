@@ -19,7 +19,10 @@ export const fakePixi = <P extends typeof Pixi>(pixi: P): P => {
       generateTexture: () => pixi.Texture.EMPTY,
       extract: { canvas: () => document.createElement('canvas') },
       render: () => {},
+      resolution: 1,
+      on: () => {},
     }
+    resize = (): void => {}
     init = async (): Promise<void> => {}
   }
   return { ...pixi, Application: Application as unknown as typeof pixi.Application }

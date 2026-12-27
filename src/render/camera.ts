@@ -15,13 +15,16 @@ export class Camera {
 
   x = 0
   y = 0
-  /** View-only magnification (1 = native). Scales the world container; the sim
-   * is untouched. Interpolates toward `target` each frame (see zoomModel). */
+  /** View-only magnification (1 = native), as drawn. Scales the world container; the
+   * sim is untouched. Interpolates toward `target` each frame (see zoomModel). */
   zoom = 1
   private target = 1
   /** No closer than this, whatever they chose: it has stepped back to hold everybody
    * who plays on this screen (couchCamera.ts). */
   private closest = Infinity
+  /** How large a zoom of 1 is drawn: less than 1 where the whole page is drawn larger
+   * and the world is not to come closer with it (bigScreen.ts). */
+  unit = 1
   /** Screen-px anchor the current zoom change pivots around (null = screen centre). */
   private anchorX: number | null = null
   private anchorY = 0
@@ -59,7 +62,8 @@ export class Camera {
 
   /** Jump straight to a zoom level (boot-time `?zoom=`, test hooks). */
   snapZoom(z: number): void {
-    this.zoom = this.target = clampZoom(z)
+    this.target = clampZoom(z)
+    this.zoom = this.target * this.unit
     this.anchorX = null
   }
 
@@ -104,10 +108,16 @@ export class Camera {
     }
   }
 
+  /** See `unit`. The picture changes at once: the page it is drawn on just did. */
+  setUnit(unit: number): void {
+    this.zoom *= unit / this.unit
+    this.unit = unit
+  }
+
   /** Position the world container so the camera point sits at screen center. */
   apply(world: Container, screenW: number, screenH: number, levelW: number, levelH: number, levelX0 = 0, levelY0 = 0): void {
     // Step the zoom interpolation here (screen dims are needed for anchoring).
-    const goal = Math.min(this.target, this.closest)
+    const goal = Math.min(this.target, this.closest) * this.unit
     if (this.zoom !== goal) {
       const z1 = smoothZoom(this.zoom, goal, this.zoomDt)
       if (this.anchorX !== null) {

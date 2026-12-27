@@ -4,11 +4,11 @@
 // (locatorModel.ts arrowAnchor).
 
 import { meets, type Box } from './locatorModel'
-import { toStage } from './orientation'
+import { onStage, toStage } from './orientation'
 
 /** Widest the top-centre column gets (mission chip, modifier strip; the boss bar
  * is never wider). The player HUD wraps before it. */
-export const TOP_COLUMN_WIDTH = 'min(78vw, 340px)'
+export const TOP_COLUMN_WIDTH = `min(${onStage('78vw')}, 340px)`
 
 /** Off-screen arrows keep clear of `el`. Elements that share a `group` count as
  * one box, so an arrow does not hop between the buttons of a cluster. */

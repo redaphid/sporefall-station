@@ -18,6 +18,7 @@ import { DistortionPool, packPrims, specsForEvents, sustainedSpecs, type UvProje
 import { resolveAnimTpfs, resolvePalette, resolveThemeId, type ThemeChain } from './theme'
 import { loadSpriteTextures, loadThemeChain, listThemes, type ArtProgress } from './themeLoader'
 import { setActiveThemeChain } from './themeState'
+import { worldScale } from './bigScreen'
 import { Camera } from './camera'
 import { DARK_ALPHA, floorTintFor, updateDarkWing, type DarkWing } from './complexLook'
 import { EffectsLayer } from './effects'
@@ -55,6 +56,7 @@ import { SteamLayer } from './steamPuff'
 import { TilemapView } from './tilemap'
 import { hudBoxes, looseBoxes } from '../ui/hudRoom'
 import type { Box } from '../ui/locatorModel'
+import { currentScale } from '../ui/orientation'
 import type { UseTag } from '../ui/useHintModel'
 import { UseTagLayer } from './useTagLayer'
 import { indoorArtKey, isIndoorLevel } from './indoorSkin'
@@ -100,6 +102,8 @@ export interface GameRenderer {
   /** The Use tag to draw this frame (ui/useHintModel.ts), and the name of the
    * button that does it, if this player's hands have one. Undefined to clear. */
   setUseTag(tag: UseTag | undefined, key?: string): void
+  /** The stage changed its size, its turn or its scale. */
+  resize(): void
   /** The settings panel, for the start menu's Settings entry: `open` shows the
    * panel with CONTROLLER NAVIGATION armed (a pad-only player's way in);
    * `close`/`isOpen` let the menu keep exactly one gamepad navigator live at a
@@ -126,11 +130,13 @@ export const createRenderer = async (
   onArtProgress?: ArtProgress,
 ): Promise<GameRenderer> => {
   const app = new Application()
+  // Fill-rate is the mid-range phone bottleneck — cap DPR at 2. A stage drawn
+  // larger (ui/orientation.ts) wants that many more pixels for each of its own.
+  const density = (): number => Math.min(window.devicePixelRatio || 1, 2) * currentScale()
   await app.init({
     resizeTo: mount,
     background: DEFAULT_BACKGROUND,
-    // Fill-rate is the mid-range phone bottleneck — cap DPR at 2.
-    resolution: Math.min(window.devicePixelRatio || 1, 2),
+    resolution: density(),
     autoDensity: true,
     antialias: false,
     // Snap every renderable's FINAL screen position to a whole pixel. The world
@@ -530,9 +536,26 @@ export const createRenderer = async (
   let elapsed = 0
   let graded = false
 
+  const resize = (): void => {
+    const larger = currentScale()
+    app.renderer.resolution = density()
+    camera.setUnit(worldScale(larger))
+    pipeline.setDensity(larger)
+    app.resize()
+  }
+  // One pixel of the canvas on one of the glass, whatever the scale rounds to, or
+  // the far edge of the picture goes soft.
+  app.renderer.on('resize', () => {
+    if (currentScale() === 1) return
+    app.canvas.style.width = `${app.canvas.width / app.renderer.resolution}px`
+    app.canvas.style.height = `${app.canvas.height / app.renderer.resolution}px`
+  })
+  resize()
+
   return {
     app,
     camera,
+    resize,
     setTheme,
     entityThumb,
     weaponThumb,

@@ -4,7 +4,7 @@ import { markUiChrome } from './chrome'
 import { BACK_LABEL, createPage, padOnPage, pageButton, pageDiv } from './fullPage'
 import { formatReleaseNotes } from './releaseNotes'
 import { installGamepadMenuNav } from './gamepadMenu'
-import { FINGER_SCROLL } from './orientation'
+import { FINGER_SCROLL, onStage } from './orientation'
 import { openTestScenarios } from './testScenarios'
 import { createTwoPressGroup } from './twoPress'
 
@@ -208,7 +208,7 @@ export const pickJoinTransport = (
       const b = document.createElement('button')
       b.style.cssText =
         'font:600 17px system-ui;padding:14px 18px;border-radius:10px;border:2px solid #ffffff2e;' +
-        'background:#ffffff10;color:#eee;cursor:pointer;width:min(320px,80vw);text-align:left'
+        `background:#ffffff10;color:#eee;cursor:pointer;width:min(320px,${onStage('80vw')});text-align:left`
       b.innerHTML = `${label} <span style="opacity:.6;font-weight:400;font-size:13px"><br>${blurb}</span>`
       b.addEventListener('click', onClick)
       buttons.push(b)

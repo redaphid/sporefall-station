@@ -177,7 +177,7 @@ const boot = async (): Promise<void> => {
   const renderer = await createRenderer(mount, uiMount, loading.files)
   // A portrait↔landscape flip changes the stage box; pixi's own resize observer
   // would catch it a frame later, so nudge it in the same turn as the transform.
-  stage.onChange = (): void => renderer.app.resize()
+  stage.onChange = (): void => renderer.resize()
 
   const params = new URLSearchParams(location.search)
   const link = readDeepLink(params)
@@ -1497,8 +1497,9 @@ const runLoop = (
         if (view.self) {
           const { lead, others } = crowd(view.entities, localIds, view.self)
           const at = ({ id, pos, prevPos }: Entity): Spot => ({ id, x: prevPos.x + (pos.x - prevPos.x) * alpha, y: prevPos.y + (pos.y - prevPos.y) * alpha })
-          const { width: w, height: h } = renderer.app.screen
-          const { x: px, y: py, zoom } = couch.look(at(lead), others.map(at), { w, h, zoom: renderer.camera.zoomTarget }, dt)
+          const { unit, zoomTarget } = renderer.camera
+          const glass = { w: renderer.app.screen.width / unit, h: renderer.app.screen.height / unit, zoom: zoomTarget }
+          const { x: px, y: py, zoom } = couch.look(at(lead), others.map(at), glass, dt)
           renderer.camera.stepBack(zoom)
           // Objective focus: while live, the camera glides to the link target and
           // back (focusPanRate < normal → an animated pan, never a cut). The focus

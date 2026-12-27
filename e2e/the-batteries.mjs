@@ -8,10 +8,12 @@
 //   • a blink stops nobody; one lying on the table says nothing
 //   • whoever goes on without it is not asked again
 //   • both at once: both are named, and each gets their own seat back
+//   • with the cards up, on the ride to the next floor, and while they lie there and a
+//     friend is getting them up: nothing is lost by it
 //   • a debugger, a scenario link and a game friends share are left alone
 //   • and the line stands clear of everything on the card, large enough for its glass
 //
-//   E2E_CHROMIUM=... [BASE_URL=http://127.0.0.1:4173] node e2e/the-batteries.mjs
+//   E2E_CHROMIUM=... [BASE_URL=http://127.0.0.1:4173] [ONLY=middle] node e2e/the-batteries.mjs
 
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -25,6 +27,7 @@ const check = (ok, what, got) => {
   console[ok ? 'log' : 'error'](`  ${ok ? 'ok  ' : 'FAIL'} ${what}: ${JSON.stringify(got)}`)
   if (!ok) failures++
 }
+const part = (name) => !process.env.ONLY || process.env.ONLY === name
 const [A, START] = [0, 9]
 const SOLO = 'mode=solo&seed=7&scenario=armed&floor=3&draft=off'
 
@@ -122,6 +125,7 @@ const SCREENS = [
   ['small phone', { width: 568, height: 320, touch: true }, 17],
 ]
 for (const [name, screen, large] of SCREENS) {
+  if (!part(name)) continue
   console.log(name)
   const page = await sofa(SOLO, ['odile', 'bram'], screen)
   await go(page, 'out', 'bram')
@@ -145,8 +149,8 @@ for (const [name, screen, large] of SCREENS) {
   await page.context().close()
 }
 
-console.log('a blink, and one on the table')
-{
+if (part('blink')) {
+  console.log('a blink, and one on the table')
   const page = await sofa(SOLO, ['odile', 'bram'])
   await go(page, 'out', 'bram')
   await page.waitForTimeout(250)
@@ -161,8 +165,8 @@ console.log('a blink, and one on the table')
   await lying.context().close()
 }
 
-console.log('without it')
-{
+if (part('without')) {
+  console.log('without it')
   const page = await sofa(SOLO, ['odile', 'bram'])
   await go(page, 'out', 'bram')
   await page.waitForFunction(() => card(), null, { timeout: 4000 }).catch(() => {})
@@ -175,8 +179,8 @@ console.log('without it')
   await page.context().close()
 }
 
-console.log('both, and somebody by themselves')
-{
+if (part('both')) {
+  console.log('both, and somebody by themselves')
   const page = await sofa(SOLO, ['odile', 'bram'])
   for (const w of ['odile', 'bram']) await go(page, 'out', w)
   await page.waitForFunction(() => card(), null, { timeout: 4000 }).catch(() => {})
@@ -201,15 +205,78 @@ console.log('both, and somebody by themselves')
   await one.context().close()
 }
 
-console.log('not theirs to stop')
-for (const [what, query] of [['a debugger', `${SOLO}&debug`], ['a scenario link', 'play=quickdraw']]) {
+if (part('middle')) {
+  console.log('in the middle of something')
+  const hands = (page) => page.evaluate(() => [0, 1].map((s) => JSON.stringify(body(s)?.playerCtl?.draft?.offer ?? null)))
+  /** Off, a while, on again, and on with it; what it was like when it went and after. */
+  const outAndBack = async (page, ask) => {
+    await go(page, 'out', 'bram')
+    await page.waitForFunction(() => card(), null, { timeout: 4000 }).catch(() => {})
+    const [{ line }, before] = [await look(page), await ask()]
+    await page.waitForTimeout(1500)
+    const during = await ask()
+    await go(page, 'in', 'bram')
+    await tap(page, 'bram', A)
+    await page.waitForTimeout(750)
+    await tap(page, 'bram', A)
+    await page.waitForFunction(() => !card(), null, { timeout: 2000 }).catch(() => {})
+    return { asked: line.startsWith('P2: controller off'), before, during, after: await ask(), on: !(await look(page)).card }
+  }
+  const same = ({ before, during, after }) => new Set([before, during, after].map((x) => JSON.stringify(x))).size === 1
+
+  const cards = await sofa('mode=solo&seed=7', ['odile', 'bram'], { width: 1280, height: 720 })
+  await cards.waitForFunction(() => [0, 1].every((s) => body(s)?.playerCtl?.draft), null, { timeout: 8000 }).catch(() => {})
+  const hand = await outAndBack(cards, () => hands(cards))
+  check(hand.asked && hand.on && same(hand) && !hand.after.includes('null'), 'with the cards up: both hands are as they were, and nobody has picked', hand)
+  await cards.screenshot({ path: join(OUT, 'cards.png') })
+  await cards.waitForTimeout(900)
+  await tap(cards, 'bram', A)
+  await cards.waitForTimeout(300)
+  const [hers, his] = await hands(cards)
+  check(hers === hand.after[0] && his === 'null', 'and then he picks his, and hers is still up', { hers, his })
+  await cards.context().close()
+
+  const ride = await sofa('mode=solo&seed=7&scenario=armed&floor=3', ['odile', 'bram'], { width: 1280, height: 720 })
+  await ride.evaluate(() => {
+    for (const e of world.entities) if (e.ai) e.dead = true
+    for (const s of [0, 1]) delete body(s).playerCtl.draft
+    Object.assign(world.mission, { complete: true, exitUnlocked: true, lockdownTick: world.tick - 99999 })
+    const { x, y } = world.level.exit
+    for (const at of [body(0).pos, body(0).prevPos]) if (at) Object.assign(at, { x: x + 0.5, y: y + 0.5 })
+  })
+  await ride.waitForFunction(() => world.floor === 4, null, { timeout: 8000 }).catch(() => {})
+  const way = await outAndBack(ride, async () => [await ride.evaluate(() => world.floor), ...(await hands(ride))])
+  await ride.screenshot({ path: join(OUT, 'ride.png') })
+  check(way.asked && way.on && same(way) && way.after[0] === 4 && !way.after.includes('null'), 'on the ride to the next floor: both are on it, with their cards', way)
+  await ride.context().close()
+
+  const lying = await sofa(SOLO, ['odile', 'bram'], { width: 1280, height: 720 })
+  await lying.evaluate(() => {
+    for (const e of world.entities) if (e.ai) e.dead = true
+    const [her, his] = [body(0), body(1)]
+    his.health.hp = 0
+    his.playerCtl.downed = { bleedTicks: 900, reviveProgress: 0 }
+    for (const at of [her.pos, her.prevPos]) if (at) Object.assign(at, { x: his.pos.x, y: his.pos.y })
+  })
+  await lying.waitForFunction(() => body(1).playerCtl.downed?.reviveProgress > 5, null, { timeout: 5000 }).catch(() => {})
+  const wait = await outAndBack(lying, () => lying.evaluate(() => body(1).playerCtl.downed ?? null))
+  const kept = JSON.stringify(wait.before) === JSON.stringify(wait.during) && (wait.after === null || wait.after.reviveProgress >= wait.before.reviveProgress)
+  check(wait.asked && wait.on && wait.before?.reviveProgress > 5 && kept, 'half way up again: the clock stands, and she goes on where she was', wait)
+  await lying.waitForFunction(() => !body(1).playerCtl.downed, null, { timeout: 9000 }).catch(() => {})
+  check(await lying.evaluate(() => !body(1).playerCtl.downed && body(1).health.hp > 0), 'and he is up', wait.after)
+  check([cards, ride, lying].every((p) => !p.errors.length), 'no errors', [cards, ride, lying].flatMap((p) => p.errors))
+  await lying.context().close()
+}
+
+if (part('others')) console.log('not theirs to stop')
+for (const [what, query] of part('others') ? [['a debugger', `${SOLO}&debug`], ['a scenario link', 'play=quickdraw']] : []) {
   const page = await sofa(query, ['odile'])
   await go(page, 'out', 'odile')
   await page.waitForTimeout(1500)
   check(!(await look(page)).card, `${what}: left alone`, (await look(page)).card)
   await page.context().close()
 }
-{
+if (part('others')) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
   const [host, friend] = [await context.newPage(), await context.newPage()]
   await host.addInitScript(PADS)
@@ -219,12 +286,13 @@ for (const [what, query] of [['a debugger', `${SOLO}&debug`], ['a scenario link'
   await host.waitForFunction(() => document.querySelectorAll('#players > *').length === 2, null, { timeout: 30000 })
   await host.getByRole('button', { name: 'Start game' }).click()
   await host.waitForFunction(() => window.world?.tick > 30, null, { timeout: 60000 })
+  await host.bringToFront() // a page behind another one is given hardly any turns
   await go(host, 'in', 'odile')
   await tap(host, 'odile', A)
   await go(host, 'out', 'odile')
   await host.waitForTimeout(1500)
   const { card, tick } = await look(host)
-  await host.waitForTimeout(500)
+  await host.waitForTimeout(1500)
   check(!card && (await look(host)).tick > tick, 'a game they share runs on, with no card over it', card)
   await context.close()
 }

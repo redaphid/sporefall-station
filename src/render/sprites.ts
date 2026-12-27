@@ -2,7 +2,7 @@ import { Container, Graphics, Matrix, Sprite, type Texture } from 'pixi.js'
 import type { AttackState, Entity, Fx } from '../game/entity'
 import { attackPattern, blowReach, shownAttack } from '../game/systems/attackPhases'
 import { ROLL_TICKS } from '../game/systems/roll'
-import { SIM_DT } from '../game/types'
+import { SIM_RATE, SIM_DT } from '../game/types'
 import { isSolidTile, type Level } from '../game/levelgen/level'
 import { isObject } from '../game/systems/objects'
 import { NPCS } from '../game/data/npcs'
@@ -143,6 +143,8 @@ interface View {
   archetype: string
   seen: boolean
   flashing: boolean
+  /** The last time a steady picture let this body turn white: from when, until when. */
+  white?: readonly [number, number]
   /** The pack's own frame on the sprite, under the white of a hit flash. */
   frame?: Texture
   /** Key of the texture currently shown (state/dir/frame), to skip redundant writes. */
@@ -204,6 +206,8 @@ const SKY_Z = 1e6
 
 /** Ticks a vanished round stays in memory. */
 const ROUND_MEMORY_TICKS = 30
+/** How often a second a steady picture lets one body turn white. */
+const CALM_WHITES = 3
 
 /** A character that just died: the entity is swept from the snapshot the same
  * tick, so the renderer keeps its last sprite as a short-lived ghost playing
@@ -402,6 +406,7 @@ export class EntityViews {
   /** Holster the weapon and turn through the facings when nothing threatens
    * (roomClear.ts). Off = weapon always in the hand, facings snap. */
   private roomClear: boolean
+  private steady = false
   private readonly threats = new ThreatField()
   private sight?: Sight
 
@@ -450,6 +455,20 @@ export class EntityViews {
 
   setRoomClear(on: boolean): void {
     this.roomClear = on
+  }
+
+  /** A steady picture (app/steady.ts): nobody turns white more than `CALM_WHITES` times
+   * a second, however fast the gun. The spark, the sound and the bar still tell. */
+  setSteady(on: boolean): void {
+    this.steady = on
+  }
+
+  /** Struck, and white until `until` if it is up to the blow: may it be? */
+  private whiteNow(view: View, tick: number, until: number): boolean {
+    const [from, to] = view.white ?? [-Infinity, 0]
+    if (tick >= from && tick < from + SIM_RATE / CALM_WHITES) return tick < to
+    view.white = [tick, until]
+    return true
   }
 
   /** What the player's screen shows, for who counts as company (threats.ts). */
@@ -709,7 +728,7 @@ export class EntityViews {
       if (view.clear) view.anim.drawStart = drewAt(view.clear)
       const look = view.clear ? drawnFacing(view.clear, e, tick) : e.facing
 
-      const flashing = e.status !== undefined && e.status.hitFlashUntil > tick
+      const flashing = e.status !== undefined && e.status.hitFlashUntil > tick && (!this.steady || this.whiteNow(view, tick, e.status.hitFlashUntil))
       view.flashing = flashing
       const shown = anim.under ?? anim
       const { texture, key, flip } = pickTexture(this.art, e, look, artKey, tick, shown)

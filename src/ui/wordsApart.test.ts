@@ -512,6 +512,20 @@ describe('four people, one way, and a very small phone', () => {
     expect(at(s.mate(3))).toEqual(alone)
   })
 
+  it.each([
+    ['their own', {}],
+    ['the friend they watch, once they are dead for good', { watching: { slot: 2, pos: { x: 100, y: 100 }, prevPos: { x: 100, y: 100 } } }],
+  ] as [string, Partial<RenderView>][])('a friend straight down, and no way past the buttons: their arrow keeps off the shoes too, %s', (_, seat) => {
+    const s = phone([box(0, 190, SW, SH)])
+    const self = seat.watching ? player(1, 40, 40) : player(1, 100, 100)
+    self.dead = !!seat.watching
+    const level = { w: 200, h: 200, exit: { x: 100, y: 20 } } as unknown as RenderView['level']
+    for (const tick of [1, 2]) s.frame(view(tick, { self, entities: [self, player(2, 100, 160)], level, ...seat }))
+    expect(s.mate(2).style.opacity).toBe('1')
+    expect(meets(at(s.mate(2)), FIGURE)).toBe(false)
+    expect((at(s.mate(2)).top + at(s.mate(2)).bottom) / 2, 'beside them, not somewhere else').toBeGreaterThan(SH / 2)
+  })
+
   it('no room anywhere, not even for the goal: nothing is drawn on you, and nobody keeps clear of an arrow that is not there', () => {
     const s = phone([box(0, 0, SW, 120), box(0, 200, SW, SH), box(0, 0, 205, SH), box(363, 0, SW, SH)])
     s.look(90)

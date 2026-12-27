@@ -117,6 +117,21 @@ describe('the host leaves with friends aboard', () => {
     expect(m.line()).toBe('RoomSGBL')
   })
 
+  it('a code that lets nobody in says so, until it does, and gives way to the question', () => {
+    let shut = false
+    const m = menu({ roomShut: () => shut })
+    const show = (): string | undefined => (m.overlay.update(true, crew(['up', 'up'])), m.line())
+    expect(show()).toBe('RoomSGBL')
+    shut = true
+    expect([show(), show()]).toEqual(['RoomSGBLno connection', 'RoomSGBLno connection'])
+    m.press('Main menu')
+    expect(show()).not.toContain('no connection')
+    m.press('Keep playing')
+    expect(show()).toBe('RoomSGBLno connection')
+    shut = false
+    expect(show()).toBe('RoomSGBL')
+  })
+
   it('a room without a code (Bluetooth) keeps the line free for the question', () => {
     const m = menu({ room: undefined })
     m.overlay.update(true, crew(['up', 'up']))

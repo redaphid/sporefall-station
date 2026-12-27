@@ -87,27 +87,33 @@ const OUTSIDE = (safe) => {
   return [...new Set(out)]
 }
 
-const hold = async (page, how, name) => {
-  const { width, height, ...insets } = HELD[how]
-  await page.setViewportSize({ width, height })
-  const cdp = await page.context().newCDPSession(page)
-  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets })
-  await sleep(700)
-  const bad = [...(await page.evaluate(OUTSIDE, insets)), ...(await page.evaluate(PILED))]
-  await page.evaluate((s) => {
+/** What the phone keeps, in red, for the picture. */
+const paint = (page, insets) =>
+  page.evaluate((s) => {
     document.querySelector('#strips')?.remove()
     const d = document.createElement('div')
     d.id = 'strips'
     d.style.cssText = `position:fixed;inset:0;z-index:9999;pointer-events:none;border:solid #ff204055;border-width:${s.top}px ${s.right}px ${s.bottom}px ${s.left}px`
     document.body.append(d)
   }, insets)
+const unpaint = (page) => page.evaluate(() => document.querySelector('#strips').remove())
+
+const hold = async (page, how, name, there) => {
+  const { width, height, ...insets } = HELD[how]
+  await page.setViewportSize({ width, height })
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets })
+  await sleep(700)
+  const bad = [...(await page.evaluate(OUTSIDE, insets)), ...(await page.evaluate(PILED))]
+  if (there && !(await page.locator(there).isVisible())) bad.push(`nothing to see: ${there}`)
+  await paint(page, insets)
   await page.screenshot({ path: join(OUT, `notch-${name}-${how.replace(/\W+/g, '-')}.png`) })
-  await page.evaluate(() => document.querySelector('#strips').remove())
+  await unpaint(page)
   check(bad.length === 0, `${name}, ${how}`, bad.join('; '))
   await cdp.detach()
 }
-const all = async (page, name) => {
-  for (const how of Object.keys(HELD)) await hold(page, how, name)
+const all = async (page, name, there) => {
+  for (const how of Object.keys(HELD)) await hold(page, how, name, there)
 }
 
 /** The arrows, for as long as it takes the others to walk once round. */
@@ -138,7 +144,9 @@ const around = async (page, how, name, least) => {
     return { worst, sides: sides.size, piled: [...piled] }
   }, insets)
   check(Object.keys(worst.worst).length >= 2 && Object.values(worst.worst).every((by) => by <= 0) && worst.sides >= least && worst.piled.length === 0, `${name}: arrows all the way round, ${how}`, JSON.stringify(worst))
+  await paint(page, insets)
   await page.screenshot({ path: join(OUT, `notch-around-${name}-${how.replace(/\W+/g, '-')}.png`) })
+  await unpaint(page)
   await cdp.detach()
 }
 
@@ -200,16 +208,16 @@ await playAll({
       sporefall.verb(`spawn npc boss ${p.x + 5} ${p.y}`)
       window.boss = world.entities.at(-1)
       // He is here for his name and his bar, not for the fight.
-      const at = { ...window.boss.pos }
-      setInterval(() => {
-        Object.assign(window.boss.pos, at)
-        for (const e of world.entities) if (e.playerCtl) e.health.hp = e.health.max
+      const stay = [window.boss, ...world.entities.filter((e) => e.playerCtl)].map((e) => [e, { ...e.pos }])
+      window.held = setInterval(() => {
+        for (const [e, at] of stay) Object.assign(e.pos, at), (e.health.hp = e.health.max)
       }, 30)
     })
     await sleep(1500)
     await page.waitForFunction(() => document.querySelector('[data-role="boss-bar"]')?.getClientRects().length > 0, null, { timeout: 20000 })
-    await all(page, 'boss')
+    await all(page, 'boss', '[data-role="boss-bar"]')
     await host.evaluate(() => {
+      clearInterval(window.held)
       window.boss.dead = true
     })
     await sleep(500)

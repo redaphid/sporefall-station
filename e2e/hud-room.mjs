@@ -369,6 +369,9 @@ for (const s of SCREENS) {
     const now = await page.evaluate(PIECES)
     for (const [m, b] of Object.entries(now)) if (m !== 'arrow' && cross(toast, b)) bad.push(m)
     if (cross(toast, playerRect(ctxOpts.viewport))) bad.push('the player')
+    // The rings that show a new player how to walk and shoot, for as long as they are up.
+    const rings = await page.evaluate(() => [...document.querySelectorAll('[data-hud-box^="first-"]')].map((e) => ({ n: e.dataset.hudBox, o: +getComputedStyle(e).opacity, r: e.getBoundingClientRect() })).filter(({ o, r }) => o > 0 && r.width > 0).map(({ n, r }) => ({ n, l: r.left, t: r.top, r: r.right, b: r.bottom })))
+    for (const ring of rings) if (cross(toast, ring)) bad.push(ring.n)
     console.log('    toast', JSON.stringify(toast))
   }
   report('a toast touches nothing', bad)

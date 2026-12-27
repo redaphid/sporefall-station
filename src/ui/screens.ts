@@ -14,6 +14,7 @@ import { CARD_WIDTH, createLoadoutPanel, type WeaponThumb } from './loadoutPanel
 import { buildLoadout, foundWords } from './loadoutModel'
 import { installGamepadMenuNav, MENU_CONFIRM_BUTTONS, PAD_A } from './gamepadMenu'
 import { onStage } from './orientation'
+import { aStepAside, gapIn, middleIn, upBy } from './toastSpot'
 import { NEWS_BOTTOM, NEWS_LINE, NEWS_SIZE, NEWS_WIDTH } from './bigNews'
 import { createReviveDial } from './reviveDial'
 import { createStartOverAsk } from './startOver'
@@ -65,6 +66,8 @@ export const restartAffordance = (view: RenderView): RestartAffordance => {
  * phone; on the run-over screen, below its buttons; in the seat, above them and the
  * question they may ask. */
 const TOAST_BOTTOM = 'min(150px, calc(max(50% - 130px, 44px) + var(--sf-safe-bottom, 0px)))'
+/** From the middle of the screen, where the camera keeps you, to clear of your feet. */
+const UNDERFOOT = 28
 const TOAST_BOTTOM_RUN_OVER = 'calc(var(--sf-safe-bottom, 0px) + 8px)'
 const TOAST_BOTTOM_SEATED = `max(${TOAST_BOTTOM}, calc(var(--sf-safe-bottom, 0px) + 84px))`
 
@@ -274,12 +277,43 @@ export const createScreens = (
   markLooseBox(toast)
   toast.dataset.role = 'toast'
   toast.style.cssText =
-    `position:absolute;--sf-toast-bottom:${TOAST_BOTTOM};bottom:var(--sf-toast-bottom);` +
+    `position:absolute;--sf-toast-bottom:${TOAST_BOTTOM};bottom:calc(var(--sf-toast-bottom) + var(--sf-toast-up, 0px));` +
     'left:50%;transform:translateX(-50%);color:#ffe08a;font:800 18px system-ui;' +
     'text-shadow:0 2px 6px #000;pointer-events:none;opacity:0;transition:opacity .3s;text-align:center;' +
     // A long line folds in two on a phone; nowrap ran it off both edges.
     'width:max-content;max-width:calc(100% - 24px);text-wrap:balance'
   mount.appendChild(toast)
+  /** Low and in the middle; where something is there already, a step aside, or over it,
+   * or, with no room under the player's feet, beside it. Looked up once for each message. */
+  const placeToast = (): void => {
+    const put = (up: number, left = '50%', widest = 'calc(100% - 24px)'): void => {
+      toast.style.setProperty('--sf-toast-up', `${up}px`)
+      toast.style.left = left
+      toast.style.maxWidth = widest
+    }
+    put(0)
+    standNews(toast, 'toast', 0)
+    const words = standsAt(mount, 'toast')
+    if (!words || toastBottom === TOAST_BOTTOM_RUN_OVER) return
+    const taken = hudBoxes(mount)
+    const [w, h] = [mount.offsetWidth, mount.offsetHeight]
+    const feet = h / 2 + UNDERFOOT
+    const up = upBy(words, taken, feet)
+    if (up === 0) return
+    const aside = aStepAside(words, w, taken)
+    if (aside !== undefined) {
+      put(0, `${w / 2 + aside}px`)
+      standNews(toast, 'toast', 0)
+      return
+    }
+    const gap = up === undefined ? gapIn(w, feet, words.bottom, taken) : undefined
+    if (up !== undefined) put(up)
+    else if (gap) {
+      put(0, '50%', `${gap.right - gap.left}px`)
+      toast.style.left = `${middleIn(gap, toast.offsetWidth, w)}px`
+    }
+    standNews(toast, 'toast', 0)
+  }
   let toastTimer: ReturnType<typeof setTimeout> | undefined
   const hideToast = (): void => {
     clearTimeout(toastTimer)
@@ -289,7 +323,7 @@ export const createScreens = (
   const showToast = (text: string, ms = 1800): void => {
     toast.textContent = text
     toast.style.opacity = '1'
-    standNews(toast, 'toast', 0)
+    placeToast()
     clearTimeout(toastTimer)
     if (ms < Infinity) toastTimer = setTimeout(hideToast, ms)
   }
@@ -371,7 +405,7 @@ export const createScreens = (
     if (key === screenKey) return
     screenKey = key
     if (banner.style.opacity === '1') standNews(banner, 'banner', 0)
-    if (toast.style.opacity === '1') standNews(toast, 'toast', 0)
+    if (toast.style.opacity === '1') placeToast()
     if (bossCard.style.opacity === '1') standNews(bossCard, 'boss-card')
   }
   const sealHint = createSealHint(themeDisplayName)
@@ -643,7 +677,10 @@ export const createScreens = (
         },
       })
       const bottom = affordance.reason ? TOAST_BOTTOM_RUN_OVER : view.watching ? TOAST_BOTTOM_SEATED : TOAST_BOTTOM
-      if (bottom !== toastBottom) toast.style.setProperty('--sf-toast-bottom', (toastBottom = bottom))
+      if (bottom !== toastBottom) {
+        toast.style.setProperty('--sf-toast-bottom', (toastBottom = bottom))
+        if (toast.style.opacity === '1') placeToast()
+      }
       if (affordance.reason !== shownReason) {
         shownReason = affordance.reason
         // For what else moves out of this screen's way (app/stateReplay.ts).

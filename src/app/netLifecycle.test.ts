@@ -481,21 +481,41 @@ describe('connection lifecycle — rejoin tokens (forged, stale, duplicated)', (
     expect(host.peersBySlot.get(slot)?.entityId).toBe(entityId)
   })
 
-  it('refuses a token minted by a PREVIOUS run of the same host', async () => {
+  it('gives the holder of a token from the LAST run their seat in this one, and a body made for it', async () => {
     const hub = new MockHub()
     const host = new NetHostSession(22, 'Alice', stubInput(), hub.hostTransport)
     await host.start()
     const { slot, token } = await seedGhost(hub, host)
 
-    host.restart() // "play again" wipes the ghost table with the old world
+    host.restart() // "play again" while Bob is off the air (netNextRun.test.ts)
     await flush()
+    expect(host.world.entities.some((e) => e.playerCtl?.playerId === slot)).toBe(false)
+
+    const back = hub.addRawCentral()
+    back.connect()
+    await flush()
+    back.send(encodeJson(MsgType.Hello, { v: PROTOCOL_VERSION, name: 'Bob', rejoin: { slot, token } }))
+    await flush()
+    expect(findMsg<{ reason: string }>(back.received(), MsgType.Reject)).toBeUndefined()
+    expect(findMsg<WelcomeMsg>(back.received(), MsgType.Welcome)).toMatchObject({ slot, token })
+    expect(host.world.entities.filter((e) => e.playerCtl?.playerId === slot && !e.dead)).toHaveLength(1)
+  })
+
+  it('refuses a token from a previous run once its ninety seconds are up', async () => {
+    const hub = new MockHub()
+    const host = new NetHostSession(22, 'Alice', stubInput(), hub.hostTransport)
+    await host.start()
+    const { slot, token } = await seedGhost(hub, host)
+    for (let i = 0; i < 1000; i++) host.tick()
+    host.restart()
+    for (let i = 1000; i < REJOIN_GRACE_TICKS; i++) host.tick()
 
     const stale = hub.addRawCentral()
     stale.connect()
     await flush()
     stale.send(encodeJson(MsgType.Hello, { v: PROTOCOL_VERSION, name: 'Bob', rejoin: { slot, token } }))
     await flush()
-    expect(findMsg<{ reason: string }>(stale.received(), MsgType.Reject)).toBeDefined()
+    expect(findMsg<{ reason: string }>(stale.received(), MsgType.Reject)?.reason).toMatch(/too long/i)
     expect(findMsg<WelcomeMsg>(stale.received(), MsgType.Welcome)).toBeUndefined()
   })
 
@@ -1014,7 +1034,7 @@ describe('connection lifecycle — the host restarts or vanishes', () => {
     expect([...bob.session.renderView().level.tiles]).toEqual([...expected.tiles])
   })
 
-  it('tells a returning client the truth when the host re-seeded while it was away', async () => {
+  it('takes a returning client along to the new station when the host re-seeded while it was away', async () => {
     const hub = new MockHub()
     const host = new NetHostSession(71, 'Alice', stubInput(), hub.hostTransport)
     const bob = hub.addClient('Bob', stubInput())
@@ -1037,10 +1057,17 @@ describe('connection lifecycle — the host restarts or vanishes', () => {
     bob.relink()
     await flush()
 
-    // Bob's ghost died with the old world, so the host refuses the reclaim. What
-    // matters is that Bob LEARNS that, instead of sitting in `reconnecting`.
-    expect(bob.session.phase).toBe('rejected')
-    expect(bob.session.rejectReason).not.toBe('')
+    // The body Bob left went with the old world. His seat did not.
+    expect(bob.session.phase).toBe('playing')
+    for (let i = 0; i < 4; i++) {
+      host.tick()
+      bob.session.tick()
+      await flush()
+    }
+    const view = bob.session.renderView()
+    expect([...view.level.tiles]).toEqual([...generateLevel(4242, 1).tiles])
+    expect(view.self?.playerCtl?.playerId).toBe(1)
+    expect(view.startedOver).toBe(true)
   })
 
   it('surfaces a lost host instead of hanging silently (reconnect-capable link)', async () => {

@@ -376,6 +376,57 @@ describe('a phone in a pocket', () => {
   })
 })
 
+describe('a phone too busy to read', () => {
+  /** Pictures and ticks, and not one moment for the post. */
+  const busy = (r: Rig, ms: number): void => {
+    for (let done = 0; done < ms; done += 100) {
+      clock += 100
+      r.client.tick()
+    }
+  }
+  const pong = encodeJson(MsgType.Pong, { t: 0 })
+
+  it('reads what lies there before it calls the host gone', async () => {
+    const r = rig('online')
+    await admit(r)
+    busy(r, STALLED_AFTER_MS + 3000)
+    expect(r.client.phase).toBe('playing')
+    r.hostSays(pong) // it had been there for a while
+    await r.advance(1000)
+    expect([r.client.phase, r.reconnects]).toEqual(['playing', 0])
+  })
+
+  it('and with nothing there, looks for them at once', async () => {
+    const r = rig('online')
+    await admit(r)
+    busy(r, STALLED_AFTER_MS + 200)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(r.client.phase).toBe('reconnecting')
+    await r.advance(2500)
+    expect(r.reconnects).toBe(1)
+  })
+
+  it('looks once more, not once for every picture', async () => {
+    const r = rig('online')
+    await admit(r)
+    const before = vi.getTimerCount()
+    busy(r, STALLED_AFTER_MS + 5000)
+    expect(vi.getTimerCount()).toBe(before + 1)
+  })
+
+  it('looks for nobody when the player left in that moment, or the host did', async () => {
+    for (const leave of [(r: Rig) => void r.client.close(), (r: Rig) => r.hostSays(encodeJson(MsgType.Bye, {}))]) {
+      const r = rig('online')
+      await admit(r)
+      busy(r, STALLED_AFTER_MS + 200)
+      leave(r)
+      await r.advance(5000)
+      expect(r.reconnects).toBe(0)
+      expect(r.client.phase).not.toBe('reconnecting')
+    }
+  })
+})
+
 describe('host departure', () => {
   it.each(['online', 'bluetooth', 'local'] as const)('a %s drop marked left ends at once as host left, no reconnect', async (medium) => {
     const r = rig(medium)

@@ -10,6 +10,8 @@
 //   • one said while the cards were over everything is clear of them when they shrink
 //   • it moves once then, and does not hop back when the last card is taken
 //   • with the hand gone the next one stands where it always did
+//   • a phone, three of you, two still choosing: every name on one line, no card lower
+//     than a finger needs, and the finger takes the card it is on
 //
 //   E2E_CHROMIUM=... [BASE_URL=http://127.0.0.1:4173] [ONLY=phone] node e2e/past-the-cards.mjs
 
@@ -200,6 +202,66 @@ for (const [name, { width, height, touch = false }] of SCREENS) {
   const plain = await page.evaluate(() => where())
   await shot('after')
   check(plain.toast.b > height * 0.6 || height > width, 'and the next one stands at the foot again', plain.toast)
+
+  // Three on one phone. The longest names there are, and a card that warns.
+  if (touch) {
+    await press(2)
+    await page.waitForFunction(() => body(2), null, { timeout: 10000 })
+    const hold = (offer) => page.evaluate((offer) => {
+      for (const s of [0, 2]) body(s).playerCtl.draft = { offer, cursor: s ? 1 : 0, until: world.tick + 9000, held: 255 }
+    }, offer)
+    await page.evaluate(() => {
+      const old = window.holding
+      clearInterval(old)
+      window.holding = setInterval(() => { for (const s of [0, 1, 2]) Object.assign(body(s).health, { hp: body(s).health.max }) }, 8)
+      quiet()
+    })
+    const small = []
+    for (const [n, offer] of [['splinterShot', 'heavy', 'glassCannon'], ['shock', 'explosive', 'incendiary'], ['detonator', 'frost', 'rapid']].entries()) {
+      await hold(offer)
+      await page.waitForFunction((id) => where().strip && document.querySelector('.draft-card')?.dataset.modId === id, offer[0], { timeout: 8000 })
+      await page.waitForTimeout(400)
+      await shot(`three-${n}`)
+      small.push(...(await page.evaluate(() => {
+        const wrong = []
+        // The stage of a phone held upright lies on its side: its px, not the glass's.
+        const turned = innerHeight > innerWidth
+        for (const c of document.querySelectorAll('.draft-card')) {
+          const [r, id] = [c.getBoundingClientRect(), c.dataset.modId]
+          if (Math.min(r.width, r.height) < 44) wrong.push(`${id} is ${Math.round(r.width)} by ${Math.round(r.height)}`)
+          const range = document.createRange()
+          range.selectNodeContents(c.querySelector('.draft-name'))
+          if (range.getClientRects().length !== 1) wrong.push(`${id} breaks its name`)
+          const n = range.getBoundingClientRect()
+          if (n.left < r.left || n.right > r.right || n.top < r.top || n.bottom > r.bottom) wrong.push(`${id} is wider than its card`)
+          for (const x of [0.08, 0.5, 0.92]) for (const y of [0.08, 0.5, 0.92]) {
+            const hit = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y)
+            if (hit?.closest('.draft-card') !== c) wrong.push(`${id}: a finger at ${x}, ${y} is on ${hit?.dataset.role ?? hit?.tagName}`)
+          }
+          // Whose it is: on the card or on its edge, and on nobody else's.
+          for (const chip of c.firstElementChild.children) {
+            const b = chip.getBoundingClientRect()
+            if (turned ? b.top < r.top || b.bottom > r.bottom : b.left < r.left || b.right > r.right) wrong.push(`${id}: ${chip.textContent} hangs over the side`)
+          }
+        }
+        return wrong
+      })))
+      small.push(...faults(await watch(400)))
+      // The last of the three, near its corner. The other one goes on reading.
+      const at = await page.evaluate(() => {
+        const r = [...document.querySelectorAll('.draft-card')].at(-1).getBoundingClientRect()
+        return { x: r.left + r.width * 0.85, y: r.top + r.height * 0.85 }
+      })
+      const had = await page.evaluate((id) => body(0).loadout.inventory[0].mods?.find((m) => m.id === id)?.stacks ?? 0, offer[2])
+      await page.touchscreen.tap(at.x, at.y)
+      const took = await page.waitForFunction(([id, had]) => !body(0).playerCtl.draft && body(0).loadout.inventory.some((i) => i.mods?.some((m) => m.id === id && m.stacks > had)), [offer[2], had], { timeout: 4000 }).then(() => true, () => false)
+      const [me, other] = await page.evaluate(() => [0, 2].map((s) => [!!body(s).playerCtl.draft, JSON.stringify(body(s).loadout.inventory.map((i) => i.mods))]))
+      if (!took || !other[0]) small.push(`a finger on ${offer[2]}: ${me[1]}, player three ${other[0] ? 'reads on' : 'lost the hand'}`)
+      await page.evaluate(() => (body(2).playerCtl.draft = undefined))
+      await page.waitForFunction(() => !where().strip, null, { timeout: 8000 })
+    }
+    check(small.length === 0, 'three of you, two still choosing: names whole, cards big enough, a finger takes the one it is on', [...new Set(small)])
+  }
   check(errors.length === 0, 'no errors', errors)
   await context.close()
 }

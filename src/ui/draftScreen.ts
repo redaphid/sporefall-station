@@ -381,7 +381,7 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
       card.style.width = least ? '100px' : strip ? '112px' : compact ? '172px' : '190px'
       card.style.minHeight = small ? '0' : '240px'
       card.style.gap = least ? '2px' : strip ? '4px' : compact ? '6px' : '12px'
-      card.style.padding = least ? '11px 4px 4px' : strip ? '6px 6px' : compact ? '8px 10px' : '18px 14px'
+      card.style.padding = least ? '11px 1px 4px' : strip ? '6px 3px' : compact ? '8px 10px' : '18px 14px'
       card.style.opacity = card.dataset.inert ? '0.6' : strip ? '0.92' : '1'
       // Whose card it is sits on its edge there, like a tab.
       const chips = card.children[0] as HTMLElement | undefined

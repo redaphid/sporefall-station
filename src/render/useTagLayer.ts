@@ -1,15 +1,16 @@
-// Paints the one Use tag: a small dark label by the thing in reach, with the
-// button to press if pressing it does anything. ui/useHintModel.ts decides what
-// it says, useTag.ts where it hangs. It sits on the stage over the world, not in
+// Paints the Use tags: a small dark label by the thing in reach, with the button
+// to press if pressing it does anything. There is one, or on a shared screen one for
+// everybody who stands at something. ui/useSigns.ts decides what it says, useTag.ts
+// where it hangs. It sits on the stage over the world, not in
 // it: the world is drawn at three quarters of a pixel (backbuffer.ts), which is
 // mush for print this small, and would swell and shrink it with the zoom.
 
 import { Container, Graphics, Text } from 'pixi.js'
 import type { Box } from '../ui/locatorModel'
-import type { UseTag } from '../ui/useHintModel'
+import type { UseSign } from '../ui/useSigns'
 import { CHAR_FOOT_OFFSET } from './anim'
 import { TILE_PX } from './art'
-import { FONT_PX, KEY_GAP, KEY_H, keyWidth, PAD_X, TAG_H, tagScale, tagSize, tagSpot, textWidth, type Side } from './useTag'
+import { FONT_PX, KEY_GAP, KEY_H, KEYS_APART, keyWidth, PAD_X, TAG_H, tagScale, tagSize, tagSpot, textWidth, type Side } from './useTag'
 
 const INK = 0x0b1016
 const PAPER = 0xf3ead2
@@ -46,7 +47,7 @@ const printed = (fill: number): Text => {
 export class UseTagLayer {
   readonly root = new Container()
   private readonly plate = new Graphics()
-  private readonly key = printed(INK)
+  private readonly keys: Text[] = []
   private readonly text = printed(0xffffff)
   /** What the plate was last drawn for. */
   private drawn = ''
@@ -55,17 +56,21 @@ export class UseTagLayer {
   constructor() {
     this.root.eventMode = 'none'
     this.root.visible = false
-    this.root.addChild(this.plate, this.key, this.text)
+    this.root.addChild(this.plate, this.text)
+  }
+
+  /** What it hangs by, while it does. */
+  get at(): number | undefined {
+    return this.on?.id
   }
 
   /** `world` holds this frame's camera. `taken` is the HUD, read only when there
-   * is a tag to place. */
-  update(tag: UseTag | undefined, key: string | undefined, world: Container, screen: { width: number; height: number }, taken: () => readonly Box[]): void {
+   * is a tag to place. Returns the glass it covers. */
+  update(tag: UseSign | undefined, world: Container, screen: { width: number; height: number }, taken: () => readonly Box[]): Box | undefined {
     const zoom = world.scale.x
     const at = tag && { x: world.position.x + tag.x * TILE_PX * zoom, y: world.position.y + tag.y * TILE_PX * zoom }
-    const cap = tag?.acts ? key : undefined
     const scale = tagScale(zoom)
-    const size = tag && tagSize(tag.text, cap)
+    const size = tag && tagSize(tag.text, tag.keys)
     const spot =
       at &&
       size &&
@@ -76,49 +81,87 @@ export class UseTagLayer {
         prefer: tag.below ? 'below' : 'above',
         was: this.on?.id === tag.id && this.on.side !== (tag.below ? 'above' : 'below') ? this.on.side : undefined,
         screen: { w: screen.width, h: screen.height },
-        taken: [...taken(), bodyBox(tag.self, world), ...tag.fallen.map((at) => fallenBox(at, world))],
+        taken: [...taken(), ...tag.stand.map((at) => bodyBox(at, world)), ...tag.fallen.map((at) => fallenBox(at, world))],
       })
     this.root.visible = !!spot
     if (!tag || !at || !size || !spot) {
       this.on = undefined
-      return
+      return undefined
     }
     this.on = { id: tag.id, side: spot.side }
     // Whole pixels, or the print shimmers as the camera eases.
     this.root.position.set(Math.round(spot.x), Math.round(spot.y))
     this.root.scale.set(scale)
     this.root.alpha = tag.alpha
+    this.print(tag, spot.side, at.x, scale, size.w)
+    const { x, y } = this.root.position
+    return { left: x, top: y, right: x + size.w * scale, bottom: y + size.h * scale }
+  }
 
-    const tail = Math.round(Math.min(Math.max((at.x - spot.x) / scale, TAIL + 3), size.w - TAIL - 3))
-    const now = `${tag.text}|${cap}|${tag.acts}|${spot.side}|${tail}`
+  private print(tag: UseSign, side: Side, over: number, scale: number, w: number): void {
+    const tail = Math.round(Math.min(Math.max((over - this.root.position.x) / scale, TAIL + 3), w - TAIL - 3))
+    const now = `${tag.text}|${tag.keys.join()}|${tag.acts}|${tag.color}|${side}|${tail}`
     if (now === this.drawn) return
     this.drawn = now
-    const { w } = size
     const g = this.plate.clear()
     chip(g, 0, 0, w, TAG_H).fill({ color: INK, alpha: 0.88 })
-    const lit = { color: tag.acts ? PAPER : DIM, alpha: tag.acts ? 0.6 : 0.3 }
+    const lit = { color: tag.color ?? (tag.acts ? PAPER : DIM), alpha: tag.color === undefined ? (tag.acts ? 0.6 : 0.3) : 1 }
     g.rect(1, 0, w - 2, 1).rect(1, TAG_H - 1, w - 2, 1).rect(0, 1, 1, TAG_H - 2).rect(w - 1, 1, 1, TAG_H - 2).fill(lit)
     for (let i = 0; i < TAIL; i++) {
       const [half, mid] = [TAIL - i, TAG_H / 2]
-      if (spot.side === 'above') g.rect(tail - half, TAG_H + i, half * 2, 1)
-      else if (spot.side === 'below') g.rect(tail - half, -1 - i, half * 2, 1)
-      else g.rect(spot.side === 'right' ? -1 - i : w + i, mid - half, 1, half * 2)
+      if (side === 'above') g.rect(tail - half, TAG_H + i, half * 2, 1)
+      else if (side === 'below') g.rect(tail - half, -1 - i, half * 2, 1)
+      else g.rect(side === 'right' ? -1 - i : w + i, mid - half, 1, half * 2)
     }
     g.fill({ color: INK, alpha: 0.88 })
     let x = PAD_X
-    this.key.visible = !!cap
-    if (cap) {
+    this.keys.forEach((k) => (k.visible = false))
+    tag.keys.forEach((cap, i) => {
       const kw = keyWidth(cap)
       const y = (TAG_H - KEY_H) / 2
-      x -= 3
+      x += i === 0 ? -3 : KEYS_APART - KEY_GAP
       chip(g, x, y, kw, KEY_H).fill({ color: PAPER })
       g.rect(x + 1, y + KEY_H - 2, kw - 2, 2).fill({ color: KEY_EDGE })
-      this.key.text = cap
-      this.key.position.set(x + (kw - textWidth(cap)) / 2, TAG_H / 2 - 1)
+      const key = (this.keys[i] ??= this.root.addChildAt(printed(INK), i + 1))
+      key.visible = true
+      key.text = cap
+      key.position.set(x + (kw - textWidth(cap)) / 2, TAG_H / 2 - 1)
       x += kw + KEY_GAP
-    }
+    })
     this.text.text = tag.text
     this.text.style.fill = tag.acts ? PAPER : DIM
     this.text.position.set(x, TAG_H / 2)
+  }
+}
+
+/** All of them. The first of them hangs where it would if it were alone; each of the
+ * others keeps off those before it. */
+export class UseSignsLayer {
+  readonly root = new Container()
+  private readonly tags: UseTagLayer[] = []
+
+  constructor() {
+    this.root.eventMode = 'none'
+  }
+
+  update(signs: readonly UseSign[], world: Container, screen: { width: number; height: number }, taken: () => readonly Box[]): void {
+    const free = [...this.tags]
+    const take = (i: number): UseTagLayer | undefined => (i < 0 ? undefined : free.splice(i, 1)[0])
+    // Whichever hangs there already goes on hanging there: it knows on which side.
+    const hung = signs.map((sign) => take(free.findIndex((t) => t.at === sign.id)))
+    const inTheWay: Box[] = []
+    let hud: readonly Box[] | undefined
+    signs.forEach((sign, i) => {
+      let tag = hung[i] ?? take(free.length - 1)
+      if (!tag) {
+        tag = new UseTagLayer()
+        this.tags.push(tag)
+        this.root.addChild(tag.root)
+      }
+      const others = signs.flatMap((s) => (s === sign ? [] : s.stand)).map((at) => bodyBox(at, world))
+      const box = tag.update(sign, world, screen, () => [...(hud ??= taken()), ...inTheWay, ...others])
+      if (box) inTheWay.push(box)
+    })
+    for (const tag of free) tag.update(undefined, world, screen, taken)
   }
 }

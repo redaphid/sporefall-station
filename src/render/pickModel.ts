@@ -32,6 +32,7 @@ export interface PickPrompt {
 }
 
 export interface PickToast {
+  doorId: number
   x: number
   y: number
   text: string
@@ -69,7 +70,7 @@ export const createPickTracker = (): PickTracker => {
   let lastEventTick = -1
   /** Event-derived channel estimate (net client path). */
   let est: { doorId: number; startTick: number; total: number } | undefined
-  let toast: { x: number; y: number; text: string; untilTick: number } | undefined
+  let toast: { doorId: number; x: number; y: number; text: string; untilTick: number } | undefined
 
   const consumeEvents = (view: RenderView): void => {
     if (view.tick === lastEventTick) return
@@ -82,7 +83,7 @@ export const createPickTracker = (): PickTracker => {
         if (est?.doorId === ev.entityId) est = undefined
         const door = view.entities.find((e) => e.id === ev.entityId)
         const text = CANCEL_TEXT[ev.reason]
-        if (door && text) toast = { x: door.pos.x, y: door.pos.y, text, untilTick: view.tick + TOAST_TICKS }
+        if (door && text) toast = { doorId: door.id, x: door.pos.x, y: door.pos.y, text, untilTick: view.tick + TOAST_TICKS }
       } else if ((ev.type === 'doorToggle' || ev.type === 'doorBreach') && est?.doorId === ev.entityId) {
         est = undefined
       }
@@ -133,7 +134,7 @@ export const createPickTracker = (): PickTracker => {
       if (toast) {
         const left = toast.untilTick - view.tick
         if (left <= 0) toast = undefined
-        else ui.toast = { x: toast.x, y: toast.y, text: toast.text, life: left / TOAST_TICKS }
+        else ui.toast = { doorId: toast.doorId, x: toast.x, y: toast.y, text: toast.text, life: left / TOAST_TICKS }
       }
       return ui
     },

@@ -31,8 +31,11 @@ export const textWidth = (text: string): number => Math.ceil(text.length * CHAR_
 /** The keycap: square for one letter, wider for `Button 17`. */
 export const keyWidth = (key: string): number => Math.max(KEY_H, textWidth(key) + KEY_PAD * 2)
 
-export const tagSize = (text: string, key: string | undefined): { w: number; h: number } => ({
-  w: PAD_X * 2 + textWidth(text) + (key ? keyWidth(key) + KEY_GAP - 3 : 0),
+/** Two keycaps on one tag, for two pairs of hands, stand this far apart. */
+export const KEYS_APART = 2
+
+export const tagSize = (text: string, keys: readonly string[]): { w: number; h: number } => ({
+  w: PAD_X * 2 + textWidth(text) + (keys.length ? keys.reduce((w, key) => w + keyWidth(key) + KEYS_APART, -KEYS_APART) + KEY_GAP - 3 : 0),
   h: TAG_H,
 })
 

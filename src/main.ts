@@ -77,7 +77,7 @@ import { createMouse, type Mouse } from './input/mouse'
 import { createAimRing } from './ui/aimRing'
 import { createScriptedInput, scriptTicks, SCRIPTS } from './input/scripted'
 import { createTouch, mergeInputs, type TouchInput } from './input/touch'
-import { takeButton, useKey } from './input/useKey'
+import { padUseKey, takeButton, useKey } from './input/useKey'
 import type { InputSource } from './input/input'
 import { Capacitor } from '@capacitor/core'
 import { notifyOtaReady } from './app/ota'
@@ -99,7 +99,7 @@ import { wireWheelZoom } from './input/wheelZoom'
 import { createPadZoom, type PadZoom } from './input/padZoom'
 import { bootProgress } from './ui/bootProgress'
 import { createHud } from './ui/hud'
-import { createUseHint } from './ui/useHintModel'
+import { createUseSigns } from './ui/useSigns'
 import { createFirstSteps } from './ui/firstSteps'
 import { createHands, createLessons, loadDone, saveDone, type Step } from './ui/firstStepsModel'
 import { markHudBox } from './ui/hudRoom'
@@ -1422,7 +1422,7 @@ const runLoop = (
   // are untouched; it only notes "a finger touched the screen" so hidden
   // controls can come back on a shared couch device.
   const caps = detectTouchCaps(navigator, (q) => window.matchMedia(q))
-  const useHint = createUseHint()
+  const useSigns = createUseSigns()
   let vis = initialVisibility()
   const whoseHands = createHands(caps)
   let touchSeen = false
@@ -1545,8 +1545,10 @@ const runLoop = (
         // toward the new target.
         padZoom?.update(dt)
         plates.update(view, cameraSource()) // before anybody writes: it has to look at the page
-        const use = useHint.update(view, menuOpen() || renderer.settingsUi.isOpen())
-        renderer.setUseTag(use.tag, useKey(vis, caps, pads, view.self?.playerCtl?.playerId))
+        const followed = view.self?.playerCtl?.playerId
+        const useBy = (slot: number): string | undefined => (slot === followed ? useKey(vis, caps, pads, slot) : padUseKey())
+        const use = useSigns.update(view, useBy, menuOpen() || renderer.settingsUi.isOpen())
+        renderer.setUseSigns(use.signs)
         renderer.draw(view, alpha, dt)
         hud.update(view)
         vis = stepVisibility(vis, {

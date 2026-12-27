@@ -8,8 +8,8 @@ import { TAG_MARGIN, tagScale, tagSize, tagSpot, type Side } from './useTag'
 
 const PHONE = { w: 740, h: 360 }
 const TILE = 32
-const OPEN = tagSize('Open', undefined)
-const LONG = tagSize('Needs power cut', undefined)
+const OPEN = tagSize('Open', [])
+const LONG = tagSize('Needs power cut', [])
 
 /** The action cluster of input/touch.ts, and the thumb that comes with it. */
 const THUMB: Box = { left: 592, top: 140, right: 740, bottom: 360 }
@@ -45,7 +45,7 @@ describe('the tag on a short phone', () => {
     ['the bottom right, beside the thumb', 584, 250],
     ['the far bottom left', 3, 357],
   ])('at %s it stays whole, clear of the HUD and the thumb, and next to its thing', (_name, x, y) => {
-    for (const size of [OPEN, LONG, tagSize('Take 10 scrip', 'E')]) {
+    for (const size of [OPEN, LONG, tagSize('Take 10 scrip', ['E'])]) {
       for (const prefer of ['above', 'below'] as const) {
         const s = place({ x, y }, size, HUD, prefer)!
         const box = boxOf(s, size)
@@ -110,8 +110,8 @@ describe('the size of the print', () => {
   })
 
   it('makes room for a key, however long its name', () => {
-    expect(tagSize('Open', 'E').w).toBeGreaterThan(tagSize('Open', undefined).w)
-    expect(tagSize('Open', 'Button 17').w).toBeGreaterThan(tagSize('Open', 'E').w)
-    expect(tagSize('Open', 'E').h).toBe(tagSize('Open', undefined).h)
+    expect(tagSize('Open', ['E']).w).toBeGreaterThan(tagSize('Open', []).w)
+    expect(tagSize('Open', ['Button 17']).w).toBeGreaterThan(tagSize('Open', ['E']).w)
+    expect(tagSize('Open', ['E']).h).toBe(tagSize('Open', []).h)
   })
 })

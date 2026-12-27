@@ -6,7 +6,7 @@ import { lostRunMenu } from './app/lostRunMenu'
 import { openKeptPlace, type KeptPlace } from './app/keptPlace'
 import { NetClientSession } from './app/netClient'
 import { NetHostSession } from './app/netHost'
-import { eyesOf, type RenderView, type Session } from './app/session'
+import type { RenderView, Session } from './app/session'
 import { createSeat } from './app/seat'
 import { pickNewSeed } from './app/newSeed'
 import { CORNER_REACH, markUiChrome, widenTap } from './ui/chrome'
@@ -89,6 +89,7 @@ import { onlineTransport, RtcTransport } from './net/transport/rtcTransport'
 import { betaSlugFromBase, namespaceRoom } from './app/betaSlug'
 import type { Transport } from './net/types'
 import { beltY } from './render/anim'
+import { createCouchCamera, crowd, type Seen, type Spot } from './render/couchCamera'
 import { createRenderer, type GameRenderer } from './render/renderer'
 import type { ZoomSink } from './render/zoomModel'
 import { loadZoom, persistZoomSink } from './render/zoomPersist'
@@ -1280,6 +1281,7 @@ const runLoop = (
   // VIEW-ONLY camera focus (focusModel.ts) — an animated glide to the target and
   // back. Nothing here writes sim state; determinism is untouched.
   let focus: FocusState | undefined
+  const couch = createCouchCamera()
   const beginFocus = (link: { targetId?: number; x?: number; y?: number }): void => {
     const self = session.peekView().self
     if (self) focus = startFocus(link, self.pos)
@@ -1492,7 +1494,6 @@ const runLoop = (
         const padIds: ReadonlySet<number> = new Set(pads.flatMap((p) => (p.slot === null ? [] : [p.slot])))
         const watching = seat.look(drawn, dt, padIds, screens.asking)
         session.watch?.(seat.asks)
-        lids.show(seat.dark)
         menuGate.seated = !!watching
         const view: RenderView = { ...drawn, eventLog: eventLog.entries, ...(watching && { watching }) }
         inspect.frame(view) // cache the view for sporefall reads (+ client event harvest)
@@ -1500,11 +1501,16 @@ const runLoop = (
           currentLevel = view.level
           renderer.setLevel(view.level)
         }
-        const eyes = eyesOf(view)
-        if (view.self && eyes) {
-          const px = eyes.prevPos.x + (eyes.pos.x - eyes.prevPos.x) * alpha
-          const py = eyes.prevPos.y + (eyes.pos.y - eyes.prevPos.y) * alpha
-          if (seat.cut) renderer.camera.snapTo(px, py)
+        const localIds = new Set(padIds)
+        if (view.self?.playerCtl) localIds.add(view.self.playerCtl.playerId)
+        if (view.self) {
+          const { lead, others, here } = crowd(view.entities, localIds, view.self, watching)
+          const at = ({ id, pos, prevPos }: Seen): Spot => ({ id, x: prevPos.x + (pos.x - prevPos.x) * alpha, y: prevPos.y + (pos.y - prevPos.y) * alpha })
+          const { width: w, height: h } = renderer.app.screen
+          const { x: px, y: py, zoom } = couch.look(at(lead), others.map(at), { w, h, zoom: renderer.camera.zoomTarget }, dt)
+          renderer.camera.stepBack(zoom)
+          lids.show(here ? 0 : seat.dark)
+          if (seat.cut && !here) renderer.camera.snapTo(px, py)
           // Objective focus: while live, the camera glides to the link target and
           // back (focusPanRate < normal → an animated pan, never a cut). The focus
           // dies on its own timer, when the player moves, or if the target despawns.
@@ -1544,8 +1550,6 @@ const runLoop = (
         // Floor draft: one card row shared by every LOCAL player still holding a
         // hand (the keyboard/touch player plus joined pads); remote peers pick on
         // their own screens.
-        const localIds = new Set(padIds)
-        if (view.self?.playerCtl) localIds.add(view.self.playerCtl.playerId)
         const draft = localDraft(view.entities, localIds, view.self, answered.until(view.runEpoch, view.tick))
         // The menu and the run-over screen own the moment: cards over either would
         // bury the only buttons that work (a paused sim takes no pick).
@@ -1626,9 +1630,10 @@ const runLoop = (
           }),
           networked ? Math.max(0, anchors.length - 1) : 0,
         )
-        if (playing !== cursorHidden) {
-          appMount.style.cursor = playing ? 'none' : ''
-          cursorHidden = playing
+        const hide = playing && !own?.mouse?.arrow()
+        if (hide !== cursorHidden) {
+          appMount.style.cursor = hide ? 'none' : ''
+          cursorHidden = hide
         }
         frameErrors = noteFrameOk(frameErrors)
       },

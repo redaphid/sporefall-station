@@ -559,6 +559,13 @@ describe('on the screen', () => {
     expect(hudBoxes(mount)).toHaveLength(1)
   })
 
+  it('tells a desk both ways to shoot: the mouse, its left button lit, or SPACE', () => {
+    createFirstSteps(mount, nothingDone()).update(frame({ hands: 'keys' }))
+    const shoot = mount.querySelector<HTMLElement>('[data-first-key="shoot"]')!
+    expect(shoot.textContent).toBe('orSPACEpoint and shoot')
+    expect(shoot.querySelectorAll('svg path[fill="#ffd76a"]')).toHaveLength(1)
+  })
+
   it('is a HUD box to everyone else, and in nobody’s way: no part of it takes a touch', () => {
     const steps = createFirstSteps(mount, nothingDone())
     steps.update(frame())

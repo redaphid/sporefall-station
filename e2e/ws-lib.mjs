@@ -12,13 +12,15 @@ export const startWrangler = async (port) => {
     stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CI: 'true' },
   })
+  const gone = new Promise((resolve) => proc.once('exit', resolve))
   let log = ''
   proc.stdout.on('data', (d) => (log += d))
   proc.stderr.on('data', (d) => (log += d))
 
   const stop = async () => {
+    // Killed outright it leaves its workerd behind, which goes on holding the port.
     proc.kill('SIGINT')
-    await sleep(300)
+    await Promise.race([gone, sleep(5000)])
     try {
       proc.kill('SIGKILL')
     } catch {

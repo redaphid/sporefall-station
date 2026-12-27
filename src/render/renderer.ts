@@ -318,7 +318,7 @@ export const createRenderer = async (
   const distortion = new DistortionPool()
   const useTags = new UseSignsLayer()
   let useSigns: readonly UseSign[] = []
-  let keyOf = (_slot: number): string | undefined => undefined
+  let keyOf: (slot: number) => string | undefined = () => undefined
   const hudNow = (): Box[] => [...hudBoxes(chromeMount), ...looseBoxes(chromeMount)]
   app.stage.addChild(pipeline.view, useTags.root)
   // Read-only pipeline introspection for e2e/perf harnesses: proves the

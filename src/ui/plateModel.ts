@@ -3,6 +3,7 @@
 //
 // Pure: who, how much health, what gun, what is on it, and what became of them.
 
+import { createEventReader } from '../app/eventLog'
 import type { RenderView } from '../app/session'
 import { WEAPONS } from '../game/data/items'
 import { MODS } from '../game/data/mods'
@@ -11,6 +12,7 @@ import { SPECIAL_NAME } from '../game/player'
 import { SIM_RATE } from '../game/types'
 import { fallOf, outForGood, type Fall } from './downedModel'
 import { hotbarSlots } from './hotbarModel'
+import { foundWords, type Found } from './loadoutModel'
 
 /** Things carried that a plate has room for, before the rest is a number. */
 export const MOST_THINGS = 2
@@ -33,6 +35,8 @@ export interface Plate {
   more: number
   /** What became of them, in place of the rest. */
   fall?: Fall
+  /** What they have just walked over, for as long as it takes to read. */
+  found?: Found
 }
 
 /** Health as it is written: nobody stands about with 0. */
@@ -71,6 +75,9 @@ const plateOf = (view: RenderView, e: Entity): Plate => {
   }
 }
 
+/** How long a find stands on the plate. */
+export const FOUND_TICKS = 2 * SIM_RATE
+
 export interface Plates {
   /** Everybody else on this screen (`view.sofa`), by slot. */
   of(view: RenderView): Plate[]
@@ -81,12 +88,28 @@ export interface Plates {
 export const createPlateReader = (): Plates => {
   let run = NaN
   const met = new Set<number>()
+  const finds = new Map<number, Found & { until: number }>()
+  const readEvents = createEventReader()
+  let read = -1
+  const hear = (view: RenderView): void => {
+    const news = readEvents(view)
+    // With no log the same tick's events are there on every frame.
+    if (!view.eventLog && view.tick === read) return
+    read = view.tick
+    for (const ev of news) {
+      if (ev.type !== 'modPickup') continue
+      const who = view.entities.find((e) => e.id === ev.byId)
+      if (who?.playerCtl) finds.set(who.playerCtl.playerId, { ...foundWords(who, ev.modId, ev.maxed), until: view.tick + FOUND_TICKS })
+    }
+  }
   return {
     of(view) {
       if (view.runEpoch !== run) {
         run = view.runEpoch
         met.clear()
+        finds.clear()
       }
+      hear(view)
       if (view.gameOver) return []
       return [...(view.sofa ?? [])]
         .sort((a, b) => a - b)
@@ -94,6 +117,9 @@ export const createPlateReader = (): Plates => {
           const e = view.entities.find((o) => o.playerCtl?.playerId === slot)
           if (e) met.add(slot)
           else if (!met.has(slot)) return []
+          const find = finds.get(slot)
+          if (find && view.tick >= find.until) finds.delete(slot)
+          else if (e && find) return [{ ...plateOf(view, e), found: find }]
           return [e ? plateOf(view, e) : { slot, hp: 0, share: 0, little: true, gun: '', purse: '', mods: [], things: [], more: 0, fall: outForGood(slot) }]
         })
     },

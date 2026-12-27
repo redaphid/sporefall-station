@@ -21,7 +21,8 @@ const WANT_WEBM = process.env.E2E_VIDEO === 'webm'
  * The browser these recordings drive.
  *
  * Default (CI, and any box with a working display-less setup): a headless
- * chromium Playwright launches itself, exactly as before.
+ * chromium Playwright launches itself, exactly as before. `E2E_CHROMIUM` (or
+ * `PW_CHROME`) names one already on the box.
  *
  * `E2E_HEADFUL=1` launches the SAME chromium headed — the real compositor path,
  * which is what a human actually sees. It needs a display; on a box whose
@@ -39,7 +40,7 @@ export const acquireBrowser = async () => {
     sharedBrowser ??= await chromium.connectOverCDP(process.env.E2E_CDP)
     return { browser: sharedBrowser, shared: true }
   }
-  return { browser: await chromium.launch({ headless: process.env.E2E_HEADFUL !== '1' }), shared: false }
+  return { browser: await chromium.launch({ headless: process.env.E2E_HEADFUL !== '1', executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined }), shared: false }
 }
 
 /** Release a browser acquired above; shared (CDP) connections outlive the run. */

@@ -1,5 +1,6 @@
 import { HostSession } from './app/hostSession'
 import { cameraRect } from './game/stairs'
+import { createMailFirst } from './app/mailFirst'
 import { createEventLog } from './app/eventLog'
 import { createInspect, installInspect, type Inspect } from './app/inspect'
 import { lostRunMenu } from './app/lostRunMenu'
@@ -1457,6 +1458,12 @@ const runLoop = (
 
   let acc = 0
   let last = performance.now()
+  // Alone, there is no post to wait for: the browser gives the turns, and Pixi draws in a
+  // loop of its own. With friends there is one loop, for Pixi's would go on drawing in
+  // the turns we give to the post.
+  if (networked) renderer.app.ticker.stop()
+  const nextFrame = networked ? createMailFirst() : requestAnimationFrame
+  const draw = networked ? () => renderer.app.render() : undefined
   const showFrameError = createFrameErrorBanner(uiMount)
   let frameErrors = initialFrameErrors()
   const frame = (now: number): void => {
@@ -1471,7 +1478,7 @@ const runLoop = (
     //
     // Nothing is swallowed: every failure is counted, reported to the console
     // (throttled, never muted — see ui/frameErrorModel.ts) and put on screen.
-    guardFrame(
+    const whole = guardFrame(
       () => {
         const dt = Math.min((now - last) / 1000, 0.25)
         acc += dt
@@ -1660,7 +1667,6 @@ const runLoop = (
           appMount.style.cursor = hide ? 'none' : ''
           cursorHidden = hide
         }
-        frameErrors = noteFrameOk(frameErrors)
       },
       (err) => {
         const noted = noteFrameError(frameErrors, frameErrorMessage(err))
@@ -1674,8 +1680,10 @@ const runLoop = (
         // real. Losing the skipped time is the cheaper failure.
         acc = 0
       },
-      () => requestAnimationFrame(frame),
+      () => nextFrame(frame),
+      draw,
     )
+    if (whole) frameErrors = noteFrameOk(frameErrors)
   }
   requestAnimationFrame(frame)
 }

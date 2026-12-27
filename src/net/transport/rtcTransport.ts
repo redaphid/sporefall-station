@@ -124,6 +124,8 @@ interface Link {
   directSince: number
   lastRx: number
   lastTx: number
+  /** Silent, and about to be listened for once more. */
+  doubted?: boolean
 }
 
 const enc = new TextEncoder()
@@ -603,6 +605,18 @@ export class RtcTransport implements Transport {
     }
   }
 
+  /** A busy page hears late, and this timer may have pushed in front of what the peer
+   * had to say. Whatever is still silent once that has been let in, is silent. */
+  private lastLook(peer: PeerId, link: Link): void {
+    if (link.doubted) return
+    link.doubted = true
+    setTimeout(() => {
+      link.doubted = false
+      const silent = this.opts.now() - link.lastRx
+      if (this.links.get(peer) === link && link.phase === 'p2p' && silent >= this.opts.silenceMs) this.toRelay(peer, link, `silent for ${Math.round(silent)} ms`)
+    })
+  }
+
   /** Keep each direct link's silence clock fed, give up on one that went quiet,
    * and refresh the candidate pairs about once a second. */
   private beat(): void {
@@ -611,7 +625,7 @@ export class RtcTransport implements Transport {
     for (const [peer, link] of this.links) {
       if (link.phase !== 'p2p') continue
       if (now - link.lastRx >= this.opts.silenceMs) {
-        this.toRelay(peer, link, `silent for ${Math.round(now - link.lastRx)} ms`)
+        this.lastLook(peer, link)
         continue
       }
       if (now - link.lastTx >= this.opts.heartbeatMs) this.sendDatagram(peer, HEARTBEAT)

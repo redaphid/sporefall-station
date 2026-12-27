@@ -99,17 +99,37 @@ export const frameErrorBannerText = (state: FrameErrorState): string | null => {
  * A reporter that throws is caught separately: losing the report is bad, but
  * losing it AND the original error would be worse, so the fallback log carries
  * both.
+ *
+ * `draw` puts up whatever there is to see, also after a throw: the lamp that fell
+ * off the wall is no reason to paint over the window. Of two errors in one frame the
+ * first is the one to read, and the second is mostly its shadow; should it not be, it
+ * is the first as soon as the other is mended. Returns whether nothing went wrong.
  */
-export const guardFrame = (body: () => void, onError: (err: unknown) => void, rearm: () => void): void => {
-  try {
-    body()
-  } catch (err) {
+export const guardFrame = (
+  body: () => void,
+  onError: (err: unknown) => void,
+  rearm: () => void,
+  draw: () => void = () => {},
+): boolean => {
+  let whole = true
+  const attempt = (step: () => void): void => {
     try {
-      onError(err)
-    } catch (reportErr) {
-      console.error('[frame] error reporting itself failed:', reportErr, '— original error:', err)
+      step()
+    } catch (err) {
+      if (!whole) return
+      whole = false
+      try {
+        onError(err)
+      } catch (reportErr) {
+        console.error('[frame] error reporting itself failed:', reportErr, '— original error:', err)
+      }
     }
+  }
+  try {
+    attempt(body)
+    attempt(draw)
   } finally {
     rearm()
   }
+  return whole
 }

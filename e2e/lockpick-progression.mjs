@@ -1,8 +1,9 @@
 // fix/lockpick-progression — the previously-blocked bunker mission, end to end.
 //
-// Fixture `bunker-salvage` (seed 7 floor 3): steal-the-canister with the target
-// in a bunker core behind THREE locked L2 doors — the exact layout players
-// could never finish. One deterministic run proves the whole unlock path:
+// Fixture `bunker-salvage` (drawn by scripts/test/gen-bunker-salvage-fixture.mts):
+// steal-the-canister with the target in a bunker core behind THREE locked L2 doors —
+// the exact layout players could never finish. The same run without a browser is
+// src/input/bunkerSalvage.test.ts. One deterministic run proves the whole unlock path:
 //   1. lock prompt shows at the outer airlock door ("Pick lock"),
 //   2. pick channel #1 with the on-door progress ring (3.5s, deterministic),
 //   3. pick channel #2 through the vestibule,
@@ -30,10 +31,10 @@ await recordFeature({
     const door = (x, y) => w.entities.find((e) => e.door && Math.abs(e.pos.x - x) < 0.6 && Math.abs(e.pos.y - y) < 0.6)
     const pl = w.entities.find((e) => e.playerCtl)
     return {
-      outer: door(40.5, 53.5)?.door,
-      inner: door(38.5, 53.5)?.door,
-      core: door(26.5, 55.5)?.door,
-      canister: !!pl?.playerCtl?.inventory?.some((s) => s.itemId === 'canister'),
+      outer: door(21.5, 11.5)?.door,
+      inner: door(19.5, 11.5)?.door,
+      core: door(7.5, 13.5)?.door,
+      canister: !!pl?.loadout?.inventory.some((s) => s.itemId === 'canister'),
       hp: pl?.health?.hp,
       downed: !!pl?.playerCtl?.downed,
       missionComplete: w.mission.complete,

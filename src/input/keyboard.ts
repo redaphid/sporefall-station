@@ -3,7 +3,8 @@ import { selectAim, type Aim } from './aim'
 import type { InputSource } from './input'
 
 /** WASD/arrows move, J/space attack, K/E interact, L/shift special, 1-6 equip
- * hotbar slot, Q/G throw, F/left-ctrl dodge-roll.
+ * hotbar slot, Q/G throw, F/left-ctrl dodge-roll. The mouse shoots too: `trigger`
+ * says whether its button is down (input/mouse.ts).
  *
  * `readPointerAim` (optional) supplies the MOUSE as a continuous aim device: a
  * unit vector from the player toward the cursor (see aim.pointerAim). When it
@@ -12,7 +13,7 @@ import type { InputSource } from './input'
  * back to the 8-way WASD movement vector (the legacy behavior, and the reason
  * keyboard fire used to be 8-directional). Absent entirely (headless/tests), the
  * source behaves exactly as before. */
-export const createKeyboard = (readPointerAim?: () => Aim | null): InputSource => {
+export const createKeyboard = (readPointerAim?: () => Aim | null, trigger?: () => boolean): InputSource => {
   const down = new Set<string>()
   // Taps between samples must not be lost — accumulate edges.
   let attackEdge = false
@@ -48,7 +49,8 @@ export const createKeyboard = (readPointerAim?: () => Aim | null): InputSource =
       cmd.seq = seq++
       cmd.moveX = (down.has('KeyD') || down.has('ArrowRight') ? 1 : 0) - (down.has('KeyA') || down.has('ArrowLeft') ? 1 : 0)
       cmd.moveY = (down.has('KeyS') || down.has('ArrowDown') ? 1 : 0) - (down.has('KeyW') || down.has('ArrowUp') ? 1 : 0)
-      cmd.attack = attackEdge || down.has('KeyJ') || down.has('Space')
+      const click = trigger?.() ?? false // asked every time: it forgets a quick click once told
+      cmd.attack = click || attackEdge || down.has('KeyJ') || down.has('Space')
       cmd.interact = interactEdge
       cmd.special = specialEdge || down.has('KeyL') || down.has('ShiftLeft')
       cmd.throwItem = throwEdge

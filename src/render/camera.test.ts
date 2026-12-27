@@ -291,13 +291,17 @@ describe('a steady picture', () => {
     expect(still(ride(c, 5))).toBe(true)
   })
 
-  it('is there at once when what it is to look at lies far off', () => {
+  it.each([
+    ['along the hall', 260, 200],
+    ['down the hall', 200, 230],
+    ['a little of both', 197.5, 202.5],
+  ])('is there at once when what it is to look at lies far off: %s', (_, x, y) => {
     const c = steady()
-    c.follow(260, 230, 1 / 60, 3)
-    expect([c.x, c.y]).toEqual([260, 230])
+    c.follow(x, y, 1 / 60, 3)
+    expect([c.x, c.y]).toEqual([x, y])
     const old = Object.assign(new Camera(), { x: 200, y: 200 })
-    old.follow(260, 230, 1 / 60, 3)
-    expect(old.x).toBeLessThan(204)
+    old.follow(x, y, 1 / 60, 3)
+    expect(Math.hypot(old.x - x, old.y - y)).toBeGreaterThan(0.9 * Math.hypot(200 - x, 200 - y))
   })
 
   it('walks beside you as it always did, to the last bit, however you run, roll or are thrown', () => {

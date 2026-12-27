@@ -5,6 +5,7 @@ import { createEventLog } from './app/eventLog'
 import { createInspect, installInspect, type Inspect } from './app/inspect'
 import { lostRunMenu } from './app/lostRunMenu'
 import { openKeptPlace, type KeptPlace } from './app/keptPlace'
+import { keepLog, openLog, readLog, wayBackLine, type LogDeps, type LogEntry } from './app/captainsLog'
 import { NetClientSession } from './app/netClient'
 import { NetHostSession } from './app/netHost'
 import type { RenderView, Session } from './app/session'
@@ -89,6 +90,7 @@ import { BleClientTransport, BleHostTransport } from './net/transport/bleTranspo
 import { BroadcastChannelTransport } from './net/transport/broadcastChannelTransport'
 import { WebBluetoothClientTransport } from './net/transport/webBluetoothTransport'
 import { onlineTransport, RtcTransport } from './net/transport/rtcTransport'
+import { newCaller } from './net/transport/wsWire'
 import { betaSlugFromBase, namespaceRoom } from './app/betaSlug'
 import type { Transport } from './net/types'
 import { beltY } from './render/anim'
@@ -279,15 +281,24 @@ const boot = async (): Promise<void> => {
   // The third argument adds the Settings entry (opens the panel over the menu
   // with controller navigation armed) — the pad-only player's route to button
   // remapping, e.g. binding the zoom buttons.
-  const startMenu = (): Promise<GameMode> =>
-    pickMode(uiMount, requestFullscreenOnGesture, renderer.settingsUi, {
+  /** The room this phone was hosting when its page went, if the player goes back to it. */
+  let back: LogEntry | undefined
+  const startMenu = async (): Promise<GameMode> => {
+    const kept = await readLog(logDeps())
+    const pick = await pickMode(uiMount, requestFullscreenOnGesture, renderer.settingsUi, {
       // Main menu from a test scenario lands back on its list.
       openScenarios: location.hash === TEST_SCENARIOS_HASH,
+      wayBack: kept && wayBackLine(kept),
     })
-  let mode = (params.get('mode') as GameMode | null) ?? (exactWorld ? 'solo' : await startMenu())
+    if (pick !== 'back') return pick
+    back = kept
+    online = kept?.room
+    return 'host'
+  }
   // "Play online" settles into hosting or joining a coded room on the relay;
   // backing out of it returns to the start menu.
   let online: RoomCode | undefined
+  let mode = (params.get('mode') as GameMode | null) ?? (exactWorld ? 'solo' : await startMenu())
   while (mode === 'online') {
     const pick = await pickOnline(uiMount)
     if (!pick) {
@@ -396,8 +407,15 @@ const boot = async (): Promise<void> => {
     },
   }
 
+  /** What our page is called at the relay, as host of a coded room. */
+  const caller = back?.caller ?? newCaller()
+  /** The page is going: true if it has written down where to come back to. */
+  let leavesWayBack = (): boolean => false
   const session = await createSession(mode, {
     seed,
+    caller,
+    back,
+    leavesWayBack: () => leavesWayBack(),
     room: online ? onlineRelayRoom(online) : room,
     online,
     onRoomOpen: (code) => (online = code),
@@ -422,8 +440,19 @@ const boot = async (): Promise<void> => {
   // save AND never writes to it: no persister at all, so neither the autosave
   // nor a restart/death `clear()` can touch the player's real run.
   const store = browserStore()
-  const persister: Persister | undefined =
+  let persister: Persister | undefined =
     store && session instanceof HostSession && persistsRun(link) ? createPersister(store) : undefined
+  // Whoever hosts a coded room keeps a log instead (app/captainsLog.ts): the run is
+  // everybody's, and it is taken up from the start menu, not by itself.
+  const hosting = session instanceof NetHostSession ? session : undefined
+  if (online && hosting) {
+    const log = await openLog(online, caller, logDeps())
+    if (log) {
+      const kept = keepLog(log, () => hosting.onPaper(), { news: () => `${hosting.world.floor}:${[...hosting.peersBySlot.keys()].join()}` })
+      persister = kept
+      leavesWayBack = kept.flush
+    }
+  }
   const scenario = link.scenario
   let resumed = false
   if (persister && store && session instanceof HostSession && resumesSave(link)) {
@@ -790,8 +819,14 @@ const backToStartMenu = (): void => {
   location.assign(menu)
 }
 
+/** Where a host's log is kept. Without storage or locks there is none. */
+const logDeps = (): LogDeps => ({ store: browserStore(), locks: navigator.locks as LockManager | undefined })
+
 interface SessionDeps {
   seed: number
+  caller: string
+  back?: LogEntry
+  leavesWayBack: () => boolean
   room: string
   /** Set when the player picked "Play online": the code of the relay room. */
   online?: RoomCode
@@ -821,8 +856,9 @@ interface SessionDeps {
  * mobile WebViews (and it fires for bfcache/backgrounding too, which is the case
  * that matters on a phone).
  */
-const stopTransportOnPagehide = (transport: Transport, goodbye?: () => void): void => {
+const stopTransportOnPagehide = (transport: Transport, goodbye?: () => void, comesBack = (): boolean => false): void => {
   const leave = (): void => {
+    if (transport.stepOut && comesBack()) return transport.stepOut()
     goodbye?.()
     void transport.stop(true).catch(() => {})
   }
@@ -868,6 +904,8 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
     // succeeds, so a host that is not on the air never looks like one.
     const goLive = async (transport: Transport): Promise<NetHostSession> => {
       const session = new NetHostSession(deps.seed, deps.name, deps.input, transport, 'normal', undefined, undefined, deps.opening)
+      // Before anybody is at the door: the crew comes for its seats.
+      if (deps.back) session.takeUp(deps.back.run)
       try {
         await session.start()
       } catch (err) {
@@ -876,7 +914,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
         await transport.stop().catch(() => {})
         throw err
       }
-      stopTransportOnPagehide(transport)
+      stopTransportOnPagehide(transport, undefined, deps.leavesWayBack)
       watchLinkPairs(transport)
       return session
     }
@@ -884,9 +922,10 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
     if (deps.online) {
       const hosted = await hostOnline({
         firstCode: deps.online,
-        goLive: (code) => goLive(onlineTransport('host', onlineRelayRoom(code), location.search, dbg.log)),
+        goLive: (code) => goLive(onlineTransport('host', onlineRelayRoom(code), location.search, dbg.log, deps.caller)),
         lobby,
         backToMenu: backToStartMenu,
+        again: deps.back !== undefined,
       })
       if (!hosted) return null
       deps.onRoomOpen(hosted.code)
@@ -917,8 +956,10 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
       lobby.setPlayers(players)
     }
     session.onRoomShut = lobby.setRoomShut
-    await lobby.waitForStart()
-    session.beginGame()
+    if (!session.started) {
+      await lobby.waitForStart()
+      session.beginGame()
+    }
     lobby.close()
     deps.renderer.setLevel(session.world.level)
     return session
@@ -1207,7 +1248,8 @@ const runLoop = (
   // Save-game plumbing (solo/host only — `persister` is undefined otherwise).
   // The authoritative world lives on the HostSession and is REPLACED wholesale
   // by restart(); read it fresh each call so we always persist the current run.
-  const hostWorld = (): World | undefined => (session instanceof HostSession ? session.world : undefined)
+  const hostWorld = (): World | undefined =>
+    session instanceof HostSession || session instanceof NetHostSession ? session.world : undefined
   // Set by Main menu: the run was thrown away, so nothing may write it back.
   let abandoned = false
   if (persister) {

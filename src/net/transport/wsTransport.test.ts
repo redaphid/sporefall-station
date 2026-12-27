@@ -520,6 +520,22 @@ describe('a line that breaks', () => {
     expect(odile.peers()).not.toEqual([id])
   })
 
+  it('a page that steps out and comes back under its name: the guest waits, and is met again', async () => {
+    const { hub, odile, tam } = await ferry()
+    const name = new URL(hub.dials[0]!).searchParams.get('caller')!
+    odile.stepOut()
+    await wait(30_000)
+    expect(lost(tam)).toEqual(['away'])
+    expect(hub.dials.filter((d) => d.includes('role=host'))).toHaveLength(1) // that page is gone and dials no more
+    const back = new WsTransport('host', 'r', 'ws://x/ws', hub.connect, name)
+    await back.start()
+    await wait(1)
+    expect(new URL(hub.dials.at(-1)!).searchParams.get('caller')).toBe(name)
+    expect(met(tam)).toEqual(['host', 'host'])
+    expect(back.peers()).toHaveLength(1)
+    await back.stop()
+  })
+
   it('no two callers share a name', async () => {
     const hub = new Hub()
     for (let i = 0; i < 8; i++) await line('client', hub).start()

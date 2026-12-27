@@ -75,12 +75,10 @@ export const createMouse = (mac = isMac()): Mouse => {
   for (const type of ['pointermove', 'pointerdown', 'pointerup'] as const) window.addEventListener(type, hear, true)
   window.addEventListener('pointercancel', letGo)
   window.addEventListener('blur', letGo)
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') letGo()
-  })
+  document.addEventListener('visibilitychange', letGo)
   // Gone over the edge of the window. It still aims, from where it left.
   document.addEventListener('pointerout', (ev) => {
-    if (ev.pointerType === 'mouse' && ev.relatedTarget === null) away = true
+    if (ev.relatedTarget === null) away = true
   })
 
   return {

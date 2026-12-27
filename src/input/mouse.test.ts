@@ -5,6 +5,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { markUiChrome } from '../ui/chrome'
+import { installStage } from '../ui/orientation'
 import { createKeyboard } from './keyboard'
 import { createMouse } from './mouse'
 
@@ -107,6 +108,15 @@ describe('the trigger', () => {
     expect(mouse.trigger()).toBe(false)
   })
 
+  it('hears the release over a button that keeps its clicks to itself', () => {
+    const mouse = playing()
+    const gear = button()
+    gear.addEventListener('pointerup', (ev) => ev.stopPropagation())
+    down()
+    up({}, gear)
+    expect([mouse.trigger(), mouse.trigger()]).toEqual([true, false])
+  })
+
   it('is the left button alone', () => {
     const mouse = playing()
     down({ button: 2, buttons: RIGHT })
@@ -173,6 +183,21 @@ describe('the aim', () => {
     expect(mouse.sight()).toEqual({ x: 50, y: 120 })
     hear('pointerout', { clientX: 0, relatedTarget: null })
     expect([mouse.at(), mouse.sight()]).toEqual([{ x: 50, y: 120 }, undefined])
+    move({ clientX: 2 }) // and back in
+    expect(mouse.sight()).toEqual({ x: 2, y: 120 })
+  })
+
+  it('is where the picture says it is, on a page stood on end', () => {
+    const stage = document.createElement('div')
+    const page = { innerWidth: 400, innerHeight: 800, addEventListener: () => {}, removeEventListener: () => {} }
+    installStage(stage, { coarsePrimary: true }, page as unknown as Window)
+    const mouse = playing()
+    move({ clientX: 300, clientY: 120 })
+    expect(mouse.at()).toEqual({ x: 120, y: 100 })
+    ;[page.innerWidth, page.innerHeight] = [800, 400]
+    installStage(stage, { coarsePrimary: true }, page as unknown as Window)
+    move()
+    expect(mouse.at()).toEqual({ x: 300, y: 120 })
   })
 })
 

@@ -120,6 +120,10 @@ describe('asking with a mouse', () => {
     expect(fight.open()).toBe(false)
     demo.press(0)
     expect(demo.open()).toBe(true)
+    demo.press(0)
+    demo.press(2) // and its right button asks once, not twice
+    demo.send(demo.mount, 'contextmenu', { button: 2 })
+    expect(demo.open()).toBe(true)
   })
 
   it('a finger or a pen still taps, and the menu it brings up asks nothing twice', () => {

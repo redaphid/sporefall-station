@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { createWorld } from '../game/world'
 import { spawnPlayer } from '../game/player'
-import { keepLog, LOG_EVERY_MS, LOG_KEEPS_MS, LOG_KEY, openLog, readLog, wayBackLine, type HostedRun, type LogDeps, type Seat } from './captainsLog'
+import { keepLog, LOG_EVERY_MS, LOG_KEEPS_MS, LOG_KEY, openLog, readLog, wayBackLine, type CaptainsLog, type HostedRun, type LogDeps, type Seat } from './captainsLog'
 import type { RoomCode } from './roomCode'
 
 // Odile's phone lies face down on the chart table. What stands in the log is what the
@@ -53,11 +53,15 @@ const run = (more: Partial<HostedRun> = {}): HostedRun => {
   return { world, seed: 7, epoch: 2, crew: [seat(1, 'Bram')], ...more }
 }
 
+const line = (r = run(), room = DAKY) => ({ room, caller: NAME, run: r })
+const settle = () => new Promise((then) => setTimeout(then))
+
 /** Written by a page that is gone by now. */
 const written = async (p: ReturnType<typeof phone>, r = run()): Promise<void> => {
-  const page = p.page()
-  expect((await openLog(DAKY, NAME, page))!.write(r)).toBe(true)
-  page.close()
+  const log = (await openLog(p.page()))!
+  expect(log.write(line(r))).toBe(true)
+  log.letGo()
+  await settle()
 }
 
 describe("the captain's log", () => {
@@ -128,15 +132,15 @@ describe("the captain's log", () => {
   it('while one page hosts, no other is offered the way back, writes over it or tears it out', async () => {
     const p = phone()
     const first = p.page()
-    const log = (await openLog(DAKY, NAME, first))!
-    log.write(run())
+    const log = (await openLog(first))!
+    log.write(line())
     const beside = p.page()
     expect(await readLog(beside)).toBeUndefined()
-    expect(await openLog('ZZZZ' as RoomCode, NAME, beside)).toBeUndefined()
+    expect(await openLog(beside)).toBeUndefined()
     expect(p.kept.size).toBe(1)
     first.close()
     expect(await readLog(beside)).toBeDefined()
-    expect(await openLog(DAKY, NAME, beside)).toBeDefined() // reading let go of it
+    expect(await openLog(beside)).toBeDefined() // reading let go of it
   })
 
   it('a beta keeps its own log: its rooms are not to be found from the game itself', async () => {
@@ -144,8 +148,8 @@ describe("the captain's log", () => {
     await written(p)
     const beta = { ...p.page(), beta: 'pr-351' }
     expect(await readLog(beta)).toBeUndefined()
-    const log = (await openLog('ZZZZ' as RoomCode, NAME, beta))!
-    expect(log.write(run())).toBe(true)
+    const log = (await openLog(beta))!
+    expect(log.write(line(run(), 'ZZZZ' as RoomCode))).toBe(true)
     log.close()
     expect((await readLog(p.page()))?.room).toBe('DAKY')
   })
@@ -153,8 +157,8 @@ describe("the captain's log", () => {
   it('without storage, or a browser that knows its pages apart, there is none', async () => {
     const p = phone()
     const page = p.page()
-    expect(await openLog(DAKY, NAME, { ...page, locks: undefined })).toBeUndefined()
-    expect(await openLog(DAKY, NAME, { ...page, store: undefined })).toBeUndefined()
+    expect(await openLog({ ...page, locks: undefined })).toBeUndefined()
+    expect(await openLog({ ...page, store: undefined })).toBeUndefined()
     await written(p)
     expect(await readLog({ ...page, locks: undefined })).toBeUndefined()
     expect(await readLog({ ...page, store: undefined })).toBeUndefined()
@@ -162,23 +166,23 @@ describe("the captain's log", () => {
 
   it('a full phone says so, and keeps no page that has gone stale', async () => {
     const p = phone()
-    const log = (await openLog(DAKY, NAME, p.page()))!
-    expect(log.write(run())).toBe(true)
+    const log = (await openLog(p.page()))!
+    expect(log.write(line())).toBe(true)
     p.fill()
-    expect(log.write(run())).toBe(false)
+    expect(log.write(line())).toBe(false)
     expect(p.kept.size).toBe(0)
   })
 
   it('once closed, nothing is written any more', async () => {
     const p = phone()
-    const log = (await openLog(DAKY, NAME, p.page()))!
-    log.write(run())
+    const log = (await openLog(p.page()))!
+    log.write(line())
     log.close()
-    expect(log.write(run())).toBe(false)
+    expect(log.write(line())).toBe(false)
     expect(p.kept.size).toBe(0)
     log.close()
-    await new Promise((r) => setTimeout(r))
-    expect(await openLog(DAKY, NAME, p.page())).toBeDefined()
+    await settle()
+    expect(await openLog(p.page())).toBeDefined()
   })
 
   it.each<[Seat[], string]>([
@@ -187,7 +191,32 @@ describe("the captain's log", () => {
     [[seat(1, 'Bram'), seat(2, 'Cleo')], 'Room DAKY, floor 1, with Bram and Cleo'],
     [[seat(1, 'Bram'), seat(2, 'Cleo'), seat(3, 'Tam')], 'Room DAKY, floor 1, with Bram, Cleo and Tam'],
     [[seat(1, 'Bram', { left: true }), seat(2, 'Cleo')], 'Room DAKY, floor 1, with Cleo'],
-  ])('says who is in it %#', (crew, line) => expect(wayBackLine({ room: DAKY, caller: NAME, run: run({ crew }) })).toBe(line))
+  ])('says who is in it %#', (crew, words) => expect(wayBackLine({ ...line(run({ crew })), savedAt: 0 }, 60_000)).toBe(words))
+
+  it.each([
+    [119_999, ''],
+    [120_000, ', 2 min ago'],
+    [59.9 * 60_000, ', 59 min ago'],
+    [-600_000, ''],
+  ])('and says so if it is a while since (%i ms)', (ms, words) =>
+    expect(wayBackLine({ ...line(), savedAt: 5_000 }, 5_000 + ms)).toBe(`Room DAKY, floor 1, with Bram${words}`))
+
+  it('two tabs are both offered the way back: it is for the one who is quicker', async () => {
+    const p = phone()
+    await written(p)
+    const [one, two] = [p.page(), p.page()]
+    // Both menus are up, with the button on them.
+    expect(await readLog(one)).toBeDefined()
+    expect(await readLog(two)).toBeDefined()
+    const taken = (await openLog(two))!
+    expect(taken.read()?.room).toBe('DAKY')
+    expect(await openLog(one)).toBeUndefined()
+    // That run comes to its end, and the slower thumb comes down after all.
+    taken.write(undefined)
+    two.close()
+    const late = (await openLog(one))!
+    expect(late.read()).toBeUndefined()
+  })
 })
 
 describe('when it is written', () => {
@@ -198,9 +227,19 @@ describe('when it is written', () => {
     let news = 'a'
     const idle: (() => void)[] = []
     const lines: (HostedRun | undefined)[] = []
-    const log = { write: vi.fn((r: HostedRun | undefined) => (lines.push(r), r !== undefined)), close: vi.fn() }
+    let shut = false
+    const log: CaptainsLog = {
+      read: () => undefined,
+      write: (page) => {
+        if (shut) return false
+        lines.push(page?.run)
+        return page !== undefined
+      },
+      close: () => void (shut = true),
+      letGo: () => {},
+    }
     const r = run()
-    const kept = keepLog(log, () => (world.gameOver ? undefined : r), { news: () => news, now: () => clock, whenIdle: (then) => void idle.push(then) })
+    const kept = keepLog(log, { room: DAKY, caller: NAME }, () => (world.gameOver ? undefined : r), { news: () => news, now: () => clock, whenIdle: (then) => void idle.push(then) })
     return {
       kept,
       lines,
@@ -260,6 +299,28 @@ describe('when it is written', () => {
     world.gameOver = false
     d.frame()
     expect(d.lines.at(-1)).toBe(d.r)
+  })
+
+  it('begun again: the next run is written as soon as there is time', () => {
+    const d = desk()
+    d.frame()
+    d.idle()
+    d.kept.clear()
+    expect(d.lines).toEqual([d.r, undefined])
+    d.frame()
+    d.idle()
+    expect(d.lines).toEqual([d.r, undefined, d.r])
+  })
+
+  it('thrown away: the page on its way out finds no log to write in, and says goodbye', () => {
+    const d = desk()
+    d.frame()
+    d.kept.clear(true)
+    d.idle()
+    d.frame(LOG_EVERY_MS)
+    d.idle()
+    expect(d.kept.flush()).toBe(false)
+    expect(d.lines).toEqual([])
   })
 
   it('lost while a line was still waiting for its moment: it is not written after the end', () => {

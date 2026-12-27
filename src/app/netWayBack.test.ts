@@ -70,7 +70,7 @@ const crossing = async ({ direct = true, guests = 1, makeWorld }: { direct?: boo
   let line = phone('host', caller)
   let host = makeHost(line)
   await host.start()
-  const log = (await openLog(DAKY, caller, deps))!
+  const log = (await openLog(deps))!
   const crew: { me: NetClientSession; line: RtcTransport; phases: string[]; ticket?: Ticket }[] = []
   const board = async (name: string, ticket?: Ticket) => {
     const t = phone('client')
@@ -82,6 +82,10 @@ const crossing = async ({ direct = true, guests = 1, makeWorld }: { direct?: boo
     return friend
   }
   let atTheWheel = true
+  const write = () => {
+    const run = host.onPaper()
+    return log.write(run && { room: DAKY, caller, run })
+  }
   const sail = async (ms: number) => {
     for (let t = 0; t < ms; t += STEP) {
       if (atTheWheel) host.tick()
@@ -101,12 +105,13 @@ const crossing = async ({ direct = true, guests = 1, makeWorld }: { direct?: boo
     board,
     sail,
     log,
+    write,
     get host() {
       return host
     },
     /** The page is loaded again, or closed: it has time to write, and to say when it is back. */
     reload: () => {
-      expect(log.write(host.onPaper())).toBe(true)
+      expect(write()).toBe(true)
       line.stepOut()
       atTheWheel = false
       deps.died()
@@ -166,7 +171,7 @@ describe('the host loads the page again', () => {
 
   it('the relay still counts the old line, for it never saw the page go', async () => {
     const f = await crossing({ direct: false })
-    f.log.write(f.host.onPaper())
+    f.write()
     f.die({ unseen: true })
     await f.sail(1_000)
     await f.comeBack()
@@ -177,7 +182,7 @@ describe('the host loads the page again', () => {
 
   it('the page died without a word, and the log is ten seconds old: they are back in that moment, all of them', async () => {
     const f = await crossing({ guests: 2 })
-    f.log.write(f.host.onPaper())
+    f.write()
     const then = f.host.world.tick
     await f.sail(10_000)
     f.die()
@@ -196,6 +201,46 @@ describe('the host loads the page again', () => {
     expect(f.host.world.tick - f.crew[1].me.renderView().snapshot!.tick).toBeLessThan(15)
   })
 
+  it('"Run it back" afterwards starts the same station from the top, for everybody', async () => {
+    const f = await crossing({ guests: 2 })
+    f.host.restart(77)
+    await f.sail(2_000)
+    f.reload()
+    await f.sail(2_000)
+    await f.comeBack()
+    await f.sail(4_000)
+    // A friend tells the next run from this one by its number, and it must be the next.
+    f.host.restart()
+    await f.sail(3_000)
+    expect(f.host.world.seed).toBe(77)
+    for (const { me } of f.crew) {
+      expect(me.phase).toBe('playing')
+      expect(Math.abs(f.host.world.tick - me.renderView().snapshot!.tick)).toBeLessThan(15)
+    }
+  })
+
+  it('what is written is what was: down to the last secret, and who had just waved goodbye', async () => {
+    const f = await crossing({ guests: 2 })
+    f.host.restart(77)
+    await f.sail(2_000)
+    f.host.peersBySlot.get(2)!.left = true
+    const { world, ...was } = f.host.onPaper()!
+    expect(was).toMatchObject({ seed: 77, epoch: 1, crew: [{ slot: 1, name: 'Bram' }, { slot: 2, name: 'Cleo', left: true }] })
+    expect(was.crew.map((s) => s.token)).toEqual(f.crew.map(({ ticket }) => ticket!.token))
+    f.reload()
+    await f.comeBack()
+    expect(f.host.onPaper()).toMatchObject(was)
+    expect(f.host.world.tick).toBe(world.tick)
+  })
+
+  it('until they are back, their figures stand where they stood', async () => {
+    const f = await crossing()
+    f.reload()
+    await f.comeBack()
+    expect(f.host.world.entities.find((e) => e.playerCtl?.playerId === 1)!.status!.stun).toBeGreaterThan(2000)
+    expect(f.host.world.entities.find((e) => e.playerCtl?.playerId === 0)!.status?.stun ?? 0).toBe(0)
+  })
+
   it('twice in a row, for a thumb that is not done', async () => {
     const f = await crossing()
     const before = bodies(f.host.world)
@@ -203,7 +248,7 @@ describe('the host loads the page again', () => {
     await f.sail(3_000)
     await f.comeBack()
     // The second page keeps the log the first one opened.
-    expect(f.log.write(f.host.onPaper())).toBe(true)
+    expect(f.write()).toBe(true)
     await f.sail(4_000)
     expect(f.crew[0].me.phase).toBe('playing')
     expect(bodies(f.host.world)).toEqual(before)
@@ -314,14 +359,14 @@ describe('a run that is over', () => {
     expect(f.host.onPaper()).toBeDefined()
     f.host.world.gameOver = true
     expect(f.host.onPaper()).toBeUndefined()
-    f.log.write(f.host.onPaper())
+    f.write()
     f.deps.died()
     expect(await readLog(f.deps)).toBeUndefined()
   })
 
   it('"Main menu" is a goodbye, and nobody waits', async () => {
     const f = await crossing()
-    f.log.write(f.host.onPaper())
+    f.write()
     const line = f.host.close()
     f.log.close()
     f.deps.died()

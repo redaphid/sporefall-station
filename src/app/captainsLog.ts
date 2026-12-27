@@ -50,6 +50,7 @@ export interface LogEntry {
   /** What this page calls itself at the relay (wsWire.ts). */
   caller: string
   run: HostedRun
+  savedAt: number
 }
 
 /** The slice of the browser this needs, so tests can stand in for it. */
@@ -60,8 +61,6 @@ export interface LogDeps {
   /** The beta this page is. Its rooms are its own (betaSlug.ts), and so is its log. */
   beta?: string | null
 }
-
-const keyOf = (beta: LogDeps['beta']): string => (beta ? `${LOG_KEY}.${beta}` : LOG_KEY)
 
 /** Nobody else holds the log. Resolves with the way to let go of it, or nothing. */
 const take = (locks: LogDeps['locks'], key: string): Promise<(() => void) | undefined> =>
@@ -74,14 +73,6 @@ const take = (locks: LogDeps['locks'], key: string): Promise<(() => void) | unde
       })
       .catch(() => settled(undefined))
   })
-
-const tearOut = (store: KeyValueStore, key: string): void => {
-  try {
-    store.removeItem(key)
-  } catch {
-    // Blocked storage never held one.
-  }
-}
 
 const isSeat = (s: Partial<Seat> | null): s is Seat =>
   typeof s === 'object' &&
@@ -113,6 +104,7 @@ const parse = (raw: string, now: number): LogEntry | undefined => {
     return {
       room,
       caller: j.caller,
+      savedAt: j.savedAt,
       run: { world, seed: j.seed as number, epoch: j.epoch as number, crew, ...(fallen ? { fallen } : {}) },
     }
   } catch {
@@ -120,66 +112,81 @@ const parse = (raw: string, now: number): LogEntry | undefined => {
   }
 }
 
-/** The run this phone was hosting, if it may be taken up again. What nobody can play
- * any more is torn out on the way. */
-export const readLog = async ({ store, locks, now = Date.now, beta }: LogDeps): Promise<LogEntry | undefined> => {
-  const key = keyOf(beta)
-  const letGo = store && (await take(locks, key))
-  if (!letGo) return undefined
-  try {
-    const raw = store.getItem(key)
-    if (!raw) return undefined
-    const entry = parse(raw, now())
-    if (!entry) tearOut(store, key)
-    return entry
-  } catch {
-    return undefined
-  } finally {
-    letGo()
-  }
-}
-
 export interface CaptainsLog {
+  /** What stands in it, if this build can still play that. The rest is torn out. */
+  read(): LogEntry | undefined
   /** The run as it stands. `undefined`: there is none to come back to. True if it is
    * safely down. */
-  write(run: HostedRun | undefined): boolean
+  write(entry: Omit<LogEntry, 'savedAt'> | undefined): boolean
   /** The run was given up. Nothing is written after this. */
   close(): void
+  /** Leave it to another page, as it is. */
+  letGo(): void
 }
 
-/** Keep the log for the room we host. Nothing if another page of this phone does. */
-export const openLog = async (room: RoomCode, caller: string, { store, locks, now = Date.now, beta }: LogDeps): Promise<CaptainsLog | undefined> => {
-  const key = keyOf(beta)
-  let letGo = store && (await take(locks, key))
-  if (!store || !letGo) return undefined
+/** The log, for the one page of this phone that holds it. Nothing if another does. */
+export const openLog = async ({ store, locks, now = Date.now, beta }: LogDeps): Promise<CaptainsLog | undefined> => {
+  const key = beta ? `${LOG_KEY}.${beta}` : LOG_KEY
+  let free = store && (await take(locks, key))
+  if (!store || !free) return undefined
+  const tearOut = (): void => {
+    try {
+      store.removeItem(key)
+    } catch {
+      // Blocked storage never held one.
+    }
+  }
+  const letGo = (): void => {
+    free?.()
+    free = undefined
+  }
   return {
-    write: (run) => {
-      if (!letGo) return false
-      if (!run) {
-        tearOut(store, key)
+    read: () => {
+      try {
+        const raw = free && store.getItem(key)
+        const entry = raw ? parse(raw, now()) : undefined
+        if (raw && !entry) tearOut()
+        return entry
+      } catch {
+        return undefined
+      }
+    },
+    write: (entry) => {
+      if (!free) return false
+      if (!entry) {
+        tearOut()
         return false
       }
-      const { world, ...rest } = run
+      const { world, ...run } = entry.run
+      const { room, caller } = entry
       try {
         store.setItem(
           key,
-          JSON.stringify({ v: SAVE_VERSION, wire: PROTOCOL_VERSION, savedAt: now(), room, caller, ...rest, world: serializeWorld(world) }),
+          JSON.stringify({ v: SAVE_VERSION, wire: PROTOCOL_VERSION, savedAt: now(), room, caller, ...run, world: serializeWorld(world) }),
         )
         return true
       } catch {
         // Private mode, or a full disk. An old page is worse than none: it would
         // bring everybody back to a place they had long left.
-        tearOut(store, key)
+        tearOut()
         return false
       }
     },
     close: () => {
-      if (!letGo) return
-      tearOut(store, key)
+      if (free) tearOut()
       letGo()
-      letGo = undefined
     },
+    letGo,
   }
+}
+
+/** Is there a way back? Only a look: whoever takes it opens the log and reads it
+ * again, for another page may have been quicker. */
+export const readLog = async (deps: LogDeps): Promise<LogEntry | undefined> => {
+  const log = await openLog(deps)
+  const entry = log?.read()
+  log?.letGo()
+  return entry
 }
 
 /** Written this often, for the page that dies without a word. One that is closed,
@@ -191,6 +198,7 @@ export const LOG_EVERY_MS = 10_000
  * worth a line of its own when it changes. */
 export const keepLog = (
   log: CaptainsLog,
+  { room, caller }: Pick<LogEntry, 'room' | 'caller'>,
   run: () => HostedRun | undefined,
   {
     news = () => '',
@@ -205,7 +213,8 @@ export const keepLog = (
   const write = (): boolean => {
     due = now() + LOG_EVERY_MS
     told = news()
-    return log.write(run())
+    const page = run()
+    return log.write(page && { room, caller, run: page })
   }
   return {
     maybeSave(world) {
@@ -223,16 +232,19 @@ export const keepLog = (
       })
     },
     flush: write,
-    clear() {
-      log.write(undefined)
+    // Begun again, or thrown away: then nothing may write it back on the way out.
+    clear(forGood) {
+      if (forGood) log.close()
+      else log.write(undefined)
       due = -Infinity
     },
   }
 }
 
-/** "Room DAKY, floor 3, with Bram and Cleo" */
-export const wayBackLine = ({ room, run }: LogEntry): string => {
+/** "Room DAKY, floor 3, with Bram and Cleo, 20 min ago" */
+export const wayBackLine = ({ room, run, savedAt }: LogEntry, now = Date.now()): string => {
   const names = run.crew.filter((s) => !s.left).map((s) => s.name)
   const crew = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]
-  return `Room ${room}, floor ${run.world.floor}${crew ? `, with ${crew}` : ''}`
+  const min = Math.floor((now - savedAt) / 60_000)
+  return `Room ${room}, floor ${run.world.floor}${crew ? `, with ${crew}` : ''}${min > 1 ? `, ${min} min ago` : ''}`
 }

@@ -158,8 +158,9 @@ export interface Persister {
   /** Force an immediate write iff the world advanced since the last save. Use on
    * pagehide / visibility-hidden / beforeunload. */
   flush(world: World): void
-  /** Discard the save and reset the throttle (new run / game-over overwrite). */
-  clear(): void
+  /** Discard the save and reset the throttle (new run / game-over overwrite).
+   * `forGood`: there is no new run, the player walked out of this one. */
+  clear(forGood?: boolean): void
 }
 
 export const createPersister = (

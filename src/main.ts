@@ -5,7 +5,7 @@ import { createEventLog } from './app/eventLog'
 import { createInspect, installInspect, type Inspect } from './app/inspect'
 import { lostRunMenu } from './app/lostRunMenu'
 import { openKeptPlace, type KeptPlace } from './app/keptPlace'
-import { keepLog, openLog, readLog, wayBackLine, type LogDeps, type LogEntry } from './app/captainsLog'
+import { keepLog, openLog, readLog, wayBackLine, type CaptainsLog, type LogDeps, type LogEntry } from './app/captainsLog'
 import { NetClientSession } from './app/netClient'
 import { NetHostSession } from './app/netHost'
 import type { RenderView, Session } from './app/session'
@@ -281,8 +281,10 @@ const boot = async (): Promise<void> => {
   // The third argument adds the Settings entry (opens the panel over the menu
   // with controller navigation armed) — the pad-only player's route to button
   // remapping, e.g. binding the zoom buttons.
-  /** The room this phone was hosting when its page went, if the player goes back to it. */
+  /** The room this phone was hosting when its page went, if the player goes back to it,
+   * and the log it stood in. From the press on, no other page can have either. */
   let back: LogEntry | undefined
+  let log: CaptainsLog | undefined
   const startMenu = async (): Promise<GameMode> => {
     const kept = await readLog(logDeps())
     const pick = await pickMode(uiMount, requestFullscreenOnGesture, renderer.settingsUi, {
@@ -291,9 +293,16 @@ const boot = async (): Promise<void> => {
       wayBack: kept && wayBackLine(kept),
     })
     if (pick !== 'back') return pick
-    back = kept
-    online = kept?.room
-    return 'host'
+    log = await openLog(logDeps())
+    back = log?.read()
+    if (back) {
+      online = back.room
+      return 'host'
+    }
+    // Another page was quicker, or that run is over by now.
+    log?.letGo()
+    log = undefined
+    return startMenu()
   }
   // "Play online" settles into hosting or joining a coded room on the relay;
   // backing out of it returns to the start menu.
@@ -446,9 +455,9 @@ const boot = async (): Promise<void> => {
   // everybody's, and it is taken up from the start menu, not by itself.
   const hosting = session instanceof NetHostSession ? session : undefined
   if (online && hosting) {
-    const log = await openLog(online, caller, logDeps())
+    log ??= await openLog(logDeps())
     if (log) {
-      const kept = keepLog(log, () => hosting.onPaper(), { news: () => `${hosting.world.floor}:${[...hosting.peersBySlot.keys()].join()}` })
+      const kept = keepLog(log, { room: online, caller }, () => hosting.onPaper(), { news: () => `${hosting.world.floor}:${[...hosting.peersBySlot.keys()].join()}` })
       persister = kept
       leavesWayBack = kept.flush
     }
@@ -1324,7 +1333,7 @@ const runLoop = (
   const quitToMenu = createQuitToMenu({
     abandonRun: () => {
       abandoned = true
-      persister?.clear()
+      persister?.clear(true)
     },
     closeNet: () => session.close?.() ?? Promise.resolve(),
     // Out of a test scenario, back to the Test scenarios list.

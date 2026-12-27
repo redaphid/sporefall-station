@@ -247,8 +247,9 @@ export class RtcTransport implements Transport {
     if (this.heartbeat) clearInterval(this.heartbeat)
     this.heartbeat = null
     this.leaving = true
+    const links = [...this.links.values()] // the relay strikes them off as it goes
     this.relay.stepOut?.()
-    for (const link of this.links.values()) this.forget(link)
+    for (const link of links) this.forget(link)
   }
 
   /**

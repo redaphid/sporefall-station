@@ -9,6 +9,7 @@
 //   • the phone changes its mind while you play: it shakes again, and flies again
 //   • the switch in the settings: found by a thumb on every glass, wins over the phone,
 //     and is still there after a reload
+//   • thrown in the middle of a shake, of a flight and of an alarm
 //
 //   E2E_CHROMIUM=... [BASE_URL=https://...] [ONLY=<screen>] node e2e/steady-picture.mjs
 
@@ -54,7 +55,7 @@ const HELPERS = () => {
   const put = (what, x, y, more) => Object.assign(world.byId.get(JSON.parse(__verb(`spawn ${what} ${x} ${y}`)).id), more)
   /** Set off a barrel by a real shot, too far off to push you and near enough to shake you. How far the floor stood from where it
    * belongs on each frame of the next second, and how many blasts there were. */
-  window.blast = async () => {
+  window.blast = async (then) => {
     const [x, y] = open(me().pos.x + 7 * Math.sign(level.w / 2 - me().pos.x), me().pos.y)
     const at = () => __renderedProject(goal.x, goal.y)
     await frame()
@@ -69,6 +70,11 @@ const HELPERS = () => {
       const now = at()
       path.push(+Math.hypot(now.x - home.x, now.y - home.y).toFixed(3))
       most = Math.max(most, Math.hypot(now.x - home.x, now.y - home.y))
+      if (then && path.at(-1) > 2) {
+        then()
+        then = undefined
+        window.thrown = path.length
+      }
     }
     window.path = path
     return { px: +most.toFixed(3), bangs }
@@ -87,13 +93,14 @@ const HELPERS = () => {
   }
   /** Tap the goal in the list, and say how far from the middle of the glass it was drawn,
    * in tiles, on the frame before it and those that follow. */
-  window.lookThere = async (frames = 12) => {
+  window.lookThere = async (frames = 12, at, then) => {
     if (!document.querySelector('[data-locate]')?.offsetParent) document.querySelector('[data-mission-chip]').click()
     await frame()
     const row = [...document.querySelectorAll('[data-objective]')].find((r) => r.querySelector('[data-locate]') && r.dataset.state === 'active')
     const out = []
     for (let i = -1; i < frames; i++) {
       if (i === 0) row.click()
+      if (i === at) then()
       await frame()
       const [p, q, c] = [__renderedProject(goal.x, goal.y), __renderedProject(goal.x + 1, goal.y), __renderedCentre()]
       out.push(+(Math.hypot(p.x - c.x, p.y - c.y) / Math.hypot(q.x - p.x, q.y - p.y)).toFixed(1))
@@ -103,6 +110,18 @@ const HELPERS = () => {
   window.__renderedCentre = () => {
     const r = document.querySelector('canvas').getBoundingClientRect()
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+  }
+  /** The switch, thrown as a thumb would leave it, with no thumb in the way of the picture. */
+  window.flick = () => document.querySelector('#steady').click()
+  /** How red a picture is, all over. */
+  window.redness = async (png) => {
+    const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob())
+    const c = new OffscreenCanvas(64, 32).getContext('2d')
+    c.drawImage(img, 0, 0, 64, 32)
+    const { data } = c.getImageData(0, 0, 64, 32)
+    let sum = 0
+    for (let i = 0; i < data.length; i += 4) sum += data[i] - (data[i + 1] + data[i + 2]) / 2
+    return +(sum / (data.length / 4)).toFixed(1)
   }
   Math.random = () => 1 // the shake throws dice; let it always throw as far as it can
 }
@@ -185,6 +204,38 @@ for (const [name, viewport, touch] of SCREENS) {
   await near()
   const wild = await page.evaluate(() => blast())
   check(wild.px > 3 && wild.bangs === 1, 'the other way round too: they want it to move, whatever the phone says', wild)
+
+  // In the middle of things: the switch is off here, whatever the phone says.
+  await near()
+  const shaken = await page.evaluate(async () => ({ ...(await blast(flick)), after: path.slice(thrown + 1) }))
+  check(shaken.px > 2 && shaken.after.length > 3 && shaken.after.every((px) => px === 0), 'thrown in the middle of a shake: it is over', shaken)
+  await page.evaluate(() => flick())
+  await away()
+  const flown = await page.evaluate(() => lookThere(14, 3, flick))
+  check(flown[1] - flown[3] > 0.2 && flown[4] - flown[6] > 1 && new Set(flown.slice(6)).size === 1, 'thrown in the middle of a flight: you are there', flown)
+  await near()
+  const red = async () => {
+    const all = []
+    for (let i = 0; i < 6; i++) {
+      all.push(await page.evaluate((png) => redness(png), (await page.screenshot()).toString('base64')))
+      await page.waitForTimeout(150)
+    }
+    return Math.max(...all)
+  }
+  const calm = await red()
+  await page.evaluate(() => void (world.mission.alertTick = world.tick))
+  const still = await red()
+  const jump = await page.evaluate(async () => {
+    const at = () => __renderedProject(goal.x, goal.y)
+    const home = at()
+    flick()
+    for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame)
+    return +Math.hypot(at().x - home.x, at().y - home.y).toFixed(2)
+  })
+  const loud = await red()
+  check(jump === 0 && still > calm + 3 && loud > calm + 3, 'off again during an alarm: the light goes round either way, and nothing jumps', { calm, still, loud, jump })
+  const after = await page.evaluate(() => blast())
+  check(after.px > 3, 'and the next barrel shakes it again', after)
   check(!errors.length, 'no errors', errors)
   await page.context().close()
 }

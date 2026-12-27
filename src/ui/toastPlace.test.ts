@@ -138,6 +138,18 @@ describe('a message at the foot of the screen', () => {
     expect(standsAt(mount, 'toast')).toEqual(at)
   })
 
+  it('over it would be on their feet by a few px: beside it', () => {
+    const over = (free: number): string => {
+      const p2 = plate(box(300, H / 2 + free + LINE + 6, 556, 308))
+      found()
+      p2.remove()
+      return place().up
+    }
+    expect(over(28)).not.toBe('0px')
+    expect(over(27)).toBe('0px')
+    expect(words().right).toBeLessThanOrEqual(300 - 6)
+  })
+
   it('beside it a long line folds, and gives way as what it has become', () => {
     const p2 = box(300, 190, 556, 308)
     plate(p2)

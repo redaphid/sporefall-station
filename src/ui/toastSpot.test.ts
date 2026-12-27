@@ -111,6 +111,10 @@ describe('a step aside', () => {
     expect(aStepAside(SAID, WIDE, [box(0, 0, WIDE, 390)])).toBeUndefined()
   })
 
+  it('words that stand off the middle go back to it', () => {
+    expect(aStepAside(gone(-20), WIDE, [])).toBe(20)
+  })
+
   it('what stands over or under the words is not in the way', () => {
     expect(aStepAside(SAID, WIDE, [box(0, 0, WIDE, 283), box(0, 304, WIDE, 390)])).toBe(0)
   })

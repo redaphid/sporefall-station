@@ -160,6 +160,14 @@ const buildBehaviors = (casts: readonly ExecutedShot[]): LoadoutBehavior[] => {
   return out
 }
 
+/** The same body with its gun as it will be once some moves are through. */
+export const inOrder = (e: Entity, order: <T>(mods: readonly T[]) => T[]): Entity => {
+  const stack = weaponStack(e)
+  if (!stack?.mods) return e
+  const inventory = e.loadout!.inventory.map((s) => (s === stack ? { ...s, mods: order(stack.mods!) } : s))
+  return { ...e, loadout: { ...e.loadout!, inventory } }
+}
+
 /**
  * Build the loadout view model for a player entity, or `null` when it holds no
  * weapon component at all (nothing to show). Bare fists / an unknown weapon id

@@ -9,14 +9,13 @@
 // A finger or a mouse belongs to whoever is nearest, and reaches them all.
 
 import type { Entity } from '../game/entity'
-import { weaponStack } from '../game/systems/inventory'
 import { previewSwaps, type SwapQueues } from '../input/modSwapQueue'
 import { perSeat, seatOf } from '../app/sofa'
 import type { RenderView } from '../app/session'
 import { playerColor, playerLabel } from '../render/playerIdentity'
 import { fallOf } from './downedModel'
 import type { PadReading } from './gamepadMenu'
-import { buildLoadout } from './loadoutModel'
+import { buildLoadout, inOrder } from './loadoutModel'
 import { escapeHtml, inShort, type WeaponThumb } from './loadoutPanel'
 import { buildSequence, type SequenceEntry } from './sequenceModel'
 import { createSequenceStrip, stripChips, type SequenceStrip } from './sequenceStrip'
@@ -43,14 +42,6 @@ export const CREW_CSS = `
 @container (max-width:280px){.sf-crew__key>:nth-child(3){display:none}}
 @container (max-height:440px){.sf-crew[data-n="4"] .sf-crew__hint{display:none}}
 `
-
-/** The gun as it will be once the queued moves are through. */
-const sorted = (e: Entity, order: <T>(mods: readonly T[]) => T[]): Entity => {
-  const stack = weaponStack(e)
-  if (!stack?.mods) return e
-  const inventory = e.loadout!.inventory.map((s) => (s === stack ? { ...s, mods: order(stack.mods!) } : s))
-  return { ...e, loadout: { ...e.loadout!, inventory } }
-}
 
 const chipWords = ({ icon, name, stacks, live, verdict }: SequenceEntry): string =>
   `<span class="sf-crew__name sf-crew__mod" style="color:#fff">${icon} ${escapeHtml(name)}${stacks > 1 ? ` ×${stacks}` : ''}</span>` +
@@ -139,7 +130,7 @@ export const createCrewGuns = (queues: SwapQueues, weaponThumb?: WeaponThumb): C
     // The numbers stay beside them while there is width, for they are what the order is about.
     const on = c.at ?? c.strip.picked()
     const chip = on === undefined ? undefined : chips?.entries[on]
-    const gun = fall ? null : buildLoadout(sorted(e, order))
+    const gun = fall ? null : buildLoadout(inOrder(e, order))
     const thumb = weaponThumb?.(e.combat?.weapon ?? 'fists')
     const said =
       `<span class="sf-crew__who">${playerLabel(c.slot)}</span>${thumb ? `<img src="${thumb}" alt="">` : ''}` +

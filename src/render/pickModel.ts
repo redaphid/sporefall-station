@@ -6,10 +6,9 @@
 //   toast   — a short "Pick broken — hold still!" / "hit!" flash when a
 //             channel is cancelled, so a failed pick is never silent
 //
-// Works on host AND net client: the host/solo path reads the exact channel off
-// view.self; a joiner has no sim channel, so the tracker follows the pickStart/
-// pickCancel/doorToggle/doorBreach events instead (they ride EventsMsg) and
-// interpolates progress by tick. Purely presentational — never touches the sim.
+// The channel is on `view.self` for everybody: the sim's own for a host, and for a
+// joiner the one their session keeps from the news (netClient.ts `hearOfLock`).
+// Purely presentational — never touches the sim.
 
 import type { RenderView } from '../app/session'
 import { pickTicks } from '../game/systems/interaction'
@@ -58,15 +57,13 @@ export const promptText = (lockLevel: number): string => {
   return `Pick lock · ${(pickTicks(lockLevel) / SIM_RATE).toFixed(1)}s`
 }
 
-/** Stateful across frames (client-side event tracking + toast decay). */
+/** Stateful across frames, for the toast's decay. */
 export interface PickTracker {
   update(view: RenderView): PickUi
 }
 
 export const createPickTracker = (): PickTracker => {
   let lastEventTick = -1
-  /** Event-derived channel estimate (net client path). */
-  let est: { doorId: number; startTick: number; total: number } | undefined
   let toast: { doorId: number; x: number; y: number; text: string; untilTick: number } | undefined
 
   const consumeEvents = (view: RenderView): void => {
@@ -74,42 +71,17 @@ export const createPickTracker = (): PickTracker => {
     lastEventTick = view.tick
     const selfId = view.self?.id
     for (const ev of view.events) {
-      if (ev.type === 'pickStart' && ev.byId === selfId) {
-        est = { doorId: ev.entityId, startTick: view.tick, total: ev.ticks }
-      } else if (ev.type === 'pickCancel' && ev.byId === selfId) {
-        if (est?.doorId === ev.entityId) est = undefined
-        const door = view.entities.find((e) => e.id === ev.entityId)
-        const text = CANCEL_TEXT[ev.reason]
-        if (door && text) toast = { doorId: door.id, x: door.pos.x, y: door.pos.y, text, untilTick: view.tick + TOAST_TICKS }
-      } else if ((ev.type === 'doorToggle' || ev.type === 'doorBreach') && est?.doorId === ev.entityId) {
-        est = undefined
-      }
+      if (ev.type !== 'pickCancel' || ev.byId !== selfId) continue
+      const door = view.entities.find((e) => e.id === ev.entityId)
+      const text = CANCEL_TEXT[ev.reason]
+      if (door && text) toast = { doorId: door.id, x: door.pos.x, y: door.pos.y, text, untilTick: view.tick + TOAST_TICKS }
     }
   }
 
   const ringFor = (view: RenderView): PickRing | undefined => {
-    const self = view.self
-    // Exact channel (host/solo): authoritative ticks, no interpolation.
-    const ch = self?.playerCtl?.channel
-    if (ch?.kind === 'lockpick') {
-      const door = view.entities.find((e) => e.id === ch.targetId)
-      if (door) {
-        return { doorId: door.id, x: door.pos.x, y: door.pos.y, progress: 1 - ch.ticksLeft / ch.total }
-      }
-      return undefined
-    }
-    // Event-tracked estimate (net client): advance by tick, clamp shy of full —
-    // the real completion arrives as a doorToggle.
-    if (est) {
-      const door = view.entities.find((e) => e.id === est!.doorId)
-      if (!door || door.door?.open) {
-        est = undefined
-        return undefined
-      }
-      const progress = Math.min(0.98, (view.tick - est.startTick) / est.total)
-      return { doorId: door.id, x: door.pos.x, y: door.pos.y, progress }
-    }
-    return undefined
+    const ch = view.self?.playerCtl?.channel
+    const door = ch && view.entities.find((e) => e.id === ch.targetId)
+    return door && { doorId: door.id, x: door.pos.x, y: door.pos.y, progress: 1 - ch.ticksLeft / ch.total }
   }
 
   const promptFor = (view: RenderView): PickPrompt | undefined => {

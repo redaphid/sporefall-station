@@ -106,6 +106,36 @@ describe('the glass of somebody who is dead for good', () => {
     expect(mount.style.getPropertyValue('--sf-run-over')).toBe('0')
   })
 
+  it('how the friend is doing goes with their name, and is their own', () => {
+    const s = glass(false)
+    const hurt = (e: Entity, hp: number): Entity => ({ ...e, health: { ...e.health!, hp } })
+    const bar = (): HTMLElement => q('[data-role=seat-life]>.sf-bar')
+    const read = () => [bar().textContent, bar().querySelector<HTMLElement>('i')!.style.transform, bar().classList.contains('sf-better')]
+    s.update(view({ watching: by(odile, { other: 2 }) }))
+    expect(read()).toEqual(['80', 'scaleX(0.800)', true])
+    s.update(view({ entities: [hurt(odile, 22), cleo], watching: by(odile, { other: 2 }) }))
+    // A blow is seen to land: what was lost stays pale for a moment.
+    expect(read()).toEqual(['22', 'scaleX(0.220)', false])
+    // Next friend: not a blow, though the bar is shorter.
+    s.update(view({ entities: [odile, hurt(cleo, 9)], watching: by(cleo, { other: 0 }) }))
+    expect(read()).toEqual(['9', 'scaleX(0.090)', true])
+    s.update(view({ entities: [hurt(odile, 0.2)], watching: by(odile) }))
+    expect(bar().textContent).toBe('1')
+    s.update(view({ entities: [player(0, 60, { dead: true, downed: true })], watching: by(odile) }))
+    expect(read().slice(0, 2)).toEqual(['', 'scaleX(0.000)'])
+  })
+
+  it('between two floors, with nobody in the world, the bar stays as it was', () => {
+    const s = glass(false)
+    s.update(view({ watching: by(odile) }))
+    s.update(view({ entities: [], watching: by(odile) }))
+    expect(q('[data-role=seat-life]').textContent).toBe('Watching P180')
+    // Nor does a question over the buttons leave a bar without a name.
+    button('Main menu')!.click()
+    s.update(view({ watching: by(odile) }))
+    expect(shown(q('.sf-bar'))).toBe(shown(q('[data-role=seat-who]')))
+  })
+
   it('the button asks for the next friend, and is not there when there is none', () => {
     const s = glass(false)
     s.update(view({ watching: by(odile, { other: 2 }) }))

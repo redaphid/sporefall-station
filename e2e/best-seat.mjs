@@ -154,7 +154,7 @@ const sizes = async (page, name, want) => {
         const bar = document.querySelector('[data-role=seat-bar]')
         const up = (el) => el.getClientRects().length > 0
         const box = (el) => el.getBoundingClientRect()
-        const parts = [...bar.querySelectorAll('button,[data-role=seat-who]')].filter(up)
+        const parts = [...bar.querySelectorAll('button,[data-role=seat-life]')].filter(up)
         const out = []
         for (const w of want) if (!parts.some((p) => p.textContent.includes(w))) out.push(`no "${w}"`)
         const turned = innerHeight > innerWidth

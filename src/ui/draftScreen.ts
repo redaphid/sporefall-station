@@ -16,7 +16,7 @@ import type { RenderView } from '../app/session'
 import { draftCards, type DraftCard, type DraftLoadout } from '../game/systems/draft'
 import type { Entity } from '../game/entity'
 import { SIM_RATE } from '../game/types'
-import { playerLabel } from '../render/playerIdentity'
+import { playerColor, playerLabel } from '../render/playerIdentity'
 import { markUiChrome } from './chrome'
 import type { Hands } from './firstStepsModel'
 
@@ -26,8 +26,8 @@ const RARITY_COLOR: Record<DraftCard['rarity'], string> = {
   legendary: '#ffb347',
 }
 
-/** Seat colours for local players 1-4, so two pads on one couch can tell their cursors apart. */
-const SEAT_COLOR = ['#ffd75e', '#5ee0ff', '#ff7ad9', '#7dff8a']
+/** Alone at the screen, the card you point at is framed like anything a menu points at. */
+const POINTING = '#ffd76a'
 
 /** One local player still choosing: whose cursor sits on which card. */
 export interface DraftSeat {
@@ -380,20 +380,20 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
       cardEls.forEach((card, i) => {
         const here = seats.filter((s) => s.cursor === i)
         const lead = here[0]
-        card.style.outline = lead ? `3px solid ${SEAT_COLOR[lead.playerId % SEAT_COLOR.length]}` : 'none'
+        card.style.outline = lead ? `3px solid ${seats.length > 1 ? playerColor(lead.playerId) : POINTING}` : 'none'
         card.style.outlineOffset = '3px'
         card.style.transform = lead ? 'translateY(-6px)' : 'none'
         const chips = chipRows[i]
-        const want = here.map((s) => `P${s.playerId + 1}`).join(',')
+        const want = here.map((s) => playerLabel(s.playerId)).join(',')
         if (chips.dataset.seats === want) return
         chips.dataset.seats = want
         chips.replaceChildren(
           ...here.map((s) => {
             const chip = document.createElement('span')
-            chip.textContent = `P${s.playerId + 1}`
+            chip.textContent = playerLabel(s.playerId)
             chip.style.cssText =
               `font:800 12px system-ui;padding:2px 7px;border-radius:9px;color:#111;` +
-              `background:${SEAT_COLOR[s.playerId % SEAT_COLOR.length]}`
+              `background:${playerColor(s.playerId)}`
             return chip
           }),
         )

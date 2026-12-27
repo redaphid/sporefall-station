@@ -108,6 +108,13 @@ describe('on the screen', () => {
   const bodies = (crew: Entity[]): Box[] => crew.map((e) => ownBody(e.pos, { ...cam, zoom: 1, screenW: W, screenH: H, levelW: 200, levelH: 200 }))
   const hides = (role: string, crew: Entity[]): boolean => bodies(crew).some((b) => meets(b, standsAt(mount, role)!))
 
+  /** Health and a hand of cards, high on the left. */
+  const plate = (): void => {
+    const el = mount.appendChild(document.createElement('div'))
+    markHudBox(el)
+    el.getBoundingClientRect = () => ({ left: 0, top: 0, right: 330, bottom: 165, width: 330, height: 165, x: 0, y: 0 }) as DOMRect
+  }
+
   beforeEach(() => {
     vi.useFakeTimers()
     tick = 0
@@ -115,7 +122,7 @@ describe('on the screen', () => {
     document.body.innerHTML = ''
     mount = document.body.appendChild(document.createElement('div'))
     Object.defineProperties(mount, { offsetWidth: { get: () => W }, offsetHeight: { get: () => H } })
-    screens = createScreens(mount, undefined, () => ({ ...cam, zoom: 1, screenW: W, screenH: H, levelW: 200, levelH: 200 }))
+    screens = createScreens(mount, undefined, () => ({ ...cam, zoom: 1, screenW: W, screenH: H }))
     lay('banner', () => NEWS_AT + num('banner', '--sf-news-down'))
     lay('toast', () => H - TOAST_LOW - num('toast', '--sf-toast-up'))
   })
@@ -143,7 +150,8 @@ describe('on the screen', () => {
   })
 
   it('one alone where the deck ends, and the camera has stopped', () => {
-    const me = [player(0, 100, 97.5)]
+    cam = { x: 100, y: 3 }
+    const me = [player(0, 100, 3)]
     show(me, [ALERT])
     expect(num('banner', '--sf-news-down')).not.toBe(0)
     expect(hides('banner', me)).toBe(false)
@@ -161,7 +169,7 @@ describe('on the screen', () => {
     expect(num('banner', '--sf-news-down')).toBe(0)
   })
 
-  it('somebody dead for good, on another storey, or on a phone of their own is in nobody’s way', () => {
+  it('somebody dead for good, or with a phone of their own, is in nobody’s way', () => {
     const there = (over: Partial<Entity>, view: Partial<RenderView> = {}): number => {
       vi.advanceTimersByTime(3000)
       show([player(0, 100, 100), player(1, 98, 97.5, over)], [ALERT], view)
@@ -182,12 +190,24 @@ describe('on the screen', () => {
   })
 
   it('a health bar in the way up sends it down', () => {
-    const plate = mount.appendChild(document.createElement('div'))
-    markHudBox(plate)
-    plate.getBoundingClientRect = () => ({ left: 0, top: 0, right: 330, bottom: 165, width: 330, height: 165, x: 0, y: 0 }) as DOMRect
-    const crew = [player(0, 98, 97.8), player(1, 102, 106)]
+    const crew = [player(0, 98, 98.5), player(1, 102, 106)]
+    show(crew, [ALERT])
+    expect(num('banner', '--sf-news-down')).toBeLessThan(0)
+    vi.advanceTimersByTime(3000)
+    plate()
     show(crew, [ALERT])
     expect(num('banner', '--sf-news-down')).toBeGreaterThan(0)
     expect(hides('banner', crew)).toBe(false)
+  })
+
+  it.each([[ALERT, FOUND], [FOUND, ALERT]])('three of them in a column, and two things to say: whoever comes second goes round the first', (one, two) => {
+    plate()
+    // The last of them stands beside the message, but under the news.
+    const crew = [player(0, 98, 98.5), player(1, 98, 100.44), player(2, 91.6, 102.38)]
+    show(crew, [one])
+    show(crew, [two])
+    expect([el('banner'), el('toast')].map((e) => e.style.opacity)).toEqual(['1', '1'])
+    expect([hides('banner', crew), hides('toast', crew)]).toEqual([false, false])
+    expect(meets(standsAt(mount, 'toast')!, standsAt(mount, 'banner')!)).toBe(false)
   })
 })

@@ -1,7 +1,7 @@
 import { createEventReader } from '../app/eventLog'
 import { eyesOf, type RenderView, type Watched } from '../app/session'
 import { forWhom, seatsHere } from '../app/sofa'
-import { cameraRect, onViewerStorey, sameStorey } from '../game/stairs'
+import { cameraRect, onViewerStorey } from '../game/stairs'
 import { routToast } from '../render/groupBeatsModel'
 import { themeDisplayName } from '../render/themeState'
 import { downedText } from './downedModel'
@@ -268,7 +268,7 @@ export const createScreens = (
     const eyes = seen && eyesOf(seen)
     if (!cam || !seen || !eyes) return []
     const at = { ...cam, ...cameraRect(seen.level, eyes.pos.x) }
-    return seatsHere(seen).filter((e) => !e.dead && sameStorey(e.pos.x, eyes.pos.x)).map((e) => ownBody(e.pos, at))
+    return seatsHere(seen).filter((e) => !e.dead).map((e) => ownBody(e.pos, at))
   }
   /** Over the middle, or past whoever of you stands there. Looked up once for each
    * message: words that run from people are harder to read than words in their way. */

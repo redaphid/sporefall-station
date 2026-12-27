@@ -16,6 +16,7 @@ import { BASE, check, OUT, phone, playAll, room } from './crew.mjs'
 
 const HAMMERED = 10_000
 const RESTED = 800
+const ROLL = 1
 const A = 0
 const RIGHT = 15
 
@@ -27,10 +28,11 @@ const plugIn = () => {
   const it = { id: 'test', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons, timestamp: 0 }
   navigator.getGamepads = () => [it]
   if (!location.protocol.startsWith('http')) return // the blank page before the first
-  let beaten = false
+  let beaten
   setInterval(() => {
-    const beat = !!sessionStorage.beat
-    if (beat || beaten) buttons[1].pressed = beat && !buttons[1].pressed
+    const beat = sessionStorage.beat
+    const b = buttons[beat ?? beaten]
+    if (b) b.pressed = !!beat && !b.pressed
     beaten = beat
   }, 90)
 }
@@ -61,8 +63,8 @@ const HANDS = {
     press: (page) => page.keyboard.press('Space', { delay: 60 }),
   },
   roll: {
-    start: async (page) => {
-      await page.evaluate(() => void (sessionStorage.beat = 1))
+    start: async (page, button = ROLL) => {
+      await page.evaluate((b) => void (sessionStorage.beat = b), button)
       return () => page.evaluate(() => void delete sessionStorage.beat)
     },
     press: (page) => push(page, A).catch(() => {}), // the page may be gone by then
@@ -89,9 +91,9 @@ const LOOK = () => {
 const look = (page) => page.evaluate(LOOK).catch((e) => ({ gone: String(e).slice(0, 60) }))
 
 /** Hammer for ten seconds, four or five presses in each, and never a pause. */
-const hammer = async (page, how, name, ms = HAMMERED) => {
+const hammer = async (page, how, name, ms = HAMMERED, button) => {
   const was = (await look(page)).run
-  const stop = await HANDS[how].start(page)
+  const stop = await HANDS[how].start(page, button)
   const t0 = Date.now()
   let shots = 0
   let gone = null
@@ -194,7 +196,8 @@ for (const how of Object.keys(HANDS)) {
     await settle(r.page)
     await hammer(r.page, how, '', 600)
     await r.host.close()
-    const gone = await hammer(r.page, how, 'host-left')
+    // On this screen the roll button is "back". A is the one that would leave.
+    const gone = await hammer(r.page, how, 'host-left', HAMMERED, A)
     const s = await look(r.page)
     check(!gone && s.here && s.left, `${name}: ten seconds, and the last screen can still be read`, JSON.stringify(gone ?? s))
     await sleep(RESTED)

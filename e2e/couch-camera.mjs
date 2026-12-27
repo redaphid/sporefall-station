@@ -172,7 +172,7 @@ await scene('mouse', TV, async ({ page, shot, join, stand, walk }) => {
   // (input/mouse.ts). Its owner puts it away and plays on with the mouse.
   await join(2)
   await page.evaluate(() => (window.__pads = [null, window.__pads[1]]))
-  await stand(12, 16)
+  await stand(5, 14)
   await walk([0, 0], 6000)
   await page.mouse.move(300, 180)
   const at = [1010, 250]
@@ -191,7 +191,7 @@ await scene('mouse', TV, async ({ page, shot, join, stand, walk }) => {
     }
     look()
   })
-  const apart = await walk([0, 1], 7000)
+  const apart = await walk([0, 1], 9000)
   check('the camera stepped back while they aimed', Math.min(...sizes(apart)).toFixed(1), (z) => z < 28)
   const aim = await page.evaluate(() => window.__aim)
   check('the ring stayed under the pointer, on every frame', [...new Set(aim.map((a) => JSON.stringify(a.ring)))], [JSON.stringify(at)])
@@ -200,7 +200,7 @@ await scene('mouse', TV, async ({ page, shot, join, stand, walk }) => {
   const far = await page.evaluate(() => {
     const me = window.players()[0]
     const known = new Set(window.world.entities.map((e) => e.id))
-    window.sporefall.verb(`spawn npc mutant ${me.pos.x + 9} ${me.pos.y}`)
+    window.sporefall.verb(`spawn npc mutant ${me.pos.x + 6} ${me.pos.y - 1.4}`)
     const m = window.world.entities.find((e) => !known.has(e.id))
     m.speed = 0
     m.health.hp = m.health.max = 9999

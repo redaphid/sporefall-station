@@ -10,7 +10,7 @@ import { arrowAnchor, boxAround, locatorMarkers, meets, ownBody, playerLabel, st
 import { markUiChrome } from './chrome'
 import { createSeatBar } from './seatBar'
 import { hudBoxes, markGlassEdges, markHudBox, markLooseBox, NEWS, RUN_OVER_TEXT, RUN_OVER_TITLE, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
-import { CARD_WIDTH, createLoadoutPanel, type WeaponThumb } from './loadoutPanel'
+import { CARD_WIDTH, createLoadoutPanel, RUN_OVER_BOX, type WeaponThumb } from './loadoutPanel'
 import { buildLoadout, foundWords } from './loadoutModel'
 import { installGamepadMenuNav, MENU_CONFIRM_BUTTONS, PAD_A } from './gamepadMenu'
 import { onStage } from './orientation'
@@ -129,6 +129,8 @@ export const createScreens = (
   // it would also put the death screen above the PAUSE overlay (71), which is a
   // separate interaction to think through and test. Do it in its own change.
   overlay.style.cssText =
+    // A box the gun card can ask how much room there is (loadoutPanel.ts).
+    `container:${RUN_OVER_BOX} / size;` +
     'position:absolute;inset:0;background:#000a;display:none;flex-direction:column;align-items:center;' +
     'justify-content:center;color:#eee;font:16px system-ui;pointer-events:auto;text-align:center;gap:clamp(6px, 2%, 12px);' +
     `--sf-run-over-top:${RUN_OVER_TOP};padding:var(--sf-run-over-top) 8px calc(var(--sf-safe-bottom, 0px) + 36px)`
@@ -148,7 +150,7 @@ export const createScreens = (
   const headline = overlay.querySelector<HTMLElement>('#headline')!
 
   // The gun + mods readout, shared with the pause overlay's copy in main.ts.
-  const loadout = createLoadoutPanel(weaponThumb)
+  const loadout = createLoadoutPanel(weaponThumb, true)
   loadout.el.style.gridColumn = '2'
   loadout.el.style.gridRow = '1'
   loadout.el.style.maxWidth = '100%'
@@ -675,6 +677,7 @@ export const createScreens = (
         const strip = modStrip.offsetHeight
         const top = strip ? `${modStrip.offsetTop + strip + 6}px` : RUN_OVER_TOP
         if (overlay.style.getPropertyValue('--sf-run-over-top') !== top) overlay.style.setProperty('--sf-run-over-top', top)
+        loadout.fit()
       }
     },
   }

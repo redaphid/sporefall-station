@@ -5,7 +5,8 @@
 //     an online lobby is the tallest there is.)
 //   • a friend in that lobby sees the same, and can leave
 //   • one stray tap does not close the host's room; a second does, and then every
-//     friend is told so and gets back to the menu
+//     friend is told so by the host, not by the silence, and gets back to the menu. So
+//     they are when the host only closes the page
 //   • with a controller, one press of A counts once: "Play online" leaves you on the
 //     Play online page, "Host co-op" in the lobby
 //
@@ -168,6 +169,15 @@ report('and so is every other', (await Promise.all(friends.map(told))).flat())
 await friend.screenshot({ path: join(OUT, 'friend-host-left.png') })
 report('and has a way back', (await tapOn(friend, 'Back to menu')) ? [] : ['no button'])
 report('which leads to the start menu', await onMenu(friend))
+
+console.log('the host closes the page')
+const again = await open(`mode=host&name=${CREW[0]}`)
+await again.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Start game'), null, { timeout: 60000 })
+const bram = await open(`mode=join&name=${CREW[1]}`)
+await bram.waitForFunction(() => document.querySelectorAll('#players > *').length === 2, null, { timeout: 30000 }).catch(() => {})
+await listen(bram)
+await again.goto('about:blank')
+report('a friend is told of that as well', await told(bram))
 report('no page errors', errs)
 await ctx.close()
 

@@ -297,8 +297,11 @@ describe('the flash never stops the body', () => {
       s.views.setSteady(true)
       const e = body('mutant', 0)
       s.views.update([struck(e, 500)], 0, 500)
-      s.views.update([struck(e, 3)], 0, 3)
-      expect(label(bodyOf(s))).toMatch(/^white:/)
+      const on = Array.from({ length: 90 }, (_, tick) => tick).filter((tick) => {
+        s.views.update([tick % 4 ? e : struck(e, tick)], 0, tick)
+        return label(bodyOf(s)).startsWith('white:')
+      })
+      expect(on).toEqual(whites(4)[0])
     })
   })
 

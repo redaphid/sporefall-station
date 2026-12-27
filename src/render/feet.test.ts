@@ -169,6 +169,21 @@ describe('what leaves a body leaves it at the belt, and what lies on the floor l
     for (const t of [0, 0.1, 0.26, 7]) expect(at(t, true)).toBe(at(0))
   })
 
+  it('and the lamp on a sapper charge blinks there to the end as slowly as it began', () => {
+    const flips = (steady: boolean): number => {
+      const layer = new GroupFxLayer()
+      const minds = { hurt: () => false, medic: () => false } as unknown as Minds
+      const plant = { type: 'sapperCharge', entityId: 9, doorId: 5, x: 10.5, y: 4.5, fuse: 48 } as const
+      const lit = Array.from({ length: 48 }, (_, tick) => {
+        layer.update({ tick, events: tick ? [] : [plant], entities: [] }, 0, minds, steady)
+        return layer.last.charges[0].lit
+      })
+      return lit.filter((on, i) => i > 0 && on !== lit[i - 1]).length
+    }
+    expect(flips(true)).toBe(7)
+    expect(flips(false)).toBeGreaterThan(14)
+  })
+
   it('a howl goes out from the muzzle, not from the ground', () => {
     const w = worldFromRows(walledRoom(24, 12))
     spawnPlayer(w, 0, 20, 6)

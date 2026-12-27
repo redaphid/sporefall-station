@@ -40,7 +40,7 @@ const player = (over: Partial<Entity> = {}): Entity => {
   e.playerCtl = { playerId: 0 } as Entity['playerCtl']
   return Object.assign(e, over)
 }
-const show = (events: SimEvent[] = [], over: Partial<RenderView> = {}): void => {
+const show = (events: SimEvent[] = [], over: Partial<RenderView> = {}, cards = false): void => {
   const self = player()
   screens.update({
     entities: [self],
@@ -54,7 +54,7 @@ const show = (events: SimEvent[] = [], over: Partial<RenderView> = {}): void => 
     gameOver: false,
     self,
     ...over,
-  } as unknown as RenderView)
+  } as unknown as RenderView, false, cards)
 }
 /** A mod picked up: one of the things a toast is for. */
 const found = (): void => show([{ type: 'modPickup', byId: 1, modId: 'frost', stacks: 5, maxed: true } as unknown as SimEvent])
@@ -164,9 +164,59 @@ describe('a message at the foot of the screen', () => {
     expect(words().left).toBeGreaterThanOrEqual(12)
   })
 
-  it('no room over it, none beside it: in the middle, as before, and not in a column at the edge', () => {
-    plate(box(12, 190, 180, 308))
-    plate(box(390, 190, 556, 308))
+  it('no room under their feet, none beside: over their head, still in the middle', () => {
+    const both = [box(12, 190, 200, 308), box(370, 190, 556, 308)]
+    both.forEach(plate)
+    found()
+    const at = words()
+    expect(both.some((b) => meets(at, b))).toBe(false)
+    expect(at.bottom).toBeLessThan(H / 2 - 30) // the hair of whoever plays, in the middle of the glass
+    expect(at.top).toBeGreaterThanOrEqual(0)
+    expect({ ...place(), up: '0px' }).toEqual(NATURAL)
+    expect(standsAt(mount, 'toast')).toEqual(at)
+  })
+
+  it('a hand of cards over the whole foot of the smallest phone: over their head, and clear of what is up there', () => {
+    const cards = box(100, 150, 468, 320)
+    plate(cards)
+    found()
+    const alone = words()
+    expect(meets(alone, cards)).toBe(false)
+    const boss = box(114, alone.top - 4, 454, alone.top + 8)
+    plate(boss)
+    found()
+    expect(meets(words(), boss)).toBe(false)
+    expect(meets(words(), cards)).toBe(false)
+    expect(words().bottom).toBeLessThan(alone.top)
+  })
+
+  it('the same hand on a longer phone: beside it', () => {
+    ;[W, H] = [932, 430]
+    const cards = box(282, 260, 650, 430)
+    plate(cards)
+    found()
+    expect(words().right).toBeLessThanOrEqual(cards.left - 6)
+    expect(words().top).toBeGreaterThanOrEqual(H / 2 + 28)
+    expect(place().up).toBe('0px')
+  })
+
+  it('said while the cards were over everything: it looks again when they shrink, and stays put when they go', () => {
+    show([{ type: 'modPickup', byId: 1, modId: 'frost', stacks: 5, maxed: true } as unknown as SimEvent], {}, true)
+    expect(place()).toEqual(NATURAL)
+    show([], {}, true)
+    const hand = plate(box(100, 150, 468, 320))
+    show()
+    const beside = words()
+    expect(meets(beside, box(100, 150, 468, 320))).toBe(false)
+    expect(standsAt(mount, 'toast')).toEqual(beside)
+    hand.remove()
+    show()
+    show()
+    expect(words(), 'one move, no hop back').toEqual(beside)
+  })
+
+  it('no room anywhere: where it always was', () => {
+    plate(box(0, 0, 568, 320))
     found()
     expect(place()).toEqual(NATURAL)
   })

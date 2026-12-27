@@ -329,7 +329,8 @@ export const createScreens = (
     'width:max-content;max-width:calc(100% - 24px);text-wrap:balance'
   mount.appendChild(toast)
   /** Low and in the middle; where something is there already, a step aside, or over it,
-   * or, with no room under the player's feet, beside it. Looked up once for each message. */
+   * or, with no room under the player's feet, beside it, or over their head. Looked up
+   * once for each message. */
   const placeToast = (): void => {
     const put = (up: number, left = '50%', widest = 'calc(100% - 24px)'): void => {
       toast.style.setProperty('--sf-toast-up', `${up}px`)
@@ -356,7 +357,7 @@ export const createScreens = (
     else if (gap) {
       put(0, '50%', `${gap.right - gap.left}px`)
       toast.style.left = `${middleIn(gap, toast.offsetWidth, w)}px`
-    }
+    } else put(upBy(words, taken, 0) ?? 0)
     standNews(toast, 'toast', 0)
   }
   let toastTimer: ReturnType<typeof setTimeout> | undefined
@@ -443,10 +444,11 @@ export const createScreens = (
     floorSign = { floor, words }
     floorToSay = undefined
   }
-  /** A turned phone or a resized window lays the words out anew. */
+  /** A turned phone or a resized window lays the words out anew. So does a hand of cards
+   * that has lain over them and is down now, or has shrunk to a strip at the foot. */
   let screenKey = ''
-  const restandNews = (): void => {
-    const key = `${window.innerWidth}x${window.innerHeight}`
+  const restandNews = (cards: boolean): void => {
+    const key = `${window.innerWidth}x${window.innerHeight} ${cards}`
     if (key === screenKey) return
     screenKey = key
     if (banner.style.opacity === '1') placeBanner()
@@ -662,7 +664,7 @@ export const createScreens = (
       // downed/dead, so they can bail the level without waiting out the bleed-out.
       const affordance = restartAffordance(view)
       runOver = affordance.visible
-      restandNews()
+      restandNews(cards)
       if (!view.waiting) updateWaiting(undefined, false) // before the news, which may want its place
       if (view.tick !== lastEventTick) {
         lastEventTick = view.tick

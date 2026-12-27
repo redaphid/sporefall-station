@@ -18,6 +18,7 @@ import type { Entity } from '../game/entity'
 import { SIM_RATE } from '../game/types'
 import { playerColor, playerLabel } from '../render/playerIdentity'
 import { markUiChrome } from './chrome'
+import { markHudBox } from './hudRoom'
 import type { Hands } from './firstStepsModel'
 
 const RARITY_COLOR: Record<DraftCard['rarity'], string> = {
@@ -354,6 +355,10 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
     const strip = next === 'strip'
     const small = strip || compact
     root.style.cssText = ROOT_STYLE[next] + ';display:flex'
+    // With a fight behind it the hand is one more thing on the glass, and what is said
+    // meanwhile keeps clear of it. Over everything there is nothing to keep clear of.
+    if (panelEl && strip) markHudBox(panelEl)
+    else delete panelEl?.dataset.hudBox
     if (panelEl)
       panelEl.style.cssText =
         'display:flex;flex-direction:column;align-items:center;' + (strip ? 'gap:6px;padding:6px 8px' : compact ? 'gap:9px;padding:8px' : 'gap:14px;padding:20px 16px')

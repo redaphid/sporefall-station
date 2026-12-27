@@ -114,6 +114,35 @@ describe('floor draft at the couch', () => {
     expect((el.querySelector('.draft-screen') as HTMLElement).style.pointerEvents).toBe('auto')
   })
 
+  it('as a strip it says that it is in the way, and no longer once it fills the screen or is gone', () => {
+    const w = run(2)
+    takeExit(w)
+    const el = document.createElement('div')
+    document.body.appendChild(el)
+    const screen = createDraftScreen(el, () => {})
+    const { offer } = player(w, 0).playerCtl!.draft!
+    const inTheWay = () => [...el.querySelectorAll<HTMLElement>('[data-hud-box]')]
+    screen.update(offer, [{ playerId: 1, cursor: 0 }], 10, 'full')
+    expect(inTheWay()).toEqual([])
+    screen.update(offer, [{ playerId: 1, cursor: 0 }], 10, 'strip')
+    expect(inTheWay()).toHaveLength(1)
+    // All of it, and nothing but it: the cards and the seconds, not the whole width of the glass.
+    const [hand] = inTheWay()
+    expect(hand.querySelectorAll('.draft-card')).toHaveLength(3)
+    expect(hand.textContent).toContain('auto-takes')
+    expect(hand).not.toBe(el.querySelector('.draft-screen'))
+    // Another hand while the strip is up: that one, not the one before.
+    screen.update([...offer].reverse(), [{ playerId: 1, cursor: 0 }], 10, 'strip')
+    expect(inTheWay()).toHaveLength(1)
+    expect(inTheWay()[0]).not.toBe(hand)
+    screen.update(offer, [{ playerId: 1, cursor: 0 }], 10, 'full')
+    expect(inTheWay()).toEqual([])
+    screen.update(offer, [{ playerId: 1, cursor: 0 }], 10, 'strip')
+    screen.update(null, [], 0)
+    expect(inTheWay()).toEqual([])
+    el.remove()
+  })
+
   it('a remote peer who picked does not shrink this screen: only local players count', () => {
     const w = run(2)
     takeExit(w)

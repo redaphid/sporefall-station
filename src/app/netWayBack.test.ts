@@ -233,6 +233,19 @@ describe('the host loads the page again', () => {
     expect(f.host.world.tick).toBe(world.tick)
   })
 
+  it('what the log knows and nobody else should is in no dump of the world, and so in no link', async () => {
+    const f = await crossing({ guests: 2 })
+    f.write()
+    f.reload()
+    const { caller, run } = (await f.comeBack())!
+    await f.sail(3_000)
+    const dump = JSON.stringify(serializeWorld(f.host.world))
+    for (const secret of [caller, ...run.crew.map((s) => s.token)]) {
+      expect([...f.deps.kept.values()].join()).toContain(secret)
+      expect(dump).not.toContain(secret)
+    }
+  })
+
   it('until they are back, their figures stand where they stood', async () => {
     const f = await crossing()
     f.reload()

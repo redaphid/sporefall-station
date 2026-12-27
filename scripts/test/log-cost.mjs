@@ -1,25 +1,28 @@
 // What the captain's log costs the phone that keeps it (src/app/captainsLog.ts).
 //
-// A host with one friend, on a real floor with everybody in it, on a CPU slowed down
-// four times. For every line written: how big it is, how long the page was busy with
+// A host with friends, on a real floor with everybody in it, on a CPU slowed down four
+// times (the friends' pages are not). For every line written: how big it is, how long the page was busy with
 // it, and what the frames around it did. Then the same with the log taken away, since
 // a slow page has late frames of its own.
 //
-//   node scripts/test/log-cost.mjs [--slow 4] [--minutes 2] [--floor 1]
+//   node scripts/test/log-cost.mjs [--slow 4] [--minutes 2] [--floor 1] [--friends 1]
 //
 // Needs a build in dist/. Env as in e2e/crew.mjs.
 
 import { setTimeout as sleep } from 'node:timers/promises'
 
 const arg = (name, or) => (process.argv.includes(`--${name}`) ? Number(process.argv[process.argv.indexOf(`--${name}`) + 1]) : or)
-const [slow, minutes, floor] = [arg('slow', 4), arg('minutes', 2), arg('floor', 1)]
+const [slow, minutes, floor, friends] = [arg('slow', 4), arg('minutes', 2), arg('floor', 1), arg('friends', 1)]
 const { phone, dial, BASE, playAll } = await import('../../e2e/crew.mjs')
+
+/** No graphics chip here: drawing would take the time that a phone has (late-frames.mjs). */
+const undrawn = () => {
+  for (const call of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'clear', 'clearBufferfv', 'blitFramebuffer'])
+    for (const gl of [WebGLRenderingContext, WebGL2RenderingContext]) if (gl.prototype[call]) gl.prototype[call] = () => {}
+}
 
 const measure = (kept) => {
   if (!kept) Object.defineProperty(navigator, 'locks', { value: undefined })
-  // No graphics chip here: drawing would take the time that a phone has (late-frames.mjs).
-  for (const call of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'clear', 'clearBufferfv', 'blitFramebuffer'])
-    for (const gl of [WebGLRenderingContext, WebGL2RenderingContext]) if (gl.prototype[call]) gl.prototype[call] = () => {}
   window.lines = []
   window.gaps = []
   let bytes = 0
@@ -51,18 +54,33 @@ const round = (n) => Math.round(n * 10) / 10
 
 const play = async (kept) => {
   const odile = await phone('Odile', BASE, undefined, 1, `&floor=${floor}`)
+  await odile.ctx.addInitScript(undrawn)
   await odile.ctx.addInitScript(measure, kept)
   const host = await odile.open()
   await host.getByRole('button', { name: 'Host online game' }).tap()
   await host.waitForFunction(() => document.querySelector('#room-code')?.textContent?.length === 4, null, { timeout: 60_000 })
-  const bram = await (await phone('Bram', BASE, undefined, 1)).open()
-  await dial(bram, await host.evaluate(() => document.querySelector('#room-code').textContent))
-  await host.waitForFunction(() => document.querySelectorAll('#players > *').length === 2, null, { timeout: 60_000 })
+  const code = await host.evaluate(() => document.querySelector('#room-code').textContent)
+  for (const [i, name] of ['Bram', 'Cleo', 'Tam'].slice(0, friends).entries()) {
+    const friend = await phone(name, BASE, undefined, 1)
+    await friend.ctx.addInitScript(undrawn)
+    await dial(await friend.open(), code)
+    await host.waitForFunction((n) => document.querySelectorAll('#players > *').length === n, i + 2, { timeout: 60_000 })
+  }
   await host.getByRole('button', { name: 'Start game' }).tap()
   await host.waitForFunction(() => window.__sporefall?.started, null, { timeout: 60_000 })
-  await host.evaluate(() => {
-    for (const e of world.entities) if (e.playerCtl) delete e.playerCtl.draft
-  })
+  // Down the stairs, as often as it takes. Nobody can be hurt on the way or afterwards.
+  for (let at = 1; at <= floor; at++) {
+    await host.waitForFunction((at) => world.floor >= at, at, { timeout: 60_000 })
+    await host.evaluate((down) => {
+      const me = world.entities.find((e) => e.playerCtl?.playerId === 0)
+      for (const e of world.entities) if (e.playerCtl) (delete e.playerCtl.draft, (e.health.hp = e.health.max = 1e6))
+      if (!down) return
+      world.mission.exitUnlocked = true
+      const { x, y } = world.level.exit
+      Object.assign(me.pos, { x: x + 0.5, y: y + 0.5 })
+    }, at < floor)
+    await sleep(500)
+  }
   const cdp = await host.context().newCDPSession(host)
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: slow })
   await sleep(5_000)

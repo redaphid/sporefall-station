@@ -184,12 +184,17 @@ The behaviour below is measured by `e2e/ws-online-reliability.mjs`, which puts
   or a new friend, between two frames, and once more as the page goes. A page that got
   that last line down hangs up with 4005 and not with a goodbye, so the crew waits its
   minute. The start menu then offers "Back to your game" first, and says which room,
-  which floor and with whom. Back in, the host asks for the old code twice before
+  which floor, with whom and how long ago. Back in, the host asks for the old code twice before
   trying another; everybody's seat is kept for the 90 s that any lost player gets.
   - *When there is no way back:* the run is over; the host chose Main menu; an hour has
     passed; the log is from a game with another `SAVE_VERSION`, `PROTOCOL_VERSION` or
-    level generator (the checksum); or another page on this phone hosts right now (a
-    Web Lock says so). A beta keeps a log of its own, as it has rooms of its own.
+    level generator (the checksum); or another page on this phone hosts right now. A
+    Web Lock says so. It is taken when the button is pressed, before the room is
+    opened, so of two pages with the button on them one has the run and the other is
+    back at its menu. A beta keeps a log of its own, as it has rooms of its own.
+  - *A full phone:* then there is no log, and a page that goes says goodbye as before.
+  - *What is in it that is secret:* the page's name at the relay and the seats' tokens.
+    They are in this phone's storage and in no link, dump or snapshot.
   - *What it cannot do:* bring back the moments after the last line, when the page dies
     without a word. The crew then sees the station jump back by up to 10 s.
 - **An update never catches both sides at once.** A page from before the names, or a

@@ -115,7 +115,7 @@ const cases = {
     await r.page.close()
     await rewrite(r.host, (j) => ({ savedAt: j.savedAt - 20 * 60_000 }))
     await r.host.reload()
-    check(/^Back to your game/.test(await first(r.host)), `${name}: the run is still theirs`, await first(r.host))
+    check(/^Back to your game.* with Bram, 20 min ago$/.test(await first(r.host)), `${name}: the run is still theirs, and the button says how old it is`, await first(r.host))
     await goBack(r.host)
     await sleep(1000)
     await expire(r.host)
@@ -125,6 +125,38 @@ const cases = {
     const tick = await r.host.evaluate(() => world.tick)
     await sleep(1000)
     check((await r.host.evaluate(() => world.tick)) - tick > 15 && !(await r.host.evaluate(() => world.gameOver)), 'and the run goes on')
+  },
+  'two menus, two buttons, one run': async (name) => {
+    const r = await room()
+    await r.host.reload()
+    const beside = await r.host.context().newPage()
+    await beside.goto(r.host.url())
+    check(/^Back to your game/.test(await first(r.host)) && /^Back to your game/.test(await first(beside)), `${name}: both pages offer it`)
+    await goBack(beside)
+    check((await until(() => playing(r.page))) !== null, 'the quicker one has it, and Bram is in')
+    await r.host.getByRole('button', { name: /Back to your game/ }).tap()
+    await sleep(1500)
+    check(/^Solo run/.test(await first(r.host)), 'the other one is back at the menu, where it is no longer offered', await first(r.host))
+    await sleep(3000)
+    check((await playing(r.page)) && (await crew(beside)).length === 2, 'and nobody was thrown out of anything', (await words(r.page)).slice(0, 160))
+    // What the log knows is for this phone, and goes into nothing that leaves it.
+    const { caller, crew: seats } = await log(beside)
+    const out = await beside.evaluate(() => [location.href, JSON.stringify(window.sporefall.session()), JSON.stringify(window.sporefall.serialize()), document.body.innerHTML].join())
+    check(out.length > 5000 && ![caller, ...seats.map((s) => s.token)].some((secret) => out.includes(secret)), 'no secret of the log in the address, the page, a dump or the session')
+  },
+  'no room left on the phone': async (name) => {
+    const r = await room()
+    await r.host.evaluate(() => {
+      const set = Storage.prototype.setItem
+      Storage.prototype.setItem = function (k, v) {
+        if (k.startsWith('sporefall.hosting')) throw new DOMException('full', 'QuotaExceededError')
+        return set.call(this, k, v)
+      }
+    })
+    await r.host.reload()
+    const ms = await until(async () => /HOST LEFT/.test(await words(r.page)), 10_000)
+    check(ms !== null, `${name}: then a reload is the end, and Bram is told at once (${ms} ms)`)
+    check(/^Solo run/.test(await first(r.host)), 'and the menu promises nothing', await first(r.host))
   },
   'no way back': async (name) => {
     const r = await room()

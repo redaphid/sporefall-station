@@ -343,6 +343,24 @@ describe('who was in it', () => {
     expect(bodies(f.host.world)).toHaveLength(3)
   })
 
+  it('nor has one lost it whose phone was dark at "Run it back" as well: a seat, and no body in it yet', async () => {
+    const f = await crossing({ guests: 2 })
+    const cleo = f.crew.pop()!
+    await cleo.line.stop()
+    await f.sail(1_000)
+    f.host.restart()
+    await f.sail(1_000)
+    expect(bodies(f.host.world).map((b) => b.slot)).toEqual([0, 1])
+    f.reload()
+    expect(wayBackLine((await f.comeBack())!)).toBe('Room DAKY, floor 1, with Bram and Cleo')
+    await f.sail(4_000)
+    expect(bodies(f.host.world).map((b) => b.slot), 'nobody stands about for them').toEqual([0, 1])
+    const again = await f.board('Cleo', cleo.ticket)
+    await f.sail(3_000)
+    expect([again.me.phase, again.me.slot]).toEqual(['playing', cleo.me.slot])
+    expect(bodies(f.host.world).map((b) => b.slot)).toEqual([0, 1, 2])
+  })
+
   it('a friend who had said goodbye is not on the button, and may think better of it', async () => {
     const f = await crossing({ guests: 2 })
     const cleo = f.crew.pop()!

@@ -535,24 +535,27 @@ describe('divergence hunt — seed mismatch', () => {
     expect(formatDivergence(report)).toBe(`no divergence at tick ${host.world.tick}`)
   })
 
-  it('a re-seed clears the ghost table — which is the ONLY thing blocking the wrong-map rejoin', async () => {
-    // This is the load-bearing host-side invariant behind the reproducer below.
-    // `restart(seed)` clears `ghosts`, so a client that reconnects after a
-    // re-seed is REFUSED rather than admitted onto a stale map. If a future
-    // change makes rejoin survive "play again" (a very natural feature request),
-    // that refusal disappears and the next test's scenario becomes reachable.
+  it('a re-seed keeps the seat of whoever is away, and never the body', async () => {
+    // The host-side half of the reproducer below. `restart(seed)` used to clear
+    // `ghosts`, and that refusal was all that kept a returning client off a stale
+    // map. The client rebuilds from the new seed now, so the seat may stay
+    // (netNextRun.test.ts plays that to the end). What must not stay is the body's
+    // number: in the new world it is whatever the generator handed it to.
     const { host, bob } = await startPair(6002)
     await step(host, [bob], 12)
     expect(bob.session.slot).toBe(1)
 
     bob.drop() // mid-game drop → the host parks a ghost
     await flush()
-    const ghosts = (host as unknown as { ghosts: Map<number, unknown> }).ghosts
-    expect(ghosts.size, 'the drop should have parked a reclaimable ghost').toBe(1)
+    const ghosts = (host as unknown as { ghosts: Map<number, { entityId: number }> }).ghosts
+    expect(host.world.byId.get(ghosts.get(1)!.entityId)?.playerCtl?.playerId).toBe(1)
 
-    host.restart(0xc0ffee) // "New Seed" while the client is away
-    await flush()
-    expect(ghosts.size, 'a re-seed must not leave a reclaimable ghost behind').toBe(0)
+    for (const seed of [0xc0ffee, undefined]) {
+      host.restart(seed) // "New Seed", then "Run it back", while the client is away
+      await flush()
+      expect([...ghosts.keys()]).toEqual([1])
+      expect(host.world.byId.has(ghosts.get(1)!.entityId)).toBe(false)
+    }
   })
 
   it('rebuilds from the NEW seed when a GameStart re-seeds the run during `reconnecting`', async () => {

@@ -1,0 +1,79 @@
+// Bram is in the lobby with his boots on when the lift doors close on his signal.
+// His page says that it is calling again, and then that it is back, and when Odile
+// presses Start he goes with the others. If she starts without him he is let in late.
+//
+// Two real pages over the real relay. `node e2e/ws-lobby-line.mjs`; env as in crew.mjs.
+
+import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { check, dial, OUT, phone, playAll } from './crew.mjs'
+
+const lobby = async () => {
+  const host = await (await phone('Odile')).open()
+  await host.getByRole('button', { name: 'Host online game' }).tap()
+  await host.waitForFunction(() => document.querySelector('#room-code')?.textContent?.length === 4, null, { timeout: 60000 })
+  const code = await host.evaluate(() => document.querySelector('#room-code').textContent)
+  const bram = await (await phone('Bram')).open()
+  await dial(bram, code)
+  await aboard(host, 2)
+  await sleep(500)
+  return { host, bram }
+}
+const aboard = (page, n) => page.waitForFunction((n) => document.querySelectorAll('#players > *').length === n, n, { timeout: 30000 }).then(() => true, () => false)
+/** What this page says from now on, each line once. */
+const listen = (page) =>
+  page.evaluate(() => {
+    window.said = []
+    const look = () => {
+      const now = document.querySelector('#status')?.textContent
+      if (now && now !== window.said.at(-1)) window.said.push(now)
+    }
+    look()
+    setInterval(look, 30)
+  })
+const said = (page) => page.evaluate(() => window.said.join(' > '))
+const buttons = (page) => page.evaluate(() => [...document.querySelectorAll('#actions button')].filter((b) => b.checkVisibility()).map((b) => b.textContent).join())
+const shoot = (r, name) => Promise.all(['host', 'bram'].map((who) => r[who].screenshot({ path: join(OUT, `lobby-line-${name}-${who}.png`) })))
+const playing = (page) => page.waitForFunction(() => (window.__sporefall?.phase ?? 'playing') === 'playing' && window.world?.tick > 30, null, { timeout: 30000 }).then(() => true, () => false)
+const crew = (host) => host.evaluate(() => world.entities.filter((e) => e.playerCtl && !e.dead).map((e) => e.playerCtl.playerId).join())
+
+await playAll({
+  'a blink in the lobby': async () => {
+    const r = await lobby()
+    await shoot(r, 'before')
+    await listen(r.bram)
+    const way = await buttons(r.bram)
+    await r.bram.evaluate(() => window.cutLines())
+    await sleep(900)
+    await shoot(r, 'away')
+    check((await buttons(r.bram)) === way, 'while it calls, the page is still the lobby, with the same way out', await buttons(r.bram))
+    await sleep(4500)
+    await shoot(r, 'back')
+    check((await said(r.bram)) === 'Connected — waiting for host to start > Connection lost — reconnecting… > Connected — waiting for host to start', 'he reads what is going on, start to end', await said(r.bram))
+    check(await aboard(r.host, 2), 'and Odile has two on her list')
+    check(await aboard(r.bram, 2), 'as he has')
+    await r.host.getByRole('button', { name: 'Start game' }).tap()
+    check((await playing(r.bram)) && (await playing(r.host)), 'Start takes them both')
+    check((await crew(r.host)) === '0,1', 'one body each', await crew(r.host))
+    await sleep(800)
+    await shoot(r, 'run')
+  },
+  'the start comes in the middle of it': async () => {
+    const r = await lobby()
+    await listen(r.bram)
+    await r.bram.evaluate(() => window.cutLines())
+    await aboard(r.host, 1)
+    await r.host.getByRole('button', { name: 'Start game' }).tap()
+    check(await playing(r.host), 'Odile goes ahead')
+    check(await playing(r.bram), 'and he is let in as soon as he is back', await said(r.bram))
+    check((await crew(r.host)) === '0,1', 'one body each', await crew(r.host))
+    await shoot(r, 'late')
+  },
+  'the host goes home': async () => {
+    const r = await lobby()
+    await listen(r.bram)
+    await r.host.close()
+    await sleep(2500)
+    check(/Host left/.test(await said(r.bram)) && !/reconnecting/.test(await said(r.bram)), 'that is told at once, and nobody calls an empty room', await said(r.bram))
+  },
+})

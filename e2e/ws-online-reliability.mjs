@@ -202,6 +202,8 @@ const main = async () => {
     proxy.shut('host', true)
     const told = await until(guest, () => /The host dropped out/.test(globalThis.__sporefall?.renderView?.().missionText ?? ''), undefined, 5000)
     check(told !== null && Date.now() - t1 < 2500, `the guest is told that the host dropped out, ${Date.now() - t1} ms after`)
+    // The chip is written four times a second, the banner with every frame.
+    await until(guest, () => /Waiting/.test(document.querySelector('[data-role="link-chip"]')?.textContent ?? ''), undefined, 1500)
     check((await chip(guest)) === 'Waiting for host…', `and the chip says who we wait for ("${await chip(guest)}")`)
     await shot(guest, '06c-guest-waits')
     // Timed on the session, which reacts to the relay's frame at once. The title

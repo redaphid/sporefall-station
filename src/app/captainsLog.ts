@@ -30,6 +30,7 @@ export interface Seat {
   slot: number
   name: string
   token: string
+  /** The body they left standing there, or none (`NO_BODY` in netHost.ts). */
   entityId: number
   /** They said goodbye. They may still think better of it. */
   left?: boolean
@@ -243,7 +244,10 @@ export const keepLog = (
 
 /** "Room DAKY, floor 3, with Bram and Cleo, 20 min ago" */
 export const wayBackLine = ({ room, run, savedAt }: LogEntry, now = Date.now()): string => {
-  const names = run.crew.filter((s) => !s.left).map((s) => s.name)
+  const names = run.crew
+    .filter((s) => !s.left)
+    .sort((a, b) => a.slot - b.slot)
+    .map((s) => s.name)
   const crew = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]
   const min = Math.floor((now - savedAt) / 60_000)
   return `Room ${room}, floor ${run.world.floor}${crew ? `, with ${crew}` : ''}${min > 1 ? `, ${min} min ago` : ''}`

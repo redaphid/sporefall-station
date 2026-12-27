@@ -132,13 +132,122 @@ describe('a run picked up again after the page was closed', () => {
     const saved = deserializeWorld(serializeWorld(before.s.world))
 
     const { s, join, slots } = table()
-    s.world = saved
-    s.self = saved.entities.find((e) => e.playerCtl)!
+    s.resume(saved)
     s.tick()
     expect(slots()).toEqual([0, 1])
     join(0)
     join(1)
     expect(slots()).toEqual([0, 1])
     expect(s.world.entities.find((e) => e.playerCtl?.playerId === 1)!.playerCtl!.cash).toBe(77)
+  })
+
+  /** Four sat down; those in `gone` were out for good when the page was closed. Each has
+   * as much scrip as the place they sat in, to know them by. */
+  const left = (...gone: number[]) => {
+    const { s, join } = table()
+    for (const i of [0, 1, 2, 3]) join(i)
+    for (const e of s.world.entities.filter((o) => o.playerCtl)) {
+      e.playerCtl!.cash = e.playerCtl!.playerId + 1
+      if (gone.includes(e.playerCtl!.playerId)) e.dead = true
+    }
+    s.tick()
+    return deserializeWorld(serializeWorld(s.world))
+  }
+  const crew = (s: HostSession): number[][] =>
+    s.world.entities.filter((e) => e.playerCtl).map((e) => [e.playerCtl!.playerId, e.playerCtl!.cash!]).sort(([a], [b]) => a - b)
+  const WAYS = [[1, 0], [0, 1], [-1, 0], [0, -1]]
+  /** Who walks the most while `go` points every way there is: a wall may stand in some. */
+  const walker = (s: HostSession, go: (x: number, y: number) => void): number => {
+    const all = s.world.entities.filter((e) => e.playerCtl)
+    const far = all.map(() => 0)
+    for (const [x, y] of WAYS) {
+      go(x, y)
+      for (let k = 0; k < 12; k++) {
+        const from = all.map((e) => ({ ...e.pos }))
+        s.tick()
+        all.forEach((e, i) => (far[i] += Math.hypot(e.pos.x - from[i].x, e.pos.y - from[i].y)))
+      }
+    }
+    go(0, 0)
+    expect(Math.max(...far)).toBeGreaterThan(1)
+    return all[far.indexOf(Math.max(...far))].playerCtl!.cash!
+  }
+  /** Whose body, by its scrip, the controller in place `i` steers. */
+  const steers = ({ s, axes }: ReturnType<typeof table>, i: number): number => walker(s, (x, y) => ([axes(i)[0], axes(i)[1]] = [x, y]))
+
+  it('only player two is left in it: whoever opens it alone is player two', () => {
+    const t = table()
+    t.s.resume(left(0, 2, 3))
+    expect(crew(t.s)).toEqual([[0, 2]])
+    expect(t.s.self.playerCtl!.cash).toBe(2)
+    expect(t.s.renderView().self).toBe(t.s.self)
+    t.s.tick()
+    t.join(0)
+    expect(crew(t.s)).toEqual([[0, 2]])
+    expect(steers(t, 0)).toBe(2)
+  })
+
+  it('and on the keys, with no controller at all', () => {
+    const keys = emptyInput()
+    const s = new HostSession(7, { sample: () => ({ ...keys }) }, createGamepadCoop(() => []), 'normal')
+    s.resume(left(0, 1, 2))
+    expect(walker(s, (x, y) => Object.assign(keys, { moveX: x, moveY: y }))).toBe(4)
+    expect(s.self.playerCtl!.cash).toBe(4)
+  })
+
+  it.each([
+    ['one and two gone', [0, 1], [[0, 3], [1, 4]]],
+    ['two gone', [1], [[0, 1], [1, 3], [2, 4]]],
+    ['two and three gone', [1, 2], [[0, 1], [1, 4]]],
+    ['one and three gone', [0, 2], [[0, 2], [1, 4]]],
+    ['nobody gone', [], [[0, 1], [1, 2], [2, 3], [3, 4]]],
+  ])('%s: the rest move up, in the order they sat in', (_, gone, now) => {
+    const t = table()
+    t.s.resume(left(...gone))
+    expect(crew(t.s)).toEqual(now)
+    expect(t.s.self.playerCtl!.playerId).toBe(0)
+  })
+
+  it('two left, two controllers: one each, and nobody new', () => {
+    const t = table()
+    t.s.resume(left(0, 2))
+    t.s.tick()
+    t.join(0)
+    t.join(1)
+    expect(crew(t.s)).toEqual([[0, 2], [1, 4]])
+    expect([steers(t, 0), steers(t, 1)]).toEqual([2, 4])
+  })
+
+  it('nothing else in the save is touched, and with nobody gone nothing at all', () => {
+    const everybody = left()
+    const s = table().s
+    const as = JSON.stringify(serializeWorld(everybody))
+    s.resume(everybody)
+    expect(JSON.stringify(serializeWorld(s.world))).toBe(as)
+
+    const one = left(0)
+    const was = serializeWorld(one)
+    s.resume(one)
+    const is = serializeWorld(s.world)
+    const seatless = (w: typeof was) => JSON.stringify(w, (k, v: unknown) => (k === 'playerId' ? undefined : v))
+    expect(seatless(is)).toBe(seatless(was))
+    expect(JSON.stringify(is)).not.toBe(JSON.stringify(was))
+  })
+
+  it('a save with nobody left in it still has a picture to show', () => {
+    const { s } = table()
+    const me = s.self
+    s.resume(left(0, 1, 2, 3))
+    expect(crew(s)).toEqual([])
+    expect(s.renderView().self).toBe(me)
+  })
+
+  it('the seats are counted, not the order the save lists them in', () => {
+    const world = left(0)
+    world.entities.reverse()
+    const { s } = table()
+    s.resume(world)
+    expect(crew(s)).toEqual([[0, 2], [1, 3], [2, 4]])
+    expect(s.self.playerCtl!.cash).toBe(2)
   })
 })

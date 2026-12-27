@@ -10,6 +10,7 @@ import { walledRoom, worldFromRows } from '../game/testkit'
 import { emptyInput, type InputCmd } from '../game/types'
 import { addEntity, type World } from '../game/world'
 import { coopRig, FRAME } from './earshotTestkit'
+import { REST_TICKS } from './handRest'
 
 const TICK = 2 * FRAME
 
@@ -34,8 +35,9 @@ interface Outcome {
 }
 
 /** The guest stands at the door and presses Use on the ticks named, from the
- * moment both ends have settled. `deal` puts a hand of cards in front of it. */
-const press = async (on: readonly number[], o: { lost?: (i: number) => boolean; deal?: boolean } = {}): Promise<Outcome> => {
+ * moment both ends have settled. `deal` puts a hand of cards in front of it, and
+ * leaves it that many ticks to read them. */
+const press = async (on: readonly number[], o: { lost?: (i: number) => boolean; deal?: number } = {}): Promise<Outcome> => {
   let i = -Infinity
   const rig = await coopRig({
     makeWorld: room(hatch),
@@ -52,7 +54,7 @@ const press = async (on: readonly number[], o: { lost?: (i: number) => boolean; 
   Object.assign(avatar.pos, { x: 9.5, y: 6.6 })
   Object.assign(avatar.prevPos, avatar.pos)
   if (o.deal) dealFloorDraft(world, 1)
-  for (let n = 0; n < 6; n++) await step()
+  for (let n = 0; n < (o.deal ?? 6); n++) await step()
   const did: Outcome = { door: [], cards: [], guest: avatar.id }
   for (i = 0; i < Math.max(...on) + 12; i++) {
     await step()
@@ -81,9 +83,13 @@ describe('a guest\'s Use', () => {
 
   it('takes the card it is pointing at, and leaves the door behind it alone', async () => {
     for (const at of [0, 1]) {
-      const { door, cards, guest } = await press([at], { deal: true })
+      const { door, cards, guest } = await press([at], { deal: REST_TICKS + 2 })
       expect(cards, `tick ${at}`).toEqual([{ byId: guest, timedOut: false }])
       expect(door, `tick ${at}`).toEqual([])
     }
+  })
+
+  it('pressed before anybody could have read the cards, takes none, and does not reach past them for the door', async () => {
+    for (const at of [0, 1]) for (const deal of [1, 6]) expect(await press([at], { deal }), `${deal} and ${at}`).toMatchObject({ door: [], cards: [] })
   })
 })

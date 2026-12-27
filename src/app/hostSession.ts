@@ -11,6 +11,7 @@ import type { InputCmd } from '../game/types'
 import type { InputSource } from '../input/input'
 import type { CoopSample } from '../input/gamepadCoop'
 import { mergeCmd } from '../input/mergeCmd'
+import { createHandRest } from './handRest'
 import { bloomView, missionText } from './missionText'
 import type { RenderView, Session } from './session'
 
@@ -34,6 +35,7 @@ export class HostSession implements Session {
   self!: Entity
   private runEpoch = 0
   private inputs = new Map<number, InputCmd>()
+  private readonly hands = createHandRest()
   /** M5: net layer deposits latest per-player commands here. */
   readonly remoteInputs = new Map<number, InputCmd>()
 
@@ -91,6 +93,16 @@ export class HostSession implements Session {
     this.isPaused = false
   }
 
+  /** Pick a saved run up again. Whoever was out of it for good is not in the save, and
+   * the first hand on a controller or the keys is always player one's. So those who are
+   * left move up, in the order they sat in; else whoever opens it steers an empty seat. */
+  resume(saved: World): void {
+    const crew = saved.entities.filter((e) => e.playerCtl).sort((a, b) => a.playerCtl!.playerId - b.playerCtl!.playerId)
+    for (const [seat, e] of crew.entries()) e.playerCtl!.playerId = seat
+    this.world = saved
+    this.self = crew.length > 0 ? crew[0] : this.self
+  }
+
   /** The current run's seed — the app layer reads it to choose a DIFFERENT one
    * for "New Seed". */
   get currentSeed(): number {
@@ -124,6 +136,7 @@ export class HostSession implements Session {
     }
     if (this.isPaused) return
     for (const [playerId, cmd] of this.remoteInputs) this.inputs.set(playerId, cmd)
+    this.hands.calm(this.world, this.inputs)
     this.onTickInputs?.(this.inputs)
     tickWorld(this.world, this.inputs)
   }

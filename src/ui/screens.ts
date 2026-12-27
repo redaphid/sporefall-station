@@ -1,5 +1,4 @@
 import { createEventReader } from '../app/eventLog'
-import type { CrewLineNews } from '../app/crewWatch'
 import { eyesOf, type RenderView, type Watched } from '../app/session'
 import { forWhom } from '../app/sofa'
 import { cameraRect, onViewerStorey } from '../game/stairs'
@@ -20,6 +19,7 @@ import { createReviveDial } from './reviveDial'
 import { createStartOverAsk } from './startOver'
 import { createTwoPressGroup, MAIN_MENU_ARMED_LABEL, MAIN_MENU_LABEL } from './twoPress'
 import { ANNOUNCE_MS, modifierKey, modifierStripText, modifierToast } from './modifierModel'
+import { createKeycardNews } from './keycardNews'
 import { createSealHint } from './sealHintModel'
 import { createWorldHint } from './worldHintModel'
 import type { DepthLog } from './deepest'
@@ -320,7 +320,9 @@ export const createScreens = (
     clearTimeout(crewTimer)
     crewTimer = setTimeout(() => (crewToSay = undefined), 5000)
   }
-  const updateCrew = (news: CrewLineNews | undefined, runOver: boolean): void => {
+  const keycardNews = createKeycardNews()
+  const updateCrew = (view: RenderView, runOver: boolean): void => {
+    const news = view.crewNews
     if (news && news.n !== crewHeard) sayCrew(news.text)
     crewHeard = news?.n ?? crewHeard
     const el = runOver ? toast : banner
@@ -331,6 +333,9 @@ export const createScreens = (
       ;(crewSign.el === toast ? hideToast : hideBanner)()
       crewSign = undefined
     }
+    // Who has the card is news for as long as it takes, so it comes when all is quiet.
+    const quiet = crewToSay === undefined && el.style.opacity !== '1' && bossCard.style.opacity !== '1'
+    crewToSay = keycardNews.update(view, quiet) ?? crewToSay
     if (crewToSay === undefined || bossCard.style.opacity === '1' || (el.style.opacity === '1' && !crewSign)) return
     ;(runOver ? showToast : showBanner)(crewToSay, 2600)
     crewSign = { el, words: crewToSay }
@@ -657,9 +662,9 @@ export const createScreens = (
       }
       if (view.waiting) updateWaiting(view.waiting, affordance.visible)
       seated = view.gameOver || covered ? undefined : view.watching
-      seat.update(seated, seated?.other, startOver.line)
+      seat.update(seated, seated && view.entities.find((e) => e.playerCtl?.playerId === seated!.slot), startOver.line)
       startOver.update(view, affordance.visible || !!seated)
-      updateCrew(view.crewNews, affordance.visible)
+      updateCrew(view, affordance.visible)
       if (affordance.visible) {
         // Every frame: the clock runs, and teammates come, go down and get up.
         // Only a host or a solo player (who can restart) has the seconds.

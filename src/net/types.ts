@@ -150,7 +150,7 @@ export const isKnownMsgType = (t: number): boolean => KNOWN_MSG_TYPES.has(t)
 export type LinkMedium = 'bluetooth' | 'online' | 'local'
 
 /** `left`: the peer is gone for good, as the relay reports when the host closes the
- * door. Nothing will answer a reconnect.
+ * door, and a host's tab when it does. Nothing will answer a reconnect.
  * `away`: our own line to the relay is fine, the host's broke off. They may be back. */
 export type DropReason = 'remote' | 'local' | 'error' | 'left' | 'away'
 

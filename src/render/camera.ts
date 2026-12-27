@@ -19,6 +19,9 @@ export class Camera {
    * is untouched. Interpolates toward `target` each frame (see zoomModel). */
   zoom = 1
   private target = 1
+  /** No closer than this, whatever they chose: it has stepped back to hold everybody
+   * who plays on this screen (couchCamera.ts). */
+  private closest = Infinity
   /** Screen-px anchor the current zoom change pivots around (null = screen centre). */
   private anchorX: number | null = null
   private anchorY = 0
@@ -60,6 +63,11 @@ export class Camera {
     this.anchorX = null
   }
 
+  /** Step back to this zoom at least, or (absent) be as close as they chose. */
+  stepBack(closest = Infinity): void {
+    this.closest = closest
+  }
+
   resetZoom(): void {
     this.setZoom(ZOOM_DEFAULT)
   }
@@ -99,8 +107,9 @@ export class Camera {
   /** Position the world container so the camera point sits at screen center. */
   apply(world: Container, screenW: number, screenH: number, levelW: number, levelH: number, levelX0 = 0, levelY0 = 0): void {
     // Step the zoom interpolation here (screen dims are needed for anchoring).
-    if (this.zoom !== this.target) {
-      const z1 = smoothZoom(this.zoom, this.target, this.zoomDt)
+    const goal = Math.min(this.target, this.closest)
+    if (this.zoom !== goal) {
+      const z1 = smoothZoom(this.zoom, goal, this.zoomDt)
       if (this.anchorX !== null) {
         const c = anchoredCenter(this.x, this.y, this.zoom, z1, this.anchorX, this.anchorY, screenW, screenH)
         this.x = c.x

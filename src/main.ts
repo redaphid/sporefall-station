@@ -58,6 +58,7 @@ import {
   isFullscreen,
   shouldHideCursor,
 } from './ui/fullscreenModel'
+import type { Entity } from './game/entity'
 import { emptyInput, SIM_DT, type InputCmd } from './game/types'
 import { padAimReticles, pointerAim, type Aim, type ReticleAnchor } from './input/aim'
 import { anyPadActive, createGamepadCoop } from './input/gamepadCoop'
@@ -87,6 +88,7 @@ import { onlineTransport, RtcTransport } from './net/transport/rtcTransport'
 import { betaSlugFromBase, namespaceRoom } from './app/betaSlug'
 import type { Transport } from './net/types'
 import { beltY } from './render/anim'
+import { createCouchCamera, crowd, type Spot } from './render/couchCamera'
 import { createRenderer, type GameRenderer } from './render/renderer'
 import type { ZoomSink } from './render/zoomModel'
 import { loadZoom, persistZoomSink } from './render/zoomPersist'
@@ -1275,6 +1277,7 @@ const runLoop = (
   // VIEW-ONLY camera focus (focusModel.ts) — an animated glide to the target and
   // back. Nothing here writes sim state; determinism is untouched.
   let focus: FocusState | undefined
+  const couch = createCouchCamera()
   const beginFocus = (link: { targetId?: number; x?: number; y?: number }): void => {
     const self = session.peekView().self
     if (self) focus = startFocus(link, self.pos)
@@ -1487,9 +1490,16 @@ const runLoop = (
           currentLevel = view.level
           renderer.setLevel(view.level)
         }
+        const pads = coop.debug()
+        const padIds: ReadonlySet<number> = new Set(pads.flatMap((p) => (p.slot === null ? [] : [p.slot])))
+        const localIds = new Set(padIds)
+        if (view.self?.playerCtl) localIds.add(view.self.playerCtl.playerId)
         if (view.self) {
-          const px = view.self.prevPos.x + (view.self.pos.x - view.self.prevPos.x) * alpha
-          const py = view.self.prevPos.y + (view.self.pos.y - view.self.prevPos.y) * alpha
+          const { lead, others } = crowd(view.entities, localIds, view.self)
+          const at = ({ id, pos, prevPos }: Entity): Spot => ({ id, x: prevPos.x + (pos.x - prevPos.x) * alpha, y: prevPos.y + (pos.y - prevPos.y) * alpha })
+          const { width: w, height: h } = renderer.app.screen
+          const { x: px, y: py, zoom } = couch.look(at(lead), others.map(at), { w, h, zoom: renderer.camera.zoomTarget }, dt)
+          renderer.camera.stepBack(zoom)
           // Objective focus: while live, the camera glides to the link target and
           // back (focusPanRate < normal → an animated pan, never a cut). The focus
           // dies on its own timer, when the player moves, or if the target despawns.
@@ -1511,7 +1521,6 @@ const runLoop = (
         renderer.setUseTag(use.tag, useKey(vis, caps, coop.debug(), view.self?.playerCtl?.playerId))
         renderer.draw(view, alpha, dt)
         hud.update(view)
-        const pads = coop.debug()
         vis = stepVisibility(vis, {
           padJoined: anyPadActive(pads),
           padActivity: anyPadProducing(pads),
@@ -1529,9 +1538,6 @@ const runLoop = (
         // Floor draft: one card row shared by every LOCAL player still holding a
         // hand (the keyboard/touch player plus joined pads); remote peers pick on
         // their own screens.
-        const padIds: ReadonlySet<number> = new Set(pads.flatMap((p) => (p.slot === null ? [] : [p.slot])))
-        const localIds = new Set(padIds)
-        if (view.self?.playerCtl) localIds.add(view.self.playerCtl.playerId)
         const draft = localDraft(view.entities, localIds, view.self, answered.until(view.runEpoch, view.tick))
         // The menu and the run-over screen own the moment: cards over either would
         // bury the only buttons that work (a paused sim takes no pick).

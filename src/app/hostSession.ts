@@ -12,6 +12,7 @@ import type { InputCmd } from '../game/types'
 import type { InputSource } from '../input/input'
 import type { CoopSample } from '../input/gamepadCoop'
 import { mergeCmd } from '../input/mergeCmd'
+import { createSpentPresses } from '../input/spentPresses'
 import { createHandRest } from './handRest'
 import { bloomView, missionText } from './missionText'
 import type { RenderView, Session } from './session'
@@ -37,6 +38,7 @@ export class HostSession implements Session {
   private runEpoch = 0
   private inputs = new Map<number, InputCmd>()
   private readonly hands = createHandRest()
+  private readonly spend = createSpentPresses()
   /** M5: net layer deposits latest per-player commands here. */
   readonly remoteInputs = new Map<number, InputCmd>()
 
@@ -135,6 +137,9 @@ export class HostSession implements Session {
         this.inputs.set(slot, existing ? mergeCmd(existing, cmd) : cmd)
       }
     }
+    // A menu, or the last screen: what closes either is not the first thing done after it.
+    const menu = this.isPaused || this.world.gameOver
+    for (const [slot, cmd] of this.inputs) this.inputs.set(slot, this.spend(slot, cmd, menu))
     if (this.isPaused) return
     for (const [playerId, cmd] of this.remoteInputs) this.inputs.set(playerId, cmd)
     this.hands.calm(this.world, this.inputs)

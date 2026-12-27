@@ -32,7 +32,7 @@ import {
   setPadCapture,
   type PadAction,
 } from '../input/remap'
-import { CORNER_REACH, markUiChrome, widenTap } from '../ui/chrome'
+import { CORNER_REACH, markUiChrome, widenTap, handBackKeys } from '../ui/chrome'
 import { markHudBox } from '../ui/hudRoom'
 import { enterFullscreen, exitFullscreen } from '../ui/fullscreenModel'
 import { installGamepadMenuNav, type GamepadMenuNavOptions, type MenuNavControl } from '../ui/gamepadMenu'
@@ -98,6 +98,7 @@ export const createSettingsPanel = (
     'border:1px solid #0008;background:#222c;color:#eee;font-size:18px;cursor:pointer;pointer-events:auto;' +
     'touch-action:manipulation'
   widenTap(gear, CORNER_REACH.gear)
+  handBackKeys(gear)
 
   installSettingsStyle()
   const panel = document.createElement('div')

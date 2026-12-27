@@ -1,0 +1,184 @@
+// @vitest-environment happy-dom
+//
+// The words were for player two, and so was the health under them.
+//
+// happy-dom lays nothing out: here a page of paper does, with letters all of one width.
+// e2e/sofa-signs.mjs looks at the same thing in a real browser.
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { RenderView } from '../app/session'
+import { makeEntity, type Entity } from '../game/entity'
+import type { SimEvent } from '../game/types'
+import { markHudBox, standsAt } from './hudRoom'
+import { meets, type Box } from './locatorModel'
+import { createScreens } from './screens'
+
+const box = (left: number, top: number, right: number, bottom: number): Box => ({ left, top, right, bottom })
+const [LETTER, LINE] = [9, 22]
+/** The smallest phone, and what the style sheet makes of a toast's place on it. */
+let [W, H, LOW] = [568, 320, 44]
+
+let mount: HTMLElement
+let screens: ReturnType<typeof createScreens>
+let tick: number
+
+const toast = (): HTMLElement => mount.querySelector<HTMLElement>('[data-role=toast]')!
+const px = (text: string, whole: number): number => (text.endsWith('%') ? (parseFloat(text) * whole) / 100 : text.startsWith('calc') ? whole - 24 : parseFloat(text))
+/** As a browser would lay it out. */
+const paper = () => {
+  const { style, textContent } = toast()
+  const long = textContent!.length * LETTER
+  const w = Math.min(long, px(style.maxWidth, W))
+  const h = Math.ceil(long / w) * LINE
+  const bottom = H - LOW - parseFloat(style.getPropertyValue('--sf-toast-up') || '0')
+  return { left: px(style.left, W), top: bottom - h, w, h }
+}
+
+const player = (over: Partial<Entity> = {}): Entity => {
+  const e = makeEntity('player', 'player', 100, 100) as Entity
+  e.id = 1
+  e.health = { hp: 100, max: 100, iframes: 0 }
+  e.playerCtl = { playerId: 0 } as Entity['playerCtl']
+  return Object.assign(e, over)
+}
+const show = (events: SimEvent[] = [], over: Partial<RenderView> = {}): void => {
+  const self = player()
+  screens.update({
+    entities: [self],
+    events,
+    tick: ++tick,
+    runEpoch: 1,
+    level: { w: 200, h: 200, exit: { x: 100, y: 20 } },
+    floor: 3,
+    missionText: 'Hold on',
+    missionComplete: false,
+    gameOver: false,
+    self,
+    ...over,
+  } as unknown as RenderView)
+}
+/** A mod picked up: one of the things a toast is for. */
+const found = (): void => show([{ type: 'modPickup', byId: 1, modId: 'frost', stacks: 5, maxed: true } as unknown as SimEvent])
+const plate = (b: Box): HTMLElement => {
+  const el = document.createElement('div')
+  el.dataset.role = 'plate'
+  markHudBox(el)
+  el.getBoundingClientRect = () => ({ ...b, width: b.right - b.left, height: b.bottom - b.top, x: b.left, y: b.top }) as DOMRect
+  mount.appendChild(el)
+  return el
+}
+const words = (): Box => {
+  const { left, top, w, h } = paper()
+  return box(left - w / 2, top, left + w / 2, top + h)
+}
+
+beforeEach(() => {
+  ;[W, H, LOW] = [568, 320, 44]
+  tick = 0
+  document.body.innerHTML = ''
+  mount = document.createElement('div')
+  document.body.appendChild(mount)
+  screens = createScreens(mount, undefined, () => ({ x: 100, y: 100, zoom: 1, screenW: W, screenH: H }))
+  const put = (el: HTMLElement, k: string, get: () => number): void => void Object.defineProperty(el, k, { get, configurable: true })
+  put(mount, 'offsetWidth', () => W)
+  put(mount, 'offsetHeight', () => H)
+  put(toast(), 'offsetLeft', () => paper().left)
+  put(toast(), 'offsetTop', () => paper().top)
+  put(toast(), 'offsetWidth', () => paper().w)
+  put(toast(), 'offsetHeight', () => paper().h)
+})
+afterEach(() => void (document.body.innerHTML = ''))
+
+describe('a message at the foot of the screen', () => {
+  const NATURAL = { left: '50%', up: '0px', widest: 'calc(100% - 24px)' }
+  const place = () => ({ left: toast().style.left, up: toast().style.getPropertyValue('--sf-toast-up'), widest: toast().style.maxWidth })
+
+  it('one player: in the middle, where it always was', () => {
+    found()
+    expect(toast().textContent).toContain('MAXED')
+    expect(place()).toEqual(NATURAL)
+    expect(standsAt(mount, 'toast')).toEqual(words())
+  })
+
+  it('a plate beside it, not under it: it stays', () => {
+    plate(box(556, 200, 568, 308))
+    found()
+    expect(place()).toEqual(NATURAL)
+  })
+
+  it('a plate under one end: over it, still in the middle, and the arrows are told where', () => {
+    const p2 = box(300, 256, 556, 308)
+    plate(p2)
+    found()
+    expect(place()).toEqual({ ...NATURAL, up: `${H - LOW - 250}px` })
+    expect(meets(words(), p2)).toBe(false)
+    expect(standsAt(mount, 'toast')).toEqual(words())
+  })
+
+  it('a high plate: beside it, whole, and off the feet of whoever plays', () => {
+    const p2 = box(300, 190, 556, 308)
+    plate(p2)
+    found()
+    const at = words()
+    expect(meets(at, p2)).toBe(false)
+    expect(at.left).toBeGreaterThanOrEqual(12)
+    expect(at.right).toBeLessThanOrEqual(p2.left - 6)
+    expect(at.top).toBeGreaterThanOrEqual(H / 2 + 16)
+    expect(place().up).toBe('0px')
+    expect(standsAt(mount, 'toast')).toEqual(at)
+  })
+
+  it('beside it a long line folds, and gives way as what it has become', () => {
+    const p2 = box(300, 190, 556, 308)
+    plate(p2)
+    // 40 letters fit on the screen, not beside the plate.
+    found()
+    toast().textContent = 'x'.repeat(40)
+    W = 567
+    window.innerWidth = 567 // a turned phone: the words are laid out anew
+    show()
+    expect(paper().h).toBe(2 * LINE)
+    expect(words().right).toBeLessThanOrEqual(p2.left - 6)
+    expect(words().left).toBeGreaterThanOrEqual(12)
+  })
+
+  it('no room over it, none beside it: in the middle, as before, and not in a column at the edge', () => {
+    plate(box(12, 190, 180, 308))
+    plate(box(390, 190, 556, 308))
+    found()
+    expect(place()).toEqual(NATURAL)
+  })
+
+  it('the next message looks again: the plate has gone, and it is back in the middle', () => {
+    const p2 = plate(box(300, 256, 556, 308))
+    found()
+    expect(place()).not.toEqual(NATURAL)
+    p2.remove()
+    found()
+    expect(place()).toEqual(NATURAL)
+    plate(box(300, 190, 556, 308))
+    found()
+    expect(place().left).not.toBe('50%')
+    mount.querySelector('[data-role=plate]')!.remove()
+    found()
+    expect(place()).toEqual(NATURAL)
+  })
+
+  it('not looked for on every frame', () => {
+    plate(box(300, 256, 556, 308))
+    found()
+    const was = place()
+    plate(box(0, 0, 568, 320))
+    show()
+    show()
+    expect(place()).toEqual(was)
+  })
+
+  it('on the run-over screen it has a place of its own, whatever stands there', () => {
+    plate(box(12, 190, 556, 308))
+    found()
+    show([], { gameOver: true })
+    plate(box(100, 256, 556, 308))
+    show()
+    expect(place()).toEqual(NATURAL)
+  })
+})

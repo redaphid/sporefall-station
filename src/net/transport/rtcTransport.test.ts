@@ -490,6 +490,64 @@ describe('the relay goes away and the direct link does not', () => {
     await t.stop()
   })
 
+  describe('the last word', () => {
+    /** Hangs up, and says how long that took. */
+    const hangUp = async (who: RtcTransport): Promise<number> => {
+      const t0 = Date.now()
+      let took = -1
+      void who.stop().then(() => (took = Date.now() - t0))
+      for (let ms = 0; took < 0 && ms < 2_000; ms += 10) await wait(10)
+      return took
+    }
+
+    it.each(['client', 'host'] as const)('of a %s that hangs up lands before the line goes', async (who) => {
+      const t = await paired()
+      const events = who === 'client' ? t.hostEvents : t.clientEvents
+      const before = dataOf(events).length
+      t.net.outMs = 40
+      await (who === 'client' ? t.client.sendPacket('host', new Uint8Array([20])) : t.host.sendPacket(t.guest, new Uint8Array([20])))
+      const took = await hangUp(t[who])
+      expect(took).toBeGreaterThanOrEqual(40)
+      expect(took).toBeLessThan(100)
+      await wait(50)
+      expect(dataOf(events).slice(before)).toEqual([{ bytes: [20], datagram: false }])
+      const last = events.findIndex((e) => e.type === 'data' && e.bytes[0] === 20)
+      const gone = events.findIndex((e) => e.type === 'peerDisconnected')
+      expect(gone).toBeGreaterThan(last)
+      t.net.outMs = 0
+      await t.stop()
+    })
+
+    it('is not waited for longer than half a second, and never when nobody is there', async () => {
+      const patient = { silenceMs: 60_000 }
+      const t = await paired({ host: patient, client: patient })
+      t.net.outMs = 60_000
+      await t.client.sendPacket('host', new Uint8Array([20]))
+      const took = await hangUp(t.client)
+      expect(took).toBeGreaterThan(400)
+      expect(took).toBeLessThanOrEqual(520)
+      const alone = await setup({ net: Object.assign(new FakeRtcNet(), { blocked: true }) })
+      expect(await hangUp(alone.client)).toBeLessThanOrEqual(10)
+      expect(await hangUp(alone.host)).toBeLessThanOrEqual(10)
+      t.net.outMs = 0
+      await t.stop()
+    })
+
+    it('is the last: whoever hangs up does not start over when the channel closes under them', async () => {
+      const t = await paired()
+      t.net.outMs = 40
+      await t.client.sendPacket('host', new Uint8Array([20]))
+      const seen = t.clientEvents.length
+      const pcs = t.net.pcs.length
+      await hangUp(t.client)
+      await wait(50)
+      expect(t.clientEvents.slice(seen).filter((e) => e.type !== 'peerDisconnected')).toEqual([])
+      expect(t.net.pcs.length).toBe(pcs)
+      t.net.outMs = 0
+      await t.stop()
+    })
+  })
+
   it('a refused guest whose line breaks before the relay can hang up is refused all the same', async () => {
     const t = await paired()
     void t.host.drop(t.guest)

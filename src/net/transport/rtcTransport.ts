@@ -52,6 +52,10 @@ const HEARTBEAT = new Uint8Array([0])
  */
 export const MAX_DATAGRAM = 1100
 
+/** How long whoever leaves waits at the most for the last word to be out. On a line
+ * that is well it takes one round trip. */
+const LAST_WORD_MS = 500
+
 /** Queued bytes past which a datagram is dropped rather than queued: it is
  * newest-wins state, and the next one is already on its way. */
 const MAX_BUFFERED = 64 * 1024
@@ -184,6 +188,7 @@ export class RtcTransport implements Transport {
   private hostLeft = false
   /** A client's session that has had its host wants to know what keeps them, also
    * while it has no link to lose. */
+  private leaving = false
   private hadHost = false
   private readonly opts: Required<Omit<RtcOptions, 'makePeerConnection' | 'log'>> &
     Pick<RtcOptions, 'makePeerConnection' | 'log'>
@@ -212,6 +217,7 @@ export class RtcTransport implements Transport {
   }
 
   async start(): Promise<void> {
+    this.leaving = false
     this.unsub ??= this.relay.on((e) => this.onRelay(e))
     this.heartbeat ??= setInterval(() => this.beat(), this.opts.heartbeatMs)
     await this.relay.start()
@@ -220,8 +226,26 @@ export class RtcTransport implements Transport {
   async stop(): Promise<void> {
     if (this.heartbeat) clearInterval(this.heartbeat)
     this.heartbeat = null
+    this.leaving = true
+    await this.seeOut()
     for (const link of this.links.values()) this.forget(link)
     await this.relay.stop()
+  }
+
+  /**
+   * A connection that is closed throws away what it has not sent yet, and the last
+   * word is usually a goodbye. A channel that is closed sends it first, and is closed
+   * once the far end has agreed. So: the channels, then the connections. Nobody
+   * waits long for an end that does not answer.
+   */
+  private async seeOut(): Promise<void> {
+    const partings = [...this.links.values()].flatMap(({ ctl }) =>
+      ctl?.readyState === 'open' ? [new Promise<unknown>((parted) => ((ctl.onclose = parted), ctl.close()))] : [],
+    )
+    if (!partings.length) return
+    let limit: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([Promise.all(partings), new Promise((r) => (limit = setTimeout(r, LAST_WORD_MS)))])
+    clearTimeout(limit)
   }
 
   /** The session has given up on its link, whatever we think of it: start clean. */
@@ -309,6 +333,7 @@ export class RtcTransport implements Transport {
       const first = !link.heard
       link.heard = true
       if (e.bytes[0] === TAG_SIGNAL) {
+        if (this.leaving) return // no new link for somebody with a hand on the door
         const sig = parseSignal(e.bytes.subarray(1))
         if (sig?.t === 'new') {
           if (!first) this.meetAnew(e.peer)
@@ -637,7 +662,7 @@ export class RtcTransport implements Transport {
    * on over the relay, and (host) try for a direct link again later. Without a
    * relay there is nothing to carry on over. */
   private toRelay(peer: PeerId, link: Link, why: string, tellPeer = true): void {
-    if (link.phase === 'relay' || this.links.get(peer) !== link) return
+    if (this.leaving || link.phase === 'relay' || this.links.get(peer) !== link) return
     if (link.adrift) {
       this.log(`${peer} gone: ${why}, and no relay`)
       this.onPeerGone(peer, link.adrift)

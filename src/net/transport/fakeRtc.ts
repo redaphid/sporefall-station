@@ -18,6 +18,7 @@ export class FakeChannel {
   onopen: Handler<unknown> = null
   onclose: Handler<unknown> = null
   peer: FakeChannel | null = null
+  private waiting = new Set<ReturnType<typeof setTimeout>>()
 
   constructor(
     readonly label: string,
@@ -32,13 +33,31 @@ export class FakeChannel {
     if (!this.reliable && this.net.drop(data)) return
     const copy = data.slice().buffer
     this.net.sent[this.reliable ? 'reliable' : 'unreliable']++
-    queueMicrotask(() => {
+    const land = (): void => {
       if (target.readyState === 'open') target.onmessage?.({ data: copy })
-    })
+    }
+    if (!this.reliable || !this.net.outMs) return queueMicrotask(land)
+    this.bufferedAmount += data.length
+    const out = setTimeout(() => {
+      this.waiting.delete(out)
+      this.bufferedAmount -= data.length
+      land()
+    }, this.net.outMs)
+    this.waiting.add(out)
   }
 
-  /** The far end hears of it, unless nothing gets through. */
+  /** A channel that is closed sees its last words out first. */
   close(): void {
+    if (!this.waiting.size) return this.cut()
+    this.readyState = 'closing'
+    setTimeout(() => this.cut(), this.net.outMs)
+  }
+
+  /** Whatever has not gone out never will. The far end hears of it, unless nothing
+   * gets through. */
+  cut(): void {
+    for (const out of this.waiting) clearTimeout(out)
+    this.waiting.clear()
     for (const ch of [this, this.net.silent ? null : this.peer]) {
       if (!ch || ch.readyState === 'closed') continue
       ch.readyState = 'closed'
@@ -116,7 +135,7 @@ export class FakePeerConnection {
 
   close(): void {
     this.connectionState = 'closed'
-    for (const ch of this.channels) ch.close()
+    for (const ch of this.channels) ch.cut()
   }
 }
 
@@ -130,6 +149,8 @@ export class FakeRtcNet {
    * bytes, not a random stream: the order sends interleave in depends on
    * timers, and a test must lose the same messages on a busy machine. */
   lossRate = 0
+  /** How long a word on a reliable channel waits in the sender's own buffer. */
+  outMs = 0
   sent = { reliable: 0, unreliable: 0 }
   /** The answerer's channel with this label opens this much later than the
    * rest, so the offerer is up while the answerer is not. */
@@ -178,7 +199,7 @@ export class FakeRtcNet {
   kill(): void {
     for (const pc of this.pcs) {
       if (pc.connectionState === 'closed') continue
-      for (const ch of pc.channels) ch.close()
+      for (const ch of pc.channels) ch.cut()
       pc.setState('failed')
     }
   }

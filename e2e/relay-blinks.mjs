@@ -35,8 +35,9 @@ const watch = (page) =>
     clearInterval(window.logTimer)
     window.logTimer = setInterval(() => {
       const now = s.peekView().snapshot.tick
-      if (now !== tick) [tick, since] = [now, performance.now()]
+      // Read the clock before it is set again, or every short wait counts as none.
       window.log.stood = Math.max(window.log.stood, performance.now() - since)
+      if (now !== tick) [tick, since] = [now, performance.now()]
       const chip = document.querySelector('[data-role="link-chip"]')?.textContent ?? ''
       const kind = chip.replace(/[\d.]+ ms/, '').trim()
       if (window.log.chips.at(-1) !== kind) window.log.chips.push(kind)
@@ -65,7 +66,7 @@ const undisturbed = async (page, name, ms) => {
   await sleep(ms)
   const { phases, stood, chips } = await lived(page)
   check(phases.length === 0 && (await playing(page)), `${name}: Bram plays on and is told nothing`, `${phases} | ${(await words(page)).slice(0, 120)}`)
-  check(stood > 0 && stood < 700, `the host's pictures kept coming (${Math.round(stood)} ms at the most between two)`, `${Math.round(stood)} ms`)
+  check(stood >= 45 && stood < 700, `the host's pictures kept coming (${Math.round(stood)} ms at the most between two)`, `${Math.round(stood)} ms`)
   check(chips.every((c) => c === 'P2P' || c === ''), 'the chip has nothing to say either', chips.join(' > '))
 }
 /** The direct link dies later on. Now the relay is needed. */
@@ -197,7 +198,7 @@ const cases = {
     const bram = await (await phone('Bram')).open()
     await dial(bram, code)
     check((await until(() => host.evaluate(() => document.querySelectorAll('#players > *').length === 2), 15_000)) !== null, `${name}: the code still works`, (await words(bram)).slice(0, 160))
-    check(said <= 15, `for ${said} murmurs of the host's`)
+    check(said >= 12 && said <= 15, `for ${said} murmurs of the host's`)
     road.hush(0)
   },
 }

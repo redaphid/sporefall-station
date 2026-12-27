@@ -183,16 +183,22 @@ const evening = (viewport) => async ({ page, wait, shot, glass, fell, put, hold 
 
   await fell(0)
   await wait(300)
+  // Player two is still hammering when it gets them, and has not heard yet afterwards.
+  const press = (pad, on) => page.evaluate(([pad, on]) => window.press(pad, 0, on), [pad, on])
+  let hammering = true
+  const thumb = (async () => {
+    while (hammering) for (const on of [true, false]) await press(1, on).then(() => wait(90))
+  })()
+  await wait(400)
   await fell(1)
-  await wait(500)
+  await wait(1500)
   const both = await glass()
   check('both down: the run is over, and now the card', [both.card, both.corner], ['YOU GOT ROLLED', null])
   await shot('both-down')
 
-  // The thumb that lost the fight has not heard yet; the same thumb may start the next one.
-  const press = (pad, on) => page.evaluate(([pad, on]) => window.press(pad, 0, on), [pad, on])
-  for (let i = 0; i < 5; i++) for (const on of [true, false]) await press(1, on).then(() => wait(90))
-  check('player two still hammers: that starts nothing', (await glass()).card, 'YOU GOT ROLLED')
+  hammering = false
+  await thumb
+  check('player two hammered on: that started nothing', (await glass()).card, 'YOU GOT ROLLED')
   await wait(1200)
   for (const on of [true, false]) await press(1, on).then(() => wait(150))
   await wait(1200)

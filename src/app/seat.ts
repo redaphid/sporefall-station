@@ -62,6 +62,8 @@ export const createSeat = (): Seat => {
   /** Seconds left by a body, our own or a friend's. */
   let wait = OWN_BODY_S
   let floor = 0
+  /** A floor came up and we have not been seen on it. */
+  let missing = false
   let lids: 'open' | 'closing' | 'opening' = 'open'
   let dark = 0
   let cut = false
@@ -116,9 +118,12 @@ export const createSeat = (): Seat => {
       return shown
     }
     if (view.runEpoch !== run || !self?.dead || view.gameOver) {
+      missing = !self && view.runEpoch === run && (missing || view.floor !== floor)
       run = view.runEpoch
       floor = view.floor
-      return leave()
+      leave()
+      if (missing) wait = 0 // should the next word be that we are dead, it was not here
+      return undefined
     }
     // The others have taken the stairs: there is no body here to stay by.
     if (view.floor !== floor && slot === undefined) wait = 0

@@ -11,10 +11,14 @@ import { DRAFT_TICKS } from '../game/systems/draft'
 import { nextFloor } from '../game/systems/missions'
 import { emptyInput, type InputCmd } from '../game/types'
 import { createWorld, type RunMode } from '../game/world'
-import type { Transport, TransportEvent } from '../net/types'
+import { encodeJson } from '../net/framing/codec'
+import { encodeSnapshot } from '../net/protocol/messages'
+import { MsgType, type Transport, type TransportEvent } from '../net/types'
 import { downedText } from '../ui/downedModel'
 import { restartAffordance } from '../ui/screens'
+import { NEWS_TICKS } from './crewWatch'
 import { NetClientSession } from './netClient'
+import { netGuest, SELF } from './netGuestTestkit'
 import { NetHostSession } from './netHost'
 import type { RenderView } from './session'
 
@@ -172,7 +176,7 @@ describe('a friend who dies for good', () => {
 
 describe('the line drops', () => {
   it('a living friend who comes back is not taken for dead', async () => {
-    const { friend, play, drop, reconnect, people, friendSays } = await pair('normal')
+    const { host, friend, play, drop, reconnect, people, friendSays } = await pair('normal')
     await drop()
     await play(20)
     await reconnect()
@@ -180,22 +184,99 @@ describe('the line drops', () => {
     expect(friend.phase).toBe('playing')
     expect(people()).toHaveLength(2)
     expect(friendSays()).toBeUndefined()
+    expect(friend.renderView().crewNews).toBeUndefined()
+    // Whoever dies now was here to see it.
+    host.world.revivesLeft = 0
+    kill(host.world, people()[1])
+    await play(4)
+    expect(friendSays()).toBe(OUT)
+    expect(friend.renderView().crewNews).toBeUndefined()
   })
 
-  // The rule today: that character is gone, and the seat is open to a new one.
-  it.each(['before', 'after'])('a friend who died for good %s the drop is told so, and may join again as someone new', async (when) => {
-    const { host, friend, play, drop, reconnect, people } = await pair('normal', 0)
+  // They used to be thrown out of the room for it: "You died while away. Join again".
+  it.each([
+    ['before the drop', 0],
+    ['while they were away', 0],
+    ['while they were away, and the team has taken the stairs since', 1],
+    ['while they were away, and the team is two floors on', 2],
+  ])('a friend who died for good %s has their seat back, and the news with it', async (when, stairs) => {
+    const { host, friend, play, drop, reconnect, people, quiet, friendSays } = await pair('normal', 0)
     const [h, f] = people()
-    if (when === 'before') kill(host.world, f)
+    if (when === 'before the drop') kill(host.world, f)
     await play(4)
     await drop()
-    if (when === 'after') kill(host.world, f)
+    if (when !== 'before the drop') kill(host.world, f)
+    await play(20)
+    for (let i = 0; i < stairs; i++) {
+      nextFloor(host.world)
+      quiet()
+      await play(5)
+    }
+    await reconnect()
+    await play(4)
+    expect([friend.phase, friend.rejectReason]).toEqual(['playing', ''])
+    expect(friendSays()).toBe(OUT)
+    // Still dead, and nobody new: a bad line is no way round the rule.
+    expect(people()).toEqual([h])
+    // The card is up on another floor, or not at all. This much they should hear.
+    const news = friend.renderView().crewNews
+    expect(news?.text).toBe(when === 'before the drop' ? undefined : 'You died while you were away')
+    const v = friend.renderView()
+    expect([v.floor, v.level.w]).toEqual([host.world.floor, host.world.level.w])
+    expect(v.entities.some((e) => e.playerCtl?.playerId === 0)).toBe(true)
+    // Told once, and not again when the line drops again.
+    await play(1)
+    expect(friend.renderView().crewNews?.n).toBe(news?.n)
+    await play(NEWS_TICKS)
+    expect(friend.renderView().crewNews).toBeUndefined()
+    await drop()
+    await play(9)
+    await reconnect()
+    await play(4)
+    expect([friend.phase, friend.renderView().crewNews]).toEqual(['playing', undefined])
+  })
+
+  it('and it is theirs every time it drops', async () => {
+    const { host, friend, play, drop, reconnect, people, friendSays } = await pair('normal', 0)
+    kill(host.world, people()[1])
+    for (let i = 0; i < 4; i++) {
+      await play(9)
+      await drop()
+      await play(30)
+      await reconnect()
+      await play(4)
+      expect([friend.phase, friendSays()]).toEqual(['playing', OUT])
+    }
+  })
+
+  it('from that seat they get up with everybody else when the host runs it back', async () => {
+    const { host, friend, play, drop, reconnect, people, friendSays } = await pair('normal', 0)
+    kill(host.world, people()[1])
+    await play(4)
+    await drop()
     await play(20)
     await reconnect()
     await play(4)
-    expect(people()).toEqual([h])
-    expect(friend.phase).toBe('rejected')
-    expect(friend.rejectReason).toContain('You died while away')
+    host.restart()
+    await play(12)
+    expect(friendSays()).toBeUndefined()
+    expect(people()).toHaveLength(2)
+    expect(friend.renderView().self).toMatchObject({ id: people()[1].id })
+    expect(friend.renderView().self!.dead).toBeFalsy()
+  })
+
+  it('back to a run that ended without them, they see that it did', async () => {
+    const { host, friend, play, drop, reconnect, people, friendSays } = await pair('normal', 0)
+    const [h, f] = people()
+    await play(4)
+    await drop()
+    kill(host.world, f)
+    kill(host.world, h)
+    await play(20)
+    expect(host.world.gameOver).toBe(true)
+    await reconnect()
+    await play(4)
+    expect([friend.phase, friendSays()]).toEqual(['playing', 'game over'])
   })
 })
 
@@ -272,5 +353,37 @@ describe('nobody is buried alive', () => {
     await play(30)
     expect([...heard]).not.toContain(OUT)
     expect(heard.size).toBe(2) // on their feet, and the one time they were not
+  })
+})
+
+describe('one body to a run', () => {
+  /** The newest thing the host drew before it knew us, with nobody of ours in it. */
+  const without = (epoch: number, floor: number, tick: number) => encodeSnapshot({ tick, floor, alarm: 0, epoch, lastInputSeq: 0, entities: [] })
+
+  it('on new stairs, a picture without them is the word that they stayed behind', async () => {
+    const g = await netGuest()
+    g.snap()
+    g.goDown()
+    expect(g.session.renderView().self).toBeUndefined()
+    g.deliver(without(0, 2, 2000))
+    expect(g.session.renderView().self).toMatchObject({ id: SELF, dead: true })
+  })
+
+  it('and one with them is the word that they did not', async () => {
+    const g = await netGuest()
+    g.snap()
+    g.goDown()
+    g.snap()
+    expect(g.session.renderView().self!.dead).toBeFalsy()
+  })
+
+  it('the body on last night\'s stairs is not carried into a new run', async () => {
+    const g = await netGuest()
+    g.snap()
+    g.goDown()
+    g.deliver(encodeJson(MsgType.GameStart, { epoch: 1, seed: 2, players: [], floor: 1 }))
+    // The first picture of the new run can overtake the word on which body is ours.
+    g.deliver(without(1, 1, 3))
+    expect(g.session.renderView().self).toBeUndefined()
   })
 })

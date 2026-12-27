@@ -31,13 +31,15 @@ const SIZE = { width: 740, height: 360 }
 const errs = []
 const open = []
 
-/** One phone: its pages share storage and locks. */
-export const phone = async (name, site = BASE, film) => {
+/** One phone: its pages share storage and locks. `scale` 1 draws a quarter of the dots:
+ * where there is no GPU, drawing them all leaves a page that is also being hammered on
+ * no time for its line. */
+export const phone = async (name, site = BASE, film, scale = 2) => {
   const ctx = await browser.newContext({
     viewport: SIZE,
     hasTouch: true,
     isMobile: true,
-    deviceScaleFactor: 2,
+    deviceScaleFactor: scale,
     ...(film ? { recordVideo: { dir: join(OUT, `come-back-${film}`), size: SIZE } } : {}),
   })
   // Headless pages are all "visible" at once, so a tab is put behind by hand.
@@ -90,13 +92,13 @@ const inPlay = (page) => page.waitForFunction(() => window.__sporefall?.phase ==
 
 /** A room with Odile hosting and Bram in it, on a quiet floor, Bram with things to
  * lose. `third` names one more to stand by; `plug` runs first on each page of Bram's. */
-export const room = async ({ hostSite, friendSite, film, third, plug } = {}) => {
-  const odile = await phone('Odile', hostSite, film && `${film}-host`)
+export const room = async ({ hostSite, friendSite, film, third, plug, scale } = {}) => {
+  const odile = await phone('Odile', hostSite, film && `${film}-host`, scale)
   const host = await odile.open()
   await host.getByRole('button', { name: 'Host online game' }).tap()
   await host.waitForFunction(() => document.querySelector('#room-code')?.textContent?.length === 4, null, { timeout: 60000 })
   const code = await host.evaluate(() => document.querySelector('#room-code').textContent)
-  const bram = await phone('Bram', friendSite, film && `${film}-friend`)
+  const bram = await phone('Bram', friendSite, film && `${film}-friend`, scale)
   if (plug) await bram.ctx.addInitScript(plug)
   const page = await bram.open()
   await dial(page, code)

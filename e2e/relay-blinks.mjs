@@ -157,31 +157,56 @@ const cases = {
       check(ms !== null && ms < 12_000, `${name}: Bram knows after ${ms === null ? 'never' : (ms / 1000).toFixed(1) + ' s'}${query ? ' (relay only)' : ''}`, (await words(r.page)).slice(0, 160))
     }
   },
-  // The goodbye comes over the direct link, "they are gone" over the relay. A host who is
-  // busy reads both in one go, in any order. LEAVES=30 for a count worth quoting.
-  'a friend leaves while the host is busy': async (name) => {
+  // The goodbye comes over the direct link, "they are gone" over the relay, and a busy
+  // host reads both in one go, in any order. Once in thirty or forty times it is the
+  // wrong one, so here it is staged: this host reads the direct link a tenth of a second
+  // late. LEAVES=30 for a count instead, with a host who is merely busy.
+  'a friend leaves, and the host hears it from the relay first': async (name) => {
     const r = await room({})
-    const times = Number(process.env.LEAVES ?? 5)
+    const count = Number(process.env.LEAVES ?? 0)
+    const heard = () => r.host.evaluate(() => !!window.__sporefall.crewLines().find((l) => l.slot === 1)?.left)
     const waits = []
-    for (let i = 0; i < times; i++) {
+    for (let i = 0; i < (count || 4); i++) {
+      if (!count) {
+        // On the channels of the next link. This one ends as it began.
+        await r.host.evaluate(() => {
+          if (window.lagging) return
+          window.lagging = true
+          for (const on of ['onmessage', 'onclose']) {
+            const plain = Object.getOwnPropertyDescriptor(RTCDataChannel.prototype, on)
+            Object.defineProperty(RTCDataChannel.prototype, on, {
+              ...plain,
+              set(hear) {
+                plain.set.call(this, hear && ((e) => setTimeout(() => hear.call(this, e), 100)))
+              },
+            })
+          }
+        })
+        await r.page.reload()
+        await r.bram.online(r.page)
+        await dial(r.page, r.code)
+        await settled(r.page)
+      }
       await direct(r.page)
       await sleep(500)
-      await r.host.evaluate(() =>
-        setTimeout(() => {
-          const till = performance.now() + 600
-          while (performance.now() < till);
-        }, 30),
-      )
+      if (count)
+        await r.host.evaluate(() =>
+          setTimeout(() => {
+            const till = performance.now() + 600
+            while (performance.now() < till);
+          }, 30),
+        )
       await r.page.evaluate(() => void window.__sporefall.close())
-      waits.push(await until(() => r.host.evaluate(() => !!window.__sporefall.crewLines().find((l) => l.slot === 1)?.left), 6_000))
-      if (i === times - 1) break
-      await r.page.close()
-      r.page = await r.bram.open()
-      await dial(r.page, r.code)
-      await settled(r.page)
+      waits.push(await until(heard, 6_000))
+      if (count && i < count - 1) {
+        await r.page.close()
+        r.page = await r.bram.open()
+        await dial(r.page, r.code)
+        await settled(r.page)
+      }
     }
     const lost = waits.filter((w) => w === null).length
-    check(lost === 0, `${name}: ${times - lost} goodbyes of ${times} are heard`, JSON.stringify(waits))
+    check(lost === 0, `${name}: ${waits.length - lost} goodbyes of ${waits.length} are heard all the same`, JSON.stringify(waits))
   },
   "in the lobby: the host's line breaks": async (name) => {
     const odile = await phone('Odile')

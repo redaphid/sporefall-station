@@ -49,8 +49,9 @@ export const createHands = (): Hands => {
 }
 
 export interface Doorman {
-  /** Every frame: the controls that are up by themselves, or none. */
-  watch(up: readonly HTMLElement[]): void
+  /** Every frame: the controls that are up by themselves, or none. `visit`: another one
+   * means they have been away and see them anew, though they never went. */
+  watch(up: readonly HTMLElement[], visit?: number): void
   /** Everything on the controller that is held, in a fixed order, and which of those
    * can be trusted to be a finger. A cheap pad rests with an axis or a trigger down.
    * False: what was pressed just now was not meant for what is up. `who`: which
@@ -84,14 +85,16 @@ export const createDoorman = (now: () => number, look: () => readonly HTMLElemen
   const down = new Set<number>()
   /** The button a press began on. It must end there. */
   let begun: HTMLElement | null = null
-  const see = (controls: readonly HTMLElement[], t: number): void => {
-    if (up.length === 0 && controls.length > 0) {
+  let visited = 0
+  const see = (controls: readonly HTMLElement[], t: number, visit: number): void => {
+    if (controls.length > 0 && (up.length === 0 || visit !== visited)) {
       since = seen
       for (const { hands } of pads.values()) hands.opened(seen)
       keys.opened(t)
       begun = null
     }
     up = controls
+    visited = visit
   }
   const on = (e: Event): HTMLElement | null => up.find((el) => el.contains(e.target as Node)) ?? null
   const onKey = (e: KeyboardEvent): void => {
@@ -116,7 +119,7 @@ export const createDoorman = (now: () => number, look: () => readonly HTMLElemen
   const onClick = (e: MouseEvent): void => {
     // The card is drawn after this frame's look around the room. A thumb that lifts
     // before the next one is quicker than we are.
-    if (up.length === 0) see(look(), e.timeStamp)
+    if (up.length === 0) see(look(), e.timeStamp, visited)
     const button = on(e)
     // The ring's own click, and a key's, have no pointer behind them.
     if (!button || button === begun || e.detail === 0) return
@@ -133,11 +136,11 @@ export const createDoorman = (now: () => number, look: () => readonly HTMLElemen
   ]
   for (const [type, f] of listeners) window.addEventListener(type, f as EventListener, true)
   return {
-    watch(controls) {
+    watch(controls, visit = 0) {
       const t = now()
       seen += Math.min(t - looked, SEEN_MS)
       looked = t
-      see(controls, t)
+      see(controls, t, visit)
     },
     pad(held, fingers, who = 0) {
       const mine = holder(who)

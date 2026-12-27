@@ -154,7 +154,10 @@ r.mainMenuArmed = await page.evaluate(() => ({
 }))
 await shot('5-main-menu-armed')
 await page.evaluate(() => (window.__oldPage = true))
-await press(A)
+// The page can be gone before the thumb is up again.
+await press(A).catch((e) => {
+  if (!/context was destroyed/.test(String(e))) throw e
+})
 await until(page, 'the start menu', () => !window.__oldPage && document.querySelector('[data-role="start-menu"]') !== null)
 await sleep(1000)
 r.menu = await page.evaluate(() => ({ search: location.search, world: window.world === undefined, startMenu: !!document.querySelector('[data-role="start-menu"]') }))

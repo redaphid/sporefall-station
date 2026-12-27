@@ -120,6 +120,20 @@ await scene('fight', desk, async ({ page, shot, shots, ring, pointer, move, muta
   check('the ring is on the mutant', await ring(), [Math.round(m.x), Math.round(m.y)])
   check('and the browser’s own pointer is out of the way', await pointer(), 'none')
   check('nothing has been shot yet', await shots(), 0)
+  // The words stay readable: the ring is drawn before anything the HUD draws.
+  check('it lies under the HUD', await page.evaluate(() => {
+    const over = document.createElement('div')
+    over.style.cssText = 'position:absolute;inset:0;pointer-events:auto'
+    document.querySelector('#ui').append(over)
+    const ring = document.querySelector('[data-role="aim-ring"]')
+    ring.style.pointerEvents = 'auto' // so that it can be found at all
+    const r = ring.getBoundingClientRect()
+    const stack = document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+    ring.style.pointerEvents = 'none'
+    over.remove()
+    const at = (what) => stack.findIndex((e) => what.contains(e))
+    return [at(over) >= 0 && at(over) < at(ring), at(ring) < at(document.querySelector('#app canvas'))]
+  }), [true, true])
   await shot('aim')
   await page.mouse.down()
   await page.mouse.up()

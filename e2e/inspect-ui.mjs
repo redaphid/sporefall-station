@@ -39,6 +39,13 @@ const URL_PARAMS = new URLSearchParams({ mode: 'solo', e2e: '1', world: 'comm-sc
 const boot = async (page) => {
   await page.goto(`${BASE}/?${URL_PARAMS}`, { waitUntil: 'networkidle' })
   await page.waitForFunction(() => window.__world && window.__project && window.__verb)
+  // The camera slides to the player first, and a press on where somebody was misses.
+  await page.waitForFunction(() => {
+    const { x, y } = window.__project(0, 0)
+    const still = window.__lastSeen === `${x},${y}`
+    window.__lastSeen = `${x},${y}`
+    return still
+  }, null, { polling: 250 })
 }
 
 /** Screen position of an entity via the LIVE camera. */

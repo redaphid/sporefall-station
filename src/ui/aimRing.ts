@@ -14,7 +14,7 @@ const RING =
 export const createAimRing = (mount: HTMLElement): { update(at: { x: number; y: number } | undefined): void } => {
   const el = document.createElement('div')
   el.dataset.role = 'aim-ring'
-  el.style.cssText = `position:absolute;left:${-SIZE / 2}px;top:${-SIZE / 2}px;pointer-events:none;z-index:65;display:none;will-change:transform`
+  el.style.cssText = `position:absolute;left:${-SIZE / 2}px;top:${-SIZE / 2}px;pointer-events:none;z-index:0;display:none;will-change:transform`
   el.innerHTML = RING
   mount.appendChild(el)
   return {

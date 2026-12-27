@@ -9,6 +9,7 @@
 // host's to say (game/sealKeys.ts).
 
 import type { RenderView } from '../app/session'
+import { forWhom, perSeat } from '../app/sofa'
 import { itemName } from '../game/data/items'
 import type { Entity } from '../game/entity'
 import type { KeyFate } from '../game/sealKeys'
@@ -66,10 +67,33 @@ const sealedDoorTouched = (entities: readonly Entity[], self: Entity): Entity | 
 
 export interface SealHint {
   /** The toast to show this frame, or undefined. */
-  update(view: Pick<RenderView, 'tick' | 'events' | 'self' | 'entities' | 'sealKeys'>): string | undefined
+  update(view: SealView): string | undefined
 }
 
+type SealView = Pick<RenderView, 'tick' | 'events' | 'self' | 'entities' | 'sealKeys' | 'sofa'>
+
+/** On a shared screen everybody's presses count, and the line says whose it was. What
+ * one of them has just been told, all of them have read. */
 export const createSealHint = (nameOf: (archetype: string) => string): SealHint => {
+  const hints = perSeat(() => createSeatHint(nameOf))
+  let said: { text: string; tick: number } | undefined
+  return {
+    update(view) {
+      let line: string | undefined
+      for (const [who, hint] of hints(view)) {
+        const text = hint.update({ ...view, self: who })
+        if (!text) continue
+        const since = said?.text === text ? view.tick - said.tick : -1
+        if (since >= 0 && since < SEAL_HINT_COOLDOWN_TICKS) continue
+        said = { text, tick: view.tick }
+        line = forWhom(view, who, text)
+      }
+      return line
+    },
+  }
+}
+
+const createSeatHint = (nameOf: (archetype: string) => string): SealHint => {
   let lastEventTick = -1
   let shownAt = -Infinity
   let leaningOn: number | undefined

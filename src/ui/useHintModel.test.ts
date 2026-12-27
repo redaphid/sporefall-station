@@ -270,7 +270,7 @@ describe('the touch button and the tag read from one page', () => {
       const pick = createPickTracker().update(viewOf(w)).prompt
       expect([tag, pick].filter(Boolean), `${button}: one sign, never two`).toHaveLength(1)
       if (tag) expect(button).toBe(tag.text)
-      else expect([button, pick!.text]).toEqual(['Unlock', 'Lock II · Use to pick (3.5s)'])
+      else expect([button, pick!.text]).toEqual(['Unlock', 'Pick lock · 3.5s'])
     }
   })
 })

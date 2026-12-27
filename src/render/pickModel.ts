@@ -1,8 +1,8 @@
 // Pure view-model for the lockpick affordance: WHAT to draw, decided from the
 // RenderView alone — the pixi layer in renderer.ts just draws it. Three parts:
 //   ring    — progress ring over the door while a pick channel runs
-//   prompt  — "Lock II · Use to pick (3.5s) · stand still" over a nearby
-//             locked door BEFORE the player commits
+//   prompt  — "Pick lock · 3.5s" over a nearby locked door BEFORE the
+//             player commits (render/locks.ts puts the button to it)
 //   toast   — a short "Pick broken — hold still!" / "hit!" flash when a
 //             channel is cancelled, so a failed pick is never silent
 //
@@ -12,7 +12,7 @@
 // interpolates progress by tick. Purely presentational — never touches the sim.
 
 import type { RenderView } from '../app/session'
-import { PICK_TICKS_BY_LEVEL, pickTicks } from '../game/systems/interaction'
+import { pickTicks } from '../game/systems/interaction'
 import { SIM_RATE } from '../game/types'
 import { useIntent } from '../ui/useHintModel'
 
@@ -32,6 +32,7 @@ export interface PickPrompt {
 }
 
 export interface PickToast {
+  doorId: number
   x: number
   y: number
   text: string
@@ -46,7 +47,6 @@ export interface PickUi {
 }
 
 const TOAST_TICKS = 60
-const ROMAN = ['0', 'I', 'II', 'III', 'IV']
 
 const CANCEL_TEXT: Record<'moved' | 'hurt' | 'gone', string | null> = {
   moved: 'Pick broken — stand still!',
@@ -55,9 +55,7 @@ const CANCEL_TEXT: Record<'moved' | 'hurt' | 'gone', string | null> = {
 }
 
 export const promptText = (lockLevel: number): string => {
-  // Same clamp as pickTicks, so the numeral always matches the quoted time.
-  const lvl = Math.max(1, Math.min(PICK_TICKS_BY_LEVEL.length - 1, Math.floor(lockLevel)))
-  return `Lock ${ROMAN[lvl]} · Use to pick (${(pickTicks(lvl) / SIM_RATE).toFixed(1)}s)`
+  return `Pick lock · ${(pickTicks(lockLevel) / SIM_RATE).toFixed(1)}s`
 }
 
 /** Stateful across frames (client-side event tracking + toast decay). */
@@ -69,7 +67,7 @@ export const createPickTracker = (): PickTracker => {
   let lastEventTick = -1
   /** Event-derived channel estimate (net client path). */
   let est: { doorId: number; startTick: number; total: number } | undefined
-  let toast: { x: number; y: number; text: string; untilTick: number } | undefined
+  let toast: { doorId: number; x: number; y: number; text: string; untilTick: number } | undefined
 
   const consumeEvents = (view: RenderView): void => {
     if (view.tick === lastEventTick) return
@@ -82,7 +80,7 @@ export const createPickTracker = (): PickTracker => {
         if (est?.doorId === ev.entityId) est = undefined
         const door = view.entities.find((e) => e.id === ev.entityId)
         const text = CANCEL_TEXT[ev.reason]
-        if (door && text) toast = { x: door.pos.x, y: door.pos.y, text, untilTick: view.tick + TOAST_TICKS }
+        if (door && text) toast = { doorId: door.id, x: door.pos.x, y: door.pos.y, text, untilTick: view.tick + TOAST_TICKS }
       } else if ((ev.type === 'doorToggle' || ev.type === 'doorBreach') && est?.doorId === ev.entityId) {
         est = undefined
       }
@@ -133,7 +131,7 @@ export const createPickTracker = (): PickTracker => {
       if (toast) {
         const left = toast.untilTick - view.tick
         if (left <= 0) toast = undefined
-        else ui.toast = { x: toast.x, y: toast.y, text: toast.text, life: left / TOAST_TICKS }
+        else ui.toast = { doorId: toast.doorId, x: toast.x, y: toast.y, text: toast.text, life: left / TOAST_TICKS }
       }
       return ui
     },

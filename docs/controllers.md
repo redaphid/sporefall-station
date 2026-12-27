@@ -89,6 +89,13 @@ With two or more on one screen "you" is any of you, so nobody's ring is white
 on their plate, their cards and their arrow, with as many gaps as their number for
 eyes that take mint and orange for one colour. Alone again, player one's is white.
 
+At a door, a dispenser or a lock each of them has a sign of their own
+(`src/ui/useSigns.ts`, `src/render/locks.ts`): what a press would do for them, the
+button in their hands, an edge in their colour. Two who would do the same share one
+sign, with both keys if they differ; two who would not get one each. The lines at the
+bottom about a sealed hatch or an empty machine say whose press it was.
+`e2e/run-sofa-signs.sh` films it.
+
 Every controller works in every menu (`src/ui/gamepadMenu.ts`). Each has its own memory
 of what it holds, so a stick that drifts holds nothing down for the others.
 

@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { HostSession } from '../app/hostSession'
+import { worldDigest } from '../debug/worldDigest'
 import { spawnNpc } from './populate'
 import { spawnPlayer } from './player'
 import { deserializeWorld, serializeWorld, type WorldJson } from './serialize'
@@ -112,13 +113,14 @@ describe('who went', () => {
       }
       if (!counting) delete w.went
       runTicks(w, new Map([[0, { ...emptyInput(), fire: true }]]), 600)
-      const { went, ...rest } = json(w)
-      return { went, rest }
+      return w
     }
     const [with_, without] = [play(true), play(false)]
-    expect(with_.rest).toEqual(without.rest)
     expect(without.went).toBeUndefined()
     expect(Object.values(with_.went!).reduce((a, b) => a + b, 0)).toBeGreaterThan(0)
+    expect(worldDigest(with_)).not.toBe(worldDigest(without)) // the list is part of the world
+    delete with_.went
+    expect(worldDigest(with_)).toBe(worldDigest(without))
   })
 })
 

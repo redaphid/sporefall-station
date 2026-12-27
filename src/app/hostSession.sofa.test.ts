@@ -234,6 +234,14 @@ describe('a run picked up again after the page was closed', () => {
     expect(JSON.stringify(is)).not.toBe(JSON.stringify(was))
   })
 
+  it('a save with nobody left in it still has a picture to show', () => {
+    const { s } = table()
+    const me = s.self
+    s.resume(left(0, 1, 2, 3))
+    expect(crew(s)).toEqual([])
+    expect(s.renderView().self).toBe(me)
+  })
+
   it('the seats are counted, not the order the save lists them in', () => {
     const world = left(0)
     world.entities.reverse()

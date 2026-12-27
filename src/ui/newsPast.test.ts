@@ -54,6 +54,28 @@ describe('past them', () => {
     expect(pastThem(words, [at(480, 210)], [], 120)).toBe(0)
   })
 
+  it('people wherever there is room: where the fewest of them are behind it', () => {
+    const up = box(0, 0, 960, 130)
+    const low = box(0, 400, 960, 540)
+    // Two abreast where it always stands, and more of them above and below.
+    const crew = [at(300, 215), at(600, 215), at(450, 165), at(450, 275), at(700, 340), at(300, 370)]
+    const by = pastThem(words, crew, [up, low], H)
+    const over = (d: number): number => crew.filter((p) => meets(p, down(words, d))).length
+    const best = Math.min(...Array.from({ length: 540 }, (_, y) => y - 188).filter((d) => ![up, low].some((b) => meets(b, down(words, d)))).map(over))
+    expect([over(0), over(by)]).toEqual([2, best])
+    expect(best).toBe(1)
+  })
+
+  it('a second line comes where the first one was, if that is still a good place', () => {
+    const crew = [at(480, 230)]
+    expect(pastThem(words, crew, [], H, 64)).toBe(64)
+    expect(pastThem(words, crew, [], H, -100)).toBe(-100)
+    // Somebody walked in there, or a health bar came up: it looks again, from there.
+    expect(pastThem(words, [...crew, at(480, 280)], [], H, 64)).toBe(296 + 6 - 188)
+    expect(pastThem(words, crew, [box(0, 240, 960, 300)], H, 64)).toBe(186 - 6 - 222)
+    expect(pastThem(words, crew, [], H, 400)).toBe(186 - 6 - 222)
+  })
+
   it('wherever four of them stand, never on one of them, and never off the glass', () => {
     let seed = 7
     const roll = (n: number): number => ((seed = (seed * 48271) % 2147483647), seed % n)
@@ -178,6 +200,21 @@ describe('on the screen', () => {
     expect(there({})).not.toBe(0)
     expect(there({ dead: true })).toBe(0)
     expect(there({}, { sofa: undefined })).toBe(0)
+  })
+
+  it('two pieces of news in one second: the second takes the place of the first, and does not jump', () => {
+    const crew = [player(0, 98, 97.5), player(1, 102, 102.5)]
+    show(crew, [{ type: 'lockdown' }])
+    const first = num('banner', '--sf-news-down')
+    crew[0].pos.y = 96
+    show(crew, [ALERT])
+    expect(num('banner', '--sf-news-down')).not.toBe(0)
+    expect(el('banner').textContent).toBe('STATION ALERT — GET TO THE LAUNCH BAY')
+    expect(num('banner', '--sf-news-down')).toBe(first)
+    // Unless they have gone there meanwhile.
+    crew[0].pos.y = standsAt(mount, 'banner')!.top / 32 + 100 - H / 64
+    show(crew, [ALERT])
+    expect(hides('banner', crew)).toBe(false)
   })
 
   it('a message at the foot goes past them too, and neither lies on the other', () => {

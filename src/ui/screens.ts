@@ -272,15 +272,17 @@ export const createScreens = (
   }
   /** Over the middle, or past whoever of you stands there. Looked up once for each
    * message: words that run from people are harder to read than words in their way. */
-  const placeBanner = (): void => {
+  let newsDown = 0
+  const placeBanner = (since = 0): void => {
+    newsDown = 0
     banner.style.setProperty('--sf-news-down', '0px')
     standNews(banner, 'banner', 0)
     const words = standsAt(mount, 'banner')
     const people = peopleHere()
     if (!words || people.length === 0) return
-    const down = pastThem(words, people, [...hudBoxes(mount), ...printed('toast')], mount.offsetHeight)
-    if (down === 0) return
-    banner.style.setProperty('--sf-news-down', `${down}px`)
+    newsDown = pastThem(words, people, [...hudBoxes(mount), ...printed('toast')], mount.offsetHeight, since)
+    if (newsDown === 0) return
+    banner.style.setProperty('--sf-news-down', `${newsDown}px`)
     standNews(banner, 'banner', 0)
   }
 
@@ -291,10 +293,11 @@ export const createScreens = (
     stand(mount, 'banner')
   }
   const showBanner = (text: string, ms = 2200): void => {
+    const since = banner.style.opacity === '1' ? newsDown : 0
     banner.textContent = text
     banner.style.transition = 'opacity .4s'
     banner.style.opacity = '1'
-    placeBanner()
+    placeBanner(since)
     clearTimeout(bannerTimer)
     if (ms < Infinity) bannerTimer = setTimeout(hideBanner, ms)
   }

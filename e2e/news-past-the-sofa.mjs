@@ -8,6 +8,8 @@
 //   • with nobody in the way it stands where it always did, and so it does for one alone,
 //     but for the edge of the deck, where the camera stops and they walk on
 //   • it is all on the glass
+//   • four of them all over the picture, under a boss's health: as few behind it as can be
+//   • two pieces of news in one second: the second comes where the first one was
 //
 //   E2E_CHROMIUM=... [BASE_URL=http://127.0.0.1:4173] [ONLY=television] node e2e/news-past-the-sofa.mjs
 
@@ -54,7 +56,7 @@ const PAGE = () => {
     }
     // The page draws a stage of 960 by 540 as large as the glass; the picture counts in stage px.
     const scale = parseFloat(getComputedStyle(document.querySelector('[data-role=banner]')).getPropertyValue('--sf-scale')) || 1
-    const feet = [0, 1].flatMap((s) => {
+    const feet = [0, 1, 2, 3].flatMap((s) => {
       const p = body(s)
       if (!p || p.dead) return []
       const a = __renderedProject(p.pos.x, p.pos.y)
@@ -174,6 +176,62 @@ for (const [name, { width, height, touch = false }] of SCREENS) {
   check(bad.hidden.length === 0, `eight ways to stand, and nobody is behind the words (${moved} moved, ${stayed} stayed)`, bad.hidden)
   check(bad.onto.length === 0, 'nor do they lie on a readout, or on each other', bad.onto)
   check(bad.off.length === 0, 'and they are on the glass', bad.off)
+
+  // Four of them, and something with a health bar as wide as the news.
+  for (const i of [2, 3]) {
+    await page.evaluate((k) => pad(k, 0, true), i)
+    await frames()
+    await page.evaluate((k) => pad(k, 0, false), i)
+    await frames()
+  }
+  await page.waitForFunction(() => body(3), null, { timeout: 10000 })
+  await page.evaluate(() => {
+    cancelAnimationFrame(window.holding)
+    quiet()
+    const e = world.entities.find((x) => x.ai)
+    Object.assign(e, { archetype: 'boss', dead: false, ai: undefined, health: { hp: 900, max: 900, iframes: 0 } })
+    floorSays({ type: 'bossReveal', entityId: e.id, x: 1, y: 1, maxHp: 900 })
+    window.spots = [[0, 0], [0, 0], [0, 0], [0, 0]]
+    const hold = () => {
+      for (const [s, [x, y]] of spots.entries()) {
+        const p = body(s)
+        Object.assign(p.pos, { x: at.x + x, y: at.y + y }), Object.assign(p.prevPos ?? {}, p.pos)
+        p.health.hp = p.health.max
+      }
+      window.holding = requestAnimationFrame(hold)
+    }
+    hold()
+  })
+  await page.waitForTimeout(3500)
+  await hush()
+  const worst = { more: [], onto: [], off: [], jumps: [] }
+  const count = []
+  for (const [i, spots] of [
+    [[-5, -2], [-1, 0], [2, 2], [5, 4]],
+    [[-4, 0], [4, 0], [-4, 3], [4, 3]],
+    [[-6, -3], [-2, -1.2], [2, 0.6], [6, 2.4]],
+    [[0, -3], [0, -1], [0, 1], [0, 3]],
+  ].entries()) {
+    await page.evaluate((to) => (window.spots = to), spots)
+    await page.waitForTimeout(1200)
+    const s = await say(NEWS[1])
+    await page.screenshot({ path: join(OUT, `${name.replaceAll(' ', '-')}-four-${i}.png`) })
+    const over = (words, room) => s.feet.filter((f) => meets({ l: f.l - room, r: f.r + room, t: f.t - room, b: f.b + room }, words)).length
+    const free = Array.from({ length: height }, (_, t) => ({ ...s.news, t, b: t + s.news.b - s.news.t })).filter((b) => b.b <= height && !s.huds.some((h) => meets(h, b)))
+    const best = Math.min(...free.map((b) => over(b, 14)))
+    count.push(over(s.news, 0))
+    if (over(s.news, 0) > best) worst.more.push([i, over(s.news, 0), best, s.news, s.feet])
+    if (onto(s).length) worst.onto.push([i, s.news, onto(s)])
+    if (s.news.l < 0 || s.news.t < 0 || s.news.r > width || s.news.b > height) worst.off.push([i, s.news])
+    await page.evaluate((e) => floorSays(e), NEWS[0])
+    await page.waitForFunction((was) => where().news?.says !== was, s.news.says, { timeout: 8000 })
+    const t = await page.evaluate(() => where())
+    if (t.news && over(t.news, 0) === 0 && over(s.news, 0) === 0 && Math.abs(t.news.b - s.news.b) > 1) worst.jumps.push([i, s.news, t.news])
+    await hush()
+  }
+  check(worst.more.length === 0, `four of them and a boss: ${count.join(', ')} behind the words, and nowhere would it be fewer`, worst.more)
+  check(worst.onto.length === 0 && worst.off.length === 0, 'the boss keeps the bar, and the words the glass', [worst.onto, worst.off])
+  check(worst.jumps.length === 0, 'two pieces of news in a second: the second does not jump', worst.jumps)
   check(errors.length === 0, 'no errors', errors)
   await context.close()
 }

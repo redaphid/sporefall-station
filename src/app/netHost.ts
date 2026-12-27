@@ -613,6 +613,7 @@ export class NetHostSession implements Session {
       ...farewell(this.world),
       crewNews: crewNewsLine(this.crewWatch.news, 0),
       ...this.gone(),
+      restless: this.hands.restless(),
       self: this.self,
     }
   }

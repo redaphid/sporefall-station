@@ -85,6 +85,9 @@ export interface RenderView {
    * picture is theirs (app/sofa.ts). The camera goes with them, and no card covers
    * what they are in the middle of. */
   standIn?: Entity
+  /** Whose hand of cards is up while their button takes nothing yet (app/handRest.ts),
+   * by slot. On a friend's phone that is themselves, as counted there. Absent = nobody. */
+  restless?: readonly number[]
   /** Who else plays on this very screen, by slot. Absent when nobody does. */
   sofa?: readonly number[]
   /** Friends who said goodbye, by slot, for as long as their body stands about. Not

@@ -4,6 +4,7 @@ import { createMailFirst } from './app/mailFirst'
 import { createEventLog } from './app/eventLog'
 import { createInspect, installInspect, type Inspect } from './app/inspect'
 import { lostRunMenu } from './app/lostRunMenu'
+import { playedByHand, watchSight } from './app/outOfSight'
 import { openKeptPlace, type KeptPlace } from './app/keptPlace'
 import { NetClientSession } from './app/netClient'
 import { NetHostSession } from './app/netHost'
@@ -756,6 +757,7 @@ const boot = async (): Promise<void> => {
     menuGate,
     played ? own : undefined,
     online,
+    playedByHand(params),
   )
 }
 
@@ -1181,6 +1183,8 @@ const runLoop = (
   own?: OwnHands,
   /** The code of the online room this run is played in. */
   room?: RoomCode,
+  /** Somebody's own run, not one a link, a script or a debugger drives. */
+  byHand = false,
 ): void => {
   const lessons = createLessons(loadDone())
   const firstSteps = createFirstSteps(uiMount, lessons.done)
@@ -1346,6 +1350,14 @@ const runLoop = (
       lostRun(phase, session.over)
     }
   }
+  /** The death screen and the end of the run own the moment. */
+  const noMenuNow = (): boolean => {
+    const view = session.peekView()
+    return view.gameOver || (!!view.self?.dead && !menuGate.seated)
+  }
+  const sight = watchSight(document, () => {
+    if (canPause && byHand && !noMenuNow()) setPaused(true)
+  })
   const netMenuTitle = (): string => (session instanceof NetClientSession ? session.menuTitle() : 'MENU')
   // `const` (not the parameter) so TypeScript keeps the narrowing inside the
   // closure below.
@@ -1387,12 +1399,11 @@ const runLoop = (
           ownsRoom: session instanceof NetHostSession,
         }),
     weaponThumb: renderer.weaponThumb,
+    back: () => sight.back,
   })
   window.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape') return
-    const view = session.peekView()
-    if (view.gameOver || (view.self?.dead && !menuGate.seated)) return // death screen owns the moment
-    setPaused(!menuOpen())
+    if (!noMenuNow()) setPaused(!menuOpen())
   })
   // ⏸ — THE ONLY WAY INTO THE PAUSE MENU FROM A PHONE.
   //
@@ -1585,7 +1596,7 @@ const runLoop = (
         // Floor draft: one card row shared by every LOCAL player still holding a
         // hand (the keyboard/touch player plus joined pads); remote peers pick on
         // their own screens.
-        const draft = localDraft(view.entities, localIds, view.self, answered.until(view.runEpoch, view.tick))
+        const draft = localDraft(view.entities, localIds, view.self, answered.until(view.runEpoch, view.tick), view.restless)
         // The menu and the run-over screen own the moment: cards over either would
         // bury the only buttons that work (a paused sim takes no pick).
         draftScreen.update(
@@ -1639,6 +1650,7 @@ const runLoop = (
         commOverlay.update(view)
         overlay.update(pads)
         const paused = menuOpen()
+        sight.frame(paused)
         pauseOverlay.update(paused, view)
         // Same visibility rule as the overlay itself: gone while the pause menu
         // is up (Resume owns that), gone on death/game-over (that screen does).

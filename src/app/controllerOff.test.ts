@@ -126,10 +126,10 @@ describe('the line', () => {
     ['one of two', [[1, true]], false, 'P2|controller off|Press any button on it'],
     ['both', [[0, true], [1, true]], false, 'P1+P2|controllers off|Press any button on them'],
     ['one is back, one is not', [[0, false], [1, true]], false, 'P2|controller off|Press any button on it'],
-    ['the last is back', [[1, false]], false, 'P2|controller back|'],
-    ['both are back', [[0, false], [1, false]], false, 'P1+P2|controllers back|'],
+    ['the last is back', [[1, false]], false, 'P2|controller back|Ready when you are'],
+    ['both are back', [[0, false], [1, false]], false, 'P1+P2|controllers back|Ready when you are'],
     ['somebody by themselves', [[0, true]], true, '|Controller off|Press any button on it'],
-    ['and back', [[0, false]], true, '|Controller back|'],
+    ['and back', [[0, false]], true, '|Controller back|Ready when you are'],
     ['three of them', [[0, true], [2, true], [3, true]], false, 'P1+P3+P4|controllers off|Press any button on them'],
   ])('%s', (_, words, alone, said) => {
     expect(line(words, alone)).toBe(said)

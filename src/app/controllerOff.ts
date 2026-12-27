@@ -70,12 +70,13 @@ export interface ControllerLine {
 }
 
 /** "P2: controller off", "P1 and P2: controllers off", or alone "Controller off". Those
- * still out come first; once the last is back, it says so. */
+ * still out come first; once the last is back, it says so. Always two lines: the buttons
+ * under it must not move while somebody reaches for one. */
 export const controllerLine = (words: readonly PadWord[], alone: boolean): ControllerLine | null => {
   if (words.length === 0) return null
   const off = words.filter((w) => w.off)
   const about = off.length > 0 ? off : words
   const many = about.length > 1
   const text = `${alone ? 'Controller' : 'controller'}${many ? 's' : ''} ${off.length > 0 ? 'off' : 'back'}`
-  return { who: alone ? [] : about.map((w) => w.slot), text, hint: off.length > 0 ? `Press any button on ${many ? 'them' : 'it'}` : '' }
+  return { who: alone ? [] : about.map((w) => w.slot), text, hint: off.length > 0 ? `Press any button on ${many ? 'them' : 'it'}` : 'Ready when you are' }
 }

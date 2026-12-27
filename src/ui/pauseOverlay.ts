@@ -227,7 +227,7 @@ export const createPauseOverlay = (
     })
     const hint = document.createElement('small')
     hint.textContent = line.hint
-    pads.replaceChildren(...who.flatMap((b, i) => (i > 0 ? [' and ', b] : [b])), who.length > 0 ? `: ${line.text}` : line.text, ...(line.hint ? [hint] : []))
+    pads.replaceChildren(...who.flatMap((b, i) => (i > 0 ? [' and ', b] : [b])), who.length > 0 ? `: ${line.text}` : line.text, hint)
   }
   const side = box('sf-pause__side', heading, pads, room, row)
   el.appendChild(box('sf-pause__inner', box('sf-pause__gun', panel.el, seq.el), side))

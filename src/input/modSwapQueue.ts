@@ -10,6 +10,8 @@
 // on the first tick after resume.
 
 import { packModSwap } from '../game/systems/modSequence'
+import { emptyInput } from '../game/types'
+import type { CoopSample } from './gamepadCoop'
 import type { InputSource } from './input'
 
 export interface ModSwapQueue {
@@ -54,6 +56,54 @@ export const withModSwaps = (src: InputSource, queue: ModSwapQueue, live: () => 
     const swap = queue.take()
     if (swap !== undefined) cmd.modSwap = swap
     return cmd
+  },
+})
+
+/** A queue for each player on this screen: nobody's reorder may ride on somebody
+ * else's command. `own` is that of the player who has the keys and the glass. */
+export interface SwapQueues {
+  own: ModSwapQueue
+  of(slot: number): ModSwapQueue
+  /** Everybody else's. */
+  beside(): Iterable<readonly [slot: number, queue: ModSwapQueue]>
+  clear(): void
+}
+
+export const createSwapQueues = (own: ModSwapQueue = createModSwapQueue(), ownSlot = 0): SwapQueues => {
+  const others = new Map<number, ModSwapQueue>()
+  return {
+    own,
+    of(slot) {
+      if (slot === ownSlot) return own
+      const queue = others.get(slot) ?? createModSwapQueue()
+      others.set(slot, queue)
+      return queue
+    },
+    beside: () => others,
+    clear() {
+      own.clear()
+      others.clear()
+    },
+  }
+}
+
+/** The same as `withModSwaps` for everybody who plays with a controller of their own
+ * beside the first. Start in the same breath stops the run and takes that command with
+ * it, so then the swaps wait as well. */
+export const withCoopSwaps = <S extends Pick<CoopSample, 'inputs' | 'pauses'>>(
+  src: { sample(): S },
+  queues: Pick<SwapQueues, 'beside'>,
+  live: () => boolean = () => true,
+): { sample(): S } => ({
+  sample() {
+    const sample = src.sample()
+    if (!live() || sample.pauses.length > 0) return sample
+    for (const [slot, queue] of queues.beside()) {
+      const modSwap = queue.take()
+      // A finger may sort the gun of somebody whose controller has gone dark. They stay as they stood.
+      if (modSwap !== undefined) sample.inputs.set(slot, { ...(sample.inputs.get(slot) ?? { ...emptyInput(), aimX: 0 }), modSwap })
+    }
+    return sample
   },
 })
 

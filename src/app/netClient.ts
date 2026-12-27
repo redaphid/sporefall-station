@@ -40,6 +40,7 @@ import {
 } from '../net/protocol/messages'
 import { isKnownMsgType, MsgType, PROTOCOL_VERSION, type DropReason, type LinkPath, type Transport } from '../net/types'
 import { HOST_AWAY, HOST_OUT, LINK_COPY, linkHealth, PING_INTERVAL_MS, STALLED_AFTER_MS, WAITING_AFTER_TICKS, type LinkStatus } from './linkHealth'
+import { readReason } from './whyOver'
 import { crewNewsLine, NEWS_TICKS, type CrewLineNews } from './crewWatch'
 import { createElbows, type Seen } from './elbows'
 import type { KeptPlace } from './keptPlace'
@@ -760,7 +761,7 @@ export class NetClientSession implements Session {
           this.askAsNew()
           break
         }
-        this.rejectReason = decodeJson<{ reason: string }>(msg).reason
+        this.rejectReason = readReason(decodeJson<{ reason?: unknown } | null>(msg)?.reason)
         this.setPhase('rejected')
         break
       case MsgType.Bye:

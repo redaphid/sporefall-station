@@ -76,3 +76,75 @@ describe('the buttons on a card', () => {
     expect(located).toEqual([crate.id])
   })
 })
+
+describe('asking with a mouse', () => {
+  const room = (mouseShoots: boolean) => {
+    const [mount, ui] = [document.createElement('div'), document.createElement('div')]
+    document.body.append(mount, ui)
+    const session = new HostSession(1, { sample: emptyInput })
+    session.world = worldFromRows(walledRoom(24, 14), { seed: 5 })
+    const crate = spawnObject(session.world, 'crate', 12, 7)
+    const overlay = createOverlay(mount, () => ({ x: crate.pos.x, y: crate.pos.y, zoom: 1, screenW: 740, screenH: 360 }), { cardMount: ui, mouseShoots })
+    overlay.update(session.renderView())
+    const send = (target: Element, type: string, init: PointerEventInit = {}): boolean =>
+      target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'mouse', pointerId: 1, clientX: 370, clientY: 180, ...init }))
+    const open = (): boolean => (overlay.update(session.renderView()), ui.querySelector<HTMLElement>('.inspect-card')!.style.display !== 'none')
+    const press = (button: number, init: PointerEventInit = {}): void => {
+      send(mount, 'pointerdown', { button, buttons: button === 2 ? 2 : 1, ...init })
+      send(mount, 'pointerup', { button, ...init })
+    }
+    return { mount, ui, send, open, press }
+  }
+
+  it('the right button opens the card, again closes it, and the browser keeps its menu to itself', () => {
+    const { mount, send, open, press } = room(true)
+    press(2)
+    expect(open()).toBe(false) // the press alone is not the question
+    expect(send(mount, 'contextmenu', { button: 2 })).toBe(false) // prevented
+    expect(open()).toBe(true)
+    press(2)
+    send(mount, 'contextmenu', { button: 2 })
+    expect(open()).toBe(false)
+  })
+
+  it('so does Ctrl and a click on a Mac, which says "left"', () => {
+    const { mount, send, open } = room(true)
+    send(mount, 'pointerdown', { button: 0, buttons: 1, ctrlKey: true })
+    send(mount, 'contextmenu', { button: 0, ctrlKey: true })
+    expect(open()).toBe(true)
+  })
+
+  it('the left button never does, where it shoots; where nobody plays it asks as before', () => {
+    const [fight, demo] = [room(true), room(false)]
+    fight.press(0)
+    expect(fight.open()).toBe(false)
+    demo.press(0)
+    expect(demo.open()).toBe(true)
+    demo.press(0)
+    demo.press(2) // and its right button asks once, not twice
+    demo.send(demo.mount, 'contextmenu', { button: 2 })
+    expect(demo.open()).toBe(true)
+  })
+
+  it('a finger or a pen still taps, and the menu it brings up asks nothing twice', () => {
+    const { mount, send, open, press } = room(true)
+    for (const pointerType of ['touch', 'pen']) {
+      press(0, { pointerType })
+      expect(open()).toBe(true)
+      expect(send(mount, 'contextmenu', { pointerType })).toBe(false)
+      expect(open()).toBe(true)
+      press(0, { pointerType }) // the same again closes it
+      expect(open()).toBe(false)
+    }
+  })
+
+  it('no menu over a hand of cards, and no card through it; a field and a link keep theirs', () => {
+    const { ui, send, open } = room(true)
+    const hand = ui.appendChild(document.createElement('div'))
+    hand.dataset.uiChrome = ''
+    hand.innerHTML = '<p>Pierce</p><input><a href="#">the link</a>'
+    const ask = (q: string): boolean => (send(hand.querySelector(q)!, 'pointerdown', { button: 2, buttons: 2 }), send(hand.querySelector(q)!, 'contextmenu', { button: 2 }))
+    expect([ask('p'), ask('input'), ask('a')]).toEqual([false, true, true])
+    expect(open()).toBe(false)
+  })
+})

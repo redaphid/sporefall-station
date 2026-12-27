@@ -8,7 +8,7 @@ import { flagOn } from '../app/featureFlags'
 import { loadSettings, type ShaderFxMode } from '../app/settings'
 import { beltY } from './anim'
 import { createArt, TILE_PX, type ArtRegistry } from './art'
-import { portraitCrop, portraitTexture } from './portrait'
+import { portraitCrop, portraitTexture, weaponPicture } from './portrait'
 import { WORLD_LAYER_ORDER, type WorldLayerName } from './worldLayers'
 import { BackbufferPipeline } from './backbuffer'
 import { BulletLayer } from './bullets'
@@ -84,10 +84,10 @@ export interface GameRenderer {
    * live art registry (so it matches the active theme exactly), cached per key,
    * cache dropped on theme swap. Undefined when extraction isn't possible. */
   entityThumb(artKey: string): string | undefined
-  /** Procedural weapon-art thumbnail (loadout panel picture) for a weapon id, as
+  /** Weapon-art thumbnail (loadout panel picture, SHOOT ring) for a weapon id, as
    * a PNG data URL from the live theme's art. Cached; undefined when extraction
-   * isn't possible (headless). `tight`: without the empty room round the art. */
-  weaponThumb(weaponId: string, tight?: boolean): string | undefined
+   * isn't possible (headless). Without the empty room round the art. */
+  weaponThumb(weaponId: string): string | undefined
   /** Where a world tile coord is ACTUALLY drawn, in screen px — read straight
    * off the world container's live transform (post edge-clamp, post shake).
    * The e2e ground truth that DOM overlays (mission marker, locator) must
@@ -186,6 +186,7 @@ export const createRenderer = async (
     themedBullet: () => inner.themedBullet(),
     animTpf: (s) => inner.animTpf(s),
     heldWeapon: (id) => inner.heldWeapon(id),
+    itemIcon: (id) => inner.itemIcon(id),
     fistOf: (f) => inner.fistOf(f),
     bodyHull: (f) => inner.bodyHull(f),
     fistCap: (f, b) => inner.fistCap(f, b),
@@ -452,23 +453,21 @@ export const createRenderer = async (
     return url
   }
   // Loadout-panel weapon pictures: weapon id → data URL, extracted from the
-  // pack's held-weapon art (its profile idle frame). Same cache discipline as
-  // thumbs; a weapon no pack draws gets the panel's glyph.
+  // pack's art (weaponPicture). Same cache discipline as thumbs; a weapon no pack
+  // draws gets the panel's glyph.
   const weaponThumbs = new Map<string, string | undefined>()
-  const weaponThumb = (weaponId: string, tight = false): string | undefined => {
-    const key = tight ? `${weaponId} tight` : weaponId
-    if (weaponThumbs.has(key)) return weaponThumbs.get(key)
+  const weaponThumb = (weaponId: string): string | undefined => {
+    if (weaponThumbs.has(weaponId)) return weaponThumbs.get(weaponId)
     let url: string | undefined
-    const art = inner.heldWeapon(weaponId)
-    const tex = (art?.e ?? art?.se ?? art?.s)?.idle[0]
+    const tex = weaponPicture(inner, weaponId)
     try {
-      if (!tex) throw new Error('no held art')
+      if (!tex) throw new Error('no art')
       const canvas = app.renderer.extract.canvas(tex) as HTMLCanvasElement
-      url = typeof canvas.toDataURL === 'function' ? (tight ? cropped(canvas, false) : canvas).toDataURL() : undefined
+      url = typeof canvas.toDataURL === 'function' ? cropped(canvas, false).toDataURL() : undefined
     } catch {
       url = undefined // headless/degraded contexts: the panel falls back to a glyph
     }
-    weaponThumbs.set(key, url)
+    weaponThumbs.set(weaponId, url)
     return url
   }
   const setTheme = async (id: string): Promise<void> => {

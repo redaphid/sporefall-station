@@ -1447,8 +1447,8 @@ const runLoop = (
 
   let acc = 0
   let last = performance.now()
-  // One loop from here on. Pixi's own would ask for pictures in between, and the post
-  // would have nowhere to go but behind them.
+  // One loop from here on. Pixi's own would go on drawing in the turns we give to the
+  // post, and it drew what we had put up a turn earlier.
   renderer.app.ticker.stop()
   const nextFrame = createMailFirst()
   const showFrameError = createFrameErrorBanner(uiMount)

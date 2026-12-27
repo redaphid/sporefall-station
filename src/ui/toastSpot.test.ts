@@ -73,6 +73,11 @@ describe('up, and a step aside up there', () => {
     expect(clearOf(box(174, 254, 394, 276), 1280, [left, right], 188)).toEqual({ up: 0, aside: 0 })
   })
 
+  it('never lower than they stand, though there is room down there', () => {
+    const [over, foot] = [box(0, 230, W, 262), box(0, 300, W, 320)]
+    expect(clearOf(SAID, W, [over, foot], 100)).toEqual({ up: SAID.bottom - (over.top - APART), aside: 0 })
+  })
+
   it('more than a step at every height: over all of it', () => {
     const wide = box(330, 145, 556, 213)
     expect(clearOf(SAID, W, [CARDS, wide], 188)).toBeUndefined()

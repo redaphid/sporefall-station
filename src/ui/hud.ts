@@ -1,10 +1,13 @@
 import { SPECIAL_NAME } from '../game/player'
+import { playerLabel } from '../render/playerIdentity'
 import { CONSUMABLES, WEAPONS } from '../game/data/items'
 import type { RenderView } from '../app/session'
 import { createAlarmMark } from './alarmMark'
+import { fallOf } from './downedModel'
 import { createHealFlash } from './healFlash'
 import { hotbarSlots } from './hotbarModel'
 import { markHudBox, markVeiled, TOP_COLUMN_WIDTH } from './hudRoom'
+import { points } from './plateModel'
 import { reviveBadge, type ReviveBadge } from './reviveModel'
 import { buildSequence } from './sequenceModel'
 import { createSequenceStrip } from './sequenceStrip'
@@ -38,18 +41,34 @@ export const createHud = (mount: HTMLElement, onModSwap?: (a: number, b: number)
   markHudBox(root)
   markVeiled(root)
   root.innerHTML = `
-    <div style="width:160px;height:14px;background:#3338;border:1px solid #000;border-radius:3px;overflow:hidden">
-      <div id="hp" style="width:100%;height:100%;background:linear-gradient(#7fd17f,#4a9a4a);transition:width .15s"></div>
+    <div style="display:flex;gap:2px">
+      <b data-role="whose" style="display:none;box-sizing:border-box;height:16px;padding:0 5px;border-radius:3px;background:#fff;color:#14161c;font:800 12px/16px system-ui;text-shadow:none"></b>
+      <div style="position:relative;flex:none;width:160px;height:14px;background:#3338;border:1px solid #000;border-radius:3px;overflow:hidden">
+        <div id="hp" style="width:100%;height:100%;background:linear-gradient(#7fd17f,#4a9a4a);transition:width .15s"></div>
+        <b data-role="points" style="position:absolute;right:5px;top:0;display:none;font:800 12px/14px system-ui;text-shadow:0 1px 2px #000,0 0 3px #000"></b>
+      </div>
     </div>
+    <div data-role="fall" style="display:none;margin-top:4px;text-wrap:balance"><b style="display:block;font:700 15px system-ui;color:#ff8a80"></b><span></span></div>
+    <div id="kit">
     <div id="info" style="margin-top:4px;opacity:.9"><span id="purse"></span><span id="special" style="display:var(--sf-hud-items, inline)"></span></div>
     <div id="revives" data-role="revives" style="display:none;width:fit-content;margin-top:2px;font:700 12px system-ui"></div>
     <div id="hotbar" style="display:var(--sf-hud-items, flex);flex-wrap:wrap;gap:4px;margin-top:6px"></div>
+    </div>
   `
   mount.appendChild(root)
   const hpBar = root.querySelector<HTMLElement>('#hp')!
   // The bar does not wrap: on a narrow phone it reaches past the block it heads.
   markHudBox(hpBar.parentElement!)
+  // Beside other people the bar needs a name, and a number to compare (plates.ts). In
+  // white, like the ring round one's own feet.
+  const whose = root.querySelector<HTMLElement>('[data-role="whose"]')!
+  const myPoints = root.querySelector<HTMLElement>('[data-role="points"]')!
   const healFlash = createHealFlash(hpBar.parentElement!, hpBar)
+  /** What they have, and in its place, while they lie there and a friend beside them
+   * plays on, what has become of them. With nobody beside them the card says it. */
+  const kit = root.querySelector<HTMLElement>('#kit')!
+  const fall = root.querySelector<HTMLElement>('[data-role="fall"]')!
+  const [fallHead, fallTail] = [...fall.children] as HTMLElement[]
   const purse = root.querySelector<HTMLElement>('#purse')!
   const special = root.querySelector<HTMLElement>('#special')!
   const revives = root.querySelector<HTMLElement>('#revives')!
@@ -57,7 +76,7 @@ export const createHud = (mount: HTMLElement, onModSwap?: (a: number, b: number)
   // The sequence strip is the one interactive piece of the HUD (the root stays
   // click-through); it only appears while the weapon carries mods.
   const seq = createSequenceStrip(onModSwap ?? (() => {}), { compact: true })
-  root.insertBefore(seq.el, hotbar)
+  kit.insertBefore(seq.el, hotbar)
   const alarm = createAlarmMark(mount)
 
   let lastHp = -1
@@ -78,6 +97,20 @@ export const createHud = (mount: HTMLElement, onModSwap?: (a: number, b: number)
         hpBar.style.background = hp > 0.35 ? 'linear-gradient(#7fd17f,#4a9a4a)' : 'linear-gradient(#d17f7f,#9a4a4a)'
       }
       healFlash.update(view)
+      const named = view.sofa?.length ? '' : 'none'
+      if (whose.style.display !== named) whose.style.display = myPoints.style.display = named
+      if (view.sofa?.length && self.playerCtl) {
+        say(whose, playerLabel(self.playerCtl.playerId))
+        say(myPoints, view.standIn ? '' : String(points(self)))
+      }
+      const fell = view.standIn && fallOf(view, self)
+      const [showFall, showKit] = fell ? ['', 'none'] : ['none', '']
+      if (fall.style.display !== showFall) [fall.style.display, kit.style.display] = [showFall, showKit]
+      if (fell) {
+        say(fallHead, fell.head)
+        say(fallTail, fell.tail)
+        return
+      }
       const weaponId = self.combat?.weapon ?? 'fists'
       const weapon = WEAPONS[weaponId]?.name ?? '—'
       const cash = self.playerCtl?.cash ?? 0

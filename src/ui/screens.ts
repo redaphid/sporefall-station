@@ -7,7 +7,7 @@ import { routToast } from '../render/groupBeatsModel'
 import { themeDisplayName } from '../render/themeState'
 import { downedText } from './downedModel'
 import { BOSS_CARD_MS, bossBar, bossRevealName, latchBossId, playerOutOfFight } from './bossModel'
-import { arrowAnchor, boxAround, locatorMarkers, meets, playerLabel, projectToScreen, stepAside, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
+import { arrowAnchor, boxAround, locatorMarkers, meets, ownBody, playerLabel, stepAside, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
 import { markUiChrome } from './chrome'
 import { createSeatBar } from './seatBar'
 import { hudBoxes, markGlassEdges, markHudBox, markLooseBox, NEWS, RUN_OVER_TEXT, RUN_OVER_TITLE, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
@@ -50,6 +50,7 @@ export const restartAffordance = (view: RenderView): RestartAffordance => {
   if (view.gameOver) return { visible: true, reason: 'gameOver' }
   const self = view.self
   if (view.watching) return { visible: false, reason: null } // the seat's own bar has what is needed (seatBar.ts)
+  if (view.standIn) return { visible: false, reason: null } // somebody beside them is fighting in this picture (app/sofa.ts)
   if (self?.dead) return { visible: true, reason: 'dead' }
   if (self?.playerCtl?.downed) return { visible: true, reason: 'downed' }
   return { visible: false, reason: null }
@@ -488,7 +489,7 @@ export const createScreens = (
     const eyes = eyesOf(view)
     if (eyes) {
       for (const e of view.entities) {
-        if (!e.playerCtl || e === view.self || e.dead || e.playerCtl.playerId === view.watching?.slot) continue
+        if (!e.playerCtl || e === (view.standIn ?? view.self) || e.dead || e.playerCtl.playerId === view.watching?.slot) continue
         // A teammate on another storey is pointed at where they stand in plan
         // (their local position on OUR storey) with a ▲/▼ badge — never at the
         // gutter between atlas slots (stairs.ts onViewerStorey).
@@ -519,7 +520,9 @@ export const createScreens = (
     const boxes = markers.length ? hudBoxes(mount) : []
     // On the smallest phone the run-over screen leaves no other room than what it greys out.
     const lit = markers.length && shownReason ? hudBoxes(mount, undefined, true) : boxes
-    const print = markers.length ? ['goal', 'choosing'].flatMap((who) => standsAt(mount, who) ?? []) : []
+    const print = markers.length
+      ? [ownBody(eyes.pos, { ...cam, ...cameraRect(view.level, eyes.pos.x) }), ...['goal', 'choosing'].flatMap((who) => standsAt(mount, who) ?? [])]
+      : []
     const news = markers.length ? NEWS.flatMap((who) => standsAt(mount, who) ?? []) : []
     const key = markers
       .map((m) => `${m.playerId}:${m.label}:${m.choosing}:${m.onScreen ? 'o' : 'e'}${Math.round(m.sx)},${Math.round(m.sy)}:${m.angle.toFixed(2)}:${m.dist}:${m.color}`)
@@ -528,10 +531,7 @@ export const createScreens = (
       .join('|')
     if (key === lastLocator) return
     lastLocator = key
-    // An arrow that steps aside does not step onto the player it belongs to.
-    const me = projectToScreen(eyes.pos.x, eyes.pos.y, { ...cam, ...cameraRect(view.level, eyes.pos.x) })
-    const body = { left: me.x - 20, top: me.y - 44, right: me.x + 20, bottom: me.y + 16 }
-    positionMarkers(locator, locatorEls, markers, cam, { hud: boxes, lit, print, body, hidden: (b) => underNews(mount, b) })
+    positionMarkers(locator, locatorEls, markers, cam, { hud: boxes, lit, print, hidden: (b) => underNews(mount, b) })
   }
 
   let shownReason: RestartReason | null = null
@@ -653,9 +653,8 @@ interface Around {
   hud: readonly Box[]
   /** Those of `hud` that must be kept clear whatever happens. */
   lit: readonly Box[]
-  /** The goal's arrow, and the words over a friend who is choosing. */
+  /** The goal's arrow, the words over a friend who is choosing, and the player's own body. */
   print: readonly Box[]
-  body: Box
   hidden: (box: Box) => boolean
 }
 
@@ -687,7 +686,7 @@ const positionMarkers = (
   pool: Map<number, LocatorEl>,
   markers: readonly LocatorMarker[],
   screen: { screenW: number; screenH: number },
-  { hud, lit, print, body, hidden }: Around,
+  { hud, lit, print, hidden }: Around,
 ): void => {
   const live = new Set<number>()
   const taken: Box[] = [...print]
@@ -712,8 +711,12 @@ const positionMarkers = (
     let clear = hud
     let own = m.onScreen ? { x: m.sx, y: m.sy } : edge(hud)
     if (!m.onScreen && lit !== hud && hud.some((b) => meets(b, boxAround(own, half)))) own = edge((clear = lit))
-    const at = m.onScreen ? own : stepAside(own, m.angle, screen.screenW, screen.screenH, half, taken, [...clear, body], el.step)
-    el.step = at === own ? undefined : { x: at.x - own.x, y: at.y - own.y }
+    const at = m.onScreen ? own : stepAside(own, m.angle, screen.screenW, screen.screenH, half, taken, clear, el.step)
+    el.step = !at || at === own ? undefined : { x: at.x - own.x, y: at.y - own.y }
+    if (!at) {
+      el.root.style.opacity = '0'
+      continue
+    }
     const box = boxAround(at, half)
     taken.push(box)
     el.root.style.opacity = hidden(box) ? '0' : '1'

@@ -59,7 +59,7 @@ const modChip = (m: LoadoutModel['mods'][number]): string => {
       <span style="display:inline-block;width:11px;height:11px;border-radius:3px;transform:rotate(45deg);
         background:${color};box-shadow:${inert ? 'none' : `0 0 6px ${color}`}"></span>
       <span style="${inert ? 'text-decoration:line-through' : ''}">${m.icon} ${escapeHtml(m.name)}</span>
-      ${m.stacks > 1 ? `<span style="font-size:11px;color:${color};background:#0006;border-radius:6px;padding:0 5px;font-weight:800">×${m.stacks}</span>` : ''}
+      ${m.stacks > 1 ? `<span style="font-size:11px;color:${inert ? '#9a9aa6' : '#fff'};background:#0006;border-radius:6px;padding:0 5px;font-weight:800">×${m.stacks}</span>` : ''}
       ${v.kind !== 'live' ? `<span class="mod-verdict" style="font-size:10px;font-weight:600;color:${inert ? '#b0b0bc' : '#ff9a7a'}">${escapeHtml(v.reason)}</span>` : ''}
     </div>`
 }

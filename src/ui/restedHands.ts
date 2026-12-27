@@ -53,20 +53,31 @@ export interface Doorman {
   watch(up: readonly HTMLElement[]): void
   /** Everything on the controller that is held, in a fixed order, and which of those
    * can be trusted to be a finger. A cheap pad rests with an axis or a trigger down.
-   * False: what was pressed just now was not meant for what is up. */
-  pad(held: readonly boolean[], fingers: (i: number) => boolean): boolean
+   * False: what was pressed just now was not meant for what is up. `who`: which
+   * controller. One friend may have read the card while the other still hammers. */
+  pad(held: readonly boolean[], fingers: (i: number) => boolean, who?: number): boolean
   stop(): void
 }
 
 /** Stands at every menu that opens by itself, and turns away the presses that were
  * on their way to somebody else. */
 export const createDoorman = (now: () => number): Doorman => {
-  const [pad, keys] = [createHands(), createHands()]
+  const keys = createHands()
+  const pads = new Map<number, { hands: Hands; was: readonly boolean[] }>()
   /** The time anybody was looking at the controller, and the last look. */
   let seen = 0
   let looked = now()
   let up: readonly HTMLElement[] = []
-  let was: readonly boolean[] = []
+  /** When it came up, by the controllers' clock. */
+  let since = 0
+  const holder = (who: number): { hands: Hands; was: readonly boolean[] } => {
+    const known = pads.get(who)
+    if (known) return known
+    const met = { hands: createHands(), was: [] }
+    if (up.length > 0) met.hands.opened(since)
+    pads.set(who, met)
+    return met
+  }
   /** Where fingers and the mouse were in the fight, and when. */
   let fought: { x: number; y: number; t: number }[] = []
   /** Those still down since then. */
@@ -115,22 +126,25 @@ export const createDoorman = (now: () => number): Doorman => {
       seen += Math.min(t - looked, SEEN_MS)
       looked = t
       if (up.length === 0 && controls.length > 0) {
-        pad.opened(seen)
+        since = seen
+        for (const { hands } of pads.values()) hands.opened(seen)
         keys.opened(t)
         begun = null
       }
       up = controls
     },
-    pad(held, fingers) {
+    pad(held, fingers, who = 0) {
+      const mine = holder(who)
+      const { hands, was } = mine
       const fresh = held.some((down, i) => down && !was[i])
       const changed = held.some((down, i) => down !== !!was[i])
       const holding = held.some((down, i) => down && was[i] && fingers(i))
-      was = held
+      mine.was = held
       if (up.length === 0) return true
-      if (holding) pad.stir(seen)
-      if (fresh) return pad.press(seen)
-      if (changed) pad.stir(seen)
-      return pad.rested
+      if (holding) hands.stir(seen)
+      if (fresh) return hands.press(seen)
+      if (changed) hands.stir(seen)
+      return hands.rested
     },
     stop() {
       for (const [type, f] of listeners) window.removeEventListener(type, f as EventListener, true)

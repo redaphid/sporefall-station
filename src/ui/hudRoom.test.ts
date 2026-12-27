@@ -111,7 +111,7 @@ describe('the off-screen arrows and the player HUD', () => {
   const HUD = rect(12, 10, 270, 100)
   const withHud = (): void => {
     createHud(mount)
-    place(mount.querySelector<HTMLElement>('#hp')!.parentElement!.parentElement!, HUD)
+    place(mount.querySelector<HTMLElement>('#kit')!.parentElement!, HUD)
   }
   const expectClear = (p: { x: number; y: number }): void => {
     expect(p.x - 30 > HUD.right || p.y - 21 > HUD.bottom, `arrow at ${p.x},${p.y}`).toBe(true)
@@ -153,7 +153,7 @@ describe('the off-screen arrows and the player HUD', () => {
     const root = [...mount.querySelectorAll<HTMLElement>('div')].find(
       (e) => e.childElementCount === 2 && e.lastElementChild!.textContent === 'P2 · 92m',
     )!
-    place(mount.querySelector<HTMLElement>('#hp')!.parentElement!.parentElement!, rect(12, 10, 270, 180))
+    place(mount.querySelector<HTMLElement>('#kit')!.parentElement!, rect(12, 10, 270, 180))
     screens.update(both)
     const p = anchor(root)
     expect(p.x - 30 > 270 || p.y - 21 > 180).toBe(true)
@@ -304,7 +304,7 @@ describe('the health bar is part of the readouts, all of it', () => {
   it('a mark that clears the words but not the bar gives way to it', () => {
     createHud(mount)
     const bar = mount.querySelector<HTMLElement>('#hp')!.parentElement!
-    place(bar.parentElement!, BLOCK)
+    place(mount.querySelector<HTMLElement>('#kit')!.parentElement!, BLOCK)
     place(bar, BAR)
     const flag = (x: number): Box => ({ left: x - 11, top: 8, right: x + 11, bottom: 26 })
     expect(underHud(flag(182), hudBoxes(mount), false)).toBe(true)
@@ -315,7 +315,7 @@ describe('the health bar is part of the readouts, all of it', () => {
   it('goes away with the readouts', () => {
     createHud(mount)
     const bar = mount.querySelector<HTMLElement>('#hp')!.parentElement!
-    place(bar.parentElement!, rect(0, 0, 0, 0))
+    place(mount.querySelector<HTMLElement>('#kit')!.parentElement!, rect(0, 0, 0, 0))
     place(bar, rect(0, 0, 0, 0))
     expect(hudBoxes(mount)).toEqual([])
   })

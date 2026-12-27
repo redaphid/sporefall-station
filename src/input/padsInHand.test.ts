@@ -66,6 +66,12 @@ describe('somebody who has the glass or the keys as well', () => {
     expect(inHand(both(1), m, { slot: 0, busy: false }).map((p) => p.slot)).toEqual([0, 1])
   })
 
+  it('and the friend’s hammering does not wake it', () => {
+    const inHand = createInHand()
+    inHand([seated(0, 0, 6), seated(1, 1, 0)], m, { slot: 0, busy: true })
+    expect(inHand([seated(0, 0, 7), seated(1, 1, 0)], m, { slot: 0, busy: false }).map((p) => p.slot)).toEqual([1])
+  })
+
   it('is no reason for the friend’s to go quiet', () => {
     expect(createInHand()([seated(1, 1, 3)], m, { slot: 0, busy: true }).map((p) => p.slot)).toEqual([1])
   })

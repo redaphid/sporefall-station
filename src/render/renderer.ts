@@ -45,6 +45,7 @@ import {
   tintForEvent,
 } from './juice'
 import { createLocks } from './locks'
+import { hearingIn } from './hearing'
 import { drawPickRings } from './pickRing'
 import { feltBy } from './nearness'
 import { PlayerMarkerLayer } from './playerMarkerLayer'
@@ -666,7 +667,7 @@ export const createRenderer = async (
           const r = darkWing.rect
           darkLayer.rect(r.x * TILE_PX, r.y * TILE_PX, r.w * TILE_PX, r.h * TILE_PX).fill({ color: 0x02040a, alpha: DARK_ALPHA })
         }
-        sound.handle(view.events)
+        sound.handle(view.events, hearingIn(view, viewRect, onStorey))
         padHaptics.handle(view, (a, b) => multi && storeyOf(a) !== storeyOf(b))
         // One hit, one hum: whoever has it in their hands needs no second from the phone.
         if (!padHaptics.holds(view.self?.playerCtl?.playerId)) haptics.handle(view.events, view.self, felt)

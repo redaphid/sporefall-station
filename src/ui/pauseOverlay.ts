@@ -79,6 +79,7 @@ const PAUSE_CSS = `
 .sf-pause__pads small{display:block;font:500 15px system-ui;color:#cfd3e0;margin-top:3px}
 .sf-pause__room{order:-1;font:600 14px system-ui;color:#cfd3e0;margin-top:-8px;min-height:30px;align-content:center;text-wrap:balance}
 .sf-pause__room b{font:800 24px system-ui;color:#ffd76a;letter-spacing:4px;margin-left:6px;vertical-align:-3px}
+.sf-pause__room i{font:600 14px system-ui;color:#ff7a7a;margin-left:6px}
 .sf-pause__card{flex:0 1 auto;min-height:120px;width:min(340px,100%);max-height:52cqh;overscroll-behavior:contain}
 .sf-pause__strip{width:min(340px,100%);box-sizing:border-box;padding:8px 10px;border-radius:10px;background:#141822f2;
   text-align:left;color:#e7e7ee;font:12px system-ui}
@@ -151,6 +152,8 @@ export const createPauseOverlay = (
     /** The code of the online room this run is played in: a friend can come aboard
      * at any time, if somebody can still tell them where. */
     room?: string
+    /** That code lets nobody in at the moment. */
+    roomShut?: () => boolean
     /** The room is this phone's, so leaving ends the run for whoever is in it: with
      * friends aboard, Main menu asks first (startOver.ts). */
     ownsRoom?: boolean
@@ -205,6 +208,8 @@ export const createPauseOverlay = (
   room.dataset.role = 'pause-room'
   const code = document.createElement('b')
   code.textContent = actions.room ?? ''
+  const shutNote = document.createElement('i')
+  shutNote.textContent = 'no connection'
   const roomLine = actions.room ? ['Room', code] : []
   room.append(...roomLine)
   const pads = box('sf-pause__pads')
@@ -228,6 +233,12 @@ export const createPauseOverlay = (
     const hint = document.createElement('small')
     hint.textContent = line.hint
     pads.replaceChildren(...who.flatMap((b, i) => (i > 0 ? [' and ', b] : [b])), who.length > 0 ? `: ${line.text}` : line.text, hint)
+  }
+  const showShut = (shut: boolean): void => {
+    if (shut === shutNote.isConnected) return
+    code.style.opacity = shut ? '.35' : ''
+    if (shut) code.after(shutNote)
+    else shutNote.remove()
   }
   const side = box('sf-pause__side', heading, pads, room, row)
   el.appendChild(box('sf-pause__inner', box('sf-pause__gun', panel.el, seq.el), side))
@@ -412,6 +423,7 @@ export const createPauseOverlay = (
           room.replaceChildren(...(asked ? [asked] : roomLine))
         }
         if (!asked) {
+          showShut(actions.roomShut?.() ?? false)
           resumeBtn.style.display = (actions.canResume?.() ?? true) ? '' : 'none'
           if (mainMenuBtn) mainMenuBtn.style.gridColumn = resumable() ? '' : '1 / -1' // by itself, it has the row
         }

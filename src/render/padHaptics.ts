@@ -74,9 +74,7 @@ class Hum {
   }
 
   stop(): void {
-    if (this.now() >= this.until) return
-    this.until = -Infinity
-    this.ask((m) => m.reset?.())
+    if (this.now() < this.until) this.ask((m) => m.reset?.())
   }
 
   /** Not every motor knows this effect, and one just unplugged knows none. A game

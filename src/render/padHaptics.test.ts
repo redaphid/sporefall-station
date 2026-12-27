@@ -298,6 +298,15 @@ describe('put down', () => {
     expect(b.reset).not.toHaveBeenCalled()
   })
 
+  it('and hums again at the first hit after the card', () => {
+    const { a, hands, hums, happens } = sofa()
+    happens(hit(ODILE.id, 50))
+    hums.hold([])
+    hums.hold(hands)
+    happens(hit(ODILE.id, 1))
+    expect(a.playEffect).toHaveBeenCalledTimes(2)
+  })
+
   it('goes with the controller when the players swap seats', () => {
     const { a, b, hands, hums, happens } = sofa()
     hums.hold([{ ...hands[0], slot: 1 }, { ...hands[1], slot: 0 }])

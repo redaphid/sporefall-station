@@ -228,6 +228,16 @@ for (const [thumb, held] of [['held on', true], ['tapping', false], ['tapping (a
     const page = await alone()
     const cdp = await page.context().newCDPSession(page)
     const at = { x: 540, y: 300 }
+    // Half a second between two touches is a rest, and a machine with too much to do
+    // rests like that by itself. Then this thumb has proved nothing.
+    let [touched, rest] = [0, 0]
+    page.on('console', (m) => {
+      const t = +/^touch at (\d+)/.exec(m.text())?.[1]
+      if (!t) return
+      if (touched) rest = Math.max(rest, t - touched)
+      touched = t
+    })
+    await page.evaluate(() => ['pointerdown', 'pointerup'].forEach((type) => window.addEventListener(type, (e) => console.log(`touch at ${Math.round(e.timeStamp)}`), true)))
     const touch = (type) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchStart' ? [at] : [] }).catch(() => {})
     const was = await look(page)
     let on = true
@@ -249,6 +259,7 @@ for (const [thumb, held] of [['held on', true], ['tapping', false], ['tapping (a
     on = false
     await hand
     const s = await look(page)
+    if (!held && rest > 550) return void check(false, `${name}: too slow a thumb to prove anything`, `${rest} ms between two touches: try again on a quieter machine`)
     check(s.here && !s.armed && s.run === was.run && s.card !== '', `${name}: and it has pressed nothing`, JSON.stringify(s))
     await page.locator('#restart').tap()
     await sleep(600)

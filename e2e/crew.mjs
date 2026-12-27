@@ -22,7 +22,19 @@ export const check = (ok, what, got = '') => {
   console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : ` (${got})`}`)
 }
 
-const relay = process.env.BASE_URL ? null : await startWrangler(PORT)
+let relay = process.env.BASE_URL ? null : await startWrangler(PORT)
+/** The relay under `wrangler dev`, to be shut down and started again. */
+export const exchange = relay && {
+  stop: () => relay.stop(),
+  start: async () => {
+    relay = await startWrangler(PORT)
+  },
+}
+/** From here on every page finds the relay down this road (ws-fault-proxy.mjs). */
+export const via = (url) => {
+  road = url
+}
+let road
 const browser = await chromium.launch({
   executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined,
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'],
@@ -34,7 +46,7 @@ const open = []
 /** One phone: its pages share storage and locks. `scale` 1 draws a quarter of the dots:
  * where there is no GPU, drawing them all leaves a page that is also being hammered on
  * no time for its line. */
-export const phone = async (name, site = BASE, film, scale = 2) => {
+export const phone = async (name, site = BASE, film, scale = 2, query = '') => {
   const ctx = await browser.newContext({
     viewport: SIZE,
     hasTouch: true,
@@ -59,18 +71,21 @@ export const phone = async (name, site = BASE, film, scale = 2) => {
       window[kind] = class extends Line {
         constructor(...a) {
           super(...a)
-          lines.push(this)
+          lines.push([kind, this])
         }
       }
     }
-    window.cutLines = () => {
-      for (const line of lines.splice(0)) line.close()
+    window.cutLines = (only) => {
+      for (const [kind, line] of lines.splice(0)) {
+        if (!only || kind === only) line.close()
+        else lines.push([kind, line])
+      }
     }
   })
-  const line = site === BASE ? '' : `&ws=${encodeURIComponent(`${BASE.replace(/^http/, 'ws')}/ws`)}`
+  const line = site === BASE && !road ? '' : `&ws=${encodeURIComponent(road ?? `${BASE.replace(/^http/, 'ws')}/ws`)}`
   /** To the online screen. Also after Main menu, which drops the address's `?e2e`. */
   const online = async (page) => {
-    await page.goto(`${site}/?name=${name}&e2e&seed=3${line}`)
+    await page.goto(`${site}/?name=${name}&e2e&seed=3${line}${query}`)
     await page.getByRole('button', { name: /Play online/ }).tap()
     return page
   }
@@ -91,14 +106,15 @@ export const dial = async (page, code) => {
 const inPlay = (page) => page.waitForFunction(() => window.__sporefall?.phase === 'playing' && window.__sporefall.peekView().self, null, { timeout: 60000 })
 
 /** A room with Odile hosting and Bram in it, on a quiet floor, Bram with things to
- * lose. `third` names one more to stand by; `plug` runs first on each page of Bram's. */
-export const room = async ({ hostSite, friendSite, film, third, plug, scale } = {}) => {
-  const odile = await phone('Odile', hostSite, film && `${film}-host`, scale)
+ * lose. `third` names one more to stand by; `plug` runs first on each page of Bram's;
+ * `query` goes on both their addresses. */
+export const room = async ({ hostSite, friendSite, film, third, plug, scale, query } = {}) => {
+  const odile = await phone('Odile', hostSite, film && `${film}-host`, scale, query)
   const host = await odile.open()
   await host.getByRole('button', { name: 'Host online game' }).tap()
   await host.waitForFunction(() => document.querySelector('#room-code')?.textContent?.length === 4, null, { timeout: 60000 })
   const code = await host.evaluate(() => document.querySelector('#room-code').textContent)
-  const bram = await phone('Bram', friendSite, film && `${film}-friend`, scale)
+  const bram = await phone('Bram', friendSite, film && `${film}-friend`, scale, query)
   if (plug) await bram.ctx.addInitScript(plug)
   const page = await bram.open()
   await dial(page, code)

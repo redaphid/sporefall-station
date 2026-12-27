@@ -3,7 +3,8 @@
 // looking, with a finger or with a controller, which cannot scroll.
 //
 //   • on every phone, and on a television, all of the card is inside its box
-//   • every mod in the gun is there, by name if there is any room for names
+//   • every mod in the gun is there, by name if there is any room for names,
+//     and on a television there is
 //   • what lies in the bag is there too, as a picture
 //   • the title, the clock's line, the card and the buttons keep off each other
 //
@@ -30,7 +31,14 @@ const GUNS = {
   bag: ['rivetDriver', ['overload', 'rapid', 'heavy', 'frost', 'shock', 'bounce', 'homing', 'split', 'choke']],
   ram: ['cageRam', ['heavy', 'rapid', 'frost', 'incendiary', 'shock', 'lifesteal', 'detonator', 'glassCannon', 'bulk', 'pierce', 'choke']],
 }
-const MANY = ['ram'] // eight places on it: their names may go, on a phone
+/** A gun that does a lot says a lot: one more line than the card had on a television, and
+ * a controller cannot get to it. A phone leaves that list out, so these are for there. */
+const TALKERS = {
+  elements: ['scatterFunnel', ['heavy', 'frost', 'homing', 'shock']],
+  glass: ['scatterFunnel', ['homing', 'glassCannon', 'pierce', 'lifesteal']],
+  coil: ['coilRepeater', ['homing', 'rapid', 'bulk', 'overload', 'pierce', 'shock']],
+}
+const MANY = ['ram'] // eight places on it: their names may go
 
 const HELPERS = () => {
   window.me = () => world.entities.find((e) => e.playerCtl)
@@ -48,7 +56,7 @@ const HELPERS = () => {
   /** Boxes as the player sees them, in a page that may lie on its side. */
   window.card = () => {
     const box = (e) => e.getBoundingClientRect()
-    const el = document.querySelector('#loadoutHost > :nth-child(2)')
+    const el = document.querySelector('#loadoutHost > .sf-gun-brief')
     const inside = (a, b) => a.left >= b.left - 0.5 && a.right <= b.right + 0.5 && a.top >= b.top - 0.5 && a.bottom <= b.bottom + 0.5
     const glass = { left: 0, top: 0, right: innerWidth, bottom: innerHeight }
     const parts = ['#headline', '#stats', null, '#btnRow'].map((id) => box(id ? document.querySelector(id) : el))
@@ -80,7 +88,7 @@ const scene = async (name, width, height, touch = true) => {
   await page.goto(`${BASE}/?mode=solo&debug&e2e=1&draft=off&seed=3`)
   await page.waitForFunction(() => window.world?.tick > 5, null, { timeout: 90000 })
   await page.evaluate(HELPERS)
-  for (const [gun, build] of Object.entries(GUNS)) {
+  for (const [gun, build] of Object.entries(touch ? GUNS : { ...GUNS, ...TALKERS })) {
     await page.evaluate((b) => window.fall(b), build)
     await page.waitForFunction(() => document.querySelector('#headline')?.offsetParent, null, { timeout: 20000 })
     await page.waitForTimeout(400)

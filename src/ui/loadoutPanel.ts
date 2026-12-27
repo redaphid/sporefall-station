@@ -9,7 +9,7 @@
 // bullet-behaviour badges (pierce/explosive/element…) sit below. Responsive:
 // fixed max-width, its own vertical scroll so it never overflows a portrait body.
 
-import type { LoadoutModel, LoadoutStat } from './loadoutModel'
+import { pullWords, type LoadoutModel, type LoadoutStat } from './loadoutModel'
 import { markUiChrome } from './chrome'
 import { FINGER_SCROLL, onStage } from './orientation'
 
@@ -74,16 +74,14 @@ const behaviorBadge = (b: LoadoutModel['behaviors'][number]): string =>
       font-size:11px;font-weight:700;color:#e7e7ee;background:#ffffff12;border:1px solid #ffffff1f">
       ${b.icon} ${escapeHtml(b.label)}</span>`
 
-/** The two numbers a build is known by, on one line: "18 dmg  1.9/s". */
-const inShort = ({ stats, statsScope }: LoadoutModel): string => {
+/** The two numbers a build is known by, on one line: "18 dmg  1.9/s", or "5×7 dmg  1.2/s". */
+export const inShort = ({ stats, pull, statsScope }: LoadoutModel): string => {
   const of = (key: string): LoadoutStat | undefined => stats.find((s) => s.key === key)
-  const pellets = of('pellets')
-  const number = (s: LoadoutStat, unit = ''): string => `<span style="color:${s.changed ? arrowColor(s.direction) : '#e7e7ee'}">${s.resolvedText}${unit}</span>`
-  const each = pellets && pellets.resolvedText !== '1' ? ` ×${pellets.resolvedText}` : ''
+  const number = (s: LoadoutStat, words = s.resolvedText): string => `<span style="color:${s.changed ? arrowColor(s.direction) : '#e7e7ee'}">${words}</span>`
   return [
-    number(of('damage')!, `${each} dmg`),
+    number(of('damage')!, `${pullWords(pull)} dmg`),
     number(of('fireRate')!),
-    ...(statsScope === 'next shot' ? ['<span style="color:#8b8b96;font-weight:600">next shot</span>'] : []),
+    ...(statsScope === 'every shot' ? [] : [`<span style="color:#8b8b96;font-weight:600">${statsScope}</span>`]),
   ].join('')
 }
 
@@ -116,6 +114,8 @@ const BRIEF_STYLE_ID = 'sf-gun-brief-style'
 const BRIEF_CSS =
   '.sf-gun-key{display:none}' +
   '.sf-gun-brief[data-tight] :is(.sf-gun-mod,.mod-verdict){display:none}' +
+  // Up on a television, one line more: what a gun does on a hit is the last thing on its card.
+  `@container ${RUN_OVER_BOX} (min-width:${WIDE_PAGE_PX}px) and (min-height:${SHORT_ROOM_PX + 1}px){.sf-gun-brief{max-height:${onStage('58vh')}!important}}` +
   `@container ${RUN_OVER_BOX} (max-height:${SHORT_ROOM_PX}px){` +
   '.sf-gun-brief{padding:8px 10px!important}' +
   '.sf-gun-brief .sf-gun{display:block}' +
@@ -200,7 +200,7 @@ export const createLoadoutPanel = (weaponThumb?: WeaponThumb, brief = false): Lo
           : `<div class="sf-gun-mods" style="margin-bottom:12px;font-size:12px;color:#7a7f8c;font-style:italic">No mods installed — clean build.</div>`}
       </div><div class="sf-gun-more">
 
-      <div style="font-size:10px;letter-spacing:1.5px;color:#7a7f8c;text-transform:uppercase;margin-bottom:6px">Stats${model.statsScope === 'next shot' ? ' · next shot' : ''}</div>
+      <div style="font-size:10px;letter-spacing:1.5px;color:#7a7f8c;text-transform:uppercase;margin-bottom:6px">Stats${model.statsScope === 'every shot' ? '' : ` · ${model.statsScope}`}</div>
       <div style="display:flex;flex-direction:column;gap:4px">${model.stats.map(statRow).join('')}</div>
 
       ${model.behaviors.length > 0

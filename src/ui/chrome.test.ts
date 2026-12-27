@@ -5,7 +5,7 @@
 // stick/inspect press classification entirely.
 
 import { beforeEach, describe, expect, it } from 'vitest'
-import { isUiChrome, markUiChrome } from './chrome'
+import { handBackKeys, isUiChrome, markUiChrome } from './chrome'
 
 describe('ui chrome marking', () => {
   beforeEach(() => {
@@ -56,5 +56,18 @@ describe('ui chrome marking', () => {
     expect(isUiChrome(null)).toBe(false)
     expect(isUiChrome(document)).toBe(false)
     expect(isUiChrome(window)).toBe(false)
+  })
+})
+
+describe('a button among the fighting', () => {
+  it('gives the keyboard back after a mouse click, and keeps it for whoever came with Tab', () => {
+    document.body.innerHTML = '<button></button>'
+    const button = document.querySelector('button')!
+    handBackKeys(button)
+    for (const [clicks, kept] of [[1, false], [2, false], [0, true]] as const) {
+      button.focus()
+      button.dispatchEvent(new MouseEvent('click', { detail: clicks, bubbles: true }))
+      expect([clicks, document.activeElement === button]).toEqual([clicks, kept])
+    }
   })
 })

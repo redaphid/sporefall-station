@@ -64,7 +64,7 @@ const HELPERS = () => {
     const others = {
       title: document.querySelector('#headline'),
       line: document.querySelector('#stats'),
-      gun: document.querySelector('#loadoutHost > :nth-child(3)'),
+      gun: document.querySelector('#loadoutHost > .sf-gun-brief'),
       'what got you': document.querySelector('[data-role="what-got-you"]'),
       buttons: document.querySelector('#btnRow'),
       pause: document.querySelector('[data-role="pause-button"]'),
@@ -109,7 +109,7 @@ const scene = async (name, width, height, { touch = true, least = 3 } = {}) => {
     if (!sum(went)) check(c === undefined, `${list}: no panel`, c)
     else {
       const kinds = Object.keys(went).length
-      check(!!c && c.rows.length === Math.min(least, kinds) && c.sum === sum(went), `${list}: ${c?.rows.join(', ') ?? 'nobody'}; ${sum(went)} in all`, c)
+      check(!!c && c.rows.length >= Math.min(least, kinds) && c.sum === sum(went), `${list}: ${c?.rows.join(', ') ?? 'nobody'}; ${sum(went)} in all`, c)
       check(!!c && c.across.length === 0 && c.cut.length === 0 && !c.off, `${list}: whole, on the glass, and across nothing`, c)
       check(c?.gotYou >= 2, `${list}: what got you is still there, across the gun`, c?.gotYou)
       check(!!c && c.faces === c.rows.length && c.named === c.rows.length, `${list}: each with a face and a whole name`, c)

@@ -62,7 +62,7 @@ describe('whose hit was that', () => {
     ['a foe who falls', { type: 'death', x: 10, y: 5, entityId: 500, force: 100 }],
     ['a foe in an electric puddle', { type: 'shock', x: 10, y: 5, targetId: 500, amount: 9 }],
     ['somebody else’s pickup', { type: 'pickup', entityId: 3, byId: HOB.id, itemId: 'medkit' }],
-    ['somebody else’s mod', { type: 'modPickup', entityId: 3, byId: HOB.id, modId: 'heavy', weapon: 'pistol', maxed: false }],
+    ['somebody else’s mod', { type: 'modPickup', entityId: 3, byId: HOB.id, modId: 'heavy', weapon: 'rivetDriver', maxed: false }],
     ['somebody else’s roll', { type: 'roll', x: 10, y: 5, entityId: HOB.id }],
     ['a tap that did nothing', hit(ODILE.id, 0)],
     ['a door', { type: 'doorToggle', entityId: 3, open: true }],
@@ -77,7 +77,7 @@ describe('whose hit was that', () => {
   it.each<[string, SimEvent]>([
     ['a fall', { type: 'death', x: 10, y: 5, entityId: ODILE.id }],
     ['an electric puddle', { type: 'shock', x: 10, y: 5, targetId: ODILE.id, amount: 3 }],
-    ['a mod', { type: 'modPickup', entityId: 3, byId: ODILE.id, modId: 'heavy', weapon: 'pistol', maxed: false }],
+    ['a mod', { type: 'modPickup', entityId: 3, byId: ODILE.id, modId: 'heavy', weapon: 'rivetDriver', maxed: false }],
     ['a medkit', { type: 'pickup', entityId: 3, byId: ODILE.id, itemId: 'medkit' }],
     ['a fire rolled out', { type: 'burnDoused', x: 10, y: 5, entityId: ODILE.id, remainingTicks: 0 }],
   ])('%s of their own is', (_, ev) => {
@@ -361,5 +361,73 @@ describe('a motor that will not', () => {
     hums.hold(hands)
     expect(() => hums.handle({ entities: [], events: [hit(ODILE.id, 50)] })).not.toThrow()
     expect(a.playEffect).not.toHaveBeenCalled()
+  })
+})
+
+describe('choosing how strong', () => {
+  const pad = (pressed: number[] = [], over: object = {}, axes = [0, 0, 0, 0]) => {
+    const m = motor()
+    return { m, connected: true, axes, buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: pressed.includes(i) })), vibrationActuator: m, ...over } as unknown as Gamepad & { m: Fake }
+  }
+  const [LEFT, A] = [14, 0]
+
+  it('is felt on the controller it is chosen with, and on no other', () => {
+    const { hums } = sofa({ hapticsIntensity: 0.5 })
+    const [mine, theirs] = [pad([LEFT]), pad()]
+    expect(hums.tryOut([theirs, null, mine])).toBe(true)
+    expect(theirs.m.playEffect).not.toHaveBeenCalled()
+    expect(plays(mine.m)).toEqual([{ duration: 170, strongMagnitude: 0.45, weakMagnitude: 0.4 }])
+  })
+
+  it('by the stick as well', () => {
+    const { hums } = sofa()
+    const [stick, still] = [pad([], {}, [-0.9, 0, 0, 0]), pad([], {}, [0.1, 0, 0, 0])]
+    expect(hums.tryOut([stick, still])).toBe(true)
+    expect([stick.m, still.m].map((m) => m.playEffect.mock.calls.length)).toEqual([1, 0])
+  })
+
+  it('with a finger or a mouse, every controller there is says it, and so may the phone', () => {
+    const { hums } = sofa()
+    const all = [pad(), pad()]
+    expect(hums.tryOut(all)).toBe(false)
+    expect(all.map((p) => p.m.playEffect.mock.calls.length)).toEqual([1, 1])
+  })
+
+  it('every step is felt, however soon it comes after the last', () => {
+    const { hums, settings } = sofa()
+    const mine = pad([LEFT])
+    for (const s of [0.6, 0.5, 0.4]) {
+      settings.hapticsIntensity = s
+      hums.tryOut([mine])
+    }
+    const strong = plays(mine.m).map((p) => p.strongMagnitude!)
+    expect(strong).toHaveLength(3)
+    expect(strong).toEqual([...strong].sort((x, y) => y - x))
+  })
+
+  it('all the way down there is nothing to feel, and switched off neither', () => {
+    for (const over of [{ hapticsIntensity: 0 }, { hapticsEnabled: false }]) {
+      const { hums } = sofa(over)
+      const mine = pad([LEFT])
+      expect(hums.tryOut([mine])).toBe(true) // it was this one all the same
+      expect(mine.m.playEffect).not.toHaveBeenCalled()
+    }
+  })
+
+  it('one without a motor, one that was pulled out, one that says no: no matter', () => {
+    const { hums } = sofa()
+    const no = () => Promise.reject(new Error('no such effect'))
+    const gone = pad([LEFT], { connected: false })
+    expect(hums.tryOut([pad([A], { vibrationActuator: null }), pad([A], { vibrationActuator: undefined }), pad([A], { vibrationActuator: {} }), pad([A], { vibrationActuator: { playEffect: no } })])).toBe(true)
+    expect(hums.tryOut([gone])).toBe(false)
+    expect(gone.m.playEffect).not.toHaveBeenCalled()
+    expect(hums.tryOut([])).toBe(false)
+  })
+
+  it('does not count as a hit: the next real one is felt', () => {
+    const { a, hums, happens } = sofa()
+    hums.tryOut([pad([LEFT], { vibrationActuator: a })])
+    happens(hit(ODILE.id, 1))
+    expect(a.playEffect).toHaveBeenCalledTimes(2)
   })
 })

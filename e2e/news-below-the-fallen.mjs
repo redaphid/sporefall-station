@@ -46,7 +46,7 @@ const HELPERS = () => {
   window.look = () => {
     const title = document.querySelector('#headline')
     const down = !!title.offsetParent
-    const parts = down ? [['title', words(title)], ['line', words(document.querySelector('#stats'))], ['card', box(document.querySelector('#loadoutHost > :nth-child(2)'))], ['buttons', box(document.querySelector('#btnRow'))]] : []
+    const parts = down ? [['title', words(title)], ['line', words(document.querySelector('#stats'))], ['card', box(document.querySelector('#loadoutHost > .sf-gun-brief'))], ['buttons', box(document.querySelector('#btnRow'))]] : []
     return ['banner', 'toast'].flatMap((role) => {
       const el = [...document.querySelectorAll('[data-role]')].find((e) => e.dataset.role === role)
       const seen = +getComputedStyle(el).opacity

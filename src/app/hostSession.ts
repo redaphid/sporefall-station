@@ -12,6 +12,7 @@ import type { InputCmd } from '../game/types'
 import type { InputSource } from '../input/input'
 import type { CoopSample } from '../input/gamepadCoop'
 import { mergeCmd } from '../input/mergeCmd'
+import { createSpentPresses } from '../input/spentPresses'
 import { createHandRest } from './handRest'
 import { bloomView, missionText } from './missionText'
 import type { RenderView, Session } from './session'
@@ -37,12 +38,22 @@ export class HostSession implements Session {
   private runEpoch = 0
   private inputs = new Map<number, InputCmd>()
   private readonly hands = createHandRest()
+  private readonly spend = createSpentPresses()
   /** M5: net layer deposits latest per-player commands here. */
   readonly remoteInputs = new Map<number, InputCmd>()
 
   private joined = new Set<number>()
   private authored?: () => World
-  isPaused = false
+  private stopped = false
+  /** Whose controller stopped the run, while it is stopped by one. */
+  pausedBy?: number
+  get isPaused(): boolean {
+    return this.stopped
+  }
+  set isPaused(stopped: boolean) {
+    this.stopped = stopped
+    this.pausedBy = undefined
+  }
   /** Debug harness hook: sees the composed slot→command map right before it is
    * fed to `tickWorld` — the ground-truth input for record/replay. */
   onTickInputs?: (inputs: Map<number, InputCmd>) => void
@@ -110,6 +121,12 @@ export class HostSession implements Session {
     return this.seed
   }
 
+  /** Whoever has sat down beside the first player in this run. One whose controller has
+   * gone dark still sits there. */
+  get beside(): readonly number[] {
+    return [...this.joined]
+  }
+
   private spawnJoined(slot: number): void {
     if (slot === 0) return // player 0 already exists (self)
     if (this.joined.has(slot)) return
@@ -126,7 +143,10 @@ export class HostSession implements Session {
     this.inputs.set(0, this.localInput.sample())
     if (this.coop) {
       const sample = this.coop.sample()
-      if (sample.pauses.length > 0) this.isPaused = !this.isPaused
+      if (sample.pauses.length > 0) {
+        this.isPaused = !this.isPaused
+        if (this.isPaused) this.pausedBy = sample.pauses[0]
+      }
       // A controller joins once and keeps its place, while runs end and others begin:
       // whoever plays and has had nobody in this one yet gets somebody.
       for (const slot of [...sample.joins, ...sample.inputs.keys()]) this.spawnJoined(slot)
@@ -135,6 +155,9 @@ export class HostSession implements Session {
         this.inputs.set(slot, existing ? mergeCmd(existing, cmd) : cmd)
       }
     }
+    // A menu, or the last screen: what closes either is not the first thing done after it.
+    const menu = this.isPaused || this.world.gameOver
+    for (const [slot, cmd] of this.inputs) this.inputs.set(slot, this.spend(slot, cmd, menu))
     if (this.isPaused) return
     for (const [playerId, cmd] of this.remoteInputs) this.inputs.set(playerId, cmd)
     this.hands.calm(this.world, this.inputs)

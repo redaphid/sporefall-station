@@ -10,6 +10,12 @@ import type { CoopDebugPad } from './gamepadCoop'
 /** The motors of one controller, as the browser gives them. Many have none. */
 export type Motor = Pick<GamepadHapticActuator, 'playEffect'> & Partial<Pick<GamepadHapticActuator, 'reset'>>
 
+/** What is there to hum with, if anything. */
+export const motorOf = (gp?: Partial<Pick<Gamepad, 'vibrationActuator'>> | null): Motor | null => {
+  const motor: Motor | null | undefined = gp?.vibrationActuator
+  return typeof motor?.playEffect === 'function' ? motor : null
+}
+
 /** A controller in somebody's hands. */
 export interface PadInHand {
   /** The browser's own number for it. */
@@ -33,8 +39,8 @@ export const createInHand = (): InHand => {
     if (own.some((p) => p.rest === 0)) elsewhere = false
     else if (mine.busy) elsewhere = true
     return pads.flatMap(({ padIndex: pad, slot, rest = 0 }) => {
-      const motor: Motor | null | undefined = motors[pad]?.vibrationActuator
-      if (slot === null || !motor?.playEffect || rest >= PUT_DOWN || (elsewhere && slot === mine.slot)) return []
+      const motor = motorOf(motors[pad])
+      if (slot === null || !motor || rest >= PUT_DOWN || (elsewhere && slot === mine.slot)) return []
       return [{ pad, slot, motor }]
     })
   }

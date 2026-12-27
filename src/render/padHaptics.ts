@@ -9,8 +9,9 @@
 import type { GameSettings } from '../app/settings'
 import type { RenderView } from '../app/session'
 import type { SimEvent } from '../game/types'
-import type { Motor, PadInHand } from '../input/padsInHand'
-import { hapticForEvent, soften, type HapticCmd, type HapticStyle } from './haptics'
+import { motorOf, type Motor, type PadInHand } from '../input/padsInHand'
+import { readMenuPad } from '../ui/gamepadMenu'
+import { HARDEST, hapticForEvent, soften, type HapticCmd, type HapticStyle } from './haptics'
 
 /** Past the edge of a blast, in tiles: this far it is felt whole, and from there on less
  * and less, until at the second it is only a sound. */
@@ -96,6 +97,10 @@ export interface PadHaptics {
   handle(view: Pick<RenderView, 'entities' | 'events'>, apart?: (ax: number, bx: number) => boolean): void
   /** This player's hands feel it already, so the phone on the table need not. */
   holds(slot: number | undefined): boolean
+  /** Somebody is choosing how strong it should be: the hardest hit there is, on the
+   * controller they choose with, or, with a finger or a mouse, on every one there is.
+   * True: it was a controller, and the phone need not join in. */
+  tryOut(pads: readonly (Gamepad | null)[]): boolean
 }
 
 export const createPadHaptics = (getSettings: () => GameSettings, now: () => number = () => performance.now()): PadHaptics => {
@@ -130,5 +135,16 @@ export const createPadHaptics = (getSettings: () => GameSettings, now: () => num
       }
     },
     holds: (slot) => held.some((p) => p.slot === slot),
+    tryOut(pads) {
+      const { hapticsEnabled, hapticsIntensity } = getSettings()
+      const there = pads.flatMap((p) => (p?.connected ? [p] : []))
+      const chosenWith = there.filter((p) => Object.values(readMenuPad(p)).some(Boolean))
+      if (hapticsEnabled && hapticsIntensity > 0)
+        for (const p of chosenWith.length > 0 ? chosenWith : there) {
+          const motor = motorOf(p)
+          if (motor) new Hum(motor, now).play([HARDEST], hapticsIntensity)
+        }
+      return chosenWith.length > 0
+    },
   }
 }

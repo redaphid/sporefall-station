@@ -18,7 +18,7 @@ import { MODS, modSays, type ModRarity } from '../game/data/mods'
 import { weaponStack } from '../game/systems/inventory'
 import { executedPull, executedShot, modVerdict, type ExecutedShot, type ModVerdict } from '../game/systems/modEffect'
 import { cycleCasts, sequenceShape } from '../game/systems/modSequence'
-import { modPickupColor } from '../render/modColors'
+import { modRimColor } from '../render/modColors'
 import { SIM_RATE } from '../game/types'
 
 /** A 0xRRGGBB number → a `#rrggbb` CSS string (single conversion point). */
@@ -46,7 +46,7 @@ export interface LoadoutMod {
   desc: string
   stacks: number
   rarity: ModRarity
-  /** The mod's signature gem colour as `#rrggbb` (from modPickupColor). */
+  /** Its gem's colour as `#rrggbb`, light enough for a card (modRimColor). */
   color: string
   /** What the mod does on this weapon when it fires. */
   verdict: ModVerdict
@@ -67,9 +67,12 @@ export interface LoadoutModel {
   unarmed: boolean
   glyph: string
   /** A wand of two or more casts: stats and effects describe the next shot
-   * only, since each cast fires just its own mods. One cast: every shot. */
-  statsScope: 'every shot' | 'next shot'
+   * only, since each cast fires just its own mods. One cast: every shot. What is
+   * swung is not shot. */
+  statsScope: 'every shot' | 'next shot' | 'next swing'
   stats: LoadoutStat[]
+  /** Everything one pull (or swing) sends out, in the order it leaves. */
+  pull: PelletKind[]
   mods: LoadoutMod[]
   behaviors: LoadoutBehavior[]
 }
@@ -102,6 +105,23 @@ const makeStat = (
   const better = up && !down ? 1 : down && !up ? -1 : 0
   const direction = (higherBetter ? better : -better) as -1 | 0 | 1
   return { key, label, baseText: fmt(base), resolvedText: values.map(fmt).join('/'), changed, higherBetter, direction }
+}
+
+/** Pellets of one pull that hit equally hard. */
+export interface PelletKind {
+  pellets: number
+  damage: number
+}
+/** What a pull throws, in words: "14", "5×7", "3×11 + 2×7". A Scatter Funnel deals its
+ * five pellets out over two casts, and "11/7 ×5" was read as five of each. */
+export const pullWords = (pull: readonly PelletKind[]): string => {
+  const counted = pull.some((k) => k.pellets > 1)
+  return pull.map((k) => (counted ? `${k.pellets}×${k.damage}` : String(k.damage))).join(' + ')
+}
+const kindsOf = (casts: readonly ExecutedShot[]): PelletKind[] => {
+  const kinds = new Map<number, number>()
+  for (const c of casts) kinds.set(round(c.damage), (kinds.get(round(c.damage)) ?? 0) + (c.pellets ?? 1))
+  return [...kinds].map(([damage, pellets]) => ({ pellets, damage }))
 }
 
 /**
@@ -159,6 +179,14 @@ const buildBehaviors = (casts: readonly ExecutedShot[]): LoadoutBehavior[] => {
   return out
 }
 
+/** The same body with its gun as it will be once some moves are through. */
+export const inOrder = (e: Entity, order: <T>(mods: readonly T[]) => T[]): Entity => {
+  const stack = weaponStack(e)
+  if (!stack?.mods) return e
+  const inventory = e.loadout!.inventory.map((s) => (s === stack ? { ...s, mods: order(stack.mods!) } : s))
+  return { ...e, loadout: { ...e.loadout!, inventory } }
+}
+
 /**
  * Build the loadout view model for a player entity, or `null` when it holds no
  * weapon component at all (nothing to show). Bare fists / an unknown weapon id
@@ -178,8 +206,10 @@ export const buildLoadout = (e: Entity | undefined): LoadoutModel | null => {
   const pull = executedPull(def, mods, stack?.castIndex ?? 0)
   const casts = pull.casts
 
+  const kinds = kindsOf(casts)
+  const damage = makeStat('damage', 'Damage', base.damage, casts.map((c) => c.damage), true, (n) => String(round(n)))
   const stats: LoadoutStat[] = [
-    makeStat('damage', 'Damage', base.damage, casts.map((c) => c.damage), true, (n) => String(round(n))),
+    { ...damage, resolvedText: kinds.length > 1 ? pullWords(kinds) : String(kinds[0].damage) },
     makeStat('fireRate', 'Fire rate', fireRate(base.cooldownTicks), fireRate(pull.cooldownTicks), true, (n) => `${round(n, 1)}/s`),
   ]
   if (def.kind === 'ranged') {
@@ -208,7 +238,7 @@ export const buildLoadout = (e: Entity | undefined): LoadoutModel | null => {
         desc: modSays(d),
         stacks: m.stacks,
         rarity: d.rarity,
-        color: toCssHex(modPickupColor(d.id)),
+        color: toCssHex(modRimColor(d.id)),
         verdict: modVerdict(def, mods, d.id),
       }
     })
@@ -219,8 +249,9 @@ export const buildLoadout = (e: Entity | undefined): LoadoutModel | null => {
     kind: def.kind,
     unarmed,
     glyph: def.kind === 'ranged' ? '🔫' : unarmed ? '👊' : '🗡️',
-    statsScope: cycleCasts(mods, sequenceShape(def)) > 1 ? 'next shot' : 'every shot',
+    statsScope: cycleCasts(mods, sequenceShape(def)) <= 1 ? 'every shot' : def.kind === 'melee' ? 'next swing' : 'next shot',
     stats,
+    pull: kinds,
     mods: chips,
     behaviors: buildBehaviors(casts),
   }

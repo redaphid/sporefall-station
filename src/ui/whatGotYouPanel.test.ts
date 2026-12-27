@@ -149,7 +149,8 @@ describe('on the run-over screen', () => {
     const screens = createScreens(mount)
     const row = panel().parentElement!
     expect(row.id).toBe('loadoutHost')
-    const [dial, went, ...rest] = [...row.children] as HTMLElement[]
+    // The last of the row is for when there are more of you, and then these two are not up (crewLast.ts).
+    const [dial, went, ...rest] = ([...row.children] as HTMLElement[]).filter((c) => c.dataset.role !== 'crew-last')
     expect(rest.map((c) => c.style.gridColumn)).toEqual(['2', '3'])
     // On the left the ring while there is hope, and after it those who went before: never both.
     expect([dial, went].map((c) => c.style.gridColumn)).toEqual(['1', '1'])

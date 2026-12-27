@@ -11,7 +11,8 @@
 //   strand(role)        the same on the page's side alone: the relay goes on counting a
 //                       line that nobody holds.
 //   shut(role, true)    kill(role), and nobody of that role gets through until
-//                       shut(role, false).
+//                       shut(role, false). With `unseen`, strand(role): the phone went into
+//                       a lift, and the relay has not noticed.
 //   hush(ms)            a road that takes a line down after so long without a frame
 //                       from the relay. What the page says does not count: seen on the
 //                       live site from behind a proxy (12-27).
@@ -154,10 +155,10 @@ export const startFaultProxy = (listenPort, upstream) =>
           p.down.terminate()
         }
       },
-      shut: (role, on) => {
+      shut: (role, on, { unseen = false } = {}) => {
         if (on) {
           away.add(role)
-          api.kill(role)
+          api[unseen ? 'strand' : 'kill'](role)
         } else away.delete(role)
       },
       hush: (ms) => {

@@ -1,4 +1,4 @@
-import { HostSession } from './app/hostSession'
+import { HostSession, type CoopSource } from './app/hostSession'
 import { cameraRect } from './game/stairs'
 import { createMailFirst } from './app/mailFirst'
 import { createEventLog } from './app/eventLog'
@@ -23,6 +23,7 @@ import { LINK_COPY } from './app/linkHealth'
 import { installLinkChip } from './ui/linkChip'
 import { pickOnline } from './ui/onlineMenu'
 import { keepScreenAwake } from './app/wakeLock'
+import { whyNot, whyOver } from './app/whyOver'
 import { APP_VERSION } from './app/version'
 import { createDebugApi } from './game/debug'
 import type { DebugLink } from './debug/channel'
@@ -54,7 +55,7 @@ import { deserializeWorld, serializeWorld, type WorldJson } from './game/seriali
 import type { World } from './game/world'
 import { createPersister, readSave, type KeyValueStore, type Persister } from './app/persistence'
 import { loadSettings } from './app/settings'
-import { createModSwapQueue, withModSwaps, type ModSwapQueue } from './input/modSwapQueue'
+import { createSwapQueues, withCoopSwaps, withModSwaps, type SwapQueues } from './input/modSwapQueue'
 import { createPauseOverlay } from './ui/pauseOverlay'
 import { createPlates } from './ui/plates'
 import { createQuitToMenu } from './app/quitToMenu'
@@ -69,6 +70,7 @@ import { padAimReticles, pointerAim, type Aim, type ReticleAnchor } from './inpu
 import { anyPadActive, createGamepadCoop } from './input/gamepadCoop'
 import { createInHand } from './input/padsInHand'
 import { withSharedPads } from './input/sharedPads'
+import { withMenu } from './input/spentPresses'
 import {
   anyPadProducing,
   detectTouchCaps,
@@ -365,9 +367,9 @@ const boot = async (): Promise<void> => {
   // Mod reorder requests from the HUD strip / pause menu ride out on the local
   // player's next command (see input/modSwapQueue.ts). `paused` is bound to the
   // session once it exists: a paused session samples and drops commands.
-  const modSwaps = createModSwapQueue()
+  const swaps = createSwapQueues()
   let paused = (): boolean => false
-  input = withModSwaps(input, modSwaps, () => !paused())
+  input = withModSwaps(input, swaps.own, () => !paused())
   const draftPicks = withDraftPicks(input)
   input = draftPicks
   // A net session's menu opens over a sim it cannot stop. While it is up, the
@@ -389,14 +391,15 @@ const boot = async (): Promise<void> => {
   // What this player's own hands are doing. A script's or a demo's are nobody's.
   const own: OwnHands = { walking: false, firing: false, mouse }
   const played = !script && !demoBot
-  input = {
+  const hands: InputSource = {
     sample: () => {
-      const cmd = ungated.sample() // still drained, so edges pressed in the menu do not fire after it
+      const cmd = ungated.sample()
       own.walking = played && Math.hypot(cmd.moveX, cmd.moveY) > 0.3
       own.firing = played && cmd.attack
-      return menuGate.open ? emptyInput() : cmd
+      return cmd
     },
   }
+  input = withMenu(hands, () => menuGate.open)
 
   const session = await createSession(mode, {
     seed,
@@ -405,7 +408,8 @@ const boot = async (): Promise<void> => {
     onRoomOpen: (code) => (online = code),
     name,
     input,
-    coop,
+    // Everybody else's come off their controllers, and so do their reorders.
+    coop: withCoopSwaps(coop, swaps, () => !paused()),
     uiMount,
     renderer,
     opening: opensOnDraft(link),
@@ -754,7 +758,7 @@ const boot = async (): Promise<void> => {
     stateReplay,
     stateRing,
     padZoom,
-    modSwaps,
+    swaps,
     draftPicks,
     menuGate,
     played ? own : undefined,
@@ -802,7 +806,7 @@ interface SessionDeps {
   onRoomOpen: (code: RoomCode) => void
   name: string
   input: InputSource
-  coop: ReturnType<typeof createGamepadCoop>
+  coop: CoopSource
   uiMount: HTMLElement
   renderer: GameRenderer
   /** Open the run on a card pick (`opensOnDraft`). */
@@ -1026,7 +1030,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
       else if (phase === 'starting') lobby.setStatus('Surfacing the colony…')
       else if (phase === 'playing') resolve(true)
       else if (phase === 'rejected') {
-        giveUp(`Rejected: ${session.rejectReason}`)
+        giveUp(whyNot(session.rejectReason))
         resolve(false)
       } else if (phase === 'ended') {
         giveUp(session.hostLeft ? 'Host left' : 'Host disconnected')
@@ -1176,7 +1180,7 @@ const runLoop = (
   /** Controller zoom poller (view-only) — stepped once per render frame. */
   padZoom?: PadZoom,
   /** Sequenced-mods reorder queue shared by the HUD strip and the pause menu. */
-  modSwaps?: ModSwapQueue,
+  swaps?: SwapQueues,
   /** Tapped floor-draft cards, queued onto the local player's next command. */
   draftPicks?: DraftPickSource,
   /** Open while a net session's menu is up; the local input reads it (boot). */
@@ -1190,7 +1194,7 @@ const runLoop = (
 ): void => {
   const lessons = createLessons(loadDone())
   const firstSteps = createFirstSteps(uiMount, lessons.done)
-  const hud = createHud(uiMount, modSwaps ? (a, b) => modSwaps.push(a, b) : undefined)
+  const hud = createHud(uiMount, swaps ? (a, b) => swaps.own.push(a, b) : undefined)
   const plates = createPlates(uiMount)
   // A net client hears its hand closed only on the next 2 Hz state message, so
   // after a tap the local seat is hidden until then (createAnsweredHand).
@@ -1263,6 +1267,7 @@ const runLoop = (
   const onRestart = session.restart
     ? () => {
         session.restart!()
+        swaps?.clear() // meant for the gun of the run before
         persister?.clear()
         rebindDebug()
       }
@@ -1276,6 +1281,7 @@ const runLoop = (
   const onNewSeed = session.restart
     ? () => {
         session.restart!(pickNewSeed(seedOf()))
+        swaps?.clear()
         persister?.clear()
         rebindDebug()
       }
@@ -1388,12 +1394,21 @@ const runLoop = (
       goToMenu: () => location.replace(import.meta.env.BASE_URL),
     })
   }
+  const crewCards =
+    session instanceof HostSession && swaps
+      ? {
+          queues: swaps,
+          beside: () => session.beside,
+          openedBy: () => session.pausedBy,
+          playerOf: (pad: number) => coop.debug().find((p) => p.padIndex === pad)?.slot,
+        }
+      : undefined
   const pauseOverlay = createPauseOverlay(uiMount, {
     onResume: () => setPaused(false),
     onMainMenu,
     // A net menu has no wand strip: its swaps would ride a command the gate drops.
     ...(canPause
-      ? { onNewSeed, onRestart, onRefresh, onShare: sharing ? (note?: string) => sharing.share(note) : undefined, modSwaps }
+      ? { onNewSeed, onRestart, onRefresh, onShare: sharing ? (note?: string) => sharing.share(note) : undefined, modSwaps: swaps?.own, crew: crewCards }
       : {
           title: netMenuTitle,
           // Once a client's session has ended there is no run to go back to.
@@ -1405,7 +1420,7 @@ const runLoop = (
         }),
     weaponThumb: renderer.weaponThumb,
     back: () => sight.back + batteries.visit(),
-    controllers: () => controllerLine(batteries.words, crew.size < 2),
+    line: () => (session instanceof NetClientSession && session.over ? whyOver(session.rejectReason) : controllerLine(batteries.words, crew.size < 2)),
   })
   window.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape') return

@@ -125,12 +125,12 @@ describe('one pair of hands', () => {
 })
 
 describe('the doorman', () => {
-  const door = (): { b: HTMLButtonElement; clicks: () => number; d: ReturnType<typeof createDoorman> } => {
+  const door = (look?: () => HTMLElement[]): { b: HTMLButtonElement; clicks: () => number; d: ReturnType<typeof createDoorman> } => {
     const b = document.createElement('button')
     mount.append(b)
     let n = 0
     b.addEventListener('click', () => n++)
-    const d = createDoorman(() => ms)
+    const d = createDoorman(() => ms, look)
     return { b, clicks: () => n, d }
   }
 
@@ -189,6 +189,18 @@ describe('the doorman', () => {
     d.stop()
   })
 
+  it('nor one that went away and came back under it', () => {
+    const { b, clicks, d } = door()
+    d.watch([b])
+    at('pointerdown', b, 500, 300)
+    d.watch([])
+    d.watch([b])
+    at('pointerup', b, 500, 300)
+    at('click', b, 500, 300, 1)
+    expect(clicks()).toBe(0)
+    d.stop()
+  })
+
   it('two thumbs: the one that walks does not speak for the one that chooses', () => {
     const { b, clicks, d } = door()
     d.watch([b])
@@ -211,6 +223,69 @@ describe('the doorman', () => {
     key('Enter')
     expect(clicks()).toBe(1)
     d.stop()
+  })
+
+  describe('the card came up behind their back, a moment ago', () => {
+    const late = (): ReturnType<typeof door> & { arrive: () => void } => {
+      let there = false
+      const { b, clicks, d } = door(() => (there ? [b] : []))
+      d.watch([])
+      return { b, clicks, d, arrive: () => void (there = true) }
+    }
+
+    it('and the thumb that was shooting lifts before they look round again', () => {
+      const { b, clicks, d, arrive } = late()
+      at('pointerdown', mount, 500, 300)
+      arrive()
+      at('pointerup', b, 500, 300)
+      at('click', b, 500, 300, 1)
+      expect(clicks()).toBe(0)
+      d.watch([b])
+      pointer(b)
+      expect(clicks(), 'still at it').toBe(0)
+      ms += REST_MS
+      pointer(b)
+      expect(clicks(), 'and now they mean it').toBe(1)
+      d.stop()
+    })
+
+    it('nor has a whole tap in that moment been read', () => {
+      const { b, clicks, d, arrive } = late()
+      arrive()
+      at('pointerdown', b, 500, 300)
+      at('pointerup', b, 500, 300)
+      at('click', b, 500, 300, 1)
+      expect(clicks()).toBe(0)
+      d.stop()
+    })
+
+    it('the keys rest from when it was seen, and the next look does not begin again', () => {
+      const { b, d, arrive } = late()
+      arrive()
+      at('click', mount, 20, 20, 1)
+      const seen = performance.now()
+      ms += REST_MS
+      d.watch([b])
+      b.focus()
+      const e = new KeyboardEvent('keydown', { code: 'Space', bubbles: true, cancelable: true })
+      Object.defineProperty(e, 'timeStamp', { value: seen + REST_MS })
+      expect(b.dispatchEvent(e)).toBe(true)
+      d.stop()
+    })
+
+    it('what they click beside it is none of our business, nor what the game clicks itself', () => {
+      const { b, clicks, d, arrive } = late()
+      arrive()
+      const other = document.createElement('button')
+      const heard = vi.fn()
+      other.addEventListener('click', heard)
+      mount.append(other)
+      pointer(other, 40, 40)
+      expect(heard).toHaveBeenCalledOnce()
+      b.click()
+      expect(clicks()).toBe(1)
+      d.stop()
+    })
   })
 
   it('leaves every key to the game, and every other button alone', () => {
@@ -410,6 +485,22 @@ describe('whoever has stopped, and read it', () => {
     expect(out.dataset.armed).toBeUndefined()
   })
 
+  it('not even the tap that lifts in the frame the card is drawn in', () => {
+    const did = fall(false, gale({ downed: true }), {}, () => (layOut(), frame(), at('pointerdown', mount, 540, 291)))
+    const out = document.querySelector<HTMLButtonElement>('[data-role=gameover-main-menu]')!
+    at('pointerup', out, 540, 291)
+    at('click', out, 540, 291, 1)
+    expect(out.dataset.armed).toBeUndefined()
+    frame()
+    pointer(out, 540, 291)
+    expect(out.dataset.armed, 'nor the next').toBeUndefined()
+    wait(REST_MS)
+    pointer(out, 540, 291)
+    expect(out.dataset.armed).toBe('')
+    pointer(out, 540, 291)
+    expect(did).toEqual(['main menu'])
+  })
+
   it('who was picked up and falls again starts over', () => {
     const did: string[] = []
     const s = createScreens(mount, () => void did.push('restart'), undefined, () => {}, undefined, () => {}, undefined, () => {})
@@ -446,6 +537,34 @@ describe('the other doors that open by themselves', () => {
     tap(A)
     tap(A)
     expect(quits).toBe(1)
+  })
+
+  it('nor does a thumb that lifts as that screen is drawn', () => {
+    let over = false
+    const o = createPauseOverlay(mount, { onResume: () => {}, onMainMenu: () => {}, sessionOver: () => over, canResume: () => !over })
+    o.update(false, view(gale({})))
+    layOut()
+    frame()
+    at('pointerdown', mount, 540, 291)
+    over = true
+    o.update(true, view(gale({})))
+    const out = document.querySelector<HTMLButtonElement>('[data-role=pause-main-menu]')!
+    at('pointerup', out, 540, 291)
+    at('click', out, 540, 291, 1)
+    expect(document.querySelector('[data-armed]')).toBeNull()
+  })
+
+  it('but a menu they opened themselves hears the first tap', () => {
+    const o = createPauseOverlay(mount, { onResume: () => {}, onMainMenu: () => {}, sessionOver: () => false, canResume: () => true })
+    o.update(false, view(gale({})))
+    layOut()
+    frame()
+    o.update(true, view(gale({})))
+    const out = document.querySelector<HTMLButtonElement>('[data-role=pause-main-menu]')!
+    at('pointerdown', out, 540, 291)
+    at('pointerup', out, 540, 291)
+    at('click', out, 540, 291, 1)
+    expect(out.dataset.armed).toBe('')
   })
 
   it('back at the front door: that starts no other run, until the hands have rested', () => {

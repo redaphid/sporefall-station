@@ -13,7 +13,7 @@ import { spawnPlayer } from '../game/player'
 import { deserializeWorld, serializeWorld } from '../game/serialize'
 import { emptyInput, SIM_RATE, type InputCmd } from '../game/types'
 import { createWorld, tickWorld, type World } from '../game/world'
-import { buildLoadout } from './loadoutModel'
+import { buildLoadout, pullWords } from './loadoutModel'
 import { createLoadoutPanel, RUN_OVER_BOX, SHORT_ROOM_PX } from './loadoutPanel'
 import { createPauseOverlay } from './pauseOverlay'
 import { createScreens } from './screens'
@@ -66,6 +66,10 @@ describe('its two numbers are what the gun fires with', () => {
     one('glassCannon'),
     // Five on a gun with four places: the fifth lies in the bag and must not be counted.
     one('pierce', 'bounce', 'homing', 'velocity', 'heavy'),
+    // Two casts to one pull of a Scatter Funnel, and only the first of them is heavy.
+    one('heavy', 'frost', 'shock'),
+    one('frost', 'heavy', 'shock'),
+    one('frost', 'shock'),
   ]
   const GUNS = Object.values(WEAPONS).filter((d) => d.kind === 'ranged' && d.id !== 'fists')
   for (const gun of GUNS) {
@@ -77,12 +81,24 @@ describe('its two numbers are what the gun fires with', () => {
         const said = numbers(el)
         const { damage, rate } = fire(holding(gun.id, mods))
         expect(damage.length, what).toBeGreaterThan(0)
-        const each = [...new Set(damage.map(Math.round))].join('/')
-        expect(said[0], what).toBe(`${each}${damage.length > 1 ? ` ×${damage.length}` : ''} dmg`)
+        // Counted out of the air, one kind of pellet after the other.
+        const flown = [...new Set(damage.map(Math.round))].map((d) => [damage.filter((x) => Math.round(x) === d).length, d])
+        expect(said[0], what).toBe(`${flown.map(([n, d]) => (damage.length > flown.length ? `${n}×${d}` : `${d}`)).join(' + ')} dmg`)
         expect(said[1], what).toBe(`${Math.round(rate * 10) / 10}/s`)
       }
     })
   }
+
+  // Odile read "11/7 ×5" as five of each, and so did two people who should know better.
+  it('five pellets that do not hit alike are counted, not multiplied', () => {
+    expect(numbers(card(holding('scatterFunnel')))[0]).toBe('5×7 dmg')
+    expect(numbers(card(holding('scatterFunnel', one('frost', 'shock'))))[0]).toBe('5×7 dmg')
+    expect(numbers(card(holding('scatterFunnel', one('heavy', 'frost', 'shock'))))[0]).toBe('3×11 + 2×7 dmg')
+    expect(numbers(card(holding('scatterFunnel', one('frost', 'heavy', 'shock'))))[0]).toBe('3×7 + 2×11 dmg')
+    expect(numbers(card(holding('rivetDriver')))[0]).toBe('14 dmg')
+    expect(pullWords([{ pellets: 1, damage: 9 }, { pellets: 1, damage: 6 }])).toBe('9 + 6')
+    expect(pullWords([{ pellets: 4, damage: 9 }, { pellets: 1, damage: 6 }])).toBe('4×9 + 1×6')
+  })
 
   it('better is green, worse is red, and a plain gun is neither', () => {
     const [plain, plainRate] = colours(card(holding('rivetDriver')))

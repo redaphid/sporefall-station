@@ -2,6 +2,11 @@ import { emptyInput, type InputCmd } from '../game/types'
 import { selectAim, type Aim } from './aim'
 import type { InputSource } from './input'
 
+/** Space on a button presses the button. It is not a shot as well, nor a choice of card
+ * when that button was the last thing over the cards. */
+const pressesControl = (ev: KeyboardEvent): boolean =>
+  ev.code === 'Space' && ev.target instanceof Element && ev.target.closest('button, select, input, textarea, a[href]') !== null
+
 /** WASD/arrows move, J/space attack, K/E interact, L/shift special, 1-6 equip
  * hotbar slot, Q/G throw, F/left-ctrl dodge-roll. The mouse shoots too: `trigger`
  * says whether its button is down (input/mouse.ts).
@@ -25,7 +30,7 @@ export const createKeyboard = (readPointerAim?: () => Aim | null, trigger?: () =
   let seq = 0
 
   window.addEventListener('keydown', (ev) => {
-    if (ev.repeat) return
+    if (ev.repeat || pressesControl(ev)) return
     down.add(ev.code)
     if (ev.code === 'KeyJ' || ev.code === 'Space') attackEdge = true
     if (ev.code === 'KeyK' || ev.code === 'KeyE') interactEdge = true

@@ -120,14 +120,31 @@ export class UseTagLayer {
     const g = this.plate.clear()
     chip(g, 0, 0, w, TAG_H).fill({ color: INK, alpha: 0.88 })
     const lit = { color: tag.color ?? (tag.acts ? PAPER : DIM), alpha: tag.color === undefined ? (tag.acts ? 0.6 : 0.3) : 1 }
-    g.rect(1, 0, w - 2, 1).rect(1, TAG_H - 1, w - 2, 1).rect(0, 1, 1, TAG_H - 2).rect(w - 1, 1, 1, TAG_H - 2).fill(lit)
-    for (let i = 0; side && i < TAIL; i++) {
-      const [half, mid] = [TAIL - i, TAG_H / 2]
-      if (side === 'above') g.rect(tail - half, TAG_H + i, half * 2, 1)
-      else if (side === 'below') g.rect(tail - half, -1 - i, half * 2, 1)
-      else g.rect(side === 'right' ? -1 - i : w + i, mid - half, 1, half * 2)
+    // The edge goes round the tail as well: on a dark wall nothing else of it shows.
+    const across = side === 'above' || side === 'below'
+    const [mid, end] = across ? [tail, w] : [TAG_H / 2, TAG_H]
+    /** One px of the outline, or a run of them, `out` px outside that side. */
+    const run = (on: Side, out: number, from: number, to: number): void => {
+      if (on === 'above') g.rect(from, TAG_H - 1 + out, to - from, 1)
+      else if (on === 'below') g.rect(from, -out, to - from, 1)
+      else g.rect(on === 'right' ? -out : w - 1 + out, from, 1, to - from)
     }
-    g.fill({ color: INK, alpha: 0.88 })
+    for (const on of ['above', 'below', 'left', 'right'] as const) {
+      if (on !== side) run(on, 0, 1, (on === 'above' || on === 'below' ? w : TAG_H) - 1)
+      else {
+        run(on, 0, 1, mid - TAIL + 1)
+        run(on, 0, mid + TAIL - 1, end - 1)
+      }
+    }
+    for (let i = 0; side && i < TAIL; i++) {
+      run(side, i + 1, mid - TAIL + i, mid - TAIL + i + 1)
+      run(side, i + 1, mid + TAIL - i - 1, mid + TAIL - i)
+    }
+    g.fill(lit)
+    if (side) {
+      for (let i = 0; i < TAIL - 1; i++) run(side, i + 1, mid - TAIL + i + 1, mid + TAIL - i - 1)
+      g.fill({ color: INK, alpha: 0.88 })
+    }
     let x = PAD_X
     this.keys.forEach((k) => (k.visible = false))
     tag.keys.forEach((cap, i) => {

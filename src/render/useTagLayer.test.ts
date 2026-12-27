@@ -3,7 +3,7 @@
 // The tag in the real renderer: one sign to a door, the camera's zoom undone,
 // and no sign at all when there is nothing to say.
 
-import { Container, Text, type Graphics } from 'pixi.js'
+import { Container, Rectangle, Text, type Graphics } from 'pixi.js'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import type { RenderView } from '../app/session'
 import { makeEntity, type Entity } from '../game/entity'
@@ -15,7 +15,7 @@ import { addEntity, type World } from '../game/world'
 import { createUseSigns, type UseSign } from '../ui/useSigns'
 import { CHAR_FOOT_OFFSET } from './anim'
 import { createRenderer, type GameRenderer } from './renderer'
-import { KEY_GAP, KEYS_APART, keyWidth, PAD_X, tagSize, textWidth } from './useTag'
+import { KEY_GAP, KEYS_APART, keyWidth, PAD_X, TAG_H, tagSize, textWidth, type Side } from './useTag'
 import { UseSignsLayer, UseTagLayer } from './useTagLayer'
 
 vi.mock('pixi.js', async (load) => (await import('./rendererTestkit')).fakePixi(await load()))
@@ -344,5 +344,54 @@ describe('player two in the real picture', () => {
     const w = room((w) => (at(w, 12), at(w, 17, { locked: true, lockLevel: 2 })))
     spawnPlayer(w, 1, 17.5, 7.6)
     expect((await evening(w, 40, new Map([[1, { interact: true }]]))).sort()).toEqual(['1 E Open', '2 Picking… stand still'])
+  })
+})
+
+describe('the point of a sign', () => {
+  const SCREEN = { width: 740, height: 360 }
+  const world = new Container()
+  world.position.set(370 - 10 * 32, 180 - 6 * 32)
+  const MINT = 0x97ffc0
+  /** Every px of the plate, by what was painted there last. */
+  const pixels = (g: Graphics): Map<string, 'edge' | 'ink' | 'key'> => {
+    const seen = new Map<string, 'edge' | 'ink' | 'key'>()
+    for (const { data } of g.context.instructions) {
+      const { path, style } = data as { path: { shapePath: { shapePrimitives: { shape: unknown }[] } }; style: { color: number } }
+      for (const { shape } of path.shapePath.shapePrimitives) {
+        if (!(shape instanceof Rectangle)) return expect.fail('a sign is made of whole px')
+        for (let x = shape.x; x < shape.x + shape.width; x++) for (let y = shape.y; y < shape.y + shape.height; y++) seen.set(`${x},${y}`, style.color === MINT ? 'edge' : style.color < 0x202020 ? 'ink' : 'key')
+      }
+    }
+    return seen
+  }
+  const hang = (side: Side, over: number) => {
+    const layer = new UseTagLayer()
+    const boxes: Record<Side, { left: number; top: number; right: number; bottom: number }[]> = {
+      above: [],
+      below: [{ left: 0, top: 0, right: 740, bottom: 170 }],
+      left: [{ left: 0, top: 0, right: 740, bottom: 165 }, { left: 0, top: 195, right: 740, bottom: 360 }, { left: 380, top: 0, right: 740, bottom: 360 }],
+      right: [{ left: 0, top: 0, right: 740, bottom: 165 }, { left: 0, top: 195, right: 740, bottom: 360 }],
+    }
+    world.position.x = 370 + over - 10 * 32
+    const hung = layer.update({ id: 1, x: 10, y: 6, text: 'Take 10 scrip', acts: true, alpha: 1, below: false, self: { x: 10, y: 30 }, fallen: [], readers: [1], keys: ['B'], stand: [], color: MINT }, world, SCREEN, () => boxes[side])!
+    expect(hung.side).toBe(side)
+    return { layer, px: pixels(layer.root.children[0] as Graphics), at: 370 + over - layer.root.position.x }
+  }
+
+  it.each<[Side, number]>([['above', 0], ['above', -355], ['above', 350], ['below', 0], ['left', 0], ['right', 0]])('%s its thing (%i px off the middle): the coloured edge goes all the way round, point and all', (side, over) => {
+    const { px } = hang(side, over)
+    const bare = [...px].filter(([, what]) => what !== 'edge').filter(([at]) => {
+      const [x, y] = at.split(',').map(Number)
+      return [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]].some(([nx, ny]) => !px.has(`${nx},${ny}`))
+    })
+    expect(bare).toEqual([])
+  })
+
+  it('and it is open where it meets the plate, and ends in a tip at the thing', () => {
+    const { px, at } = hang('above', 0)
+    expect(px.get(`${at},${TAG_H - 1}`)).toBe('ink')
+    const tip = [...px.keys()].map((k) => k.split(',').map(Number)).filter(([, y]) => y === TAG_H + 4)
+    expect(tip.map(([x]) => x).sort((a, b) => a - b)).toEqual([at - 1, at])
+    expect(tip.every(([x, y]) => px.get(`${x},${y}`) === 'edge')).toBe(true)
   })
 })

@@ -107,18 +107,18 @@ describe('the next run is for everybody who holds a controller', () => {
     expect(slots()).toEqual([0, 2])
   })
 
-  it('dead for good is not back because their thumb still moves', () => {
+  it.each([0, 1])('dead for good is not back because their thumb still moves: player %i', (slot) => {
     const { s, press, join, slots } = table()
     join(0)
     join(1)
-    const two = s.world.entities.find((e) => e.playerCtl?.playerId === 1)!
-    s.world.entities.splice(s.world.entities.indexOf(two), 1)
-    s.world.byId.delete(two.id)
+    const gone = s.world.entities.find((e) => e.playerCtl?.playerId === slot)!
+    s.world.entities.splice(s.world.entities.indexOf(gone), 1)
+    s.world.byId.delete(gone.id)
     for (let i = 0; i < 30; i++) {
-      press(1, i % 2 === 0)
+      press(slot, i % 2 === 0)
       s.tick()
     }
-    expect(slots()).toEqual([0])
+    expect(slots()).toEqual([1 - slot])
   })
 })
 

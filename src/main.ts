@@ -127,10 +127,7 @@ import { focusCameraTarget, focusPanRate, startFocus, tickFocus, type FocusState
 import { projectToScreen } from './ui/locatorModel'
 import { createChoosingTag } from './ui/choosingTag'
 import { cardHands, cardHint, createAnsweredHand, createDraftScreen, createHandTitle, handSecondsLeft, localDraft } from './ui/draftScreen'
-import type { DraftLoadout } from './game/systems/draft'
 import { withDraftPicks, type DraftPickSource } from './input/draftPick'
-import { weaponStack } from './game/systems/inventory'
-import { WEAPONS } from './game/data/items'
 
 /** What the local player's own hands are asking for, as last sampled. */
 interface OwnHands {
@@ -831,14 +828,6 @@ const stopTransportOnPagehide = (transport: Transport, goodbye?: () => void): vo
   window.addEventListener('pagehide', leave, { once: true })
 }
 
-/** The local player's gun as the draft cards judge it, so a pick that would do
- * nothing on it reads as dead before it is taken. */
-const draftLoadout = (view: RenderView): DraftLoadout | undefined => {
-  const weapon = view.self?.combat && WEAPONS[view.self.combat.weapon]
-  if (!weapon || !view.self) return undefined
-  return { weapon, mods: weaponStack(view.self)?.mods ?? [] }
-}
-
 /** The online transport of this page's session, for `sporefall.session().pairs`:
  * the ICE candidate pair under each direct link ("host" to "host" on one wifi). */
 let onlineLink: RtcTransport | null = null
@@ -865,7 +854,16 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
     // themselves — see toHostLabel — which needs no advertisement bytes and works
     // against hosts running older builds too.
     dbg.log(`host: mode start, native=${native}, name="${deps.name}"`)
-    const lobby = createLobbyUi(deps.uiMount, true, backToStartMenu)
+    // Who is on the air. "Stop hosting" says goodbye before it hangs up, as the
+    // main menu does in a run.
+    let onAir: NetHostSession | undefined
+    const stopHosting = createQuitToMenu({
+      abandonRun: () => {},
+      closeNet: () => onAir?.close() ?? Promise.resolve(),
+      goToMenu: backToStartMenu,
+      wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    })
+    const lobby = createLobbyUi(deps.uiMount, true, () => void stopHosting())
     // Bring a host session up on `transport`. Start is only offered once this
     // succeeds, so a host that is not on the air never looks like one.
     const goLive = async (transport: Transport): Promise<NetHostSession> => {
@@ -878,8 +876,9 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
         await transport.stop().catch(() => {})
         throw err
       }
-      stopTransportOnPagehide(transport)
+      stopTransportOnPagehide(transport, () => session.sayBye())
       watchLinkPairs(transport)
+      onAir = session
       return session
     }
     let session: NetHostSession
@@ -1018,6 +1017,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
     session.onPhaseChange = (phase) => {
       dbg.log(`join: phase → ${phase}`)
       if (phase === 'lobby') lobby.setStatus('Connected — waiting for host to start')
+      else if (phase === 'reconnecting') lobby.setStatus(LINK_COPY[transport.medium].reconnecting)
       else if (phase === 'starting') lobby.setStatus('Surfacing the colony…')
       else if (phase === 'playing') resolve(true)
       else if (phase === 'rejected') {
@@ -1591,7 +1591,6 @@ const runLoop = (
           draft.seats,
           handSecondsLeft(draft.until, view),
           draft.inPlay ? 'strip' : 'full',
-          draftLoadout(view),
           handTitle(view, localIds, draft.opening),
           cardHint(cardHands(draft.seats, me?.playerCtl?.playerId, padIds, hands), takeButton()),
         )

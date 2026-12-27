@@ -89,7 +89,9 @@ export class BroadcastChannelTransport implements Transport {
       case 'leave': {
         const peer = this.role === 'client' ? 'host' : msg.from
         if (this.role === 'client' && msg.from !== this.hostWireId) return
-        if (this.connected.delete(peer)) this.emit({ type: 'peerDisconnected', peer, reason: 'remote' })
+        // A tab says this when it hangs up. No answer will come from a host who did, and
+        // nobody waits for it in a run or in a lobby.
+        if (this.connected.delete(peer)) this.emit({ type: 'peerDisconnected', peer, reason: this.role === 'client' ? 'left' : 'remote' })
         break
       }
     }

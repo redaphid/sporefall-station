@@ -5,7 +5,8 @@
 // result through the same `localDraft` main.ts uses, and check the overlay.
 
 import { describe, expect, it } from 'vitest'
-import type { Entity } from '../game/entity'
+import { modMaxStacks } from '../game/data/mods'
+import type { Entity, WeaponMod } from '../game/entity'
 import { spawnPlayer } from '../game/player'
 import { populateWorld } from '../game/populate'
 import { deserializeWorld, serializeWorld } from '../game/serialize'
@@ -83,7 +84,7 @@ describe('floor draft at the couch', () => {
     // The sim keeps running while P2 dithers; the strip stays for the whole wait.
     runTicks(w, new Map([[0, { ...emptyInput(), moveX: 1 }]]), 60)
     const { d, screen, root, cards } = frame(w, [0, 1])
-    expect(d.seats).toEqual([{ playerId: 1, cursor: 0 }])
+    expect(d.seats).toMatchObject([{ playerId: 1, cursor: 0 }])
     expect(d.inPlay).toBe(true)
     expect(screen.visible).toBe(true)
     expect(screen.layout).toBe('strip')
@@ -150,5 +151,135 @@ describe('floor draft at the couch', () => {
     expect(d.offer).toBeNull()
     expect(screen.visible).toBe(false)
     expect(root.style.display).toBe('none')
+  })
+})
+
+describe('one row of cards, two guns', () => {
+  const arm = (p: Entity, weapon: string, mods: WeaponMod[] = []): void => {
+    p.loadout = { inventory: [{ itemId: weapon, qty: 1, mods }], activeSlot: 0 }
+    p.combat!.weapon = weapon
+  }
+  const notes = (card: HTMLElement): string[] => [...card.querySelectorAll('.draft-verdict')].map((n) => n.textContent!)
+  const greyed = (card: HTMLElement): boolean => card.style.opacity === '0.6'
+  /** Deal `offer` to a rivet driver and a ram, and draw it. */
+  const table = (offer: string[], players = 2) => {
+    const w = run(players)
+    takeExit(w)
+    arm(player(w, 0), 'rivetDriver')
+    arm(player(w, 1), 'cageRam')
+    for (let id = 0; id < players; id++) player(w, id).playerCtl!.draft!.offer = offer
+    return w
+  }
+
+  it('what is a dud for one of them says for whom, and is not greyed for the other', () => {
+    const { cards } = frame(table(['pierce', 'choke', 'overload']), [0, 1])
+    expect(cards.map(notes)).toEqual([['NO EFFECT FOR P2'], ['NO EFFECT'], []])
+    expect(cards.map(greyed)).toEqual([false, true, false])
+  })
+
+  it('what is the same for both is said once, as to one player', () => {
+    const w = table(['choke', 'pierce', 'overload'])
+    arm(player(w, 1), 'rivetDriver')
+    const { cards } = frame(w, [0, 1])
+    expect(cards.map(notes)).toEqual([['NO EFFECT ON THIS WEAPON'], [], []])
+    expect(greyed(cards[0])).toBe(true)
+  })
+
+  it('the one who is still choosing reads about their own gun, not about the one who is not', () => {
+    const w = table(['pierce', 'choke', 'overload'])
+    step(w, {})
+    step(w, { 0: { draftPick: 2 } })
+    const { d, cards } = frame(w, [0, 1])
+    expect(d.seats.map((s) => s.playerId)).toEqual([1])
+    expect(notes(cards[0])).toEqual(['NO EFFECT ON MELEE'])
+    expect(greyed(cards[0])).toBe(true)
+  })
+
+  it('a warning stands as long as it is true for anybody here', () => {
+    const warned = (weapons: string[]): boolean => {
+      const w = table(['explosive', 'pierce', 'overload'])
+      weapons.forEach((g, id) => arm(player(w, id), g))
+      return !!frame(w, [0, 1]).cards[0].querySelector('.draft-warn')
+    }
+    expect([warned(['rivetDriver', 'fists']), warned(['fists', 'rivetDriver']), warned(['fists', 'fists'])]).toEqual([true, true, false])
+  })
+
+  it('a card that spoils the ram is no dud: it is not grey, and it says so in red', () => {
+    const note = (card: HTMLElement) => card.querySelector<HTMLElement>('.draft-verdict')!
+    const w = table(['bulk', 'choke', 'overload'])
+    const beside = note(frame(w, [0, 1]).cards[0])
+    arm(player(w, 0), 'cageRam')
+    const both = frame(w, [0, 1]).cards
+    expect([beside.textContent, note(both[0]).textContent]).toEqual(['ONLY LOWERS DAMAGE FOR P2', 'ONLY LOWERS DAMAGE'])
+    expect(both.map(greyed)).toEqual([false, true, false])
+    expect([beside, note(both[0]), note(both[1])].map((n) => n.style.color)).toEqual(['#ffb39e', '#ffb39e', '#c8c8d2'])
+  })
+
+  it('three at one screen: the two who would get nothing are named together', () => {
+    const w = table(['pierce', 'choke', 'overload'], 3)
+    arm(player(w, 2), 'cageRam')
+    expect(notes(frame(w, [0, 1, 2]).cards[0])).toEqual(['NO EFFECT FOR P2, P3'])
+  })
+
+  it('in the strip there is a fight behind them: no names, and no taller for it', () => {
+    const w = table(['pierce', 'choke', 'overload'], 3)
+    arm(player(w, 2), 'rivetDriver')
+    step(w, {})
+    step(w, { 0: { draftPick: 2 } })
+    const { screen, cards } = frame(w, [0, 1, 2])
+    expect(screen.layout).toBe('strip')
+    const shown = (card: HTMLElement) => [...card.querySelectorAll<HTMLElement>('.draft-verdict')].filter((n) => n.style.display !== 'none').map((n) => n.textContent)
+    // Pierce is a dud for the ram alone; a choke for both, and that is still said.
+    expect(cards.map(shown)).toEqual([[], ['NO EFFECT'], []])
+    expect(cards.map(greyed)).toEqual([false, true, false])
+  })
+
+  it('and the names are back when the one who was fighting has fallen, and all have the screen again', () => {
+    const w = table(['pierce', 'choke', 'overload'], 3)
+    arm(player(w, 2), 'rivetDriver')
+    const el = document.createElement('div')
+    const screen = createDraftScreen(el, () => {})
+    const { offer, seats } = localDraft(w.entities, new Set([1, 2]), undefined, -1)
+    const note = (): string => {
+      const n = el.querySelector<HTMLElement>('.draft-verdict')!
+      return n.style.display === 'none' ? 'hidden' : n.textContent!
+    }
+    const seen = (['full', 'strip', 'full'] as const).map((layout) => {
+      screen.update(offer, seats, 9, layout)
+      return note()
+    })
+    expect(seen).toEqual(['NO EFFECT FOR P2', 'hidden', 'NO EFFECT FOR P2'])
+  })
+
+  it('stowed for one and maxed for the other: two short lines, each with its name', () => {
+    const w = table(['pierce', 'choke', 'overload'])
+    const full = ['bounce', 'split', 'frost', 'homing'].map((id) => ({ id, stacks: 1 }))
+    arm(player(w, 0), 'rivetDriver', full)
+    arm(player(w, 1), 'rivetDriver', [{ id: 'pierce', stacks: modMaxStacks('pierce') }])
+    const { cards } = frame(w, [0, 1])
+    expect(notes(cards[0])).toEqual(['STOWED FOR P1', 'ALREADY MAXED FOR P2'])
+    expect(greyed(cards[0])).toBe(true)
+  })
+
+  it('a guest’s phone, or a friend’s, never speaks of a gun that is not at this screen', () => {
+    const { cards } = frame(table(['pierce', 'choke', 'overload']), [1], undefined)
+    expect(notes(cards[0])).toEqual(['NO EFFECT ON MELEE'])
+  })
+
+  it('the cards are drawn anew only when what they say has changed', () => {
+    const w = table(['pierce', 'choke', 'overload'])
+    const el = document.createElement('div')
+    const screen = createDraftScreen(el, () => {})
+    const show = (): Element => {
+      const d = localDraft(w.entities, new Set([0, 1]), player(w, 0), -1)
+      screen.update(d.offer, d.seats, 10, 'full')
+      return el.querySelector('.draft-card')!
+    }
+    const first = show()
+    step(w, {})
+    step(w, { 1: { moveX: 1 } })
+    expect(show()).toBe(first)
+    arm(player(w, 1), 'rivetDriver')
+    expect(show()).not.toBe(first)
   })
 })

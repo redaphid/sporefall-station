@@ -189,13 +189,20 @@ export class NetHostSession implements Session {
     await this.transport.start()
   }
 
+  /** Tell everybody that the host is going. Over Bluetooth nothing else does: a host
+   * who takes its service down leaves the line itself standing, and the guests on it
+   * wait for a game that nobody holds any more. */
+  sayBye(): void {
+    const bye = encodeJson(MsgType.Bye, {})
+    for (const p of this.peers.values()) p.queue.queueReliable(bye)
+  }
+
   /** Leave on purpose (Main menu): tell every peer the host left, let that
    * reach the radio, then hang up. Peers end their run instead of waiting on a
    * reconnect that can never come. */
   async close(): Promise<void> {
-    const bye = encodeJson(MsgType.Bye, {})
     const peers = [...this.peers.values()]
-    for (const p of peers) p.queue.queueReliable(bye)
+    this.sayBye()
     await Promise.all(peers.map((p) => p.queue.flushed()))
     for (const p of peers) p.queue.stop()
     await this.transport.stop()
@@ -210,7 +217,8 @@ export class NetHostSession implements Session {
     let rtt: number | null = null
     let path: LinkPath | undefined
     for (const p of this.peers.values()) {
-      if (p.slot < 0) continue
+      // Nor is a friend in the lobby quiet: there is nothing to say there.
+      if (p.slot < 0 || p.entityId === undefined) continue
       const since = this.now() - p.lastHeardAt
       if (linkHealth(since) !== 'good') struggling++
       if (since > silent) [silent, who] = [since, p.slot]
@@ -400,11 +408,14 @@ export class NetHostSession implements Session {
     }
   }
 
-  /** Every friend in the run, on the line or waited for. */
+  /** Every friend in the run, on the line or waited for. One who loaded the page
+   * again after the end waits in the lobby, and has not left. */
   private crewLines(): CrewLine[] {
     const lines: CrewLine[] = [...this.ghosts.values()].map((g) => ({ slot: g.slot, quiet: this.world.tick - g.heardAtTick, left: g.left }))
     for (const p of this.peers.values()) {
-      if (p.slot >= 0 && p.entityId !== undefined) lines.push({ slot: p.slot, quiet: p.quietTicks, left: p.left })
+      if (p.slot < 0) continue
+      const waiting = p.entityId === undefined
+      lines.push({ slot: p.slot, quiet: waiting ? 0 : p.quietTicks, left: p.left, waiting })
     }
     return lines
   }
@@ -827,14 +838,24 @@ export class NetHostSession implements Session {
         return
       }
 
+      // Back in the lobby on a new line, while the old one still looks open here. It
+      // is one friend, and gets one chair: two would be two bodies at the start.
+      const before = !this.started && hello.rejoin && this.peersBySlot.get(hello.rejoin.slot)
+      if (before && before.token === hello.rejoin!.token) {
+        this.refuse(before, ELSEWHERE)
+        this.park(before)
+      }
+
       // Lobby admission — pre-start, and also where a post-game-over joiner waits
       // for "play again". Ghosts count as taken: after a wipe the world can still
       // hold dropped players' reserved slots, and handing one out twice would put
       // two peers on one avatar.
       const used = new Set([0, ...[...this.peers.values()].map((q) => q.slot), ...this.ghosts.keys()])
-      let slot = 1
-      while (used.has(slot)) slot++
-      if (slot > MAX_SLOT) {
+      const free = Array.from({ length: MAX_SLOT }, (_, i) => i + 1).filter((s) => !used.has(s))
+      // Whoever sat here before gets the same chair, if it is still free, and with it
+      // the colour their friends know them by.
+      const slot = free.find((s) => s === hello.rejoin?.slot) ?? free[0]
+      if (slot === undefined) {
         this.refuse(p, 'lobby full')
         return
       }

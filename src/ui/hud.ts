@@ -66,6 +66,9 @@ export const createHud = (mount: HTMLElement, onModSwap?: (a: number, b: number)
     update(view: RenderView): void {
       alarm.update(view)
       const self = view.self
+      // Whoever is watching a friend has no health, no gun and no grenade.
+      const display = view.watching && !view.gameOver ? 'none' : ''
+      if (root.style.display !== display) root.style.display = display
       if (!self) return
       const hp = self.health ? Math.max(0, self.health.hp) / self.health.max : 0
       if (hp !== lastHp) {

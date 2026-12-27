@@ -10,7 +10,7 @@ import { createWorld, stationAlerted, tickWorld, type RunMode, type World } from
 import type { Entity } from '../game/entity'
 import { modifierView } from '../game/floorModifiers'
 import { sealKeys } from '../game/sealKeys'
-import type { InputCmd } from '../game/types'
+import type { InputCmd, Vec2 } from '../game/types'
 import type { InputSource } from '../input/input'
 import { SendQueue, type Join } from '../net/channel/sendQueue'
 import { decodeJson, encodeJson } from '../net/framing/codec'
@@ -29,6 +29,7 @@ import {
   type PingMsg,
   type PongMsg,
   type StateMsg,
+  type WatchMsg,
 } from '../net/protocol/messages'
 import {
   isKnownMsgType,
@@ -82,6 +83,15 @@ interface PeerState extends InputState {
   rttMs: number | null
   /** They said goodbye. */
   left?: boolean
+  /** Dead for good, and this friend's slot is whose shoulder they look over. */
+  watching?: number
+  /** Where their eyes last were, and when. */
+  eyes?: Vec2 & { floor: number; tick: number }
+  /** The last snapshot had its strikers in it, and they need not be told again once
+   * it has left. */
+  blowsTold?: boolean
+  /** Watchers only: snapshots given up in a row for the living. */
+  stoodAside: number
 }
 
 /** A dropped mid-game player who may still rejoin. */
@@ -98,6 +108,15 @@ interface Ghost {
 }
 
 const REJOIN_GRACE_TICKS = 90 * 30
+
+/** The dead go on seeing the place where they fell this long, or the enemies would
+ * be gone from it in the moment that it matters who they were. A guest asks for a
+ * friend sooner than this (seat.ts), and one with nobody to ask for needs no more. */
+const LAST_LOOK_TICKS = 5 * 30
+
+/** With a living player's last snapshot still on its way out, a watcher gets one
+ * in this many. Not none: their seat would be a photograph. */
+const WATCHERS_SHARE = 5
 
 /** A phone in play talks many times a second. One this quiet has been put down,
  * closed, or left in a tab behind the one asking. */
@@ -400,9 +419,22 @@ export class NetHostSession implements Session {
    * popping in and out) while the party stands still.
    */
   private sendSnapshots(): void {
-    for (const p of this.peers.values()) {
-      if (p.entityId === undefined) continue
-      const avatar = this.world.byId.get(p.entityId)
+    const inRun = [...this.peers.values()].filter((p) => p.entityId !== undefined)
+    const living = inRun.filter((p) => this.world.byId.has(p.entityId!))
+    const short = living.some((p) => p.queue.snapshotUnderway)
+    // The living first: there may be one radio for all of them.
+    for (const p of [...living, ...inRun.filter((q) => !living.includes(q))]) {
+      const eyes = this.eyesOf(p)
+      if (p.blowsTold && !p.queue.snapshotWaiting) {
+        p.strikers.clear()
+        p.blowsTold = false
+      }
+      for (const e of this.strikers) p.strikers.add(e)
+      if (short && !living.includes(p) && p.stoodAside < WATCHERS_SHARE - 1) {
+        p.stoodAside++
+        continue
+      }
+      p.stoodAside = 0
       const shown: Entity[] = []
       const nearby: { e: Entity; d: number }[] = []
       for (const e of this.world.entities) {
@@ -411,9 +443,9 @@ export class NetHostSession implements Session {
           if (shown.length < SNAPSHOT_ENTITY_CAP) shown.push(e)
           continue
         }
-        if (avatar === undefined) continue
-        const dx = Math.abs(e.pos.x - avatar.pos.x)
-        const dy = Math.abs(e.pos.y - avatar.pos.y)
+        if (eyes === undefined) continue
+        const dx = Math.abs(e.pos.x - eyes.x)
+        const dy = Math.abs(e.pos.y - eyes.y)
         if (dx >= INTEREST_RADIUS || dy >= INTEREST_RADIUS) continue
         nearby.push({ e, d: Math.max(dx, dy) })
       }
@@ -429,8 +461,7 @@ export class NetHostSession implements Session {
       if (news) p.queue.queueReliable(encodeJson(MsgType.Roster, news))
       // A snapshot that never left takes its news with it, unless the one that
       // replaces it says it again.
-      if (!p.queue.snapshotWaiting) p.strikers.clear()
-      for (const e of this.strikers) p.strikers.add(e)
+      p.blowsTold = true
       p.queue.queueSnapshot(
         encodeSnapshot({
           tick: this.world.tick,
@@ -443,6 +474,19 @@ export class NetHostSession implements Session {
       )
     }
     this.strikers.clear()
+  }
+
+  /** Where to send this peer the world from. The living look out of their own body
+   * and nowhere else: no asking round a corner. The dead have none, so it is the
+   * friend they watch, and for a while the last place they looked at: where they
+   * fell, or where that friend did. */
+  private eyesOf(p: PeerState): Vec2 | undefined {
+    const { byId, entities, floor, tick } = this.world
+    const own = byId.get(p.entityId!)
+    if (own) p.watching = undefined
+    const at = own ?? entities.find((e) => e.playerCtl && !e.dead && e.playerCtl.playerId === p.watching)
+    if (at) p.eyes = { x: at.pos.x, y: at.pos.y, floor, tick }
+    return p.eyes?.floor === floor && tick - p.eyes.tick < LAST_LOOK_TICKS ? p.eyes : undefined
   }
 
   /** A player choosing a card by stick watches the highlight, and half a second
@@ -536,6 +580,7 @@ export class NetHostSession implements Session {
         onDesync: () => this.streamDesyncs++,
       }),
       lastInvSig: '',
+      stoodAside: 0,
       lastHand: '',
       strikers: new Set(),
       roster: createRosterDesk(),
@@ -665,6 +710,11 @@ export class NetHostSession implements Session {
     }
     if (type === MsgType.Bye) {
       p.left = true
+      return
+    }
+    if (type === MsgType.Watch) {
+      const { slot } = decodeJson<WatchMsg>(msg)
+      if (Number.isInteger(slot) && slot >= 0 && slot <= MAX_SLOT && slot !== p.slot) p.watching = slot
       return
     }
     if (type === MsgType.Input) {

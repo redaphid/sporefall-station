@@ -1,6 +1,6 @@
 import { createEventReader } from '../app/eventLog'
 import type { CrewLineNews } from '../app/crewWatch'
-import type { RenderView } from '../app/session'
+import { eyesOf, type RenderView } from '../app/session'
 import { cameraRect, onViewerStorey } from '../game/stairs'
 import { MODS } from '../game/data/mods'
 import { routToast } from '../render/groupBeatsModel'
@@ -9,6 +9,7 @@ import { downedText } from './downedModel'
 import { BOSS_CARD_MS, bossBar, bossRevealName, latchBossId, playerOutOfFight } from './bossModel'
 import { arrowAnchor, boxAround, locatorMarkers, meets, playerLabel, projectToScreen, stepAside, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
 import { markUiChrome } from './chrome'
+import { createSeatBar } from './seatBar'
 import { hudBoxes, markHudBox, markLooseBox, NEWS, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
 import { createLoadoutPanel, type WeaponThumb } from './loadoutPanel'
 import { buildLoadout, selfModVerdict } from './loadoutModel'
@@ -26,7 +27,10 @@ import { unsealedText } from './missionModel'
 import { say } from './say'
 
 export interface Screens {
-  update(view: RenderView): void
+  /** `covered`: a menu is open over it all. */
+  update(view: RenderView, covered?: boolean): void
+  /** Something on the run-over card has been asked and not answered. */
+  readonly asking: boolean
 }
 
 /** Why the restart overlay is up (drives its heading), or null when it's down. */
@@ -44,6 +48,7 @@ export interface RestartAffordance {
 export const restartAffordance = (view: RenderView): RestartAffordance => {
   if (view.gameOver) return { visible: true, reason: 'gameOver' }
   const self = view.self
+  if (view.watching) return { visible: false, reason: null } // the seat's own bar has what is needed (seatBar.ts)
   if (self?.dead) return { visible: true, reason: 'dead' }
   if (self?.playerCtl?.downed) return { visible: true, reason: 'downed' }
   return { visible: false, reason: null }
@@ -89,6 +94,8 @@ export const createScreens = (
   onMainMenu?: () => void,
   /** An entity's picture by art key (renderer.entityThumb), for what got you. */
   entityThumb?: (artKey: string) => string | undefined,
+  /** Dead for good and watching: on to the next friend. */
+  onNextFriend: () => void = () => {},
 ): Screens => {
   const banner = document.createElement('div')
   banner.dataset.role = 'banner'
@@ -206,7 +213,9 @@ export const createScreens = (
     quitGroup.wire(mainMenuBtn, MAIN_MENU_ARMED_LABEL, onMainMenu, onRestart && (() => startOver.leave(mainMenuBtn, onMainMenu)))
     btnRow.appendChild(mainMenuBtn)
   }
-  installGamepadMenuNav(() => [restartBtn, newseedBtn, mainMenuBtn, ...startOver.answers])
+  const seat = createSeatBar(mount, btnRow, onNextFriend)
+  let beside = false
+  installGamepadMenuNav(() => beside ? [] : [seat.next, restartBtn, newseedBtn, mainMenuBtn, ...startOver.answers])
   // Each on its own, not as one group: on a small phone the room that is left for
   // a teammate's arrow is beside the buttons, under the ends of the long line.
   for (const el of [headline, stats, loadout.el, btnRow]) markHudBox(el)
@@ -460,20 +469,21 @@ export const createScreens = (
   let lastLocator = ''
   const updateLocator = (view: RenderView): void => {
     const cam = cameraSource?.()
-    // Gather every OTHER player (self is the camera target, never located).
+    // Gather every OTHER player (whoever the camera is on is never located).
     const teammates: Teammate[] = []
-    if (view.self) {
+    const eyes = eyesOf(view)
+    if (eyes) {
       for (const e of view.entities) {
-        if (!e.playerCtl || e === view.self || e.dead) continue
+        if (!e.playerCtl || e === view.self || e.dead || e.playerCtl.playerId === view.watching?.slot) continue
         // A teammate on another storey is pointed at where they stand in plan
         // (their local position on OUR storey) with a ▲/▼ badge — never at the
         // gutter between atlas slots (stairs.ts onViewerStorey).
-        const at = view.self ? onViewerStorey(view.level, view.self.pos.x, e.pos) : { ...e.pos, dz: 0 }
+        const at = onViewerStorey(view.level, eyes.pos.x, e.pos)
         teammates.push({ playerId: e.playerCtl.playerId, x: at.x, y: at.y, downed: !!e.playerCtl.downed, choosing: !!e.playerCtl.draft, dz: at.dz })
       }
     }
     // Solo (no teammates) or no camera to project with → clear and bail cheaply.
-    if (!view.self || !cam || teammates.length === 0) {
+    if (!eyes || !cam || teammates.length === 0) {
       if (lastLocator !== '') {
         lastLocator = ''
         for (const el of locatorEls.values()) el.root.remove()
@@ -486,9 +496,9 @@ export const createScreens = (
     // caret, which was centred on the body — does not cover the character art it
     // is labelling. Keeping both would double-mark every visible player. The
     // edge arrow is still the right tool for someone you cannot see.
-    const markers = locatorMarkers(view.self.pos, teammates, {
+    const markers = locatorMarkers(eyes.pos, teammates, {
       ...cam,
-      ...cameraRect(view.level, view.self.pos.x),
+      ...cameraRect(view.level, eyes.pos.x),
     }).filter((m) => !m.onScreen || m.dz !== 0) // off-storey: no feet ring to stand in for it
     
     // Cheap change-detection (like the HUD): skip DOM writes when nothing moved.
@@ -502,7 +512,7 @@ export const createScreens = (
     if (key === lastLocator) return
     lastLocator = key
     // An arrow that steps aside does not step onto the player it belongs to.
-    const me = projectToScreen(view.self.pos.x, view.self.pos.y, { ...cam, ...cameraRect(view.level, view.self.pos.x) })
+    const me = projectToScreen(eyes.pos.x, eyes.pos.y, { ...cam, ...cameraRect(view.level, eyes.pos.x) })
     const body = { left: me.x - 20, top: me.y - 44, right: me.x + 20, bottom: me.y + 16 }
     positionMarkers(locator, locatorEls, markers, cam, { hud: boxes, print, body, hidden: (b) => underNews(mount, b) })
   }
@@ -511,7 +521,10 @@ export const createScreens = (
   let lastEventTick = -1
   const readEvents = createEventReader()
   return {
-    update(drawn: RenderView): void {
+    get asking() {
+      return startOver.line !== undefined || mainMenuBtn.dataset.armed !== undefined
+    },
+    update(drawn: RenderView, covered = false): void {
       const view: RenderView = { ...drawn, events: readEvents(drawn) }
       restandNews()
       if (!view.waiting) updateWaiting(undefined, false) // before the news, which may want its place
@@ -587,7 +600,10 @@ export const createScreens = (
         }
       }
       if (view.waiting) updateWaiting(view.waiting, affordance.visible)
-      startOver.update(view, affordance.visible)
+      const seated = view.gameOver || covered ? undefined : view.watching
+      beside = !!seated?.beside
+      seat.update(seated, seated?.other, startOver.line)
+      startOver.update(view, affordance.visible || !!seated)
       updateCrew(view.crewNews, affordance.visible)
       if (affordance.visible) {
         // Every frame: the clock runs, and teammates come, go down and get up.

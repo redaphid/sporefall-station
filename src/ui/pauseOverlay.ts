@@ -5,8 +5,9 @@
 import type { CardLine } from '../app/controllerOff'
 import type { RenderView } from '../app/session'
 import type { ShareResult } from '../app/stateShare'
-import { previewSwaps, type ModSwapQueue } from '../input/modSwapQueue'
+import { previewSwaps, type ModSwapQueue, type SwapQueues } from '../input/modSwapQueue'
 import { markUiChrome } from './chrome'
+import { createCrewGuns, CREW_CSS } from './crewGuns'
 import { playerColor, playerLabel } from '../render/playerIdentity'
 import { createLoadoutPanel, onWidePage, WIDE_CARD_PX, type WeaponThumb } from './loadoutPanel'
 import { buildLoadout } from './loadoutModel'
@@ -104,7 +105,7 @@ const PAUSE_CSS = `
   .sf-pause__btn{min-height:44px;padding:4px 6px;font-size:15px}
 }
 ${onWidePage(`.sf-pause__gun{flex-basis:${WIDE_CARD_PX}px}`)}
-`
+${CREW_CSS}`
 
 const PAUSE_STYLE_ID = 'sf-pause-style'
 
@@ -163,6 +164,14 @@ export const createPauseOverlay = (
     onShare?: (note?: string) => Promise<ShareResult>
     weaponThumb?: WeaponThumb
     modSwaps?: ModSwapQueue
+    /** Whoever plays on this very screen (crewGuns.ts): their queues, who sits beside the
+     * first player, whose controller opened the menu, and whose a controller is. */
+    crew?: {
+      queues: SwapQueues
+      beside: () => readonly number[]
+      openedBy: () => number | undefined
+      playerOf: (pad: number) => number | null | undefined
+    }
   },
 ): PauseOverlay => {
   installPauseStyle()
@@ -204,6 +213,16 @@ export const createPauseOverlay = (
   })
   seq.el.classList.add('sf-pause__strip')
   seq.el.style.marginTop = ''
+  const crew = actions.crew
+  const guns = crew && createCrewGuns(crew.queues, actions.weaponThumb)
+  /** With somebody beside them everybody has a card, and the one long card goes. */
+  const paintCrew = (view: RenderView): boolean => {
+    const shared = !!guns && guns.update(view, crew.beside(), crew.openedBy()) > 1
+    if (guns) guns.el.style.display = shared ? '' : 'none'
+    panel.el.style.display = shared ? 'none' : ''
+    if (shared) seq.update(null)
+    return shared
+  }
   const row = box('sf-pause__row')
   const room = box('sf-pause__room')
   room.dataset.role = 'pause-room'
@@ -242,7 +261,7 @@ export const createPauseOverlay = (
     else shutNote.remove()
   }
   const side = box('sf-pause__side', heading, pads, room, row)
-  el.appendChild(box('sf-pause__inner', box('sf-pause__gun', panel.el, seq.el), side))
+  el.appendChild(box('sf-pause__inner', box('sf-pause__gun', panel.el, seq.el, ...(guns ? [guns.el] : [])), side))
   const btn = (label: string, primary: boolean): HTMLButtonElement => {
     const b = document.createElement('button')
     b.textContent = label
@@ -383,11 +402,13 @@ export const createPauseOverlay = (
   // Up/Down change row, Left/Right walk it, A presses, B resumes. Start is not
   // a confirm here: it already toggles pause. Every open lands on Resume, or on
   // Main menu when there is nothing to resume, and a button still held from
-  // the press that opened the menu cannot act.
+  // the press that opened the menu cannot act. With more than one player here the
+  // strips are not a row of this: each controller has its own (crewGuns.ts).
   const resumable = (): boolean => resumeBtn.style.display !== 'none'
   installGamepadMenuNav(() => [stripChips(seq), [...row.querySelectorAll('button')]], {
     suppress: () => el.style.display === 'none',
     confirmButtons: [PAD_A],
+    own: (pad, pressed) => !!guns?.press(crew?.playerOf(pad), pressed),
     back: {
       buttons: [PAD_B],
       run: () => {
@@ -413,7 +434,8 @@ export const createPauseOverlay = (
       leaving?.update(view, show)
       if (show) {
         lastView = view
-        paintSeq()
+        if (!wasPaused) guns?.reset()
+        if (!paintCrew(view)) paintSeq()
         const text = title()
         if (heading.textContent !== text) heading.textContent = text
         paintPads()

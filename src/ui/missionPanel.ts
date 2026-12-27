@@ -20,7 +20,7 @@
 import type { RenderView } from '../app/session'
 import { cameraRect, onViewerStorey, storeyBadge } from '../game/stairs'
 import { isLate, missionObjectives, missionChipLines, missionChipText, resolveLink, type Objective, type ObjectiveLink } from './missionModel'
-import { arrowAnchor, boxAround, pointMarker, underHud, type CameraState } from './locatorModel'
+import { arrowAnchor, boxAround, ownBody, pointMarker, stepAside, underHud, type CameraState } from './locatorModel'
 import { playerOutOfFight } from './bossModel'
 import { markUiChrome } from './chrome'
 import { hudBoxes, markHudBox, markLooseBox, stand, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
@@ -212,6 +212,8 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
   /** The goal is in view, but behind the HUD. */
   let behind = false
   let caretHalf: { w: number; h: number } | undefined
+  /** The step aside the goal's arrow is taking, for the player's sake. */
+  let step: { x: number; y: number } | undefined
   const updateMarkers = (view: RenderView): void => {
     const camRaw = opts.cameraSource?.()
     const self = view.self
@@ -259,12 +261,17 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
       say(edgeLabel, `${badge ? `${badge} ` : ''}${isExit ? `LAUNCH BAY · ${m.dist}m` : `🎯 ${m.dist}m${clock && ` · ${clock}`}`}`)
       // Placed last: the label sets the size, and the size decides where it fits.
       const half = { w: edge.offsetWidth / 2, h: edge.offsetHeight / 2 }
-      const at = arrowAnchor(angle, cam!.screenW, cam!.screenH, half, hud, from)
-      edge.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px) translate(-50%,-50%)`
-      const box = boxAround(at, half)
-      edge.style.opacity = underNews(mount, box) ? '0' : '1'
+      const own = arrowAnchor(angle, cam!.screenW, cam!.screenH, half, hud, from)
+      // Between two thumb rings there may be no way out for a long label, and it backs
+      // up as far as the player's feet. It stands beside them.
+      const at = stepAside(own, angle, cam!.screenW, cam!.screenH, half, [ownBody(self!.pos, cam!)], hud, step)
+      step = !at || at === own ? undefined : { x: at.x - own.x, y: at.y - own.y }
+      if (at) edge.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px) translate(-50%,-50%)`
+      const box = at && boxAround(at, half)
+      edge.style.opacity = !box || underNews(mount, box) ? '0' : '1'
       stand(mount, 'goal', box)
     } else {
+      step = undefined
       edge.style.display = 'none'
       stand(mount, 'goal')
     }

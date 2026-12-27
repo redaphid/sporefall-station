@@ -216,7 +216,8 @@ export class NetHostSession implements Session {
     let rtt: number | null = null
     let path: LinkPath | undefined
     for (const p of this.peers.values()) {
-      if (p.slot < 0) continue
+      // Nor is a friend in the lobby quiet: there is nothing to say there.
+      if (p.slot < 0 || p.entityId === undefined) continue
       const since = this.now() - p.lastHeardAt
       if (linkHealth(since) !== 'good') struggling++
       if (since > silent) [silent, who] = [since, p.slot]
@@ -406,11 +407,14 @@ export class NetHostSession implements Session {
     }
   }
 
-  /** Every friend in the run, on the line or waited for. */
+  /** Every friend in the run, on the line or waited for. One who loaded the page
+   * again after the end waits in the lobby, and has not left. */
   private crewLines(): CrewLine[] {
     const lines: CrewLine[] = [...this.ghosts.values()].map((g) => ({ slot: g.slot, quiet: this.world.tick - g.heardAtTick, left: g.left }))
     for (const p of this.peers.values()) {
-      if (p.slot >= 0 && p.entityId !== undefined) lines.push({ slot: p.slot, quiet: p.quietTicks, left: p.left })
+      if (p.slot < 0) continue
+      const waiting = p.entityId === undefined
+      lines.push({ slot: p.slot, quiet: waiting ? 0 : p.quietTicks, left: p.left, waiting })
     }
     return lines
   }
@@ -844,9 +848,11 @@ export class NetHostSession implements Session {
       // hold dropped players' reserved slots, and handing one out twice would put
       // two peers on one avatar.
       const used = new Set([0, ...[...this.peers.values()].map((q) => q.slot), ...this.ghosts.keys()])
-      let slot = 1
-      while (used.has(slot)) slot++
-      if (slot > MAX_SLOT) {
+      const free = Array.from({ length: MAX_SLOT }, (_, i) => i + 1).filter((s) => !used.has(s))
+      // Whoever sat here before gets the same chair, if it is still free, and with it
+      // the colour their friends know them by.
+      const slot = free.find((s) => s === hello.rejoin?.slot) ?? free[0]
+      if (slot === undefined) {
         this.refuse(p, 'lobby full')
         return
       }

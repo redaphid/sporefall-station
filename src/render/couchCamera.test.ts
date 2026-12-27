@@ -367,3 +367,26 @@ describe('whom it follows', () => {
     expect(ids(crowd(p, here, p[0]!))).toEqual([0, 2])
   })
 })
+
+describe('a steady picture', () => {
+  /** P2 walks off the TV: P1 is looked at alone, the next frame. Then P2 leads. */
+  const run = (steady?: boolean) => {
+    const cam = createCouchCamera()
+    const [one, two, gone] = [spot(1, 10), spot(2, 26), spot(2, 70)]
+    for (let i = 0; i < 200; i++) cam.look(one, [two], TV, FRAME, steady)
+    const let_go = cam.look(one, [gone], TV, FRAME, steady)
+    for (let i = 0; i < 400; i++) cam.look(one, [gone], TV, FRAME, steady)
+    return { let_go: let_go.x, led: cam.look(gone, [one], TV, FRAME, steady).x }
+  }
+
+  it('is with whoever it follows at once, and does not travel there', () => {
+    expect(run(true)).toEqual({ let_go: 10, led: 70 })
+  })
+
+  it('for everybody else it travels as it always did', () => {
+    const got = run()
+    expect(got).toEqual(run(false))
+    expect(got.let_go).toBeCloseTo(10 + 8 * Math.exp(-3 / 60), 6)
+    expect(got.led).toBeCloseTo(70 - 60 * Math.exp(-3 / 60), 6)
+  })
+})

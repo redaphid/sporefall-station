@@ -139,7 +139,7 @@ if (part('screens'))
     ['laptop', { width: 1280, height: 720 }, 40, 16],
     ['half a desktop', { width: 900, height: 1000 }, 30, 13],
     ['phone', { width: 852, height: 393, touch: true }, 30, 13],
-    ['small phone', { width: 667, height: 375, touch: true }, 26, 13],
+    ['small phone', { width: 667, height: 375, touch: true }, 25, 13] /* nine of them, whole, in one row */,
     ['least phone', { width: 568, height: 320, touch: true }, 20, 13],
     ['upright phone', { width: 360, height: 740, touch: true }, 26, 13],
   ])

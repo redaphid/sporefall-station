@@ -66,6 +66,7 @@ const isReachText = (text: string): boolean => text.trim().toLowerCase() === 're
  * Build the objective rows for the current frame.
  *
  * - Game over → no rows (the restart overlay owns the screen).
+ * - No orders yet → no rows. A friend's phone can be on the floor a frame early.
  * - Primary row: the mission description; linked to the target entity while it
  *   is alive and the objective incomplete. A dead/despawned target simply drops
  *   the link (the row keeps rendering — the text is still the mission).
@@ -73,7 +74,7 @@ const isReachText = (text: string): boolean => text.trim().toLowerCase() === 're
  *   exit tile centre. A `reach` mission collapses to just this row.
  */
 export const missionObjectives = (v: MissionViewLike): Objective[] => {
-  if (v.gameOver) return []
+  if (v.gameOver || !v.missionText) return []
   const rows: Objective[] = []
   if (!isReachText(v.missionText)) {
     rows.push({

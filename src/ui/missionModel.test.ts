@@ -72,6 +72,10 @@ describe('missionObjectives — degenerate/adversarial', () => {
     expect(rows[0].key).toBe('mission')
   })
 
+  it('no orders yet: no rows, not even the way out', () => {
+    expect(missionObjectives(base({ missionText: '' }))).toEqual([])
+  })
+
   it('a client placeholder text ("Connecting…") renders as a plain unlinked row', () => {
     const rows = missionObjectives(base({ missionText: 'Connecting…', missionTargetId: undefined, entities: [], exit: undefined }))
     expect(rows).toEqual([{ key: 'mission', text: 'Connecting…', state: 'active', link: undefined }])

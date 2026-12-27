@@ -142,9 +142,14 @@ export interface Crowd {
 }
 
 /** Whom the camera follows and whom it keeps beside them. `self` leads until they are
- * dead for good; then whoever they watch does (app/seat.ts), and until they watch
- * somebody, the first of the others here. */
-export const crowd = (entities: Iterable<Entity>, ids: ReadonlySet<number>, self: Entity, watched?: Watched): Crowd => {
+ * down with somebody here still up, who leads then (app/sofa.ts); or dead for good:
+ * then whoever they watch does (app/seat.ts), and until they watch somebody, the first
+ * of the others here. */
+export const crowd = (entities: Iterable<Entity>, ids: ReadonlySet<number>, self: Entity, watched?: Watched, standIn?: Entity): Crowd => {
+  if (standIn && !watched) {
+    const others = playing(entities, ids).filter((e) => e.id !== standIn.id && sameStorey(e.pos.x, standIn.pos.x))
+    return { lead: standIn, others, here: true }
+  }
   const eyes = self.dead ? (watched ?? self) : self
   const near = playing(entities, ids).filter((e) => e.id !== self.id && sameStorey(e.pos.x, eyes.pos.x))
   if (!self.dead) return { lead: self, others: near, here: true }

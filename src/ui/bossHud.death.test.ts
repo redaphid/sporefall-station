@@ -433,6 +433,9 @@ describe('playerOutOfFight tracks restartAffordance exactly', () => {
     ['dead, watching a friend', { self: player({ dead: true }), watching: friend }],
     ['bled out, watching a friend', { self: player({ dead: true, downed: true }), watching: friend }],
     ['the friend they watched was the last', { self: player({ dead: true }), watching: friend, gameOver: true }],
+    ['downed, a friend beside them is not', { self: player({ downed: true }), standIn: partner() }],
+    ['dead, a friend beside them is not', { self: player({ dead: true }), standIn: partner() }],
+    ['the run is over with a friend beside them', { self: player({ dead: true }), standIn: partner(), gameOver: true }],
     ['no self at all', { self: undefined }],
     ['no self, game over', { self: undefined, gameOver: true }],
   ]

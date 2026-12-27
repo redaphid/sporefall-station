@@ -18,6 +18,7 @@ import { chromium } from 'playwright'
 import { mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { muxVideo, OUT as FILMS } from './lib.mjs'
+import { PADS } from './pads.mjs'
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:4997'
 const OUT = join(FILMS, 'couch-camera')
@@ -29,15 +30,6 @@ const check = (what, got, want) => {
   console[ok ? 'log' : 'error'](`  ${ok ? 'ok' : 'FAIL'} — ${what}: ${JSON.stringify(got)}${ok || typeof want === 'function' ? '' : `, wanted ${JSON.stringify(want)}`}`)
   if (!ok) failures++
 }
-const PADS = `
-  window.__pads = []
-  Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => window.__pads })
-  window.plugIn = (n) => { window.__pads = Array.from({ length: n }, (_, index) => ({
-    index, id: 'Sporefall Station Fake Pad (STANDARD GAMEPAD)', mapping: 'standard', connected: true,
-    timestamp: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })),
-  })) }
-  window.press = (pad, i, on) => { window.__pads[pad].buttons[i] = { pressed: on, touched: on, value: on ? 1 : 0 } }
-`
 
 const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined })
 const only = process.env.ONLY

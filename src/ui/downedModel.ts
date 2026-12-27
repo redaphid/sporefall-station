@@ -6,10 +6,13 @@ import type { RenderView } from '../app/session'
 import type { Entity } from '../game/entity'
 import { INTERACT_RANGE } from '../game/systems/interaction'
 import { SIM_RATE } from '../game/types'
+import { playerLabel } from '../render/playerIdentity'
 
 type DownView = Pick<RenderView, 'mode' | 'self' | 'entities' | 'gone'>
 
 const upright = (e: Entity): boolean => !e.playerCtl!.downed
+const inReach = (e: Entity, of: Entity): boolean => Math.hypot(e.pos.x - of.pos.x, e.pos.y - of.pos.y) < INTERACT_RANGE
+const seconds = (bleedTicks: number): string => `${Math.ceil(bleedTicks / SIM_RATE)}s`
 
 /** What to tell a player who is down or dead, or undefined on their feet.
  * `timed`: this device knows the seconds left. A friend's phone hears that they
@@ -21,10 +24,9 @@ export const downedText = ({ mode, self, entities, gone }: DownView, timed: bool
   const downed = self?.playerCtl?.downed
   if (!self || !downed) return undefined
   const team = entities.filter((e) => e.playerCtl && e.id !== self.id)
-  const wait = timed ? ` in ${Math.ceil(downed.bleedTicks / SIM_RATE)}s` : ''
+  const wait = timed ? ` in ${seconds(downed.bleedTicks)}` : ''
   const cost = mode === 'casual' ? '' : ', minus guns and scrip'
-  if (team.some((e) => upright(e) && Math.hypot(e.pos.x - self.pos.x, e.pos.y - self.pos.y) < INTERACT_RANGE))
-    return `A teammate is getting you up${cost}`
+  if (team.some((e) => upright(e) && inReach(e, self))) return `A teammate is getting you up${cost}`
   // Somebody who said goodbye still has a body here, and the rules below go by bodies.
   // But no one should lie there waiting for it to come.
   const coming = team.some((e) => upright(e) && !gone?.includes(e.playerCtl!.playerId))
@@ -33,4 +35,30 @@ export const downedText = ({ mode, self, entities, gone }: DownView, timed: bool
   if (!coming) return doomed ? `Nobody is left to reach you. You die for good${wait || ' soon'}` : `You'll get up on your own${wait}${cost}`
   if (doomed) return `A teammate must reach you${wait || ' in time'}, or you die for good`
   return `A teammate can get you up, or you'll get up${wait || ' in time'}${cost}`
+}
+
+/** What a fall is while friends on the same screen play on: a line in the corner. */
+export interface Fall {
+  head: string
+  /** Who can do something about it, or is already at it. */
+  tail: string
+}
+
+const oneOf = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`)
+
+/** Said to everybody on the sofa, so by name: "you" would be any of them. */
+export const fallOf = ({ entities }: Pick<RenderView, 'entities'>, who: Entity): Fall | undefined => {
+  const name = playerLabel(who.playerCtl!.playerId)
+  if (who.dead) return { head: `${name} is out for good`, tail: '' }
+  const downed = who.playerCtl!.downed
+  if (!downed) return undefined
+  const team = entities.filter((e) => e.playerCtl && !e.dead && e.id !== who.id)
+  const up = team.filter(upright).sort((a, b) => a.playerCtl!.playerId - b.playerCtl!.playerId)
+  const names = (them: readonly Entity[]): string[] => them.map((e) => playerLabel(e.playerCtl!.playerId))
+  const helper = up.find((e) => inReach(e, who))
+  if (helper) return { head: `${name} is down`, tail: `${names([helper])[0]} is getting them up` }
+  const left = seconds(downed.bleedTicks)
+  // Two down at once, and the clock ends in death.
+  if (up.length < team.length) return { head: `${name} dies in ${left}`, tail: up.length ? `${oneOf(names(up))} must get to them` : '' }
+  return { head: `${name} is back up in ${left}`, tail: up.length ? `Sooner, if ${oneOf(names(up))} gets to them` : '' }
 }

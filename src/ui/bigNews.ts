@@ -36,7 +36,6 @@ export const pastThem = (words: Box, people: readonly Box[], taken: readonly Box
   const hidden = (by: number): number => people.filter((p) => meets(p, at(by))).length
   const free = (by: number): boolean => words.top + by >= 0 && words.bottom + by <= height && !taken.some((b) => meets(b, at(by)))
   const here = since !== 0 && free(since) ? since : 0
-  if (hidden(here) === 0) return here
   const [best] = [...people, ...taken]
     .flatMap((b) => [b.top - APART - words.bottom, b.bottom + APART - words.top])
     .filter(free)

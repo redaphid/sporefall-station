@@ -73,16 +73,37 @@ export const escapeHtml = (s: string): string =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 const escapeAttr = (s: string): string => escapeHtml(s)
 
+/** On a page this wide the card stands in two columns, or half of it lies below its
+ * own edge: a television has the width of a phone and a half, and no more height.
+ * A controller cannot scroll. */
+const WIDE_PAGE_PX = 940
+/** What the run-over screen gives it: 340px, and this much on a wide page. */
+export const WIDE_CARD_PX = 540
+export const CARD_WIDTH = `clamp(340px, calc((${onStage('100vw')} - ${WIDE_PAGE_PX}px) * 999), ${WIDE_CARD_PX}px)`
+/** The pause screen lays the card out itself (pauseOverlay.ts). */
+export const onWidePage = (css: string): string => `@container (max-height:560px) and (min-width:${WIDE_PAGE_PX}px){${css}}`
+
+const CARD_STYLE_ID = 'sf-gun-style'
+const CARD_CSS = '@container (min-width:460px){.sf-gun{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px}}'
+const installCardStyle = (): void => {
+  if (document.getElementById(CARD_STYLE_ID)) return
+  const style = document.createElement('style')
+  style.id = CARD_STYLE_ID
+  style.textContent = CARD_CSS
+  document.head.appendChild(style)
+}
+
 /**
  * Build a loadout panel element. `update(model)` re-renders it; pass `null` to
  * show a gentle empty state (no weapon). `weaponThumb` (optional) supplies the
  * procedural weapon art as a data URL — omitted → a glyph stands in.
  */
 export const createLoadoutPanel = (weaponThumb?: WeaponThumb): LoadoutPanel => {
+  installCardStyle()
   const el = document.createElement('div')
   markUiChrome(el)
   el.style.cssText =
-    `width:min(340px,${onStage('86vw')});max-height:${onStage('52vh')};${FINGER_SCROLL};box-sizing:border-box;` +
+    `container-type:inline-size;width:min(${CARD_WIDTH},${onStage('86vw')});max-height:${onStage('52vh')};${FINGER_SCROLL};box-sizing:border-box;` +
     'background:linear-gradient(180deg,#141822f2,#0c0f16f2);border:1px solid #ffffff1f;border-radius:14px;' +
     'padding:14px 14px 16px;color:#e7e7ee;font:13px system-ui;text-align:left;' +
     'box-shadow:0 12px 40px #000a, inset 0 1px 0 #ffffff14;-webkit-overflow-scrolling:touch'
@@ -98,7 +119,7 @@ export const createLoadoutPanel = (weaponThumb?: WeaponThumb): LoadoutPanel => {
            filter:drop-shadow(0 2px 4px #000b)">`
       : `<div style="font-size:30px;line-height:1">${model.glyph}</div>`
 
-    el.innerHTML = `
+    el.innerHTML = `<div class="sf-gun"><div>
       <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
         <div style="width:52px;height:52px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;
             border-radius:11px;background:radial-gradient(circle at 50% 40%, #2a3040, #10131b);
@@ -119,6 +140,7 @@ export const createLoadoutPanel = (weaponThumb?: WeaponThumb): LoadoutPanel => {
         : model.unarmed
           ? ''
           : `<div style="margin-bottom:12px;font-size:12px;color:#7a7f8c;font-style:italic">No mods installed — clean build.</div>`}
+      </div><div>
 
       <div style="font-size:10px;letter-spacing:1.5px;color:#7a7f8c;text-transform:uppercase;margin-bottom:6px">Stats${model.statsScope === 'next shot' ? ' · next shot' : ''}</div>
       <div style="display:flex;flex-direction:column;gap:4px">${model.stats.map(statRow).join('')}</div>
@@ -129,7 +151,7 @@ export const createLoadoutPanel = (weaponThumb?: WeaponThumb): LoadoutPanel => {
              <div style="display:flex;flex-wrap:wrap;gap:5px">${model.behaviors.map(behaviorBadge).join('')}</div>
            </div>`
         : ''}
-    `
+      </div></div>`
   }
 
   update(null)

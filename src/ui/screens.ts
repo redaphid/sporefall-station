@@ -11,7 +11,7 @@ import { arrowAnchor, boxAround, locatorMarkers, meets, playerLabel, projectToSc
 import { markUiChrome } from './chrome'
 import { createSeatBar } from './seatBar'
 import { hudBoxes, markGlassEdges, markHudBox, markLooseBox, NEWS, RUN_OVER_TEXT, RUN_OVER_TITLE, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
-import { createLoadoutPanel, type WeaponThumb } from './loadoutPanel'
+import { CARD_WIDTH, createLoadoutPanel, type WeaponThumb } from './loadoutPanel'
 import { buildLoadout, selfModVerdict } from './loadoutModel'
 import { installGamepadMenuNav, MENU_CONFIRM_BUTTONS, PAD_A } from './gamepadMenu'
 import { onStage } from './orientation'
@@ -131,7 +131,7 @@ export const createScreens = (
   overlay.innerHTML = `
     <div id="headline" style="flex:none;font:800 ${RUN_OVER_TITLE} system-ui;color:#e0483f">YOU GOT ROLLED</div>
     <div id="stats" style="flex:none;font-size:${RUN_OVER_TEXT}"></div>
-    <div id="loadoutHost" style="display:grid;grid-template:minmax(0,1fr) / minmax(130px,1fr) minmax(0,340px) minmax(130px,1fr);
+    <div id="loadoutHost" style="display:grid;grid-template:minmax(0,1fr) / minmax(130px,1fr) minmax(0,${CARD_WIDTH}) minmax(130px,1fr);
       column-gap:16px;width:100%;min-height:0"></div>
     <div id="btnRow" style="flex:none;display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
       <button id="restart" style="font:600 16px system-ui;padding:10px 26px;border-radius:8px;border:0;

@@ -6,7 +6,7 @@ import type { RenderView } from '../app/session'
 import type { ShareResult } from '../app/stateShare'
 import { previewSwaps, type ModSwapQueue } from '../input/modSwapQueue'
 import { markUiChrome } from './chrome'
-import { createLoadoutPanel, type WeaponThumb } from './loadoutPanel'
+import { createLoadoutPanel, onWidePage, WIDE_CARD_PX, type WeaponThumb } from './loadoutPanel'
 import { buildLoadout } from './loadoutModel'
 import { buildSequence } from './sequenceModel'
 import { installGamepadMenuNav, PAD_A } from './gamepadMenu'
@@ -97,6 +97,7 @@ const PAUSE_CSS = `
   .sf-pause__row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%}
   .sf-pause__btn{min-height:44px;padding:4px 6px;font-size:15px}
 }
+${onWidePage(`.sf-pause__gun{flex-basis:${WIDE_CARD_PX}px}`)}
 `
 
 const PAUSE_STYLE_ID = 'sf-pause-style'

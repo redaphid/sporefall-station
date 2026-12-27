@@ -218,7 +218,7 @@ await playAll({
     await all(page, 'boss', '[data-role="boss-bar"]')
     await host.evaluate(() => {
       clearInterval(window.held)
-      window.boss.dead = true
+      for (const e of world.entities) if (e.ai) e.dead = true // his brood with him
     })
     await sleep(500)
     await host.evaluate(() => {
@@ -234,7 +234,7 @@ await playAll({
       let turn = 0
       setInterval(() => {
         if (me.playerCtl.downed) me.playerCtl.downed.bleedTicks = 900
-        me.health.hp = me.health.max
+        for (const e of world.entities) if (e.playerCtl) e.health.hp = e.health.max
         turn += 0.12
         for (const [i, e] of world.entities.filter((e) => e.playerCtl && e !== me).entries())
           e.pos = { x: me.pos.x + 30 * Math.cos(turn + i * 2.2), y: me.pos.y + 30 * Math.sin(turn + i * 2.2) }

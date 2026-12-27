@@ -30,12 +30,17 @@ export interface Mouse {
   trigger(): boolean
   /** Moved or pressed since the last look? */
   stirred(): boolean
+  /** Moved a moment ago, while their controller has the gun. The browser's own arrow
+   * is all it has then, and the right button still asks who somebody is. */
+  arrow(): boolean
   /** Once a frame. `free`: its player can shoot now, with nothing over the fight.
    * `pad`: that same player has joined with a controller. */
   frame(free: boolean, pad: boolean): void
 }
 
 const LEFT = 1
+/** The arrow is gone again this many ms after the mouse was last moved. */
+const ARROW_MS = 2000
 
 /** On a Mac, Ctrl and a click is the right button. Elsewhere Ctrl is only a roll. */
 const isMac = (): boolean => /Mac/.test(navigator.platform)
@@ -51,6 +56,7 @@ export const createMouse = (mac = isMac()): Mouse => {
   let free = false
   /** Their own controller has the gun. */
   let pad = false
+  let shaken = -Infinity
   let stirred = false
   /** The left button, as last heard. While another button is down, a press of this
    * one comes as a move and not as a press. */
@@ -66,6 +72,7 @@ export const createMouse = (mac = isMac()): Mouse => {
       return letGo()
     }
     seen = { x: ev.clientX, y: ev.clientY }
+    shaken = performance.now()
     pos = toStage(seen.x, seen.y)
     if (!pad) aims = stirred = true
     covered = isUiChrome(ev.target)
@@ -98,6 +105,7 @@ export const createMouse = (mac = isMac()): Mouse => {
       stirred = false
       return did
     },
+    arrow: () => pad && performance.now() - shaken < ARROW_MS,
     frame(can, theirPad) {
       const now = can && !theirPad
       // The card they clicked has gone from under a pointer that has not moved.

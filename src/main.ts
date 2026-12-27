@@ -1630,9 +1630,10 @@ const runLoop = (
           }),
           networked ? Math.max(0, anchors.length - 1) : 0,
         )
-        if (playing !== cursorHidden) {
-          appMount.style.cursor = playing ? 'none' : ''
-          cursorHidden = playing
+        const hide = playing && !own?.mouse?.arrow()
+        if (hide !== cursorHidden) {
+          appMount.style.cursor = hide ? 'none' : ''
+          cursorHidden = hide
         }
         frameErrors = noteFrameOk(frameErrors)
       },

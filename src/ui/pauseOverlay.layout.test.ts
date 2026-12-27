@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { HostSession } from '../app/hostSession'
 import { arm } from '../game/testkit'
 import { emptyInput } from '../game/types'
+import { onWidePage, WIDE_CARD_PX } from './loadoutPanel'
 import { FINGER_SCROLL } from './orientation'
 import { createPauseOverlay } from './pauseOverlay'
 
@@ -51,6 +52,11 @@ describe('the pause menu makes room for the gun', () => {
       expect(side.querySelector(`[data-role="${role}"]`), role).not.toBeNull()
     expect(rules('sf-pause__side').tall).toContain('display:contents')
     expect(rules('sf-pause__inner').short).toContain('flex-direction:row')
+  })
+
+  it('lying flat with a wide page to lie on, the gun has room for its two columns', () => {
+    paused()
+    expect(css()).toContain(onWidePage(`.sf-pause__gun{flex-basis:${WIDE_CARD_PX}px}`))
   })
 
   it('goes by its own box, never the window: a turned stage is short in a tall one', () => {

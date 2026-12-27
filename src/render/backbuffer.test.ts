@@ -103,6 +103,20 @@ describe('BackbufferPipeline — pass structure', () => {
     expect(made()).toEqual(Array(4).fill([960, 540, 720, 405]))
   })
 
+  it('told the same size every frame, it makes no new pictures', () => {
+    const r = fakeRenderer(960, 540)
+    const pipe = new BackbufferPipeline(r, new Container(), { mode: 'full' })
+    const frame = (): void => {
+      pipe.setDensity(2)
+      pipe.render(1, 0)
+    }
+    frame()
+    frame()
+    const measured = r.calls.map(({ target }) => vi.spyOn(target, 'resize'))
+    for (let i = 0; i < 30; i++) frame()
+    for (const resize of measured) expect(resize).not.toHaveBeenCalled()
+  })
+
   it('uniform arrays are stable identities sized for the shader loop', () => {
     const pipe = new BackbufferPipeline(fakeRenderer(), new Container(), {})
     expect(pipe.primA).toHaveLength(MAX_PRIMS * 4)

@@ -3,10 +3,10 @@
 // Bram reads the gun card out to the sofa and stops at "Pellets". The card went on;
 // nobody on the sofa had a finger to pull it up with.
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Entity } from '../game/entity'
 import { buildLoadout } from './loadoutModel'
-import { CARD_WIDTH, createLoadoutPanel, onWidePage } from './loadoutPanel'
+import { CARD_WIDTH, createLoadoutPanel, onWidePage, WIDE_CARD_PX } from './loadoutPanel'
 
 const holding = (weapon: string, ids: string[] = []): Entity =>
   ({
@@ -35,6 +35,18 @@ describe('the gun card', () => {
       ) as number
     expect([320, 568, 852, 932].map((w) => at(w))).toEqual([340, 340, 340, 340])
     expect([at(960), at(1920, 2), at(3840, 4), at(1366, 1366 / 960.5)]).toEqual([540, 540, 540, 540])
+  })
+
+  it('asks its own width, not the page, whether there is room for two columns: more than a phone gives it', () => {
+    const css = vi.spyOn(CSSStyleDeclaration.prototype, 'cssText', 'set') // happy-dom throws a `min()` away
+    const card = createLoadoutPanel().el
+    expect(card.style.containerType).toBe('inline-size')
+    expect(css.mock.calls.map(([text]) => text).filter((text) => text.includes(`;width:min(${CARD_WIDTH},`))).toHaveLength(1)
+    css.mockRestore()
+    const [, needs, inside] = /^@container \(min-width:(\d+)px\)\{(.*)\}$/.exec(document.getElementById('sf-gun-style')!.textContent!)!
+    expect(inside).toMatch(/^\.sf-gun\{display:grid;grid-template-columns:repeat\(2,/)
+    expect(+needs).toBeGreaterThan(340)
+    expect(+needs).toBeLessThan(WIDE_CARD_PX - 30) // its padding is not room
   })
 
   it('the pause screen asks the same question of the page, and only where it lies flat', () => {

@@ -7,7 +7,7 @@
 // `node e2e/relay-blinks.mjs`; env as in crew.mjs. TEA=1 adds the room that nobody
 // speaks in for six minutes, on a road that takes a line down after five without a
 // word from the relay.
-// OLD_SITE: a site serving an older build, for the evening after an update.
+// LEAVES: how many goodbyes to count. OLD_SITE: a site serving an older build, for the evening after an update.
 
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -156,6 +156,32 @@ const cases = {
       await shot(r.page, `gone-home${query ? '-relay' : ''}`)
       check(ms !== null && ms < 12_000, `${name}: Bram knows after ${ms === null ? 'never' : (ms / 1000).toFixed(1) + ' s'}${query ? ' (relay only)' : ''}`, (await words(r.page)).slice(0, 160))
     }
+  },
+  // The goodbye comes over the direct link, "they are gone" over the relay. A host who is
+  // busy reads both in one go, in any order. LEAVES=30 for a count worth quoting.
+  'a friend leaves while the host is busy': async (name) => {
+    const r = await room({})
+    const times = Number(process.env.LEAVES ?? 5)
+    const waits = []
+    for (let i = 0; i < times; i++) {
+      await direct(r.page)
+      await sleep(500)
+      await r.host.evaluate(() =>
+        setTimeout(() => {
+          const till = performance.now() + 600
+          while (performance.now() < till);
+        }, 30),
+      )
+      await r.page.evaluate(() => void window.__sporefall.close())
+      waits.push(await until(() => r.host.evaluate(() => !!window.__sporefall.crewLines().find((l) => l.slot === 1)?.left), 6_000))
+      if (i === times - 1) break
+      await r.page.close()
+      r.page = await r.bram.open()
+      await dial(r.page, r.code)
+      await settled(r.page)
+    }
+    const lost = waits.filter((w) => w === null).length
+    check(lost === 0, `${name}: ${times - lost} goodbyes of ${times} are heard`, JSON.stringify(waits))
   },
   "in the lobby: the host's line breaks": async (name) => {
     const odile = await phone('Odile')

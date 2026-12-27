@@ -56,6 +56,9 @@ export const MAX_DATAGRAM = 1100
  * that is well it takes one round trip. */
 const LAST_WORD_MS = 500
 
+/** How long a host reads on over the direct link of a friend who has left. */
+const HEAR_OUT_MS = 250
+
 /** Queued bytes past which a datagram is dropped rather than queued: it is
  * newest-wins state, and the next one is already on its way. */
 const MAX_BUFFERED = 64 * 1024
@@ -223,13 +226,18 @@ export class RtcTransport implements Transport {
     await this.relay.start()
   }
 
-  async stop(): Promise<void> {
+  async stop(now = false): Promise<void> {
     if (this.heartbeat) clearInterval(this.heartbeat)
     this.heartbeat = null
     this.leaving = true
-    await this.seeOut()
-    for (const link of this.links.values()) this.forget(link)
-    await this.relay.stop()
+    const links = [...this.links.values()]
+    const out = this.seeOut(links)
+    // The relay hangs up last, or it tells them we are gone before we have said so.
+    if (!now) await out
+    const hungUp = this.relay.stop()
+    await out
+    for (const link of links) this.forget(link)
+    await hungUp
   }
 
   /**
@@ -238,8 +246,8 @@ export class RtcTransport implements Transport {
    * once the far end has agreed. So: the channels, then the connections. Nobody
    * waits long for an end that does not answer.
    */
-  private async seeOut(): Promise<void> {
-    const partings = [...this.links.values()].flatMap(({ ctl }) =>
+  private async seeOut(links: readonly Link[]): Promise<void> {
+    const partings = links.flatMap(({ ctl }) =>
       ctl?.readyState === 'open' ? [new Promise<unknown>((parted) => ((ctl.onclose = parted), ctl.close()))] : [],
     )
     if (!partings.length) return
@@ -392,21 +400,32 @@ export class RtcTransport implements Transport {
   private onPeerLost(peer: PeerId, reason: DropReason): void {
     const link = this.links.get(peer)
     const brokeOff = reason === 'error' || reason === 'away' || link?.adrift !== undefined
-    if (link?.phase !== 'p2p' || link.held || link.refused || !brokeOff) {
+    const unread = this.role === 'host' && reason === 'remote' // see `hearOut`
+    if (link?.phase !== 'p2p' || link.held || link.refused || !(brokeOff || unread)) {
       this.onPeerGone(peer, reason)
       return
     }
     const already = link.adrift
     link.adrift = reason
     if (already) return
+    if (unread) return this.hearOut(peer, link)
     this.log(`${peer} lost by the relay (${reason}), the direct link plays on`)
     if (this.role === 'client') void this.holdLine(peer, link)
+  }
+
+  /** They have left, says the relay. On a busy phone that is read in one go with
+   * whatever came over the direct link, and in any order, so their goodbye may still
+   * lie there. Their end of the link closes right behind it; that ends this. */
+  private hearOut(peer: PeerId, link: Link): void {
+    setTimeout(() => {
+      if (link.adrift === 'remote' && this.links.get(peer) === link) this.onPeerGone(peer, 'remote')
+    }, HEAR_OUT_MS)
   }
 
   private onPeerGone(peer: PeerId, reason: DropReason): void {
     const link = this.links.get(peer)
     this.links.delete(peer)
-    if (link) this.forget(link)
+    if (link && !this.leaving) this.forget(link) // else `stop` does, once the last word is out
     if (reason === 'left') this.hostLeft = true
     if (link?.announced || this.hadHost || reason === 'left') this.emit({ type: 'peerDisconnected', peer, reason })
   }

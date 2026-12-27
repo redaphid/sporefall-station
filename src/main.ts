@@ -825,7 +825,7 @@ interface SessionDeps {
 const stopTransportOnPagehide = (transport: Transport, goodbye?: () => void): void => {
   const leave = (): void => {
     goodbye?.()
-    void transport.stop().catch(() => {})
+    void transport.stop(true).catch(() => {})
   }
   window.addEventListener('pagehide', leave, { once: true })
 }

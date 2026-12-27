@@ -176,7 +176,8 @@ export interface Transport {
   /** Max bytes per sendPacket call (BLE: MTU-3 clamped to 244; dev: 4096). */
   readonly maxPacket: number
   start(): Promise<void>
-  stop(): Promise<void>
+  /** Hang up. `now`: the page is going away and has no time to wait for anybody. */
+  stop(now?: boolean): Promise<void>
   /**
    * Ordered, reliable-while-connected delivery of one packet.
    * Resolves when the underlying stack accepts it — this paces the send queue.

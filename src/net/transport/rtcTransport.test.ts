@@ -518,6 +518,52 @@ describe('the relay goes away and the direct link does not', () => {
       await t.stop()
     })
 
+    it('of a page that goes away does not hold up the relay: this may be its last breath', async () => {
+      const t = await paired()
+      t.net.outMs = 40
+      const seen = t.hostEvents.length
+      await t.client.sendPacket('host', new Uint8Array([20]))
+      expect(t.hub.count('client')).toBe(1)
+      void t.client.stop(true)
+      expect(t.hub.count('client')).toBe(0)
+      await wait(60)
+      // And the host, who has "they left" from the relay first, reads on to the end.
+      expect(t.hostEvents.slice(seen)).toEqual([
+        { type: 'data', peer: t.guest, bytes: new Uint8Array([20]) },
+        { type: 'peerDisconnected', peer: t.guest, reason: 'remote' },
+      ])
+      t.net.outMs = 0
+      await t.stop()
+    })
+
+    it('may never come: the host waits a quarter of a second for it, and a friend who is back sooner is met anew', async () => {
+      const patient = { silenceMs: 60_000 }
+      const t = await paired({ host: patient, client: patient })
+      const seen = t.hostEvents.length
+      const news = () => t.hostEvents.slice(seen).map((e) => (e.type === 'peerDisconnected' ? `gone: ${e.reason}` : e.type))
+      t.net.silent = true
+      void t.client.stop(true)
+      await wait(200)
+      expect(news()).toEqual([])
+      await wait(100)
+      expect(news()).toEqual(['gone: remote'])
+      expect(t.host.pathOf(t.guest)).toBeUndefined()
+      t.net.silent = false
+      await t.stop()
+
+      const u = await paired({ host: patient, client: patient })
+      const from = u.hostEvents.length
+      u.net.silent = true
+      void u.client.stop(true)
+      await wait(100)
+      u.net.silent = false
+      await u.client.start()
+      await wait(1_000)
+      expect(u.hostEvents.slice(from).map((e) => e.type)).toEqual(['peerDisconnected', 'peerConnected'])
+      expect(u.host.pathOf(u.guest)).toBe('p2p')
+      await u.stop()
+    })
+
     it('is not waited for longer than half a second, and never when nobody is there', async () => {
       const patient = { silenceMs: 60_000 }
       const t = await paired({ host: patient, client: patient })

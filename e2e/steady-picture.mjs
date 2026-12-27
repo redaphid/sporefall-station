@@ -126,9 +126,9 @@ for (const [name, viewport, touch] of SCREENS) {
     await page.waitForFunction(() => window.world?.tick > 20, null, { timeout: 60000 })
     await page.evaluate(HELPERS)
   }
-  /** Beside the exit, which is the goal now; or a long way from it. */
+  /** Beside the exit, which is the goal now; or at the other end of the deck. */
   const near = async () => (await page.evaluate(() => stand(goal.x + 3, goal.y + 1)), await page.waitForTimeout(2500))
-  const away = async () => (await page.evaluate(() => stand(world.level.w / 2, world.level.h / 2)), await page.waitForTimeout(2500))
+  const away = async () => (await page.evaluate(() => stand(world.level.w - goal.x, world.level.h - goal.y)), await page.waitForTimeout(2500))
   const moves = async (still, why) => {
     await near()
     const { px, bangs } = await page.evaluate(() => blast())
@@ -141,7 +141,7 @@ for (const [name, viewport, touch] of SCREENS) {
     // The exit lies at the edge of the deck, so it never comes to the very middle.
     const [before, first, last] = [seen[0], seen[1], seen.at(-1)]
     check(before - last > 1 && (still ? first === last : first - last > 1), `${why}: tap the goal, and ${still ? 'you are there' : 'you fly there'}`, seen)
-    await page.waitForTimeout(still ? 200 : 2500)
+    await page.waitForTimeout(still ? 200 : 800)
     const ring = await page.evaluate(() => wander('[data-mission-marker=ring]', 1200))
     check(still ? ring === 0 : ring > 5, `${why}: the ring round it ${still ? 'stands' : 'breathes'}`, ring)
   }

@@ -10,6 +10,7 @@ import { createWorld, stationAlerted, tickWorld, type RunMode, type World } from
 import type { Entity } from '../game/entity'
 import { modifierView } from '../game/floorModifiers'
 import { sealKeys } from '../game/sealKeys'
+import { farewell } from '../game/went'
 import type { InputCmd, Vec2 } from '../game/types'
 import type { InputSource } from '../input/input'
 import { SendQueue, type Join } from '../net/channel/sendQueue'
@@ -577,6 +578,7 @@ export class NetHostSession implements Session {
       mode: this.world.mode,
       revivesLeft: this.world.revivesLeft,
       ...(this.world.modifier ? { modifier: { ...this.world.modifier } } : {}),
+      ...farewell(this.world),
       ...(this.crewWatch.news ? { crew: this.crewWatch.news } : {}),
       ...this.gone(),
       huds,
@@ -608,6 +610,7 @@ export class NetHostSession implements Session {
       mode: this.world.mode,
       revivesLeft: this.world.revivesLeft,
       ...(this.world.modifier ? { modifier: modifierView(this.world.modifier, this.world.tick) } : {}),
+      ...farewell(this.world),
       crewNews: crewNewsLine(this.crewWatch.news, 0),
       ...this.gone(),
       restless: this.hands.restless(),

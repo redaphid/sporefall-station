@@ -48,7 +48,7 @@ const HELPERS = () => {
   /** Boxes as the player sees them, in a page that may lie on its side. */
   window.card = () => {
     const box = (e) => e.getBoundingClientRect()
-    const el = document.querySelector('#loadoutHost > :nth-child(2)')
+    const el = document.querySelector('#loadoutHost > .sf-gun-brief')
     const inside = (a, b) => a.left >= b.left - 0.5 && a.right <= b.right + 0.5 && a.top >= b.top - 0.5 && a.bottom <= b.bottom + 0.5
     const glass = { left: 0, top: 0, right: innerWidth, bottom: innerHeight }
     const parts = ['#headline', '#stats', null, '#btnRow'].map((id) => box(id ? document.querySelector(id) : el))

@@ -17,6 +17,8 @@ export interface CrewLine {
   quiet: number
   /** They said goodbye. Their place is still held for a while. */
   left?: boolean
+  /** They have a place but no body: they wait in the lobby for the next run. */
+  waiting?: boolean
 }
 
 const SECOND = 30
@@ -75,8 +77,8 @@ export const createCrewWatch = () => {
   return {
     look(tick: number, lines: readonly CrewLine[]): void {
       if (news && tick - news.at >= NEWS_TICKS) news = undefined
-      for (const { slot } of lines) {
-        if (!crew.has(slot)) crew.set(slot, { told: 'back', quietAt: -Infinity, talkingSince: tick })
+      for (const { slot, waiting } of lines) {
+        if (!waiting && !crew.has(slot)) crew.set(slot, { told: 'back', quietAt: -Infinity, talkingSince: tick })
       }
       for (const [slot, f] of crew) {
         const line = lines.find((l) => l.slot === slot)

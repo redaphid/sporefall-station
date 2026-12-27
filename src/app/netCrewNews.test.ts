@@ -261,3 +261,103 @@ describe("the host's chip", () => {
     expect(chip()).toMatch(/ms$/)
   })
 })
+
+describe('the run is over, and somebody loads the page again', () => {
+  // Their old body is dead, so they have nothing to come back to: they wait by the
+  // airlock for "Run it back", with the host none the wiser that anything happened.
+  const over = async (friends: string[]) => {
+    const room = await boarding(friends)
+    await room.run(2, room.host, ...room.crew)
+    for (const e of room.host.world.entities) if (e.playerCtl) e.dead = true
+    room.host.world.gameOver = true
+    await room.run(1, room.host, ...room.crew)
+    const seat = (slot: number): Ticket => ({ slot, token: room.host.peersBySlot.get(slot)!.token })
+    return { ...room, seat }
+  }
+
+  it('nobody is told that they left, or went quiet, however long the others read', async () => {
+    const { host, crew, run, join, reads, chip, seat } = await over(['Bram', 'Odile'])
+    const [bram, odile] = crew
+    const ticket = seat(1)
+    await bram.close()
+    await run(1, host, odile)
+    const again = await join('Bram', ticket)
+    expect(again.phase).toBe('lobby')
+    await run(180, host, odile)
+    expect(reads(host)).toEqual([])
+    expect(reads(odile)).toEqual([])
+    expect(chip()).not.toMatch(/quiet|weak/i)
+    expect(host.renderView().gone).toBeUndefined()
+  })
+
+  it('and "Run it back" takes them, in the colour they had', async () => {
+    const { host, crew, run, join, reads, seat } = await over(['Bram', 'Odile', 'Hanne'])
+    const [bram, odile, hanne] = crew
+    const ticket = seat(3)
+    await bram.close()
+    await run(100, host, odile, hanne) // nobody holds chair one any more
+    expect(reads(host)).toEqual(['P2 left the run'])
+    await hanne.close()
+    const again = await join('Hanne', ticket)
+    expect([again.phase, again.slot]).toEqual(['lobby', 3])
+    host.restart()
+    await run(20, host, odile, again)
+    expect(again.phase).toBe('playing')
+    expect(again.renderView().self?.playerCtl?.playerId).toBe(3)
+    expect(reads(host)).toEqual(['P2 left the run'])
+  })
+
+  it('a line that dropped, told as quiet: told as back once they are at the airlock', async () => {
+    const { host, crew, run, join, reads, seat } = await over(['Bram', 'Odile'])
+    const [bram, odile] = crew
+    const ticket = seat(1)
+    await bram.die()
+    await run(20, host, odile)
+    expect(reads(host)).toEqual(["P2's phone went quiet"])
+    await join('Bram', ticket)
+    await run(20, host, odile)
+    expect(reads(host)).toEqual(["P2's phone went quiet", 'P2 is back'])
+  })
+
+  it('they thought better of it and went home: now they have left', async () => {
+    const { host, crew, run, join, reads, seat } = await over(['Bram', 'Odile'])
+    const [bram, odile] = crew
+    const ticket = seat(1)
+    await bram.close()
+    const again = await join('Bram', ticket)
+    await run(10, host, odile)
+    await again.close()
+    await run(10, host, odile)
+    expect(reads(host)).toEqual(['P2 left the run'])
+  })
+
+  it('a stranger who waits by the airlock was never in this run, and does not leave it either', async () => {
+    const { host, crew, run, join, reads, chip } = await over(['Bram'])
+    const cleo = await join('Odile')
+    expect(cleo.phase).toBe('lobby')
+    await run(60, host, ...crew)
+    expect(chip()).not.toMatch(/quiet|weak/i)
+    await cleo.close()
+    await run(10, host, ...crew)
+    expect(reads(host)).toEqual([])
+  })
+
+  it('the chair that is asked for is a wish: taken, or not a chair at all, they get the next free one', async () => {
+    const { host, join, seat } = await over(['Bram'])
+    expect(host.peersBySlot.get(1)!.name).toBe('Bram')
+    for (const slot of [1, 0, -1, 1.5, 99, '2' as never, null as never]) {
+      const guest = await join('Odile', { slot, token: 'whatever' })
+      expect([slot, guest.phase, guest.slot]).toEqual([slot, 'lobby', 2])
+      await guest.close()
+      await vi.advanceTimersByTimeAsync(100)
+    }
+    expect(seat(1)).toBeDefined()
+  })
+
+  it("and the friends who are still in the run-over screen are watched as before", async () => {
+    const { host, crew, run, reads, chip } = await over(['Bram', 'Odile'])
+    await run(10, host, crew[1]!)
+    expect(reads(host)).toEqual(["P2's phone went quiet"])
+    expect(chip()).toBe('P2 went quiet')
+  })
+})

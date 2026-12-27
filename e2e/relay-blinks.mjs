@@ -123,13 +123,15 @@ const cases = {
     check(ms !== null, `Cleo types the code and is in (${ms} ms)`)
     await thenOnTheRelay(r.page)
   },
-  'no direct link: the host is out for eight seconds': async (name) => {
+  'no direct link: the host is out for a while': async (name) => {
     const r = await room({ query: '&p2p=0' })
     await watch(r.page)
     road.shut('host', true)
-    await sleep(6_000)
+    // A relay behind a proxy hears of it ten seconds later than one next door.
+    const told = await until(async () => (await chip(r.page)) === 'Waiting for host…', 14_000)
+    await sleep(500)
     await shot(r.page, 'host-out')
-    check((await chip(r.page)) === 'Waiting for host…', `${name}: Bram reads whose line it is`, await chip(r.page))
+    check(told !== null, `${name}: Bram reads whose line it is (after ${told} ms)`, await chip(r.page))
     check(/The host dropped out/.test(await words(r.page)), 'and what is being done about it', (await words(r.page)).slice(0, 200))
     await r.host.getByRole('button', { name: '☰' }).tap().catch(() => r.host.keyboard.press('Escape'))
     await sleep(300)
@@ -143,6 +145,21 @@ const cases = {
     check(!(await lived(r.page)).phases.includes('ended'), 'and never told that the host had left', (await lived(r.page)).phases)
     await sleep(500)
     check(!/no connection/.test(await words(r.host)), 'the code is good again', (await words(r.host)).slice(0, 200))
+  },
+  'no direct link: the host walks into a lift, and the relay sees nobody go': async (name) => {
+    const r = await room({ query: '&p2p=0' })
+    await watch(r.page)
+    road.shut('host', true, { unseen: true })
+    const told = await until(async () => (await chip(r.page)) === 'Waiting for host…', 14_000)
+    await sleep(3_000)
+    await shot(r.page, 'host-in-the-lift')
+    check(told !== null, `${name}: Bram reads whose line it is (after ${told} ms)`, await chip(r.page))
+    check(/The host dropped out/.test(await words(r.page)), 'and what is being done about it', (await words(r.page)).slice(0, 200))
+    road.shut('host', false)
+    const ms = await until(() => playing(r.page))
+    const now = await settled(r.page)
+    check(ms !== null && JSON.stringify(now) === JSON.stringify(r.old), `the doors open: back ${ms} ms later, same body, scrip and gun`, JSON.stringify([r.old, now]))
+    check(!(await lived(r.page)).phases.includes('ended'), 'and never told that the host had left', (await lived(r.page)).phases)
   },
   "the friend's line breaks and the host goes home": async (name) => {
     for (const query of ['', '&p2p=0']) {

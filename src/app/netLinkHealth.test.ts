@@ -223,6 +223,103 @@ describe('online client: silence on an open socket', () => {
     expect(r.client.renderView().missionText).toBe('Lost the connection to the host')
   })
 
+  // Odile has walked into the lift with the run in a coat pocket. Bram stands in the
+  // corridor with four bars, and is told that the connection is lost.
+  describe('whose line it is', () => {
+    const reads = (r: Rig) => [r.client.renderView().missionText, linkChip(r.client.linkStatus()).text]
+    const OURS = ['Connection lost — reconnecting…', 'Reconnecting…']
+    const THEIRS = ['The host dropped out — waiting…', 'Waiting for host…']
+    const answers = (r: Rig) => {
+      r.hostSays(encodeJson(MsgType.Welcome, { slot: 1, token: 'tok', players: [] }))
+      r.hostSays(encodeJson(MsgType.GameStart, { epoch: 0, seed: 7, players: [], floor: 1 }))
+      r.hostSays(encodeJson(MsgType.Go, { startTick: 0, entityIds: { 1: 42 } }))
+    }
+
+    it('the relay has let us in and nobody answers: then it is the host who is out', async () => {
+      const r = rig('online')
+      await admit(r)
+      await r.advance(STALLED_AFTER_MS + 200)
+      expect(reads(r), 'we may well be the ones').toEqual(OURS)
+      await r.advance(2000 + DEGRADED_AFTER_MS)
+      expect(r.reconnects).toBe(1)
+      expect(reads(r)).toEqual(THEIRS)
+      await r.advance(30_000)
+      expect(reads(r)).toEqual(THEIRS)
+      expect(r.reconnects, 'and we do not hang up on the relay for that').toBe(1)
+    })
+
+    it('as long as the phone cannot get out it is ours, however long that takes', async () => {
+      for (const way of ['no signal', 'silent'] as const) {
+        const r = rig('online')
+        await admit(r)
+        r.onReopen.value = way
+        for (let i = 0; i < 30; i++) {
+          await r.advance(1000)
+          if (r.client.phase === 'reconnecting') expect(reads(r), way).toEqual(OURS)
+        }
+        expect(r.client.phase).toBe('reconnecting')
+      }
+    })
+
+    it('our own line breaks while we stand there: ours again, and it is dialled again', async () => {
+      const r = rig('online')
+      await admit(r)
+      await r.advance(STALLED_AFTER_MS + 5000)
+      expect(reads(r)).toEqual(THEIRS)
+      r.onReopen.value = 'no signal'
+      r.drop('error')
+      expect(reads(r)).toEqual(OURS)
+      await r.advance(5000)
+      expect(r.reconnects).toBeGreaterThan(1)
+      expect(reads(r)).toEqual(OURS)
+    })
+
+    it('they answer, and the next silence starts with a clean sheet', async () => {
+      const r = rig('online')
+      await admit(r)
+      await r.advance(STALLED_AFTER_MS + 5000)
+      expect(reads(r)).toEqual(THEIRS)
+      answers(r)
+      await r.advance(100)
+      expect(r.client.phase).toBe('playing')
+      expect(r.client.linkStatus().hostOut).toBeUndefined()
+      const dialled = r.reconnects
+      await r.advance(STALLED_AFTER_MS + 200)
+      expect(reads(r)).toEqual(OURS)
+      await r.advance(2000)
+      expect(r.reconnects, 'the line is tried again, as the first time').toBe(dialled + 1)
+    })
+
+    it('a host who answers slowly is not out', async () => {
+      const r = rig('online')
+      await admit(r)
+      await r.advance(STALLED_AFTER_MS + 2200)
+      for (let i = 0; i < 6; i++) {
+        r.hostSays(encodeJson(MsgType.Welcome, { slot: 1, token: 'tok', players: [] }))
+        await r.advance(1500)
+        expect(reads(r)).toEqual(OURS)
+      }
+    })
+
+    it('a nap is not a long wait at the door', async () => {
+      const r = rig('online')
+      await admit(r)
+      await r.advance(STALLED_AFTER_MS + 2200)
+      clock += 60_000
+      r.client.tick()
+      expect(reads(r)).toEqual(OURS)
+    })
+
+    it('over Bluetooth nothing is said about the host: there is no relay to know better', async () => {
+      const r = rig('bluetooth')
+      await admit(r)
+      r.drop('error')
+      await r.advance(2500 + DEGRADED_AFTER_MS + 2000)
+      expect(r.client.phase).toBe('reconnecting')
+      expect(reads(r)[0]).toBe('Bluetooth dropped — reconnecting…')
+    })
+  })
+
   it('traffic after a stall-triggered rejoin returns the client to play', async () => {
     const r = rig('online')
     await admit(r)

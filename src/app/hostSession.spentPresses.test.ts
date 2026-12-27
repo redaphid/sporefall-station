@@ -106,6 +106,40 @@ describe('the button that closes the pause', () => {
   })
 })
 
+describe('the button that starts the next run', () => {
+  const wipe = (t: ReturnType<typeof table>): void => {
+    t.s.world.revivesLeft = 0
+    for (const e of t.s.world.entities) if (e.playerCtl) Object.assign(e, { dead: true, health: { ...e.health!, hp: 0 } })
+    t.ticks(1)
+    expect(t.s.world.gameOver).toBe(true)
+  }
+  it.each([
+    ['"Run it back" on the last screen', wipe, true],
+    ['"Run it back" on the last screen', wipe, false],
+    ['"Run it back" in the menu', (t: ReturnType<typeof table>) => void (t.s.isPaused = true), true],
+    ['"Run it back" in the menu', (t: ReturnType<typeof table>) => void (t.s.isPaused = true), false],
+  ])('%s: no card and no shot, with it held for two seconds (seen first by the menu: %s)', (_, lid, first) => {
+    for (const opening of [true, false]) {
+      const t = table(undefined, opening)
+      lid(t)
+      t.ticks(10)
+      t.press(0, A, true)
+      if (!first) t.ticks(1)
+      t.s.restart()
+      t.tape.length = 0
+      t.ticks(60)
+      expect(t.told('attack')).toBe(false)
+      expect(t.hands()).toEqual(opening ? [3, 3] : [0, 0])
+      t.press(0, A, false)
+      t.ticks(40)
+      t.press(0, A, true)
+      t.ticks(2)
+      expect(t.told('attack')).toBe(true)
+      expect(t.hands()).toEqual(opening ? [0, 3] : [0, 0])
+    }
+  })
+})
+
 describe('everybody else', () => {
   it('a trigger held since before the pause goes on firing after it', () => {
     const t = table(undefined, false)

@@ -4,6 +4,9 @@
 //     with all the cards still up; the next A takes one
 //   • with a friend on another phone: the menu lies over a game that goes on, and the
 //     same three close it and take nothing
+//   • whatever else lies over the game and is closed by a press: "Run it back" in the menu
+//     and on the last screen, the settings with the keyboard, a thumb on the glass that
+//     stays where a card or SHOOT comes to lie
 //
 //   [BASE_URL=http://127.0.0.1:4173] node e2e/pause-takes-no-card.mjs
 // Screenshots land in $E2E_OUT/pause-takes-no-card/ (default e2e/output).
@@ -44,10 +47,18 @@ const PADS = () => {
 }
 
 const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM ?? process.env.PW_CHROME, ...(/^https:/.test(BASE) && process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY } } : {}) })
+/** Until the page has looked a few times more: on a slow machine a press can come and go between two looks. */
+const seen = (page) => page.evaluate(() => new Promise((done) => {
+  let left = 5
+  const look = () => (left-- ? requestAnimationFrame(look) : done())
+  look()
+}))
 const tap = async (page, i, b, hold = 150) => {
   await page.evaluate(([i, b]) => pads.down(i, b), [i, b])
   await page.waitForTimeout(hold)
+  await seen(page)
   await page.evaluate(([i, b]) => pads.up(i, b), [i, b])
+  await seen(page)
   await page.waitForTimeout(150)
 }
 const saw = (page) => page.evaluate(() => ({ menu: menu(), hands: hands(), tick: world.tick }))
@@ -112,6 +123,109 @@ console.log('with a friend on another phone')
     check(hands[me] === 0, `${who}: and the next A takes one`, hands)
   }
   await context.close()
+}
+
+/** A run by itself at `query`, and how many shots player one has fired in it. */
+const alone = async (query, { touch = false, width = 1280, height = 720 } = {}) => {
+  const page = await (await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch })).newPage()
+  await page.addInitScript(PADS)
+  await page.goto(`${BASE}/?mode=solo&seed=7${query}`)
+  await page.waitForFunction(() => window.world?.tick > 30, null, { timeout: 60000 })
+  await page.waitForTimeout(800)
+  await page.evaluate(() => {
+    const fired = new Set()
+    window.fired = () => fired.size
+    setInterval(() => {
+      const me = world.entities.find((e) => e.playerCtl)
+      for (const e of world.entities) if (e.projectile && e.projectile.ownerId === me?.id) fired.add(e.id)
+    }, 5)
+  })
+  return page
+}
+const did = (page) => page.evaluate(() => ({ menu: menu(), settings: getComputedStyle(document.querySelector('.sf-settings')).display !== 'none', cards: hands()[0] ?? null, shots: fired(), tick: world.tick }))
+const GUN = '&scenario=armed&floor=3&draft=off'
+
+console.log('Run it back')
+for (const where of ['in the menu', 'on the last screen']) {
+  const page = await alone('')
+  await page.evaluate(() => pads.plug(1))
+  await tap(page, 0, A)
+  if (where === 'in the menu') {
+    await tap(page, 0, START)
+    await page.waitForTimeout(500)
+    await page.getByRole('button', { name: 'Run it back' }).last().focus()
+    await page.waitForTimeout(200)
+    await tap(page, 0, A) // it asks once more
+    await page.waitForTimeout(300)
+  } else {
+    await page.evaluate(() => {
+      const me = world.entities.find((e) => e.playerCtl)
+      world.revivesLeft = 0
+      Object.assign(me, { dead: true, health: { ...me.health, hp: 0 } })
+    })
+    await page.waitForTimeout(2500)
+  }
+  const { tick } = await did(page)
+  await page.evaluate(() => (window.last = world))
+  await page.evaluate((b) => pads.down(0, b), A)
+  await page.waitForTimeout(2500)
+  const after = await did(page)
+  check(!after.menu && after.cards === 3 && after.shots === 0 && (await page.evaluate(() => world !== last)), `${where}, A held for two seconds: a new run with all its cards`, { tick, after })
+  await page.context().close()
+}
+
+console.log('the settings, with the keyboard')
+for (const [name, query, cards] of [['cards up', '', 3], ['gun in hand', GUN, 0]]) {
+  const page = await alone(query)
+  await page.click('button[aria-label="Settings"]')
+  await page.focus('[data-role="settings-close"]')
+  const open = await did(page)
+  await page.keyboard.press('Space', { delay: 250 })
+  await page.waitForTimeout(400)
+  const shut = await did(page)
+  check(open.settings && !shut.settings && shut.shots === 0 && shut.cards === cards, `${name}: Space on Close closes them, and that is all`, shut)
+  for (let i = 0; i < 2; i++) await page.click('button[aria-label="Settings"]')
+  await page.keyboard.press('Space', { delay: 250 })
+  await page.waitForTimeout(400)
+  const after = await did(page)
+  check(!after.settings && (cards ? after.cards === 0 : after.shots > 0), `${name}: opened and shut with the mouse, the next Space is the game's`, after)
+  await page.context().close()
+}
+
+console.log('a thumb on the glass')
+for (const [name, query, cards] of [['cards up', '', 3], ['gun in hand', GUN, 0]]) {
+  const page = await alone(query, { touch: true, width: 852, height: 393 })
+  const cdp = await page.context().newCDPSession(page)
+  const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
+  const middle = async (role, name) => {
+    const b = await page.getByRole(role, { name }).boundingBox()
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2, id: 1 }
+  }
+  const pause = await middle('button', 'Pause')
+  await touch('touchStart', pause)
+  await touch('touchEnd')
+  await page.waitForTimeout(500)
+  const resume = await middle('button', 'Resume')
+  const other = { x: 768, y: 300, id: 2 }
+  await touch('touchStart', resume)
+  await page.waitForTimeout(500)
+  const on = await did(page)
+  await touch('touchEnd')
+  await page.waitForTimeout(500)
+  const off = await did(page)
+  check(on.menu && !off.menu && off.shots === 0 && off.cards === cards, `${name}: Resume waits for the thumb to go, and nothing is left under it`, { on, off })
+  // The other thumb already lies where SHOOT will be, and the first one closes the menu.
+  await touch('touchStart', pause)
+  await touch('touchEnd')
+  await page.waitForTimeout(500)
+  await touch('touchStart', other)
+  await page.waitForTimeout(200)
+  await page.getByRole('button', { name: 'Resume' }).evaluate((b) => b.click())
+  await page.waitForTimeout(700)
+  const both = await did(page)
+  await touch('touchEnd')
+  check(!both.menu && both.shots === 0 && both.cards === cards, `${name}: nor under the thumb that waited`, both)
+  await page.context().close()
 }
 
 await browser.close()

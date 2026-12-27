@@ -137,7 +137,9 @@ export class HostSession implements Session {
         this.inputs.set(slot, existing ? mergeCmd(existing, cmd) : cmd)
       }
     }
-    for (const [slot, cmd] of this.inputs) this.inputs.set(slot, this.spend(slot, cmd, this.isPaused))
+    // A menu, or the last screen: what closes either is not the first thing done after it.
+    const menu = this.isPaused || this.world.gameOver
+    for (const [slot, cmd] of this.inputs) this.inputs.set(slot, this.spend(slot, cmd, menu))
     if (this.isPaused) return
     for (const [playerId, cmd] of this.remoteInputs) this.inputs.set(playerId, cmd)
     this.hands.calm(this.world, this.inputs)

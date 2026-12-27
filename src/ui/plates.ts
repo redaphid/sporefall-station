@@ -5,6 +5,10 @@
 // look. On a TV that is the bottom ones. On a phone somebody's thumbs may live there.
 //
 // Whoever walks behind one shines through it: no number is worth losing your own feet.
+//
+// In a fight a number changes on every frame, and the page is laid out anew for each look
+// at it after a change. So a frame looks first and writes after, before anybody else has
+// written (main.ts), and a bar is stretched, which moves nothing else on the page.
 
 import { eyesOf, type RenderView } from '../app/session'
 import { cameraRect } from '../game/stairs'
@@ -19,9 +23,9 @@ const STYLE = `
 [data-role=plate]{position:absolute;width:168px;color:#eee;font:13px system-ui;text-shadow:0 1px 2px #000;pointer-events:none;transition:opacity .15s}
 .sf-life{display:flex;gap:2px;height:16px;font:800 12px/16px system-ui}
 .sf-who{padding:0 5px;border-radius:3px;color:#14161c;text-shadow:none}
-.sf-bar{position:relative;flex:1;box-sizing:border-box;border:1px solid #000;background:#1c1f26cc;border-radius:3px;overflow:hidden}
-.sf-bar>i{position:absolute;inset:0 auto 0 0;transition:width .15s}
-.sf-bar>i:first-child{background:#ffd9a0;transition:width .5s .25s}
+.sf-bar{position:relative;flex:1;contain:strict;box-sizing:border-box;border:1px solid #000;background:#1c1f26cc;border-radius:3px;overflow:hidden}
+.sf-bar>i{position:absolute;inset:0;transform-origin:0 0}
+.sf-bar>i:first-child{background:#ffd9a0;transition:transform .5s .25s}
 .sf-better>i:first-child{transition:none}
 .sf-bar>b{position:absolute;right:5px;line-height:14px;color:#fff;text-shadow:0 1px 2px #000,0 0 3px #000}
 [data-role=plate]>div{margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -91,6 +95,8 @@ const THIN = '0.3'
 interface Drawn {
   el: HTMLElement
   update(p: Plate, tight: boolean): void
+  /** Where it stands, and how much of it is there. No box: nowhere. */
+  stand(glass: Box, box: Box | undefined, thick: string): void
   spot?: number
 }
 
@@ -124,19 +130,27 @@ const draw = (slot: number): Drawn => {
     const display = on ? '' : 'none'
     if (part.style.display !== display) part.style.display = display
   }
-  let had = 0
+  // What it said and where it stood last. Asking the page costs more than remembering.
+  let had = -1
+  let count: string | undefined
+  let said: string | undefined
+  let stood: string | undefined
   return {
     el,
     update(p, tight) {
       if (p.share !== had) {
         // What was just lost stays pale for a moment. What comes back leaves nothing behind.
         bar.classList.toggle('sf-better', p.share > had)
-        lost.style.width = left.style.width = `${(p.share * 100).toFixed(1)}%`
+        lost.style.transform = left.style.transform = `scaleX(${p.share.toFixed(3)})`
         had = p.share
       }
       const color = p.little ? RED : GREEN
       if (left.dataset.color !== color) left.style.background = left.dataset.color = color
-      say(hp, p.fall ? '' : String(p.hp))
+      const points = p.fall ? '' : String(p.hp)
+      if (points !== count) say(hp, (count = points))
+      const rest = JSON.stringify([tight, p.gun, p.purse, p.mods, p.things, p.more, p.fall])
+      if (rest === said) return
+      said = rest
       for (const part of [gun, purse]) show(part, !p.fall && !tight)
       show(mods, !p.fall && p.mods.length > 0)
       show(things, !p.fall && !tight && p.things.length > 0)
@@ -150,6 +164,16 @@ const draw = (slot: number): Drawn => {
       say(purse, p.purse)
       fill(mods, modWords(p.mods, tight).map((m) => [m]))
       fill(things, [...p.things.map((t) => [`${t.name}\u00a0${t.qty}`, t.inHand ? 'sf-hand' : '']), ...(p.more ? [[`+${p.more}`]] : [])])
+    },
+    stand(glass, box, thick) {
+      const at = box ? `${box.left - glass.left} ${box.top - glass.top} ${thick}` : ''
+      if (at === stood) return
+      stood = at
+      el.style.visibility = box ? 'visible' : 'hidden'
+      if (!box) return
+      el.style.left = `${box.left - glass.left}px`
+      el.style.top = `${box.top - glass.top}px`
+      el.style.opacity = thick
     },
   }
 }
@@ -178,29 +202,28 @@ export const createPlates = (mount: HTMLElement): { update(view: RenderView, scr
       const taken = hudBoxes(mount, safe)
       const people = screen ? figures(view, screen) : []
       const tight = plates.length > 1 && !!glass && glass.bottom - glass.top < LOW_GLASS
-      for (const p of plates) {
+      const all = plates.map((p) => {
         let d = drawn.get(p.slot)
         if (!d) {
           d = draw(p.slot)
           drawn.set(p.slot, d)
           markHudBox(d.el)
           markVeiled(d.el)
+          d.update(p, tight)
           safe.appendChild(d.el)
         }
+        return { p, d }
+      })
+      // As high as what they said a frame ago. Somebody new has said it already.
+      const sizes = all.map(({ d }) => ({ w: d.el.offsetWidth, h: d.el.offsetHeight }))
+      for (const [i, { p, d }] of all.entries()) {
         d.update(p, tight)
         if (!glass) continue
-        const size = { w: d.el.offsetWidth, h: d.el.offsetHeight }
+        const size = sizes[i]
         d.spot = plateSpot(glass, size, taken, d.spot)
         const box = d.spot === undefined ? undefined : plateSpots(glass, size)[d.spot]
-        const seen = box ? 'visible' : 'hidden'
-        if (d.el.style.visibility !== seen) d.el.style.visibility = seen
-        if (!box) continue
-        taken.push(box)
-        const thick = people.some((f) => meets(f, box)) ? THIN : '1'
-        if (d.el.style.opacity !== thick) d.el.style.opacity = thick
-        const [left, top] = [`${box.left - glass.left}px`, `${box.top - glass.top}px`]
-        if (d.el.style.left !== left) d.el.style.left = left
-        if (d.el.style.top !== top) d.el.style.top = top
+        if (box) taken.push(box)
+        d.stand(glass, box, box && people.some((f) => meets(f, box)) ? THIN : '1')
       }
     },
   }

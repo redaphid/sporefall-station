@@ -1540,11 +1540,11 @@ const runLoop = (
         // centre-anchored). Before draw so this frame's camera already eases
         // toward the new target.
         padZoom?.update(dt)
+        plates.update(view, cameraSource()) // before anybody writes: it has to look at the page
         const use = useHint.update(view, menuOpen() || renderer.settingsUi.isOpen())
         renderer.setUseTag(use.tag, useKey(vis, caps, pads, view.self?.playerCtl?.playerId))
         renderer.draw(view, alpha, dt)
         hud.update(view)
-        plates.update(view, cameraSource())
         vis = stepVisibility(vis, {
           padJoined: anyPadActive(pads),
           padActivity: anyPadProducing(pads),

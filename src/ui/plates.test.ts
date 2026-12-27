@@ -209,7 +209,7 @@ describe('on the glass', () => {
       const [name, bar] = head.children as unknown as HTMLElement[]
       expect([name.textContent, bar.textContent]).toEqual([playerLabel(i + 1), hp])
       expect(name.style.background).toBe(playerColor(i + 1))
-      expect([...bar.querySelectorAll('i')].map((x) => x.style.width)).toEqual([`${hp}.0%`, `${hp}.0%`])
+      expect([...bar.querySelectorAll('i')].map((x) => x.style.transform)).toEqual(Array(2).fill(`scaleX(${(Number(hp) / 100).toFixed(3)})`))
     }
   })
 
@@ -302,6 +302,25 @@ describe('on the glass', () => {
       lay(1280, 720)
       plates.update(view(crew(2), [1]))
       expect(all()[0].style.visibility).toBe('visible')
+    })
+
+    it('looks at the page first and writes after: one layout a frame, however many play', () => {
+      lay(1280, 720)
+      plates.update(view(crew(4), [1, 2, 3]))
+      const before = all().map((e) => e.outerHTML).join()
+      const seen = new Set<string>()
+      let looks = 0
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+        looks++
+        seen.add(all().map((e) => e.outerHTML).join())
+        return high(this)
+      })
+      const hurt = crew(4)
+      for (const e of hurt) e.health!.hp = 7
+      plates.update(view(hurt, [1, 2, 3]))
+      expect([...seen]).toEqual([before])
+      expect(looks).toBe(3)
+      expect(all().map((e) => words(e).split(' | ')[1])).toEqual(['7', '7', '7'])
     })
 
     it('whoever walks behind one shines through it, and only through that one', () => {

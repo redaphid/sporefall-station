@@ -27,7 +27,7 @@ const armed = (): HostSession => {
   s.tick()
   return s
 }
-const corner = (): HTMLElement => mount.querySelector<HTMLElement>('#hp')!.parentElement!.parentElement!
+const corner = (): HTMLElement => mount.querySelector<HTMLElement>('#kit')!.parentElement!
 const line = (): string => mount.querySelector('#info')!.textContent!
 const times = (text: string, icon: string): number => text.split(icon).length - 1
 

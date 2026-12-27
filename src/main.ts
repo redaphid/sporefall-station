@@ -52,6 +52,7 @@ import { createPersister, readSave, type KeyValueStore, type Persister } from '.
 import { loadSettings } from './app/settings'
 import { createModSwapQueue, withModSwaps, type ModSwapQueue } from './input/modSwapQueue'
 import { createPauseOverlay } from './ui/pauseOverlay'
+import { createPlates } from './ui/plates'
 import { createQuitToMenu } from './app/quitToMenu'
 import {
   canRequestFullscreen,
@@ -1172,6 +1173,7 @@ const runLoop = (
   const lessons = createLessons(loadDone())
   const firstSteps = createFirstSteps(uiMount, lessons.done)
   const hud = createHud(uiMount, modSwaps ? (a, b) => modSwaps.push(a, b) : undefined)
+  const plates = createPlates(uiMount)
   // A net client hears its hand closed only on the next 2 Hz state message, so
   // after a tap the local seat is hidden until then (createAnsweredHand).
   const answered = createAnsweredHand()
@@ -1497,7 +1499,14 @@ const runLoop = (
         session.watch?.(seat.asks)
         // Knocked down, with somebody beside them who is not: the picture is that one's.
         const standIn = standInFor(drawn, padIds)
-        const view: RenderView = { ...drawn, eventLog: eventLog.entries, ...(watching && { watching }), ...(standIn && { standIn }) }
+        const sofa = [...padIds].filter((slot) => slot !== drawn.self?.playerCtl?.playerId)
+        const view: RenderView = {
+          ...drawn,
+          eventLog: eventLog.entries,
+          ...(watching && { watching }),
+          ...(standIn && { standIn }),
+          ...(sofa.length > 0 && { sofa }),
+        }
         menuGate.seated = !!watching || !!standIn
         inspect.frame(view) // cache the view for sporefall reads (+ client event harvest)
         if (view.level !== currentLevel) {
@@ -1531,6 +1540,7 @@ const runLoop = (
         // centre-anchored). Before draw so this frame's camera already eases
         // toward the new target.
         padZoom?.update(dt)
+        plates.update(view, cameraSource()) // before anybody writes: it has to look at the page
         const use = useHint.update(view, menuOpen() || renderer.settingsUi.isOpen())
         renderer.setUseTag(use.tag, useKey(vis, caps, pads, view.self?.playerCtl?.playerId))
         renderer.draw(view, alpha, dt)

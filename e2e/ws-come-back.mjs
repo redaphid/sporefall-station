@@ -191,6 +191,38 @@ const cases = {
     check(now.id !== r.old.id && now.scrip === 0, `${name}: in as anyone else`, JSON.stringify(now))
     check((await crew(r.host)).length === 2, 'one Bram')
   },
+  'the page opened anew on the last screen': async (name) => {
+    const r = await room()
+    await r.host.evaluate(() => {
+      world.revivesLeft = 0
+      for (const e of world.entities) if (e.playerCtl) e.dead = true
+    })
+    await r.host.waitForFunction(() => world.gameOver && document.querySelector('#headline')?.checkVisibility(), null, { timeout: 15000 })
+    await sleep(1500)
+    // Everything the host is told, by banner, message or chip, from here on.
+    await r.host.evaluate(() => {
+      window.told = []
+      setInterval(() => {
+        for (const el of document.querySelectorAll('[data-role=banner],[data-role=toast],[data-role=link-chip]')) {
+          const text = el.checkVisibility({ opacityProperty: true }) ? el.textContent.replace(/\d+ ms/, 'n ms') : ''
+          if (text && !window.told.includes(text)) window.told.push(text)
+        }
+      }, 50)
+    })
+    await r.page.close()
+    const page = await r.bram.open()
+    await dial(page, r.code)
+    await page.waitForFunction(() => /waiting for host to start/.test(document.querySelector('#status')?.textContent ?? ''), null, { timeout: 20000 })
+    await sleep(9000)
+    await r.host.screenshot({ path: join(OUT, 'come-back-last-screen-host.png') })
+    await page.screenshot({ path: join(OUT, 'come-back-last-screen-friend.png') })
+    const told = await r.host.evaluate(() => window.told.join(' | '))
+    // Slow to come back, and it is said that they left: then also that they are back.
+    check(!/quiet|weak/i.test(told) && !/left the run(?!.*P2 is back)/.test(told), `${name}: the host never thinks that they are still gone`, told)
+    await r.host.getByRole('button', { name: 'Run it back' }).tap()
+    const now = await settled(page)
+    check((await crew(r.host)).length === 2 && !!now, 'and "Run it back" takes them both', JSON.stringify(now))
+  },
   ...(OLD
     ? {
         'an older host': async (name) => {

@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
+import { HOSTING_STATUS } from '../app/onlineSession'
 import { parseRoomCode, type RoomCode } from '../app/roomCode'
-import { createLobbyUi, pickMode } from './menu'
+import { MAX_PLAYERS } from '../net/types'
+import { createLobbyUi, FULL_HOUSE, pickMode, ROOM_SHUT } from './menu'
 import { pickOnline, type OnlinePick } from './onlineMenu'
 
 const mount = (): HTMLElement => {
@@ -105,6 +107,26 @@ describe('createLobbyUi', () => {
     expect(code.textContent).toBe('<b>X</b>')
     expect(code.querySelector('b')).toBeNull()
     expect(code.style.display).toBe('block')
+  })
+
+  it('a code that opens nothing looks it and says why, over a full house too', () => {
+    const root = mount()
+    const lobby = createLobbyUi(root, true)
+    const [code, status] = ['#room-code', '#status'].map((id) => root.querySelector<HTMLElement>(id)!)
+    lobby.setRoomCode('K7WD')
+    lobby.setStatus(HOSTING_STATUS)
+    lobby.setRoomShut(true)
+    expect(status.textContent).toBe(ROOM_SHUT)
+    expect(ROOM_SHUT.length).toBeLessThanOrEqual(HOSTING_STATUS.length)
+    expect(code.style.opacity).toBe('.35')
+    expect(code.textContent).toBe('K7WD') // it is theirs still, and somebody may be typing it
+    lobby.setPlayers(Array.from({ length: MAX_PLAYERS }, (_, slot) => ({ slot, name: `P${slot + 1}` })))
+    expect(status.textContent).toBe(ROOM_SHUT)
+    lobby.setRoomShut(false)
+    expect(status.textContent).toBe(FULL_HOUSE)
+    expect(code.style.opacity).toBe('')
+    lobby.setPlayers([{ slot: 0, name: 'Odile' }])
+    expect(status.textContent).toBe(HOSTING_STATUS)
   })
 
   it('has no visible code block for a Bluetooth lobby', () => {

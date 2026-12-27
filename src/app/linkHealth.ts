@@ -25,6 +25,9 @@ export const WAITING_AFTER_TICKS = 60
  * reach and not yet known to be. The guest cannot tell which, and does not guess. */
 export const HOST_AWAY = 'The host went quiet…'
 
+/** And when it does know: the relay answers, and says that the host's line broke. */
+export const HOST_OUT = 'The host dropped out — waiting…'
+
 export type LinkHealth = 'good' | 'degraded' | 'stalled'
 
 export const linkHealth = (silentMs: number): LinkHealth =>
@@ -38,6 +41,8 @@ export interface LinkStatus {
   path?: LinkPath
   /** `reconnecting`: re-establishing the link now. `ended`: it is over. */
   session: 'live' | 'reconnecting' | 'ended'
+  /** `reconnecting`, and our own line is fine: it is the host who dropped out. */
+  hostOut?: boolean
   /** On a host: whose line the health is, by slot. A host looks for nobody, it
    * is looked for. Several friends silent at once may well be its own line. */
   who?: number | 'several'
@@ -57,6 +62,7 @@ export const linkChip = (s: LinkStatus): { tone: ChipTone; text: string } => {
     if (s.who === 'several') return { tone: 'bad', text: 'Weak connection' }
     return { tone: 'bad', text: `${playerLabel(s.who)}${s.health === 'stalled' ? ' went quiet' : ': weak line'}` }
   }
+  if (s.session === 'reconnecting' && s.hostOut) return { tone: 'bad', text: 'Waiting for host…' }
   if (s.session === 'reconnecting' || s.health === 'stalled') return { tone: 'bad', text: 'Reconnecting…' }
   if (s.health === 'degraded') return { tone: 'bad', text: 'Weak connection' }
   const via = s.path ? PATH_LABEL[s.path] : null

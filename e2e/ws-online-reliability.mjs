@@ -7,8 +7,11 @@
 //   4. Fifteen seconds of silence with the socket open: the chip warns within
 //      about 2 s, the guest shows reconnecting within about 5 s, and play
 //      resumes on the same avatar once the network comes back.
-//   5. The host vanishes without a goodbye: the guest sees HOST LEFT within 2 s.
+//   5. The host vanishes without a goodbye: the guest is told at once whose line it
+//      is, waits a minute, and sees HOST LEFT.
 //
+// All of it over the relay alone (p2p=0): with a direct link nobody would notice, see
+// relay-blinks.mjs.
 // Requires a built dist/: `pnpm run build && node e2e/ws-online-reliability.mjs`.
 // Env: WS_E2E_PORT (8787; the proxy takes the next port), E2E_OUT, E2E_CDP.
 
@@ -23,7 +26,7 @@ import { startWrangler } from './ws-lib.mjs'
 const PORT = Number(process.env.WS_E2E_PORT ?? 8787)
 const PROXY = PORT + 1
 const BASE = `http://localhost:${PORT}`
-const VIA_PROXY = `ws=${encodeURIComponent(`ws://localhost:${PROXY}/ws`)}`
+const VIA_PROXY = `p2p=0&ws=${encodeURIComponent(`ws://localhost:${PROXY}/ws`)}`
 const SIZE = { width: 960, height: 600 }
 const HELD_CODE = 'ZZ22'
 
@@ -196,11 +199,15 @@ const main = async () => {
     check(over !== null, 'the run is over on the guest (game-over screen) before its host vanishes')
     await shot(guest, '06b-guest-game-over')
     const t1 = Date.now()
-    proxy.kill('host')
+    proxy.shut('host', true)
+    const told = await until(guest, () => /The host dropped out/.test(globalThis.__sporefall?.renderView?.().missionText ?? ''), undefined, 5000)
+    check(told !== null && Date.now() - t1 < 2500, `the guest is told that the host dropped out, ${Date.now() - t1} ms after`)
+    check((await chip(guest)) === 'Waiting for host…', `and the chip says who we wait for ("${await chip(guest)}")`)
+    await shot(guest, '06c-guest-waits')
     // Timed on the session, which reacts to the relay's frame at once. The title
     // is painted by the frame loop, so it is checked separately: a throttled or
     // hidden window can delay paint without the session being late.
-    const ended = await until(guest, () => globalThis.__sporefall?.phase === 'ended' && globalThis.__sporefall?.hostLeft, undefined, 10000)
+    const ended = await until(guest, () => globalThis.__sporefall?.phase === 'ended' && globalThis.__sporefall?.hostLeft, undefined, 75_000)
     const endedMs = Date.now() - t1
     if (ended === null)
       console.error(
@@ -214,7 +221,7 @@ const main = async () => {
           })),
         ),
       )
-    check(ended !== null && endedMs <= 2500, `guest's session ends as host-left ${endedMs} ms after the host vanished`)
+    check(ended !== null && endedMs > 55_000 && endedMs < 70_000, `guest's session ends as host-left ${endedMs} ms after the host vanished`)
     const titled = await until(guest, () => document.querySelector('[data-role="pause-title"]')?.textContent === 'HOST LEFT', undefined, 5000)
     check(titled !== null, `and its menu reads HOST LEFT ${Date.now() - t1} ms after`)
     check((await phase(guest)) === 'ended', 'and it is ended, not reconnecting')

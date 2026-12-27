@@ -4,6 +4,7 @@ import { MODS, normalizeMods, type ResolvedTrigger } from '../data/mods'
 import { NPCS } from '../data/npcs'
 import { makeEntity, resistMult, type Entity, type WeaponMod } from '../entity'
 import type { EntityId, InputCmd } from '../types'
+import { seeOff } from '../went'
 import { addEntity, emitFear, emitNoise, type World } from '../world'
 import { applyStatus, isFrozen, isImmobilized, removeStatus } from './statusFx'
 import { shrugsOff } from './attackPhases'
@@ -261,6 +262,7 @@ export const kill = (w: World, target: Entity, blow: DeathBlow = NO_BLOW): void 
   // NPC death: a body dropping throws off a fear pulse (#65) — nearby crew see
   // it fall and stampede, even with no sight of the killer.
   if (target.ai) emitFear(w, target)
+  seeOff(w, target)
   target.dead = true
 }
 

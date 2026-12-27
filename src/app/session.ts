@@ -6,6 +6,7 @@ import type { ModifierView } from '../game/floorModifiers'
 import type { Level } from '../game/levelgen/level'
 import type { SealKeys } from '../game/sealKeys'
 import type { Annotation, SimEvent, Vec2 } from '../game/types'
+import type { Went } from '../game/went'
 import type { RunMode } from '../game/world'
 
 /** What the render layer consumes each frame. */
@@ -91,6 +92,9 @@ export interface RenderView {
   gone?: readonly number[]
   /** A friend's phone went quiet, came back or left, while it is news. */
   crewNews?: CrewLineNews
+  /** Who fell in this run, by kind, once it is over (game/went.ts). Absent before that,
+   * and where nobody counted from the first tick. */
+  went?: Went
   /** This floor's modifier as the HUD and renderer show it. Absent = clean floor. */
   modifier?: ModifierView
   /** Inert on-screen annotations to draw over the scene (see game/types.ts).

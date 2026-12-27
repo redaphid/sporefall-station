@@ -1450,7 +1450,8 @@ const runLoop = (
   // One loop from here on. Pixi's own would go on drawing in the turns we give to the
   // post, and it drew what we had put up a turn earlier.
   renderer.app.ticker.stop()
-  const nextFrame = createMailFirst()
+  // Alone, there is no post to wait for.
+  const nextFrame = networked ? createMailFirst() : requestAnimationFrame
   const showFrameError = createFrameErrorBanner(uiMount)
   let frameErrors = initialFrameErrors()
   const frame = (now: number): void => {

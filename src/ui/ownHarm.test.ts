@@ -72,7 +72,7 @@ describe('and says it everywhere the mod is described', () => {
   const warned = Object.values(MODS).filter((m) => m.warn)
   const hand = (ids: string[], layout: DraftLayout, weapon = 'rivetDriver', mods: WeaponMod[] = []): HTMLElement[] => {
     const el = document.createElement('div')
-    createDraftScreen(el, () => {}).update(ids, [{ playerId: 0, cursor: 0 }], 9, layout, { weapon: WEAPONS[weapon], mods })
+    createDraftScreen(el, () => {}).update(ids, [{ playerId: 0, cursor: 0, gun: { weapon: WEAPONS[weapon], mods } }], 9, layout)
     return [...el.querySelectorAll<HTMLElement>('.draft-card')]
   }
   const shown = (card: HTMLElement): string | undefined => {
@@ -103,7 +103,7 @@ describe('and says it everywhere the mod is described', () => {
     const el = document.createElement('div')
     const screen = createDraftScreen(el, () => {})
     const deal = (layout: DraftLayout): string[] => {
-      screen.update(['explosive'], [{ playerId: 0, cursor: 0 }], 9, layout, { weapon: WEAPONS.rivetDriver, mods: [] })
+      screen.update(['explosive'], [{ playerId: 0, cursor: 0, gun: { weapon: WEAPONS.rivetDriver, mods: [] } }], 9, layout)
       return ['.draft-rarity', '.draft-name', '.draft-warn'].map((q) => el.querySelector<HTMLElement>(q)!.style).map((st, i) => (i === 1 ? st.fontSize : st.display))
     }
     expect([deal('full'), deal('strip'), deal('full')]).toEqual([['', '19px', ''], ['none', '14px', ''], ['', '19px', '']])
@@ -113,7 +113,7 @@ describe('and says it everywhere the mod is described', () => {
     const el = document.createElement('div')
     const screen = createDraftScreen(el, () => {})
     const deal = (weapon: string): string | undefined => {
-      screen.update(['explosive'], [{ playerId: 0, cursor: 0 }], 9, 'full', { weapon: WEAPONS[weapon], mods: [] })
+      screen.update(['explosive'], [{ playerId: 0, cursor: 0, gun: { weapon: WEAPONS[weapon], mods: [] } }], 9, 'full')
       return shown(el.querySelector<HTMLElement>('.draft-card')!)
     }
     expect([deal('rivetDriver'), deal('fists'), deal('rivetDriver')]).toEqual([MODS.explosive.warn, undefined, MODS.explosive.warn])
@@ -133,7 +133,7 @@ describe('and says it everywhere the mod is described', () => {
     const el = document.createElement('div')
     const screen = createDraftScreen(el, () => {})
     const deal = (mods?: WeaponMod[]): string | undefined => {
-      screen.update(['explosive'], [{ playerId: 0, cursor: 0 }], 9, 'full', mods && { weapon: WEAPONS.rivetDriver, mods })
+      screen.update(['explosive'], [{ playerId: 0, cursor: 0, gun: mods && { weapon: WEAPONS.rivetDriver, mods } }], 9, 'full')
       return shown(el.querySelector<HTMLElement>('.draft-card')!)
     }
     const full = ['pierce', 'bounce', 'split', 'frost', 'homing', 'heavy', 'rapid', 'velocity'].map((id) => ({ id, stacks: 1 }))

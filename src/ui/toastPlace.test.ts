@@ -173,12 +173,21 @@ describe('a message at the foot of the screen', () => {
     expect(place()).toEqual(was)
   })
 
-  it('on the run-over screen it has a place of its own, whatever stands there', () => {
-    plate(box(12, 190, 556, 308))
+  it('on the run-over screen it has a place of its own, whatever stands there; back in play it looks again', () => {
+    const over = { left: '50%', up: `${H - LOW - 250}px`, widest: NATURAL.widest }
+    plate(box(300, 256, 556, 308))
     found()
+    expect(place()).toEqual(over)
     show([], { gameOver: true })
-    plate(box(100, 256, 556, 308))
-    show()
     expect(place()).toEqual(NATURAL)
+    show([{ type: 'huntersArrive' } as unknown as SimEvent], { gameOver: true })
+    expect(toast().textContent).toContain('Hunters')
+    expect(place()).toEqual(NATURAL)
+    show()
+    expect(place()).toEqual(over)
+  })
+
+  it('the style sheet adds how far up it goes to where it belongs', () => {
+    expect(toast().style.cssText).toMatch(/bottom: ?calc\(var\(--sf-toast-bottom\) \+ var\(--sf-toast-up, ?0px\)\)/)
   })
 })

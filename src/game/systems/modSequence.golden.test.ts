@@ -40,6 +40,9 @@ const buildRun = (seed: number): World => {
     { id: 'frost', stacks: 1 },
     { id: 'pierce', stacks: 1 },
   ]
+  // Recorded before the station kept a list of who fell. A world without one never
+  // starts one, and these digests say that it plays the same to the last bit.
+  delete w.went
   return w
 }
 

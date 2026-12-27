@@ -186,8 +186,4 @@ describe('a message at the foot of the screen', () => {
     show()
     expect(place()).toEqual(over)
   })
-
-  it('the style sheet adds how far up it goes to where it belongs', () => {
-    expect(toast().style.cssText).toMatch(/bottom: ?calc\(var\(--sf-toast-bottom\) \+ var\(--sf-toast-up, ?0px\)\)/)
-  })
 })

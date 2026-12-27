@@ -78,8 +78,9 @@ export class HostSession implements Session {
   }
 
   /** Play again from a game-over: rebuild the run in place. (Solo has no
-   * transport; joined co-op pads re-press to rejoin.) A `seed` argument starts a
-   * FRESH run from a new seed ("New Seed"); omitted replays the current seed. */
+   * transport; everybody who holds a controller lands with the next tick.) A `seed`
+   * argument starts a FRESH run from a new seed ("New Seed"); omitted replays the
+   * current seed. */
   restart(seed?: number): void {
     if (seed !== undefined) {
       this.seed = seed >>> 0
@@ -100,6 +101,8 @@ export class HostSession implements Session {
     if (slot === 0) return // player 0 already exists (self)
     if (this.joined.has(slot)) return
     this.joined.add(slot)
+    // A saved run comes back with everybody who was in it.
+    if (this.world.entities.some((e) => e.playerCtl?.playerId === slot)) return
     const at = playerSpawnPoint(this.world.level, slot)
     const joiner = spawnPlayer(this.world, slot, at.x, at.y)
     if (this.opening && !this.authored) dealOpeningHand(this.world, joiner)
@@ -111,7 +114,9 @@ export class HostSession implements Session {
     if (this.coop) {
       const sample = this.coop.sample()
       if (sample.pauses.length > 0) this.isPaused = !this.isPaused
-      for (const slot of sample.joins) this.spawnJoined(slot)
+      // A controller joins once and keeps its place, while runs end and others begin:
+      // whoever plays and has had nobody in this one yet gets somebody.
+      for (const slot of [...sample.joins, ...sample.inputs.keys()]) this.spawnJoined(slot)
       for (const [slot, cmd] of sample.inputs) {
         const existing = this.inputs.get(slot)
         this.inputs.set(slot, existing ? mergeCmd(existing, cmd) : cmd)

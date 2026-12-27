@@ -156,8 +156,15 @@ export const pickMode = (
     // Controller support: a gamepad-only player can move focus + confirm here.
     // Suppressed while the settings panel is open — the panel runs its own
     // navigator, and two live navigators would both react to every press.
+    let used = false
     stopNav = installGamepadMenuNav(() => navButtons, {
-      suppress: () => scenariosOpen || (settings?.isOpen() ?? false),
+      suppress: () => {
+        const away = scenariosOpen || (settings?.isOpen() ?? false)
+        used ||= away
+        return away
+      },
+      // Out of a run and still pressing: that starts no other one.
+      uninvited: () => !used,
     })
     // Big version readout under the mode picker so you can tell at a glance which
     // build a phone is on (esp. after an OTA update) before starting a game.

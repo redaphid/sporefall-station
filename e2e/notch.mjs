@@ -17,14 +17,16 @@ const PILED = () => {
     if (!el || el.getClientRects().length === 0 || +getComputedStyle(el).opacity < 0.1) return undefined
     const range = document.createRange()
     range.selectNodeContents(el)
-    return el.matches('button,[data-role=link-chip],[data-role=alarm]') || el.childElementCount === 2 ? el.getBoundingClientRect() : range.getBoundingClientRect()
+    return el.matches('button,[data-role=link-chip]') || el.childElementCount === 2 ? el.getBoundingClientRect() : range.getBoundingClientRect()
   }
   const boss = document.querySelector('[data-role="boss-bar"]')
   const row = {
     gear: document.querySelector('[aria-label="Settings"]'),
     menu: document.querySelector('[data-role=pause-button]'),
     ping: document.querySelector('[data-role=link-chip]'),
-    lamps: document.querySelector('[data-role=alarm]'),
+    // On the smallest phone the empty corner of their box touches the goal's: print is what counts.
+    lamps: document.querySelector('[data-role=alarm]')?.firstElementChild,
+    'alarm words': document.querySelector('[data-alarm-cost]'),
     words: document.querySelector('#stats'),
     ...Object.fromEntries([...document.querySelectorAll('div')].filter((d) => d.childElementCount === 2 && /^P\d.*m$/.test(d.lastElementChild.textContent)).map((d) => [d.lastElementChild.textContent.slice(0, 2), d])),
     goal: document.querySelector('[data-mission-chip]'),
@@ -181,6 +183,10 @@ await playAll({
       for (const e of world.entities) if (e.ai) e.dead = true
       world.alarm = 2
     })
+    await page.setViewportSize({ width: 568, height: 320 })
+    await sleep(500)
+    const news = await page.evaluate(PILED)
+    check(news.length === 0 && (await page.locator('[data-alarm-cost]').isVisible()), 'the alarm says what it costs, on the smallest phone', news.join('; '))
     await all(page, 'play')
     await page.getByRole('button', { name: 'Settings' }).first().tap()
     await all(page, 'settings')

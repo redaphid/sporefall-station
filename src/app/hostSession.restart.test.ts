@@ -72,17 +72,17 @@ describe('HostSession.restart — solo play-again is a connection-preserving reb
     expect(s.world.level.spawn).toEqual(spawnBefore)
   })
 
-  it('restart() clears the joined set so co-op pads can re-press to rejoin', () => {
+  it('restart() starts over with who has joined', () => {
     const coop = scripted([
       { inputs: new Map(), joins: [1], leaves: [], pauses: [] }, // pad 1 joins
-      { inputs: new Map(), joins: [1], leaves: [], pauses: [] }, // re-join after restart
+      { inputs: new Map(), joins: [1], leaves: [], pauses: [] }, // and another, after the restart
     ])
     const s = new HostSession(1, stubInput, coop)
     s.tick()
     expect(players(s)).toHaveLength(2) // self + pad 1
     s.restart()
-    expect(players(s)).toHaveLength(1) // fresh world, pad not yet re-joined
-    s.tick() // pad 1 re-presses join
+    expect(players(s)).toHaveLength(1) // fresh world, nobody else has landed yet
+    s.tick()
     expect(players(s)).toHaveLength(2)
   })
 

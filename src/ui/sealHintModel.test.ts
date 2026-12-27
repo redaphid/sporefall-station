@@ -307,20 +307,29 @@ describe('two at one hatch, on one screen', () => {
     expect(both({ 0: { interact: true } })).toMatch(/^P1 · Sealed/)
   })
 
-  it('what one has just been told the other has read; what is news to them is said', () => {
-    const { w, p, mate, both } = evening({ sealKind: 'power' })
+  const overgrown = (w: World): void => {
     const other = makeEntity('door', 'door', 2.5, 1.5, 0.5)
     other.door = { open: false, locked: true, lockLevel: 2, overgrown: true }
     other.interact = { verb: 'open', range: 1.3 }
     addEntity(w, other)
+  }
+
+  it('what one has just been told the other has read', () => {
+    const { p, mate, both } = evening({ sealKind: 'power' })
     go(p, 5.5)
     expect(both({ 0: { interact: true } })).toMatch(/^P1 · Sealed\. Hack/)
     go(p, 4.5)
     go(mate, 5.5)
     for (let t = 0; t < 10; t++) expect(both({ 1: { interact: true } })).toBeUndefined()
+  })
+
+  it('another hatch wants something else, and that is said at once', () => {
+    const { w, p, mate, both } = evening({ sealKind: 'power' })
+    overgrown(w)
+    go(p, 5.5)
+    expect(both({ 0: { interact: true } })).toMatch(/^P1 · Sealed\. Hack/)
     go(mate, 3.6)
-    for (let t = 0; t < SEAL_HINT_COOLDOWN_TICKS; t++) expect(both()).toBeUndefined()
-    expect(both({ 1: { interact: true } }), 'another hatch, and another key to it').toMatch(/^P2 · Overgrown/)
+    expect(both({ 1: { interact: true } })).toMatch(/^P2 · Overgrown/)
   })
 
   it('and once that has been long enough ago it is said again', () => {

@@ -43,7 +43,7 @@ import {
   tintForEvent,
 } from './juice'
 import { createLocks } from './locks'
-import { drawPickRing } from './pickRing'
+import { drawPickRings } from './pickRing'
 import { PlayerMarkerLayer } from './playerMarkerLayer'
 import { ReviveRingLayer } from './reviveRingLayer'
 import { createSettingsPanel } from './settingsPanel'
@@ -693,15 +693,12 @@ export const createRenderer = async (
       activityFx.update(shown, view.tick)
       drawReticles()
       const lock = locks.update(view, keyOf)
-      pickRingG.clear()
-      for (const ring of lock.rings) drawPickRing(pickRingG, ring)
+      drawPickRings(pickRingG, lock.rings)
       if (reviveRings.update(view, alpha, onStorey)) sound.revived()
       if (bounds) camera.apply(world, app.screen.width, app.screen.height, bounds.w, bounds.h, bounds.x0, bounds.y0)
       else camera.apply(world, app.screen.width, app.screen.height, levelW, levelH)
-      // After the camera, whose edges it keeps to. One sign to a door: the lock's
-      // own words come first.
-      const signs = useSigns.filter((s) => !lock.signs.some((l) => l.id === s.id) && !s.readers.every((slot) => lock.told.has(slot)))
-      useTags.update([...lock.signs, ...signs], world, app.screen, hudNow)
+      // After the camera, whose edges they keep to.
+      useTags.update([...lock.signs, ...useSigns], world, app.screen, hudNow)
       camera.viewRect(app.screen.width, app.screen.height, viewRect)
       tilemap.cull(viewRect.x, viewRect.y, viewRect.w, viewRect.h, slot)
       tideLayer.alpha = easeTide(tideLayer.alpha, !!view.modifier?.flooded, dt)

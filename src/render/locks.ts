@@ -11,8 +11,6 @@ import { createPickTracker, type PickRing } from './pickModel'
 export interface LockScene {
   rings: PickRing[]
   signs: UseSign[]
-  /** Who is being told something about a lock, by slot. */
-  told: ReadonlySet<number>
 }
 
 /** Hands at work go before a pick that broke, and that before "you could". */
@@ -31,12 +29,10 @@ export const createLocks = (): Locks => {
   const trackers = perSeat(createPickTracker)
   return {
     update(view, keyOf) {
-      const told = new Set<number>()
       const rings = new Map<number, PickRing>()
       const doors = new Map<number, { rank: number; signs: UseSign[] }>()
       const say = (who: Entity | undefined, rank: number, at: { doorId: number; x: number; y: number }, text: string, more: Partial<UseSign> = {}): void => {
         if (!who) return
-        told.add(seatOf(who))
         const said = doors.get(at.doorId)
         if (said && rank < said.rank) return
         const signs = said?.rank === rank ? said.signs : []
@@ -54,7 +50,7 @@ export const createLocks = (): Locks => {
         if (toast) say(who, BROKE, toast, toast.text, { ink: RED, alpha: Math.min(1, toast.life * 2) })
         if (prompt) say(who, COULD, prompt, prompt.text)
       }
-      return { rings: [...rings.values()], signs: [...doors.values()].flatMap((d) => d.signs), told }
+      return { rings: [...rings.values()], signs: [...doors.values()].flatMap((d) => d.signs) }
     },
   }
 }

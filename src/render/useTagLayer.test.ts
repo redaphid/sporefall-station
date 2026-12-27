@@ -15,7 +15,7 @@ import { addEntity, type World } from '../game/world'
 import { createUseSigns, type UseSign } from '../ui/useSigns'
 import { CHAR_FOOT_OFFSET } from './anim'
 import { createRenderer, type GameRenderer } from './renderer'
-import { tagSize } from './useTag'
+import { KEY_GAP, KEYS_APART, keyWidth, PAD_X, tagSize, textWidth } from './useTag'
 import { UseSignsLayer, UseTagLayer } from './useTagLayer'
 
 vi.mock('pixi.js', async (load) => (await import('./rendererTestkit')).fakePixi(await load()))
@@ -234,6 +234,33 @@ describe('a sign for everybody on the sofa', () => {
     expect(layer.root.children).toHaveLength(2)
   })
 
+  it('and so does player one’s when the friend’s goes: each sign keeps its own place in mind', () => {
+    const layer = new UseSignsLayer()
+    const chip = [{ left: 400, top: 120, right: 500, bottom: 160 }]
+    const scrap = [{ left: 400, top: 100, right: 500, bottom: 124 }]
+    const [mine, theirs] = [by(0, 11, 12, 6), by(1, 10, 6, 6)]
+    layer.update([mine, theirs], world, SCREEN, () => chip)
+    const { side, box } = layer.shown[0]
+    expect(side).toBe('right')
+    layer.update([mine], world, SCREEN, () => scrap)
+    expect(layer.shown.map((s) => [s.sign.id, s.side, s.box])).toEqual([[11, side, box]])
+  })
+
+  it('one that had to go past something stays out there until there is ample room', () => {
+    const layer = new UseSignsLayer()
+    const sign = by(0, 10, 10, 6)
+    const around = [{ left: 300, top: 133, right: 440, bottom: 153 }, { left: 280, top: 168, right: 352, bottom: 192 }, { left: 388, top: 168, right: 460, bottom: 192 }, { left: 300, top: 204, right: 440, bottom: 250 }]
+    layer.update([sign], world, SCREEN, () => around)
+    const [out] = layer.shown
+    expect([out.side, out.box.bottom]).toEqual(['above', 133 - 6])
+    // Room again by the thing, but only just.
+    const tight = [{ left: 300, top: 160, right: 440, bottom: 166 }]
+    layer.update([sign], world, SCREEN, () => tight)
+    expect(layer.shown[0].box).toEqual(out.box)
+    layer.update([sign], world, SCREEN, () => [])
+    expect(layer.shown[0].box.bottom).toBe(153)
+  })
+
   it('asks what else is on the glass once, however many there are, and never for nothing', () => {
     const layer = new UseSignsLayer()
     const taken = vi.fn(() => [])
@@ -247,6 +274,17 @@ describe('a sign for everybody on the sofa', () => {
     const layer = new UseSignsLayer()
     layer.update([by(0, 10, 99, 6), by(1, 11, 10, 6)], world, SCREEN, () => [])
     expect(layer.shown.map((s) => s.sign.id)).toEqual([11])
+  })
+
+  it('two keycaps stand side by side, and the words end where the sign does', () => {
+    const layer = new UseTagLayer()
+    const sign = by(1, 10, 10, 6, { keys: ['E', 'B'] })
+    layer.update(sign, world, SCREEN, () => [])
+    const [, e, b, text] = layer.root.children as [Graphics, Text, Text, Text]
+    expect([e.text, b.text, text.text]).toEqual(['E', 'B', 'Take 10 scrip'])
+    expect(b.position.x - e.position.x).toBe(keyWidth('B') + KEYS_APART)
+    expect(text.position.x - b.position.x).toBe((keyWidth('B') + textWidth('B')) / 2 + KEY_GAP)
+    expect(text.position.x + textWidth(sign.text) + PAD_X).toBe(tagSize(sign.text, sign.keys).w)
   })
 
   it('its edge is in the colour it is given, all of it, and changes with it', () => {
@@ -270,7 +308,7 @@ describe('a sign for everybody on the sofa', () => {
       return (layer.root.children.at(-1) as Text).style.fill
     }
     const [usual, dim] = [print({}), print({ acts: false })]
-    expect([print({ ink: 0xff8a7a }), print({ ink: 0xff8a7a, acts: false }), print({})]).toEqual([0xff8a7a, 0xff8a7a, usual])
+    expect([print({ ink: 0xff8a7a, acts: false }), print({ ink: 0xff8a7a }), print({})]).toEqual([0xff8a7a, 0xff8a7a, usual])
     expect(dim).not.toBe(usual)
   })
 })

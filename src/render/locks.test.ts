@@ -50,10 +50,10 @@ const said = (s: UseSign): string => `${s.readers.map((r) => `P${r + 1}`).join('
 describe('player two at a lock', () => {
   it('is told how long it takes and which button, at the door, in their colour', () => {
     const { doors, people, play } = evening([[15.5, 8.5], [5.5, 5.6]], [5, 4], [15, 4, 3])
-    const { signs, rings, told } = play(1)
+    const { signs, rings } = play(1)
     expect(signs.map(said)).toEqual(['P2 B Pick lock · 3.5s'])
     expect(signs[0]).toMatchObject({ id: doors[0].id, x: 5.5, y: 4.5, color: SLOT_COLORS[1], stand: [people[1].pos], alpha: 1, below: false })
-    expect([rings, [...told]]).toEqual([[], [1]])
+    expect(rings).toEqual([])
   })
 
   it('works it: the ring is at that door and fills as the pick really goes, and the door opens when it is full', () => {
@@ -69,7 +69,7 @@ describe('player two at a lock', () => {
     }
     expect(seen).toHaveLength(105)
     expect(doors[0].door!.locked).toBe(false)
-    expect([now.signs, [...now.told]]).toEqual([[], []])
+    expect(now.signs).toEqual([])
   })
 
   it('lets go of it: one red line where there were two, one on the other; then it fades, and the offer is back', () => {
@@ -97,10 +97,9 @@ describe('two at one lock', () => {
   const both: [number, number][] = [[5.1, 5.6], [5.9, 5.6]]
 
   it('who could both: one sign, and a key for each', () => {
-    const { signs, told } = evening(both, [5, 4]).play(1)
+    const { signs } = evening(both, [5, 4]).play(1)
     expect(signs.map(said)).toEqual(['P1+P2 E B Pick lock · 3.5s'])
     expect(signs[0].color).toBeUndefined()
-    expect([...told]).toEqual([0, 1])
   })
 
   it.each([[0, 'P1'], [1, 'P2']])('one at work, slot %i: that is the news, and the other’s offer waits', (slot, name) => {
@@ -138,5 +137,5 @@ it('two locks, two hands: a ring and a sign at each', () => {
 
 it('nobody there yet: nothing to say, to nobody', () => {
   const { view } = evening([[5.5, 5.6]], [5, 4])
-  expect(createLocks().update({ ...view(), self: undefined }, () => 'E')).toEqual({ rings: [], signs: [], told: new Set() })
+  expect(createLocks().update({ ...view(), self: undefined }, () => 'E')).toEqual({ rings: [], signs: [] })
 })

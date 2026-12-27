@@ -304,4 +304,22 @@ describe('everybody on one sofa reads one line', () => {
     runTicks(c.w, new Map([[1, press]]), 1)
     expect(createWorldHint(nameOf).update({ tick: c.w.tick, events: c.w.events, self: c.p, entities: c.w.entities })).toBeUndefined()
   })
+
+  it('fire opens a hatch beside player two, with player one far off', () => {
+    const { w, p, mate, door, both } = evening()
+    const node = spawnObject(w, 'sporeNode', 11, 1).id
+    door.door = { open: false, locked: true, lockLevel: 0, overgrown: true, growthHp: 1, nodeId: node }
+    door.fx = { burning: { until: 999 } }
+    stand(p, DOOR_X - 8.2)
+    stand(mate, DOOR_X - 2)
+    let text: string | undefined
+    for (let t = 0; t < 30 && !text; t++) text = both(1, {})
+    expect(text).toBe('Fire ate the growth. The hatch is open')
+  })
+
+  it('nobody at all on this screen: not a word, whatever happens out there', () => {
+    const { w } = corridor()
+    const events = [{ type: 'powerCut', wing: 'wing1', byId: 77, x: 1, y: 1 } as unknown as World['events'][number]]
+    expect(createWorldHint(nameOf).update({ tick: w.tick, events, self: undefined, entities: w.entities })).toBeUndefined()
+  })
 })

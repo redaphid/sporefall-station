@@ -326,7 +326,8 @@ describe('put down', () => {
 describe('a motor that will not', () => {
   const broken: [string, object][] = [
     ['throws', { playEffect: vi.fn(() => { throw new TypeError('no such effect') }) }],
-    ['refuses', { playEffect: vi.fn(() => Promise.reject(new DOMException('gone', 'InvalidStateError'))) }],
+    // No spy: a spy catches what it hands on.
+    ['refuses', { playEffect: () => Promise.reject(new DOMException('gone', 'InvalidStateError')) }],
     ['answers with nothing at all', { playEffect: vi.fn(() => undefined) }],
     ['cannot be stopped', { reset: undefined }],
     ['throws when it is stopped', { reset: vi.fn(() => { throw new Error('unplugged') }) }],

@@ -68,7 +68,7 @@ const until = async (page, what, fn, ms = 20000) => {
 if (process.env.CDP_URL) assertNotPersonalChrome(process.env.CDP_URL)
 const browser = process.env.CDP_URL
   ? await chromium.connectOverCDP(process.env.CDP_URL)
-  : await chromium.launch({ headless: true, args: ['--disable-gpu', '--disable-software-rasterizer'] })
+  : await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM ?? process.env.PW_CHROME, args: ['--disable-gpu', '--disable-software-rasterizer'] })
 const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
 await context.addInitScript(FAKE_PAD)
 const page = await context.newPage()

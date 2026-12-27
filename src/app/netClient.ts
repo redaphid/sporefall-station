@@ -39,7 +39,7 @@ import {
   type WireSnapshot,
 } from '../net/protocol/messages'
 import { isKnownMsgType, MsgType, PROTOCOL_VERSION, type DropReason, type LinkPath, type Transport } from '../net/types'
-import { HOST_AWAY, HOST_OUT, LINK_COPY, linkHealth, PING_INTERVAL_MS, STALLED_AFTER_MS, WAITING_AFTER_TICKS, type LinkStatus } from './linkHealth'
+import { DEGRADED_AFTER_MS, HOST_AWAY, HOST_OUT, LINK_COPY, linkHealth, PING_INTERVAL_MS, STALLED_AFTER_MS, WAITING_AFTER_TICKS, type LinkStatus } from './linkHealth'
 import { crewNewsLine, NEWS_TICKS, type CrewLineNews } from './crewWatch'
 import { createElbows, type Seen } from './elbows'
 import { createHandRest, REST_TICKS } from './handRest'
@@ -414,9 +414,15 @@ export class NetClientSession implements Session {
   private lastTickAt: number
   /** The last we heard of a lost host: it is their line that broke, not ours. */
   private hostOut = false
+  /** How long we have stood at their door in this search: the relay has let us in and
+   * lists them, and nobody answers. It can take the relay long to notice that a phone
+   * is gone, and by then we know already that it is not ours. */
+  private knockedMs: number | undefined
   /** This search for a lost host: which one it is, and how long it has gone on. */
   private search = 0
-  private trying = false
+  /** Somebody took our call in this search, or the host will be announced on the line
+   * we have. (A transport can list a host whose line is long dead.) */
+  private taken = false
   private lookedMs = 0
   /** A run has begun with us in it. Until then a lost line costs us no body, only a
    * chair by the airlock. */
@@ -439,6 +445,7 @@ export class NetClientSession implements Session {
       else if (ev.type === 'pathChanged') this.onPathChanged(ev.path)
       else if (ev.type === 'data') {
         this.lastHeardAt = this.now()
+        if (!this.hostIsOut()) this.knockedMs &&= 0
         if (ev.datagram) this.onMessage(ev.bytes)
         else {
           let whole = false
@@ -464,7 +471,8 @@ export class NetClientSession implements Session {
   private onDisconnected(reason: DropReason = 'error'): void {
     this.reader.reset() // a fresh link starts a fresh byte stream
     if (this.departure || this.phase === 'rejected') return // the end was announced; this drop is its echo
-    this.hostOut = reason === 'away'
+    this.taken = this.hostOut = reason === 'away'
+    this.knockedMs = undefined
     // The host is gone for good (the relay saw its socket close without a Bye).
     if (reason === 'left') {
       this.departure = 'host-left'
@@ -479,7 +487,6 @@ export class NetClientSession implements Session {
       return
     }
     if (this.phase !== 'reconnecting') this.setPhase('ended')
-    else if (!this.trying) void this.reconnectLoop(++this.search) // it came up, and died before the host could answer
   }
 
   private lookForHost(): void {
@@ -489,11 +496,10 @@ export class NetClientSession implements Session {
     void this.reconnectLoop(++this.search)
   }
 
-  /** One search at a time. On a line that comes and goes the last one may still
-   * be asleep between tries, and two would hang up on each other. */
+  /** One search at a time, from the break until we are in again or out of time. On a
+   * line that comes and goes two would hang up on each other. */
   private async reconnectLoop(search: number): Promise<void> {
     const looking = (): boolean => this.phase === 'reconnecting' && this.search === search && !this.departure
-    this.trying = true
     let last = this.now()
     for (let attempt = 0; attempt < RECONNECT_ATTEMPTS && looking(); attempt++) {
       // A run counts the time by its ticks (watchLink), and a lobby has none.
@@ -505,25 +511,22 @@ export class NetClientSession implements Session {
       }
       await new Promise((r) => setTimeout(r, RECONNECT_SPACING_MS))
       if (!looking()) return
-      // The host had dropped out, and is at the door again: peerConnected follows.
-      if (this.hostOut && this.transport.peers().length > 0) {
-        this.trying = false
-        return
+      // The line is good and it is the answer that is missing. Hanging up would not bring
+      // it any sooner. But what is said over a radio can go unheard.
+      if (this.taken && this.transport.peers().length > 0) {
+        if (this.transport.medium === 'bluetooth' && this.helloAttempts < HELLO_MAX_ATTEMPTS) this.sendHello()
+        continue
       }
+      this.taken = true
       try {
         await this.transport.reconnect!()
         // Some transports resolve before the link is confirmed — give the
-        // peerConnected event a moment, then check.
+        // peerConnected event a moment. It sends the rejoin Hello.
         // (The relay says 'nohost' outright when the host left, and the
         // transport reports that as a `left` drop, which ends the run.)
         await new Promise((r) => setTimeout(r, 1000))
-        if (!looking()) return
-        if (this.transport.peers().length > 0) {
-          this.trying = false // peerConnected handler sent the rejoin Hello
-          return
-        }
       } catch {
-        // radio still gone — try again
+        this.taken = false // radio still gone — try again
       }
     }
     if (looking()) this.setPhase('ended')
@@ -549,6 +552,7 @@ export class NetClientSession implements Session {
     if (this.departure) return
     if (this.phase === 'reconnecting') {
       this.lookedMs += Math.min(sinceTick, LOOKED_MS)
+      if (this.knockedMs !== undefined) this.knockedMs += Math.min(sinceTick, LOOKED_MS)
       if (this.lookedMs >= RECONNECT_GIVE_UP_MS) this.setPhase('ended')
       return
     }
@@ -577,8 +581,13 @@ export class NetClientSession implements Session {
       rttMs: this.rttMs,
       path: this.transport.pathOf?.('host'),
       session: this.phase === 'reconnecting' ? 'reconnecting' : this.over ? 'ended' : 'live',
-      ...(this.hostOut ? { hostOut: true } : {}),
+      ...(this.hostIsOut() ? { hostOut: true } : {}),
     }
+  }
+
+  private hostIsOut(): boolean {
+    // Only a relay lets us in without them. Over a radio it is they who took the call.
+    return this.hostOut || (this.transport.medium === 'online' && (this.knockedMs ?? 0) >= DEGRADED_AFTER_MS)
   }
 
   /** Dead for good, and looking over the shoulder of the friend in this slot: from
@@ -621,6 +630,12 @@ export class NetClientSession implements Session {
   }
 
   private setPhase(phase: ClientPhase): void {
+    // Whoever was out is said to be out until this is over one way or the other. At the
+    // door again is not yet in.
+    if (phase !== 'reconnecting') {
+      this.taken = this.hostOut = false
+      this.knockedMs = undefined
+    }
     // Entering play starts the silence clock afresh; the handshake that got us
     // here is traffic.
     if (phase === 'playing') this.lastHeardAt = this.now()
@@ -643,9 +658,9 @@ export class NetClientSession implements Session {
    *                   press Start; re-asking there would burn bytes for as long
    *                   as the lobby stays open, so it deliberately does not.
    *
-   * `reconnecting` is excluded on purpose: `reconnectLoop` already owns a
-   * bounded retry for that path (30 × 2s, then `ended`), and a second state
-   * machine racing it would fight over the phase.
+   * `reconnecting` is excluded on purpose: `reconnectLoop` owns the retry for that
+   * path (every 2 s for as long as the host keeps our place, then `ended`), and a
+   * second state machine racing it would fight over the phase.
    */
   private awaitingAdmission(): boolean {
     if (this.phase === 'connecting' || this.phase === 'starting') return true
@@ -692,13 +707,13 @@ export class NetClientSession implements Session {
   }
 
   private onConnected(): void {
-    this.hostOut = false
     this.queue = new SendQueue(this.transport, 'host', () => this.onDisconnected())
     // The host keeps a fresh input state per link, so records repeated from the
     // old link would fire their taps a second time.
     this.sentRecords = []
     this.sentTaps = []
     const rejoining = this.phase === 'reconnecting' && this.rejoinToken && this.slot >= 0
+    this.knockedMs = 0
     const kept = rejoining ? undefined : this.place?.ticket
     this.claiming = kept !== undefined
     // A fresh link is a fresh handshake: new bytes, attempts back to zero, and
@@ -1430,7 +1445,7 @@ export class NetClientSession implements Session {
     }
     const missionText =
       this.phase === 'reconnecting'
-        ? this.hostOut
+        ? this.hostIsOut()
           ? HOST_OUT
           : LINK_COPY[this.transport.medium].reconnecting
         : this.phase === 'ended' && this.departure === 'host-left'

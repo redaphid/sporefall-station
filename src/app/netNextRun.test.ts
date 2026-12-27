@@ -329,7 +329,7 @@ describe('the run they come back to', () => {
     const hub = new Hub()
     const host = await hosting(hub)
     const bram = await phone(hub, 'Bram')
-    await run(500, host, bram)
+    await run(30_000, host, bram)
     host.lose()
     await bram.tunnel()
     host.restart()

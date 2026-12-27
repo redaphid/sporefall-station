@@ -42,6 +42,7 @@ import { isKnownMsgType, MsgType, PROTOCOL_VERSION, type DropReason, type LinkPa
 import { HOST_AWAY, HOST_OUT, LINK_COPY, linkHealth, PING_INTERVAL_MS, STALLED_AFTER_MS, WAITING_AFTER_TICKS, type LinkStatus } from './linkHealth'
 import { crewNewsLine, NEWS_TICKS, type CrewLineNews } from './crewWatch'
 import { createElbows, type Seen } from './elbows'
+import { createHandRest, REST_TICKS } from './handRest'
 import type { KeptPlace } from './keptPlace'
 import { createOwnHands } from './ownHands'
 import { createOwnRoll, type Heading, type RollPress } from './ownRoll'
@@ -99,6 +100,10 @@ const CATCH_UP_STANDING = 0.3
 const CATCH_UP_LEAST = 0.02 // tiles per tick at a stand, so the last of it does not crawl
 /** A guess this far out, in tiles, was plainly wrong. */
 const MISGUESS = 0.5
+/** Ticks our count of a still hand runs behind the host's. A bad line lands presses closer
+ * together than they left, and the ring round a card must not promise what the host then
+ * refuses (netHandRest.test.ts). */
+const REST_MARGIN = 4
 /** The wire says where you are to 1/32 of a tile, up or down. */
 const WIRE_ROUNDING = 1 / 64
 const NUDGES = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const
@@ -372,6 +377,9 @@ export class NetClientSession implements Session {
   private pendingModSwap?: number
   /** Floor-draft card tapped since the last input packet, shipped reliably. */
   private pendingDraftPick?: number
+  /** Whether our button takes a card yet. The host decides, and counts from our presses
+   * as they reach it: so we count the same ones here, and need not ask. */
+  private readonly hands = createHandRest(REST_TICKS + REST_MARGIN)
   /** Mod casting rule the host announced in GameStart (absent = default fold). */
   /** Local tick count when the newest snapshot landed, so the host's tick can
    * be carried forward between snapshots (they arrive every few ticks). */
@@ -1264,6 +1272,10 @@ export class NetClientSession implements Session {
     // Everything pressed at a stopped world would reach the host at once when its
     // phone wakes. We stand where we are, and may look about.
     if (this.waiting()) cmd = { ...emptyInput(), aimX: cmd.aimX, aimY: cmd.aimY }
+    else {
+      const until = this.state.huds[this.slot]?.draft?.until
+      this.hands.feel(this.slot, until === undefined ? undefined : `${this.runEpoch}:${until}`, cmd.attack || cmd.interact)
+    }
     cmd.seq = ++this.inputSeq
     this.pendingEdges.attack ||= cmd.attack
     this.pendingEdges.interact ||= cmd.interact
@@ -1440,6 +1452,7 @@ export class NetClientSession implements Session {
       startedOver: this.startedOver,
       crewNews: this.ownDeathNews() ?? crewNewsLine(this.state.crew, this.slot),
       gone: this.state.gone,
+      restless: this.hands.restless(),
       // Ids are handed out again on the next floor, half a second before the news is.
       sealKeys: this.state.floor === this.floor ? this.state.sealKeys : undefined,
       missionComplete: this.state.missionComplete,
@@ -1453,6 +1466,7 @@ export class NetClientSession implements Session {
       alarm: this.state.floor === this.floor ? this.state.alarm : 0,
       mode: this.state.mode,
       revivesLeft: this.state.revivesLeft,
+      went: this.state.went,
       simTick: this.hostTickEstimate(),
       snapshot: { tick: this.lastSnapTick, at: this.atSnap },
       ...(this.state.modifier ? { modifier: modifierView(this.state.modifier, this.hostTickEstimate()) } : {}),

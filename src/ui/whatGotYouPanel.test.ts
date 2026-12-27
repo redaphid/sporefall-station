@@ -146,10 +146,17 @@ describe('on the run-over screen', () => {
   })
 
   it('shares the row with the loadout, which keeps the middle', () => {
-    createScreens(mount)
+    const screens = createScreens(mount)
     const row = panel().parentElement!
     expect(row.id).toBe('loadoutHost')
-    expect([...row.children].map((c) => (c as HTMLElement).style.gridColumn)).toEqual(['1', '2', '3'])
+    const [dial, went, ...rest] = [...row.children] as HTMLElement[]
+    expect(rest.map((c) => c.style.gridColumn)).toEqual(['2', '3'])
+    // On the left the ring while there is hope, and after it those who went before: never both.
+    expect([dial, went].map((c) => c.style.gridColumn)).toEqual(['1', '1'])
+    for (const over of [false, true]) {
+      screens.update({ ...view(true, [fell]), gameOver: over, went: { robot: 2 } } as RenderView)
+      expect([dial, went].map((c) => c.style.display !== 'none')).toEqual([!over, over])
+    }
     expect(MAX_ROWS).toBe(3)
   })
 

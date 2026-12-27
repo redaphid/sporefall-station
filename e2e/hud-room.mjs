@@ -86,7 +86,7 @@ const PIECES = () => {
   if (over.style.display === 'flex') {
     put('run:title', textRect(over.querySelector('#headline')))
     put('run:stats', textRect(over.querySelector('#stats')))
-    put('run:loadout', over.querySelector('#loadoutHost').children[1].getBoundingClientRect())
+    put('run:loadout', over.querySelector('#loadoutHost > .sf-gun-brief').getBoundingClientRect())
     ;[...over.querySelectorAll('#btnRow button')].forEach((b) => put(`run:${b.textContent}`, b.getBoundingClientRect()))
     put('run:what got you', over.querySelector('[data-role="what-got-you"]')?.getBoundingClientRect())
     put('run:dial', over.querySelector('[data-role="revive-dial"]')?.getBoundingClientRect())

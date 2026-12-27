@@ -18,6 +18,7 @@
 //     None of it accepts pointer events — gameplay input is never blocked.
 
 import { eyesOf, type RenderView } from '../app/session'
+import { STEADY } from '../app/steady'
 import { cameraRect, onViewerStorey, storeyBadge } from '../game/stairs'
 import { isLate, missionObjectives, missionChipLines, missionChipText, resolveLink, type Objective, type ObjectiveLink } from './missionModel'
 import { arrowAnchor, boxAround, ownBody, pointMarker, stepAside, underHud, type CameraState } from './locatorModel'
@@ -58,7 +59,9 @@ const injectCss = (): void => {
     '@keyframes sporefall-focus-pulse{0%{transform:scale(.85);opacity:.95}50%{transform:scale(1.15);opacity:.55}100%{transform:scale(.85);opacity:.95}}' +
     '@keyframes sporefall-target-bob{0%{transform:translate(-50%,-100%) translateY(0)}50%{transform:translate(-50%,-100%) translateY(-' +
     BOB +
-    'px)}100%{transform:translate(-50%,-100%) translateY(0)}}'
+    'px)}100%{transform:translate(-50%,-100%) translateY(0)}}' +
+    `[${STEADY}] [data-mission-marker]{animation:none!important}` +
+    `[${STEADY}] [data-mission-marker=target]{transform:translate(-50%,-100%)}`
   document.head.appendChild(style)
 }
 

@@ -47,6 +47,39 @@ const landfall = (hands: Hands, second?: Hands) => {
 const then = (first: Hands, at: number, after: Hands): Hands => (t) => (t < at ? first(t) : after(t - at))
 const press: Hands = (t) => ({ attack: t === 0 })
 
+describe('the ring round a card', () => {
+  it('waits for each player at this screen by themselves, tick for tick with the button', () => {
+    const r = landfall(then(hammering, 30, still), still)
+    r.run(REST_TICKS - 1)
+    expect(r.s.renderView().restless).toEqual([0, 1])
+    r.run(1)
+    expect(r.s.renderView().restless).toEqual([0])
+    // Gale's last press was in tick 29.
+    r.run(29)
+    expect(r.s.renderView().restless).toEqual([0])
+    r.run(1)
+    expect(r.s.renderView().restless).toEqual([])
+  })
+
+  it.each([0, 1, 2, 3])('takes the card from the first tick it is lit, and in no tick before (%i)', (phase) => {
+    for (const early of [0, 1]) {
+      const at = 30 + phase + REST_TICKS - early
+      const r = landfall(then((t) => ({ attack: t % 4 === (29 + phase) % 4 }), 30 + phase, (t) => ({ attack: t === at - 30 - phase })))
+      r.run(at)
+      expect(r.s.renderView().restless).toEqual(early ? [0] : [])
+      r.run(1)
+      expect(r.choosing()).toBe(!!early)
+    }
+  })
+
+  it('says nothing once nobody holds cards', () => {
+    const r = landfall(then(still, 40, press))
+    r.run(60)
+    expect(r.choosing()).toBe(false)
+    expect(r.s.renderView().restless).toEqual([])
+  })
+})
+
 describe('a hand of cards comes up over the fight', () => {
   it.each([
     ['the trigger', hammering],

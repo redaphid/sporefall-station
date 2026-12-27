@@ -22,6 +22,7 @@ import type { FloorModifier } from './floorModifiers'
 import type { DirectorState } from './systems/complexDirector'
 import type { GroupsState } from './systems/groups'
 import type { Annotation, SimEvent } from './types'
+import type { Went } from './went'
 import {
   REVIVES_PER_RUN,
   worldFromState,
@@ -99,6 +100,8 @@ interface WorldJsonFields {
   groups?: GroupsState
   /** Floor modifier (World.modifier). Omitted on a clean floor. */
   modifier?: FloorModifier
+  /** Who has fallen in this run (World.went). `{}` is nobody yet; absent is not known. */
+  went?: Went
 }
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
@@ -147,6 +150,7 @@ export const serializeWorld = (w: World): WorldJson => ({
   // Only floors that muster raids/packs carry groups; every other snapshot is unchanged.
   ...(w.groups ? { groups: clone(w.groups) } : {}),
   ...(w.modifier ? { modifier: { ...w.modifier } } : {}),
+  ...(w.went ? { went: { ...w.went } } : {}),
 })
 
 const initOf = (j: WorldJson): WorldInit => {
@@ -188,5 +192,8 @@ export const deserializeWorld = (j: WorldJson): World => {
   if (j.director) w.director = clone(j.director)
   if (j.groups) w.groups = clone(j.groups)
   if (j.modifier) w.modifier = { ...j.modifier }
+  // Never the fresh world's empty count: this run may be ten floors old.
+  if (j.went) w.went = { ...j.went }
+  else delete w.went
   return w
 }

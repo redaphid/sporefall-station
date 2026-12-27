@@ -258,3 +258,76 @@ describe('stepping back to hold a crowd', () => {
     expect(settle(c)).toBe(ZOOM_MAX)
   })
 })
+
+describe('a steady picture', () => {
+  /** Where the world was put on the glass, frame by frame. */
+  const ride = (c: Camera, frames: number, each: (i: number) => void = () => {}, dt = 1 / 60): [number, number][] => {
+    const at: [number, number][] = []
+    const world = { scale: { x: 1, set() {} }, position: { set: (x: number, y: number) => void at.push([x, y]) } } as unknown as Container
+    for (let i = 0; i < frames; i++) {
+      each(i)
+      frame(c, world, dt)
+    }
+    return at
+  }
+  const still = (at: [number, number][]): boolean => at.every(([x, y]) => x === at[0][0] && y === at[0][1])
+  const steady = (): Camera => Object.assign(new Camera(), { steady: true, x: 200, y: 200 })
+
+  it('does not move by a hair, whatever goes off', () => {
+    expect(still(ride(steady(), 60, () => {}))).toBe(true)
+    const c = steady()
+    expect(still(ride(c, 60, () => c.shake(0.6)))).toBe(true)
+    const old = Object.assign(new Camera(), { x: 200, y: 200 })
+    expect(still(ride(old, 60, (i) => i < 1 && old.shake(0.6)))).toBe(false)
+  })
+
+  it('stands in the middle of a shake, and keeps none of it for later', () => {
+    const c = Object.assign(new Camera(), { x: 200, y: 200 })
+    c.shake(0.6)
+    ride(c, 2)
+    c.steady = true
+    expect(still(ride(c, 5))).toBe(true)
+    c.steady = false
+    expect(still(ride(c, 5))).toBe(true)
+  })
+
+  it.each([
+    ['along the hall', 260, 200],
+    ['down the hall', 200, 230],
+    ['a little of both', 197.5, 202.5],
+  ])('is there at once when what it is to look at lies far off: %s', (_, x, y) => {
+    const c = steady()
+    c.follow(x, y, 1 / 60, 3)
+    expect([c.x, c.y]).toEqual([x, y])
+    const old = Object.assign(new Camera(), { x: 200, y: 200 })
+    old.follow(x, y, 1 / 60, 3)
+    expect(Math.hypot(old.x - x, old.y - y)).toBeGreaterThan(0.9 * Math.hypot(200 - x, 200 - y))
+  })
+
+  it('walks beside you as it always did, to the last bit, however you run, roll or are thrown', () => {
+    const [c, old] = [steady(), Object.assign(new Camera(), { x: 200, y: 200 })]
+    let x = 200
+    for (const [speed, seconds] of [[4, 2], [12, 0.4], [-20, 0.3], [0, 1]]) {
+      for (let t = 0; t < seconds * 60; t++) {
+        x += speed / 60
+        c.follow(x, 200, 1 / 60)
+        old.follow(x, 200, 1 / 60)
+        expect(c.x).toBe(old.x)
+      }
+    }
+    expect(c.x).toBeCloseTo(x, 1)
+  })
+
+  it('never goes past what it looks at, from any distance, at any frame rate', () => {
+    for (const from of [0.5, 2.9, 3.1, 40]) for (const dt of [0, 1 / 240, 1 / 60, 1 / 10, 5]) {
+      const c = Object.assign(new Camera(), { steady: true, x: 200 - from, y: 200 })
+      let was = c.x
+      for (let i = 0; i < 200; i++) {
+        c.follow(200, 200, dt)
+        expect(c.x).toBeGreaterThanOrEqual(was)
+        expect(c.x).toBeLessThanOrEqual(200)
+        was = c.x
+      }
+    }
+  })
+})

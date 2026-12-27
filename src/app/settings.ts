@@ -38,6 +38,9 @@ export interface GameSettings {
   /** Browser fullscreen on run-start (desktop/web only; the native Capacitor
    * shell is already fullscreen). Requested from the run-start user gesture. */
   fullscreen: boolean
+  /** A picture that never shakes, stops, ripples or bobs. Absent: they never touched
+   * the switch, and it is as their phone or computer was told (app/steady.ts). */
+  steady?: boolean
 }
 
 const STORAGE_KEY = 'sporefall.settings'
@@ -84,6 +87,7 @@ export const clampSettings = (raw: unknown): GameSettings => {
         ? r.theme
         : base.theme,
     fullscreen: typeof r.fullscreen === 'boolean' ? r.fullscreen : base.fullscreen,
+    ...(typeof r.steady === 'boolean' && { steady: r.steady }),
   }
 }
 

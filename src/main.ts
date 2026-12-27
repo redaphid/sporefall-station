@@ -1555,12 +1555,13 @@ const runLoop = (
           const at = ({ id, pos, prevPos }: Seen): Spot => ({ id, x: prevPos.x + (pos.x - prevPos.x) * alpha, y: prevPos.y + (pos.y - prevPos.y) * alpha })
           const { unit, zoomTarget } = renderer.camera
           const glass = { w: renderer.app.screen.width / unit, h: renderer.app.screen.height / unit, zoom: zoomTarget }
-          const { x: px, y: py, zoom } = couch.look(at(lead), others.map(at), glass, dt)
+          const { x: px, y: py, zoom } = couch.look(at(lead), others.map(at), glass, dt, renderer.camera.steady)
           renderer.camera.stepBack(zoom)
           lids.show(here ? 0 : seat.dark)
           if (seat.cut && !here) renderer.camera.snapTo(px, py)
           // Objective focus: while live, the camera glides to the link target and
-          // back (focusPanRate < normal → an animated pan, never a cut). The focus
+          // back (focusPanRate < normal → an animated pan, and a cut only for whoever
+          // asked for a steady picture). The focus
           // dies on its own timer, when the player moves, or if the target despawns.
           const focusPos = focus ? resolveLink(focus.target, view.entities) : undefined
           focus = tickFocus(focus, dt, view.self.pos, focusPos)
@@ -1601,7 +1602,7 @@ const runLoop = (
         // Floor draft: one card row shared by every LOCAL player still holding a
         // hand (the keyboard/touch player plus joined pads); remote peers pick on
         // their own screens.
-        const draft = localDraft(view.entities, localIds, view.self, answered.until(view.runEpoch, view.tick))
+        const draft = localDraft(view.entities, localIds, view.self, answered.until(view.runEpoch, view.tick), view.restless)
         // The menu and the run-over screen own the moment: cards over either would
         // bury the only buttons that work (a paused sim takes no pick).
         draftScreen.update(

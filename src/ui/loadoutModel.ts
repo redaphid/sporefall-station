@@ -18,7 +18,7 @@ import { MODS, modSays, type ModRarity } from '../game/data/mods'
 import { weaponStack } from '../game/systems/inventory'
 import { executedPull, executedShot, modVerdict, type ExecutedShot, type ModVerdict } from '../game/systems/modEffect'
 import { cycleCasts, sequenceShape } from '../game/systems/modSequence'
-import { modPickupColor } from '../render/modColors'
+import { modRimColor } from '../render/modColors'
 import { SIM_RATE } from '../game/types'
 
 /** A 0xRRGGBB number → a `#rrggbb` CSS string (single conversion point). */
@@ -46,7 +46,7 @@ export interface LoadoutMod {
   desc: string
   stacks: number
   rarity: ModRarity
-  /** The mod's signature gem colour as `#rrggbb` (from modPickupColor). */
+  /** Its gem's colour as `#rrggbb`, light enough for a card (modRimColor). */
   color: string
   /** What the mod does on this weapon when it fires. */
   verdict: ModVerdict
@@ -67,8 +67,9 @@ export interface LoadoutModel {
   unarmed: boolean
   glyph: string
   /** A wand of two or more casts: stats and effects describe the next shot
-   * only, since each cast fires just its own mods. One cast: every shot. */
-  statsScope: 'every shot' | 'next shot'
+   * only, since each cast fires just its own mods. One cast: every shot. What is
+   * swung is not shot. */
+  statsScope: 'every shot' | 'next shot' | 'next swing'
   stats: LoadoutStat[]
   mods: LoadoutMod[]
   behaviors: LoadoutBehavior[]
@@ -208,7 +209,7 @@ export const buildLoadout = (e: Entity | undefined): LoadoutModel | null => {
         desc: modSays(d),
         stacks: m.stacks,
         rarity: d.rarity,
-        color: toCssHex(modPickupColor(d.id)),
+        color: toCssHex(modRimColor(d.id)),
         verdict: modVerdict(def, mods, d.id),
       }
     })
@@ -219,7 +220,7 @@ export const buildLoadout = (e: Entity | undefined): LoadoutModel | null => {
     kind: def.kind,
     unarmed,
     glyph: def.kind === 'ranged' ? '🔫' : unarmed ? '👊' : '🗡️',
-    statsScope: cycleCasts(mods, sequenceShape(def)) > 1 ? 'next shot' : 'every shot',
+    statsScope: cycleCasts(mods, sequenceShape(def)) <= 1 ? 'every shot' : def.kind === 'melee' ? 'next swing' : 'next shot',
     stats,
     mods: chips,
     behaviors: buildBehaviors(casts),

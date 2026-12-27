@@ -48,3 +48,34 @@ export const MOD_PICKUP_COLORS: Record<string, number> = {
 /** Pure mod-id -> colour. Returns the mod's unique gem colour, or the neutral
  * fallback for any id absent from the table (e.g. a newly-registered mod). */
 export const modPickupColor = (id: string): number => MOD_PICKUP_COLORS[id] ?? MOD_PICKUP_FALLBACK
+
+/** The gun cards are this dark. A gem lies on lit deck plates with a sparkle over it;
+ * a chip's rim is one pixel of its colour on this and nothing else. */
+export const CARD_INK = 0x141822
+/** How much lighter than the card a rim has to be. Navy is 1.06 of it: there, and not
+ * to be seen. */
+const RIM = 2.5
+
+const light = (c: number): number =>
+  [0.2126, 0.7152, 0.0722].reduce((sum, weight, i) => {
+    const v = ((c >> (16 - 8 * i)) & 255) / 255
+    return sum + weight * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+  }, 0)
+export const contrast = (a: number, b: number): number => {
+  const [dark, bright] = [light(a), light(b)].sort((x, y) => x - y)
+  return (bright + 0.05) / (dark + 0.05)
+}
+
+/** The mod's colour on a card: its gem's own, and where that is too dark for one, the
+ * same with just as much white in it as it takes. */
+export const modRimColor = (id: string): number => {
+  const gem = modPickupColor(id)
+  for (let white = 0; white < 1; white += 0.02) {
+    const c = [16, 8, 0].reduce((sum, at) => {
+      const v = (gem >> at) & 255
+      return sum | (Math.round(v + (255 - v) * white) << at)
+    }, 0)
+    if (contrast(c, CARD_INK) >= RIM) return c
+  }
+  return 0xffffff
+}

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { buildLoadout, toCssHex } from './loadoutModel'
 import type { Entity } from '../game/entity'
-import { modPickupColor } from '../render/modColors'
+import { modRimColor } from '../render/modColors'
 import { resolveWeapon } from '../game/systems/resolveWeapon'
 import { WEAPONS } from '../game/data/items'
 import { MODS } from '../game/data/mods'
@@ -90,8 +90,8 @@ describe('buildLoadout', () => {
     expect(overload.stacks).toBe(2)
     expect(overload.rarity).toBe('rare')
 
-    // Colours match modPickupColor exactly (single source of truth).
-    for (const c of m.mods) expect(c.color).toBe(toCssHex(modPickupColor(c.id)))
+    // Colours are the gems' own, as a dark card can show them (single source of truth).
+    for (const c of m.mods) expect(c.color).toBe(toCssHex(modRimColor(c.id)))
 
     // Resolved damage matches resolveWeapon and beats base (overload ×2 damage).
     const res = resolveWeapon(WEAPONS.rivetDriver, mods)

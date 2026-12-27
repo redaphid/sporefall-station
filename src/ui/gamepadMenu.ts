@@ -228,6 +228,23 @@ export const installGamepadMenuNav = (
     if (cur && active !== cur && (moved || !active || active === document.body)) cur.focus?.()
   }
 
+  /** Where the player had left the cursor, while that control is away. */
+  let away: MenuNavControl | null = null
+
+  /** A control can go for a moment (nobody to switch to while a floor loads). The
+   * cursor has to stand somewhere meanwhile, but that was not the player's choice:
+   * it goes back when the control does, unless they moved it since. */
+  const comeBack = (rows: MenuNavControl[][]): boolean => {
+    const live = rows.flat()
+    if (painted && !live.includes(painted)) away ??= painted
+    else if (away && live.includes(document.activeElement as MenuNavControl) && document.activeElement !== painted) away = null
+    const row = away ? rows.findIndex((r) => r.includes(away!)) : -1
+    if (row < 0) return false
+    focus = { row, col: rows[row].indexOf(away!) }
+    away = null
+    return true
+  }
+
   const adoptRealFocus = (rows: MenuNavControl[][]): void => {
     const active = document.activeElement
     rows.forEach((row, r) => {
@@ -248,6 +265,7 @@ export const installGamepadMenuNav = (
     const counts = rows.map((r) => r.length)
     if (options.suppress?.()) {
       resync = 'reopened'
+      away = null
       unpaint()
     } else if (counts.some((n) => n > 0) || options.back) {
       const gp = readPads()
@@ -267,15 +285,19 @@ export const installGamepadMenuNav = (
       } else if (!gp) {
         // No pad is not a release: keep the memory, so a button held through a
         // disconnect cannot edge-fire when the pad comes back.
-        adoptRealFocus(rows)
-        paint(rows, false)
+        const back = comeBack(rows)
+        if (!back) adoptRealFocus(rows)
+        paint(rows, back)
       } else {
-        adoptRealFocus(rows)
+        const back = comeBack(rows)
+        if (!back) adoptRealFocus(rows)
         const before = focus
         const step = stepMenuNav(reading, mem, focus, counts)
         mem = step.mem
         focus = step.focus
-        paint(rows, focus.row !== before.row || focus.col !== before.col)
+        const moved = focus.row !== before.row || focus.col !== before.col
+        if (moved || step.activate) away = null
+        paint(rows, back || moved)
         if (step.activate) {
           const focused = rows[focus.row]?.[focus.col]
           if (focused) activate(focused)
@@ -284,6 +306,7 @@ export const installGamepadMenuNav = (
       }
     } else {
       resync ??= 'new'
+      away = null
       unpaint()
     }
     handle = schedule(frame)

@@ -234,6 +234,24 @@ describe('a controller', () => {
     expect(s.did).toEqual(['next'])
   })
 
+  it('and still does after the stairs, when for a moment there was nobody else to watch', () => {
+    const s = glass(false)
+    s.update(view({ watching: by(odile, { other: 2 }) }))
+    layOut()
+    press()
+    s.update(view({ watching: by(odile) }))
+    pads()
+    ;(document.activeElement as HTMLElement).blur()
+    pads()
+    s.update(view({ watching: by(odile, { other: 2 }) }))
+    pads()
+    expect(q('[data-role=seat-next]').style.boxShadow).not.toBe('')
+    expect(q('[data-role=gameover-main-menu]').style.boxShadow).toBe('')
+    press()
+    expect(s.did, 'and not to the front door').toEqual(['next', 'next'])
+    expect(button('Main menu')).toBeDefined()
+  })
+
   it('and Start opens the menu there: it presses nothing on the bar as well', () => {
     const s = glass(false)
     s.update(view())

@@ -64,7 +64,7 @@ const HELPERS = () => {
     const others = {
       title: document.querySelector('#headline'),
       line: document.querySelector('#stats'),
-      gun: document.querySelector('#loadoutHost > :nth-child(3)'),
+      gun: document.querySelector('#loadoutHost > .sf-gun-brief'),
       'what got you': document.querySelector('[data-role="what-got-you"]'),
       buttons: document.querySelector('#btnRow'),
       pause: document.querySelector('[data-role="pause-button"]'),

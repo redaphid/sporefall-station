@@ -50,7 +50,7 @@ export const createHands = (): Hands => {
 
 export interface Doorman {
   /** Every frame: the controls that are up by themselves, or none. `visit`: another one
-   * means they have been away and see it anew, though it never went. */
+   * means they have been away and see them anew, though they never went. */
   watch(up: readonly HTMLElement[], visit?: number): void
   /** Everything on the controller that is held, in a fixed order, and which of those
    * can be trusted to be a finger. A cheap pad rests with an axis or a trigger down.
@@ -61,15 +61,14 @@ export interface Doorman {
 }
 
 /** Stands at every menu that opens by itself, and turns away the presses that were
- * on their way to somebody else. */
-export const createDoorman = (now: () => number): Doorman => {
+ * on their way to somebody else. `look`: what is up at this very moment. */
+export const createDoorman = (now: () => number, look: () => readonly HTMLElement[] = () => []): Doorman => {
   const keys = createHands()
   const pads = new Map<number, { hands: Hands; was: readonly boolean[] }>()
   /** The time anybody was looking at the controller, and the last look. */
   let seen = 0
   let looked = now()
   let up: readonly HTMLElement[] = []
-  let seenOn = 0
   /** When it came up, by the controllers' clock. */
   let since = 0
   const holder = (who: number): { hands: Hands; was: readonly boolean[] } => {
@@ -86,6 +85,17 @@ export const createDoorman = (now: () => number): Doorman => {
   const down = new Set<number>()
   /** The button a press began on. It must end there. */
   let begun: HTMLElement | null = null
+  let visited = 0
+  const see = (controls: readonly HTMLElement[], t: number, visit: number): void => {
+    if (controls.length > 0 && (up.length === 0 || visit !== visited)) {
+      since = seen
+      for (const { hands } of pads.values()) hands.opened(seen)
+      keys.opened(t)
+      begun = null
+    }
+    up = controls
+    visited = visit
+  }
   const on = (e: Event): HTMLElement | null => up.find((el) => el.contains(e.target as Node)) ?? null
   const onKey = (e: KeyboardEvent): void => {
     if (up.length === 0) return
@@ -107,6 +117,9 @@ export const createDoorman = (now: () => number): Doorman => {
     if (button) begun = fighting ? null : button
   }
   const onClick = (e: MouseEvent): void => {
+    // The card is drawn after this frame's look around the room. A thumb that lifts
+    // before the next one is quicker than we are.
+    if (up.length === 0) see(look(), e.timeStamp, visited)
     const button = on(e)
     // The ring's own click, and a key's, have no pointer behind them.
     if (!button || button === begun || e.detail === 0) return
@@ -127,14 +140,7 @@ export const createDoorman = (now: () => number): Doorman => {
       const t = now()
       seen += Math.min(t - looked, SEEN_MS)
       looked = t
-      if (controls.length > 0 && (up.length === 0 || visit !== seenOn)) {
-        since = seen
-        for (const { hands } of pads.values()) hands.opened(seen)
-        keys.opened(t)
-        begun = null
-      }
-      up = controls
-      seenOn = visit
+      see(controls, t, visit)
     },
     pad(held, fingers, who = 0) {
       const mine = holder(who)

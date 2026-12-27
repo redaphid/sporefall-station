@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One TV, two controllers, and one of them goes down. See two-again.mjs.
+# One TV, two controllers, and another run. See two-again.mjs.
 #
 # OWN-SERVER VERIFICATION: unique port + --strictPort, and the served HTML must
 # reference a bundle that exists in THIS checkout's dist/ (port-squatting has

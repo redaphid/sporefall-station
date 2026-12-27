@@ -350,6 +350,7 @@ export const createPauseOverlay = (
       },
     },
     home: () => (resumable() ? resumeBtn : mainMenuBtn),
+    uninvited: () => actions.sessionOver?.() ?? false,
   })
   let wasPaused = false
   return {

@@ -89,14 +89,15 @@ export const dial = async (page, code) => {
 const inPlay = (page) => page.waitForFunction(() => window.__sporefall?.phase === 'playing' && window.__sporefall.peekView().self, null, { timeout: 60000 })
 
 /** A room with Odile hosting and Bram in it, on a quiet floor, Bram with things to
- * lose. `third` names one more to stand by. */
-export const room = async ({ hostSite, friendSite, film, third } = {}) => {
+ * lose. `third` names one more to stand by; `plug` runs first on each page of Bram's. */
+export const room = async ({ hostSite, friendSite, film, third, plug } = {}) => {
   const odile = await phone('Odile', hostSite, film && `${film}-host`)
   const host = await odile.open()
   await host.getByRole('button', { name: 'Host online game' }).tap()
   await host.waitForFunction(() => document.querySelector('#room-code')?.textContent?.length === 4, null, { timeout: 60000 })
   const code = await host.evaluate(() => document.querySelector('#room-code').textContent)
   const bram = await phone('Bram', friendSite, film && `${film}-friend`)
+  if (plug) await bram.ctx.addInitScript(plug)
   const page = await bram.open()
   await dial(page, code)
   const aboard = (n) => host.waitForFunction((n) => document.querySelectorAll('#players > *').length === n, n, { timeout: 60000 })

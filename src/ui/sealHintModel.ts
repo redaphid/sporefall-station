@@ -22,7 +22,7 @@ export type SealKind = Extract<SimEvent, { type: 'sealDenied' }>['sealKind']
 /** Fewest sim ticks between two seal hints (3 s at 30 tps). */
 export const SEAL_HINT_COOLDOWN_TICKS = 90
 
-const lowerFirst = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1)
+export const lowerFirst = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1)
 
 /** What opens each seal, besides a breach. The keycard step names the card the
  * way the hotbar will once it is picked up. */

@@ -107,6 +107,10 @@ console.log('with a friend on another phone')
   await host.waitForTimeout(2000)
   await host.getByRole('button', { name: 'Start game' }).click()
   for (const p of [host, friend]) await p.waitForFunction(() => window.world?.tick > 20, null, { timeout: 60000 })
+  // Twenty seconds and a hand chooses for itself. Here it waits.
+  await host.evaluate(() => {
+    for (const e of world.entities) if (e.playerCtl?.draft) e.playerCtl.draft.until = 1e6
+  })
   for (const [who, page, me] of [['the host', host, 0], ['the friend', friend, 1]]) {
     await page.bringToFront()
     await page.evaluate(() => pads.plug(1))

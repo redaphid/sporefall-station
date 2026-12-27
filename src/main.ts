@@ -67,6 +67,7 @@ import {
 import { emptyInput, SIM_DT, type InputCmd } from './game/types'
 import { padAimReticles, pointerAim, type Aim, type ReticleAnchor } from './input/aim'
 import { anyPadActive, createGamepadCoop } from './input/gamepadCoop'
+import { createInHand } from './input/padsInHand'
 import { withSharedPads } from './input/sharedPads'
 import {
   anyPadProducing,
@@ -1449,6 +1450,7 @@ const runLoop = (
   const useSigns = createUseSigns()
   let vis = initialVisibility()
   const whoseHands = createHands(caps)
+  const inHand = createInHand()
   let touchSeen = false
   window.addEventListener(
     'pointerdown',
@@ -1623,6 +1625,8 @@ const runLoop = (
         for (const e of view.entities)
           if (e.playerCtl) anchors.push({ pos: e.pos, playerId: e.playerCtl.playerId, dead: e.dead })
         renderer.setReticles(padAimReticles(pads, anchors))
+        const feels = !covered && !view.gameOver && !document.hidden
+        renderer.setPads(feels ? inHand(pads, navigator.getGamepads?.() ?? [], { slot: mySlot, busy: !!own && (own.walking || own.firing) }) : [])
         // Exposed-but-unjoined pad: nudge the player that any input joins.
         showPadHint(pads.some((p) => p.slot === null))
         touch?.setVisible(sticksVisible(vis, caps) && !watching)

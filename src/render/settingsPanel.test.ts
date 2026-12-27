@@ -13,6 +13,7 @@ import {
   resetButtonMapCacheForTest,
   setPadCapture,
 } from '../input/remap'
+import type { GameSettings } from '../app/settings'
 import { CORNER_REACH } from '../ui/chrome'
 import { createSettingsPanel } from './settingsPanel'
 
@@ -629,5 +630,27 @@ describe('settings panel — gamepad navigation', () => {
     expect(isPadCaptureActive()).toBe(true)
     panel.close()
     expect(isPadCaptureActive()).toBe(false)
+  })
+})
+
+describe('vibration', () => {
+  it.each([true, false])('has its switch and its strength, on a phone and anywhere a controller goes (native: %s)', (native) => {
+    localStorage.clear()
+    const root = mount()
+    const told = vi.fn<(s: GameSettings) => void>()
+    createSettingsPanel(root, native, told, THEMES)
+    const [on, much] = [panelOf(root).querySelector<HTMLInputElement>('#hen')!, panelOf(root).querySelector<HTMLInputElement>('#hin')!]
+    expect([on.checked, much.value]).toEqual([true, '0.7'])
+    expect(panelOf(root).textContent).not.toMatch(/phone only/i)
+    on.click()
+    expect(told.mock.lastCall![0].hapticsEnabled).toBe(false)
+    much.value = '0.3'
+    much.dispatchEvent(new Event('input'))
+    expect(told.mock.lastCall![0]).toMatchObject({ hapticsEnabled: false, hapticsIntensity: 0.3 })
+    // And the next visit finds it as they left it.
+    const again = mount()
+    createSettingsPanel(again, native, () => {}, THEMES)
+    expect(panelOf(again).querySelector<HTMLInputElement>('#hen')!.checked).toBe(false)
+    expect(panelOf(again).querySelector<HTMLInputElement>('#hin')!.value).toBe('0.3')
   })
 })

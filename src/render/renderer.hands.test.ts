@@ -1,0 +1,148 @@
+// @vitest-environment happy-dom
+//
+// Something with too many teeth walks up to Bram. Odile, on the same sofa, on the same
+// picture, has a quiet minute. Her hands should say so.
+//
+// The real renderer over a fake pixi, a real host and two real players. The motors are
+// stand-ins that write down what they were asked for.
+
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createEventLog } from '../app/eventLog'
+import { HostSession } from '../app/hostSession'
+import type { Entity } from '../game/entity'
+import { spawnPlayer } from '../game/player'
+import { spawnNpc } from '../game/populate'
+import { detonate } from '../game/systems/combat'
+import { walledRoom, worldFromRows } from '../game/testkit'
+import { emptyInput } from '../game/types'
+import type { PadInHand } from '../input/padsInHand'
+import type { HapticCmd } from './haptics'
+
+const phone = vi.hoisted((): { pulses: unknown[] } => ({ pulses: [] }))
+vi.mock('pixi.js', async (load) => (await import('./rendererTestkit')).fakePixi(await load()))
+vi.mock('./themeLoader', async () => (await import('./rendererTestkit')).fakeThemeLoader)
+vi.mock('./hapticsDriver', () => ({
+  nativeHapticDriver: () => ({ isNative: () => true, now: () => performance.now(), impact: (cmd: unknown) => phone.pulses.push(cmd) }),
+}))
+
+let createRenderer: typeof import('./renderer').createRenderer
+beforeAll(async () => {
+  history.replaceState(null, '', '?fx=off')
+  ;({ createRenderer } = await import('./renderer'))
+})
+beforeEach(() => {
+  localStorage.clear()
+  phone.pulses.length = 0
+})
+
+const motor = () => {
+  const asked: GamepadEffectParameters[] = []
+  return { asked, stops: 0, playEffect: (_: string, p?: GamepadEffectParameters) => (asked.push(p!), Promise.resolve('complete' as const)), reset: vi.fn(() => Promise.resolve('complete' as const)) }
+}
+
+const deck = async (perFrame = 1) => {
+  const s = new HostSession(7, { sample: emptyInput })
+  s.world = worldFromRows(walledRoom(60, 20), { hostile: true })
+  s.self = spawnPlayer(s.world, 0, 10, 10)
+  const bram = spawnPlayer(s.world, 1, 50, 10)
+  const odile = s.self
+  const renderer = await createRenderer(document.body)
+  renderer.setLevel(s.world.level)
+  const [a, b] = [motor(), motor()]
+  const hands: PadInHand[] = [
+    { pad: 0, slot: 0, motor: a },
+    { pad: 1, slot: 1, motor: b },
+  ]
+  renderer.setPads(hands)
+  const log = createEventLog()
+  const draw = (): void => renderer.draw({ ...s.renderView(), eventLog: log.entries }, 0.5, 1 / 60)
+  /** `first`: what else happens in the first tick of it. */
+  const frames = (n: number, first = (): void => {}): void => {
+    for (let i = 0; i < n; i++) {
+      for (let k = 0; k < perFrame; k++) {
+        s.tick()
+        if (i === 0 && k === 0) first()
+        log.afterTick(s.world.tick, s.world.events)
+      }
+      draw()
+    }
+  }
+  frames(1)
+  return { s, renderer, odile, bram, a, b, hands, frames, draw }
+}
+const lost = (e: Entity): number => e.health!.max - e.health!.hp
+
+describe('a monster and two controllers', () => {
+  it('the hands it bites know it, and the others do not', async () => {
+    const { s, odile, bram, a, b, frames } = await deck()
+    spawnNpc(s.world, 'mutant', 51.2, 10)
+    frames(120)
+    expect(lost(bram)).toBeGreaterThan(0)
+    expect(lost(odile)).toBe(0)
+    expect(b.asked.length).toBeGreaterThan(0)
+    expect(a.asked).toEqual([])
+  })
+
+  it('a frame drawn twice is not a second bite', async () => {
+    const { s, bram, b, frames, draw } = await deck()
+    spawnNpc(s.world, 'mutant', 51.2, 10)
+    while (lost(bram) === 0 && s.world.tick < 200) frames(1)
+    const once = b.asked.length
+    expect(once).toBe(1)
+    const until = performance.now() + 400 // well past any hum
+    while (performance.now() < until) draw()
+    expect(b.asked.length).toBe(once)
+  })
+
+  it('the pause card, or the last screen: nothing hums, and what did stops', async () => {
+    const { s, renderer, bram, b, frames } = await deck()
+    spawnNpc(s.world, 'mutant', 51.2, 10)
+    while (lost(bram) === 0 && s.world.tick < 200) frames(1)
+    renderer.setPads([])
+    expect(b.reset).toHaveBeenCalledTimes(1)
+    const [had, hurt] = [b.asked.length, lost(bram)]
+    frames(200)
+    expect(lost(bram)).not.toBe(hurt)
+    expect(b.asked.length).toBe(had)
+  })
+})
+
+describe('a blast', () => {
+  it.each<[string, number, number, number]>([
+    ['beside one of them', 13, 1, 0],
+    ['beside the other', 47, 0, 1],
+    ['in the middle of the hall, twenty tiles from both', 30, 0, 0],
+  ])('%s', async (_, x, forA, forB) => {
+    const { s, a, b, frames } = await deck()
+    frames(1, () => detonate(s.world, x, 10, 2, 0, 0))
+    expect([a.asked.length, b.asked.length]).toEqual([forA, forB])
+  })
+
+  it('in a tick that no frame was drawn for is felt all the same', async () => {
+    const { s, a, frames } = await deck(6)
+    frames(1, () => detonate(s.world, 13, 10, 2, 0, 0))
+    expect(a.asked).toHaveLength(1)
+  })
+})
+
+describe('the phone', () => {
+  it('lies still while its player’s own hands feel it, and hums again once they do not', async () => {
+    const { s, renderer, odile, a, hands, frames } = await deck()
+    spawnNpc(s.world, 'mutant', 11.2, 10)
+    while (lost(odile) === 0 && s.world.tick < 200) frames(1)
+    expect(a.asked.length).toBeGreaterThan(0)
+    expect(phone.pulses).toEqual([])
+    renderer.setPads(hands.slice(1)) // she put it down and took the phone
+    const was = lost(odile)
+    while (lost(odile) === was && s.world.tick < 600) frames(1)
+    expect((phone.pulses as HapticCmd[]).map((c) => c.key)).toContain('hurt')
+  })
+
+  it('and a friend’s controller is no reason for it to be silent', async () => {
+    const { s, renderer, odile, hands, frames } = await deck()
+    renderer.setPads(hands.slice(1))
+    spawnNpc(s.world, 'mutant', 11.2, 10)
+    while (lost(odile) === 0 && s.world.tick < 200) frames(1)
+    expect(phone.pulses.length).toBeGreaterThan(0)
+  })
+})

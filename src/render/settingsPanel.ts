@@ -1,6 +1,6 @@
 /**
  * A tiny gear-button settings panel for the feel knobs: effects quality (for
- * low-end devices), haptics (phone-only), theme, and controller button
+ * low-end devices), vibration (the phone's and the controllers'), theme, and controller button
  * remapping. Self-contained DOM mounted on the game canvas host; persists via
  * settings.ts / remap.ts and reports changes so the live renderer/haptics/
  * gamepad reader pick them up without a reload.
@@ -160,15 +160,13 @@ export const createSettingsPanel = (
     <label style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
       <input type="checkbox" id="fs"> Fullscreen
     </label>`
-  const hapticRows = native
-    ? `
+  const hapticRows = `
     <label style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
       <input type="checkbox" id="hen"> Vibration
     </label>
     <label style="display:block">Strength
       <input type="range" id="hin" min="0" max="1" step="0.1" style="width:100%;margin-top:3px">
     </label>`
-    : `<div style="opacity:.6">Vibration: phone only</div>`
 
   panel.innerHTML = qualityRow + themeRow + flagRows + fullscreenRow + hapticRows
 
@@ -343,10 +341,10 @@ export const createSettingsPanel = (
     box.checked = current.flags?.[key] === true
     box.addEventListener('change', () => apply({ flags: { ...current.flags, [key]: box.checked } }))
   }
-  const hen = panel.querySelector<HTMLInputElement>('#hen')
-  const hin = panel.querySelector<HTMLInputElement>('#hin')
-  if (hen) hen.checked = current.hapticsEnabled
-  if (hin) hin.value = String(current.hapticsIntensity)
+  const hen = panel.querySelector<HTMLInputElement>('#hen')!
+  const hin = panel.querySelector<HTMLInputElement>('#hin')!
+  hen.checked = current.hapticsEnabled
+  hin.value = String(current.hapticsIntensity)
 
   const apply = (next: Partial<GameSettings>): void => {
     current = { ...current, ...next }
@@ -374,8 +372,8 @@ export const createSettingsPanel = (
 
   // Every control the pad can land on, in DOM order: the selects/checkboxes,
   // then each remap bind + reset row, Reset to defaults, and Close. Sliders
-  // (haptics strength, native-only) are deliberately skipped — a confirm press
-  // cannot drive a range, and the native panel is touch-first anyway.
+  // (the strength of the vibration) are deliberately skipped: a confirm press
+  // cannot drive a range. The switch beside it, it can.
   const navControls = (): MenuNavControl[] =>
     Array.from(panel.querySelectorAll<MenuNavControl>('button, select, input[type="checkbox"]'))
   // Suppressed unless armed AND open — and ALWAYS while a bind capture is
@@ -411,8 +409,8 @@ export const createSettingsPanel = (
     else exitFullscreen()
     apply({ fullscreen: fs.checked })
   })
-  hen?.addEventListener('change', () => apply({ hapticsEnabled: hen.checked }))
-  hin?.addEventListener('input', () => apply({ hapticsIntensity: Number(hin.value) }))
+  hen.addEventListener('change', () => apply({ hapticsEnabled: hen.checked }))
+  hin.addEventListener('input', () => apply({ hapticsIntensity: Number(hin.value) }))
 
   return {
     settings: () => current,

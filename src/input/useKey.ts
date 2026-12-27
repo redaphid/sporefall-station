@@ -14,3 +14,10 @@ export const useKey = (vis: StickVisibilityState, caps: TouchCaps, pads: readonl
   const [bound] = getButtonMap().interact
   return bound === undefined ? undefined : buttonName(bound)
 }
+
+/** The button on a controller that takes a card: fire, or Use where fire has none. */
+export const takeButton = (): string => {
+  const { attack, interact } = getButtonMap()
+  const [bound] = [...attack, ...interact]
+  return bound === undefined ? 'fire' : buttonName(bound)
+}

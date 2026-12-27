@@ -117,7 +117,7 @@ export const createScreens = (
   banner.style.cssText =
     `position:absolute;bottom:${NEWS_BOTTOM};left:50%;transform:translateX(-50%);width:max-content;max-width:${NEWS_WIDTH};` +
     `color:#ffd76a;font:800 ${NEWS_SIZE}/${NEWS_LINE} system-ui;` +
-    'text-shadow:0 2px 6px #000;pointer-events:none;opacity:0;transition:opacity .4s;text-align:center;text-wrap:balance'
+    'text-shadow:0 2px 6px #000;pointer-events:none;opacity:0;text-align:center;text-wrap:balance'
   mount.appendChild(banner)
 
   const overlay = document.createElement('div')
@@ -259,16 +259,25 @@ export const createScreens = (
   }
   const showBanner = (text: string, ms = 2200): void => {
     banner.textContent = text
+    banner.style.transition = 'opacity .4s'
     banner.style.opacity = '1'
     standNews(banner, 'banner', 0)
     clearTimeout(bannerTimer)
     if (ms < Infinity) bannerTimer = setTimeout(hideBanner, ms)
   }
-  /** News of the floor. It has the middle of the screen, unless the boss is just
-   * being introduced: then it is told below, where the toasts are. */
+  /** YOU'RE DOWN is up, or what comes after it. */
+  let runOver = false
+  /** News of the floor. It has the middle of the screen, unless somebody else's title
+   * is there, the boss's or your own: then it is told below, where the toasts are. */
   const tellFloor = (text: string): void => {
-    if (bossCard.style.opacity === '1') showToast(text, 2200)
+    if (runOver || bossCard.style.opacity === '1') showToast(text, 2200)
     else showBanner(text)
+  }
+  /** A title is about to stand where something is still being said. */
+  const makeWay = (): void => {
+    if (banner.style.opacity !== '1') return
+    hideBanner()
+    showToast(banner.textContent ?? '', 2200)
   }
 
   // Transient pickup toast (bottom-centre, see TOAST_BOTTOM) — e.g. "❄️ Cryo Rounds!" when you grab
@@ -394,7 +403,7 @@ export const createScreens = (
     else if (bossCard.style.opacity !== '1' && (banner.style.opacity !== '1' || waitSign?.words === banner.textContent)) sayFloor(floorToSay)
   }
   const sayFloor = ({ floor, words = depth?.nameOf(floor) ?? `FLOOR ${floor}` }: { floor: number; words?: string }): void => {
-    showBanner(words)
+    tellFloor(words)
     floorSign = { floor, words }
     floorToSay = undefined
   }
@@ -472,11 +481,7 @@ export const createScreens = (
   let bossCardTimer: ReturnType<typeof setTimeout> | undefined
   const showBossCard = (name: string): void => {
     bossCard.innerHTML = `${name}<div style="font:700 14px system-ui;letter-spacing:.28em;color:#e8d5f5;opacity:.85;margin-top:4px">APEX PREDATOR</div>`
-    // Its door has just opened, and that is still being said in the same place.
-    if (banner.style.opacity === '1') {
-      hideBanner()
-      showToast(banner.textContent ?? '', 2200)
-    }
+    makeWay() // its door has just opened, and that is still being said
     bossCard.style.opacity = '1'
     bossCard.style.transform = 'translate(-50%,-50%) scale(1)'
     standNews(bossCard, 'boss-card')
@@ -616,6 +621,10 @@ export const createScreens = (
       depth?.see(view)
       if (view.runEpoch !== floorRun) floorToSay = undefined
       floorRun = view.runEpoch
+      // Restart affordance: up at game-over AND the moment the local player is
+      // downed/dead, so they can bail the level without waiting out the bleed-out.
+      const affordance = restartAffordance(view)
+      runOver = affordance.visible
       restandNews()
       if (!view.waiting) updateWaiting(undefined, false) // before the news, which may want its place
       if (view.tick !== lastEventTick) {
@@ -632,8 +641,8 @@ export const createScreens = (
           // "every door just opened and the floor is coming for you".
           // These three are also the end of a boss's introduction.
           if (ev.type === 'missionComplete' || ev.type === 'stationAlert' || ev.type === 'floorChange') hideBossCard()
-          if (ev.type === 'missionComplete') showBanner('MISSION COMPLETE')
-          else if (ev.type === 'stationAlert') showBanner('STATION ALERT — GET TO THE LAUNCH BAY')
+          if (ev.type === 'missionComplete') tellFloor('MISSION COMPLETE')
+          else if (ev.type === 'stationAlert') tellFloor('STATION ALERT — GET TO THE LAUNCH BAY')
           else if (ev.type === 'floorChange') {
             floorToSay = { floor: ev.floor }
             if (!cards) sayFloor(floorToSay) // over whatever the last floor was saying
@@ -663,9 +672,6 @@ export const createScreens = (
       updateLocator(view)
       updateModifier(view)
 
-      // Restart affordance: up at game-over AND the moment the local player is
-      // downed/dead, so they can bail the level without waiting out the bleed-out.
-      const affordance = restartAffordance(view)
       reviveDial.update(view)
       const fall = readFall(view) // every frame: it counts the blows while you stand
       whatGotYou.update(affordance.visible ? fall : undefined, {
@@ -691,6 +697,10 @@ export const createScreens = (
           // Freeze the fallen player's gun + mods into the panel as it opens.
           loadout.update(buildLoadout(view.self))
           overlay.style.display = 'flex'
+          // At once: fading, it would shine through the title for half a second. The
+          // world standing still, and a friend's news, move along by themselves.
+          banner.style.transition = 'none'
+          if (![waitSign?.words, crewSign?.words].includes(banner.textContent ?? '')) makeWay()
         } else {
           // Revived / fresh run began — drop back into play.
           overlay.style.display = 'none'

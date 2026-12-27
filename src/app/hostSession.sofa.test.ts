@@ -155,20 +155,25 @@ describe('a run picked up again after the page was closed', () => {
   }
   const crew = (s: HostSession): number[][] =>
     s.world.entities.filter((e) => e.playerCtl).map((e) => [e.playerCtl!.playerId, e.playerCtl!.cash!]).sort(([a], [b]) => a - b)
-  /** Does the controller in place `i` steer the body with `cash` scrip? */
-  const moves = ({ s, axes }: ReturnType<typeof table>, i: number, cash: number): void => {
+  const WAYS = [[1, 0], [0, 1], [-1, 0], [0, -1]]
+  /** Who walks the most while `go` points every way there is: a wall may stand in some. */
+  const walker = (s: HostSession, go: (x: number, y: number) => void): number => {
     const all = s.world.entities.filter((e) => e.playerCtl)
-    const from = all.map((e) => ({ ...e.pos }))
-    for (const [x, y] of [[1, 0], [0, 1], [-1, 0]]) {
-      ;[axes(i)[0], axes(i)[1]] = [x, y]
-      for (let k = 0; k < 12; k++) s.tick()
+    const far = all.map(() => 0)
+    for (const [x, y] of WAYS) {
+      go(x, y)
+      for (let k = 0; k < 12; k++) {
+        const from = all.map((e) => ({ ...e.pos }))
+        s.tick()
+        all.forEach((e, i) => (far[i] += Math.hypot(e.pos.x - from[i].x, e.pos.y - from[i].y)))
+      }
     }
-    ;[axes(i)[0], axes(i)[1]] = [0, 0]
-    // They stand shoulder to shoulder, and whoever walks shoves a little.
-    const went = all.map((e, k) => ({ cash: e.playerCtl!.cash, far: Math.hypot(e.pos.x - from[k].x, e.pos.y - from[k].y) })).sort((a, b) => b.far - a.far)
-    expect(went[0].cash).toBe(cash)
-    expect(went[0].far).toBeGreaterThan(1)
+    go(0, 0)
+    expect(Math.max(...far)).toBeGreaterThan(1)
+    return all[far.indexOf(Math.max(...far))].playerCtl!.cash!
   }
+  /** Whose body, by its scrip, the controller in place `i` steers. */
+  const steers = ({ s, axes }: ReturnType<typeof table>, i: number): number => walker(s, (x, y) => ([axes(i)[0], axes(i)[1]] = [x, y]))
 
   it('only player two is left in it: whoever opens it alone is player two', () => {
     const t = table()
@@ -179,16 +184,15 @@ describe('a run picked up again after the page was closed', () => {
     t.s.tick()
     t.join(0)
     expect(crew(t.s)).toEqual([[0, 2]])
-    moves(t, 0, 2)
+    expect(steers(t, 0)).toBe(2)
   })
 
   it('and on the keys, with no controller at all', () => {
-    const s = new HostSession(7, { sample: () => ({ ...emptyInput(), moveX: 1 }) }, createGamepadCoop(() => []), 'normal')
+    const keys = emptyInput()
+    const s = new HostSession(7, { sample: () => ({ ...keys }) }, createGamepadCoop(() => []), 'normal')
     s.resume(left(0, 1, 2))
-    const from = { ...s.self.pos }
-    for (let k = 0; k < 20; k++) s.tick()
+    expect(walker(s, (x, y) => Object.assign(keys, { moveX: x, moveY: y }))).toBe(4)
     expect(s.self.playerCtl!.cash).toBe(4)
-    expect(Math.hypot(s.self.pos.x - from.x, s.self.pos.y - from.y)).toBeGreaterThan(0.3)
   })
 
   it.each([
@@ -211,8 +215,7 @@ describe('a run picked up again after the page was closed', () => {
     t.join(0)
     t.join(1)
     expect(crew(t.s)).toEqual([[0, 2], [1, 4]])
-    moves(t, 0, 2)
-    moves(t, 1, 4)
+    expect([steers(t, 0), steers(t, 1)]).toEqual([2, 4])
   })
 
   it('nothing else in the save is touched, and with nobody gone nothing at all', () => {

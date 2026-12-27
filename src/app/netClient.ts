@@ -1481,6 +1481,7 @@ export class NetClientSession implements Session {
       alarm: this.state.floor === this.floor ? this.state.alarm : 0,
       mode: this.state.mode,
       revivesLeft: this.state.revivesLeft,
+      went: this.state.went,
       simTick: this.hostTickEstimate(),
       snapshot: { tick: this.lastSnapTick, at: this.atSnap },
       ...(this.state.modifier ? { modifier: modifierView(this.state.modifier, this.hostTickEstimate()) } : {}),

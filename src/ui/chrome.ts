@@ -34,6 +34,14 @@ export const widenTap = (button: HTMLElement, reach: readonly [number, number, n
   button.append(pad)
 }
 
+/** A button among the fighting gives the keyboard back once the mouse has clicked it.
+ * Else the next Space would press it again, and it was meant for a frog. Whoever got
+ * there with Tab is still on it. */
+export const handBackKeys = (button: HTMLElement): void =>
+  button.addEventListener('click', (ev) => {
+    if (ev.detail > 0) button.blur()
+  })
+
 /** The two buttons in the corner, 34 px and 8 px apart: out to the glass above,
  * half the gap between them, and only a little down, where a card may lie. */
 export const CORNER_REACH = { pause: [10, 4, 4, 8], gear: [10, 10, 4, 4] } as const

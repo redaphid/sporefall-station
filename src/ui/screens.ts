@@ -26,6 +26,7 @@ import { createWorldHint } from './worldHintModel'
 import type { DepthLog } from './deepest'
 import { createFallReader } from './whatGotYou'
 import { createWhatGotYouPanel } from './whatGotYouPanel'
+import { createWentBeforePanel } from './wentBefore'
 import { unsealedText } from './missionModel'
 import { say } from './say'
 
@@ -166,7 +167,8 @@ export const createScreens = (
   const reviveDial = createReviveDial()
   const readFall = createFallReader()
   const whatGotYou = createWhatGotYouPanel(entityThumb)
-  middleRow.append(reviveDial.el, loadout.el, whatGotYou.el)
+  const wentBefore = createWentBeforePanel(entityThumb)
+  middleRow.append(reviveDial.el, wentBefore.el, loadout.el, whatGotYou.el)
 
   const stats = overlay.querySelector<HTMLElement>('#stats')!
   const btnRow = overlay.querySelector<HTMLElement>('#btnRow')!
@@ -684,6 +686,7 @@ export const createScreens = (
           return mate && playerLabel(mate.playerId)
         },
       })
+      wentBefore.update(view.gameOver && affordance.visible ? view.went : undefined, themeDisplayName)
       const bottom = affordance.reason ? TOAST_BOTTOM_RUN_OVER : view.watching ? TOAST_BOTTOM_SEATED : TOAST_BOTTOM
       if (bottom !== toastBottom) {
         toast.style.setProperty('--sf-toast-bottom', (toastBottom = bottom))
@@ -725,6 +728,7 @@ export const createScreens = (
         const top = strip ? `${modStrip.offsetTop + strip + 6}px` : RUN_OVER_TOP
         if (overlay.style.getPropertyValue('--sf-run-over-top') !== top) overlay.style.setProperty('--sf-run-over-top', top)
         loadout.fit()
+        wentBefore.fit(overlay.clientHeight)
       }
     },
   }

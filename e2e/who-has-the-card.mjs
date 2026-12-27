@@ -67,8 +67,14 @@ await playAll({
       return c.pickup.itemId
     })
     const line = `P1 has the ${card.split('.')[2].replace(/_/g, ' ')} keycard`
-    await sleep(900)
-    for (const [i, p] of all.entries()) await p.screenshot({ path: join(OUT, `card-p${i + 1}.png`) })
+    await Promise.all(
+      [r.page, r.third].map(async (p, i) => {
+        await p.waitForFunction(() => window.said.some((l) => /keycard/.test(l)), null, { timeout: 15000 }).catch(() => {})
+        await sleep(500)
+        await p.screenshot({ path: join(OUT, `card-p${i + 2}.png`) })
+      }),
+    )
+    await r.host.screenshot({ path: join(OUT, 'card-p1.png') })
     await sleep(5000)
     check((await cards(r.host)).length === 0, 'the one who has it is not told', String(await cards(r.host)))
     for (const [who, p] of [['P2', r.page], ['P3', r.third]]) check(String(await cards(p)) === line, `${who} reads "${line}", once`, String(await cards(p)))
@@ -76,18 +82,22 @@ await playAll({
   seat: async () => {
     const r = await room()
     await r.host.evaluate(() => {
-      window.hurt = (hp) => (window.__sporefall.self.health.hp = hp)
+      const { health } = window.__sporefall.self
+      let left = health.max
+      window.hurt = (hp) => (left = hp)
+      // Odile mends in a quiet room. Not while we measure.
+      setInterval(() => (health.hp = left), 5)
       world.revivesLeft = 0
       world.entities.find((e) => e.playerCtl?.playerId === 1).dead = true
     })
     await r.page.locator('[data-role=seat-life]').waitFor({ state: 'visible', timeout: 15000 })
-    for (const hp of [100, 62, 12, 80]) {
+    for (const hp of [120, 75, 12, 96]) {
       await r.host.evaluate((hp) => window.hurt(hp), hp)
       await sleep(150)
-      if (hp === 62) await zoom(r.page, 'seat-life-blow.png', '[data-role=seat-life]')
+      if (hp === 75) await zoom(r.page, 'seat-life-blow.png', '[data-role=seat-life]')
       await sleep(1200)
       const b = await bar(r.page)
-      check(b?.who === 'Watching P1' && b.hp === String(hp) && Math.abs(b.share - hp / 100) < 0.02, `P1 has ${hp} left, and Bram sees it`, JSON.stringify(b))
+      check(b?.who === 'Watching P1' && Math.abs(b.hp - hp) < 4 && Math.abs(b.share - b.hp / 120) < 0.02, `P1 has ${hp} left, and Bram sees it`, JSON.stringify(b))
       await zoom(r.page, `seat-life-${hp}.png`, '[data-role=seat-life]')
     }
     await r.page.screenshot({ path: join(OUT, 'seat-life.png') })

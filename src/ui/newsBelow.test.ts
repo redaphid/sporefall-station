@@ -176,7 +176,10 @@ describe('news of the floor, and YOU ARE DOWN', () => {
     frame([], 'downed', news)
     expect(said()).toEqual([undefined, 'P2 left the run'])
     const lines = new Set<string | undefined>()
-    for (let i = 0; i < 120; i++) frame([], 'downed', news), lines.add(said()[1])
+    for (let i = 0; i < 120; i++) {
+      frame([], 'downed', news)
+      lines.add(said()[1])
+    }
     expect([...lines]).toEqual(['P2 left the run', undefined])
   })
 })

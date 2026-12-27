@@ -42,7 +42,7 @@ describe('what a phone remembers', () => {
     ['without a version', '{"floor":6}'],
     ['a word', '{"v":1,"floor":"6"}'],
     ['half a floor', '{"v":1,"floor":6.5}'],
-    ['the street', '{"v":1,"floor":0}'],
+    ['the causeway', '{"v":1,"floor":0}'],
     ['the roof', '{"v":1,"floor":-3}'],
     ['the centre of the earth', '{"v":1,"floor":1e300}'],
     ['past any lift', '{"v":1,"floor":1000}'],

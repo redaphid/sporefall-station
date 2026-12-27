@@ -2,10 +2,12 @@
 // and the Resume / New Seed / Run it back / Refresh / Share state actions.
 // DOM only. The session owns pause itself; this paints and dispatches.
 
+import type { ControllerLine } from '../app/controllerOff'
 import type { RenderView } from '../app/session'
 import type { ShareResult } from '../app/stateShare'
 import { previewSwaps, type ModSwapQueue } from '../input/modSwapQueue'
 import { markUiChrome } from './chrome'
+import { playerColor, playerLabel } from '../render/playerIdentity'
 import { createLoadoutPanel, onWidePage, WIDE_CARD_PX, type WeaponThumb } from './loadoutPanel'
 import { buildLoadout } from './loadoutModel'
 import { buildSequence } from './sequenceModel'
@@ -71,8 +73,10 @@ const PAUSE_CSS = `
   padding:calc(var(--sf-safe-top,0px) + var(--sf-boss-drop,0px) + 62px) max(16px,var(--sf-safe-right,0px))
     max(12px,var(--sf-safe-bottom,0px)) max(16px,var(--sf-safe-left,0px))}
 .sf-pause__gun,.sf-pause__side{display:contents}
-.sf-pause__title,.sf-pause__room,.sf-pause__strip,.sf-pause__row,.sf-pause__note,.sf-pause__link{flex:none}
+.sf-pause__title,.sf-pause__pads,.sf-pause__room,.sf-pause__strip,.sf-pause__row,.sf-pause__note,.sf-pause__link{flex:none}
 .sf-pause__title{order:-1;font:800 40px system-ui;color:#fff;letter-spacing:6px;text-shadow:0 2px 8px #000}
+.sf-pause__pads{order:-1;font:700 20px system-ui;color:#fff;margin-top:-6px;text-shadow:0 1px 4px #000;text-wrap:balance}
+.sf-pause__pads small{display:block;font:500 15px system-ui;color:#cfd3e0;margin-top:3px}
 .sf-pause__room{order:-1;font:600 14px system-ui;color:#cfd3e0;margin-top:-8px;min-height:30px;align-content:center;text-wrap:balance}
 .sf-pause__room b{font:800 24px system-ui;color:#ffd76a;letter-spacing:4px;margin-left:6px;vertical-align:-3px}
 .sf-pause__card{flex:0 1 auto;min-height:120px;width:min(340px,100%);max-height:52cqh;overscroll-behavior:contain}
@@ -91,6 +95,7 @@ const PAUSE_CSS = `
   .sf-pause__gun{flex:0 1 340px}
   .sf-pause__side{flex:0 1 380px;box-sizing:border-box;padding:6px;${FINGER_SCROLL};overscroll-behavior:contain}
   .sf-pause__title{font-size:clamp(20px,8cqh,28px);line-height:1.1}
+  .sf-pause__pads{font-size:18px;margin-top:-4px}
   .sf-pause__room{margin-top:-4px}
   .sf-pause__card{width:100%;min-height:0;max-height:none}
   .sf-pause__strip{width:100%}
@@ -140,6 +145,9 @@ export const createPauseOverlay = (
     /** Which time they have come back to this menu from out of sight, 0 for never
      * (app/outOfSight.ts). Read each frame. */
     back?: () => number
+    /** Whose controller has gone dark, or is back, if that is why they are here
+     * (app/controllerOff.ts). Read each frame. */
+    controllers?: () => ControllerLine | null
     /** The code of the online room this run is played in: a friend can come aboard
      * at any time, if somebody can still tell them where. */
     room?: string
@@ -199,7 +207,29 @@ export const createPauseOverlay = (
   code.textContent = actions.room ?? ''
   const roomLine = actions.room ? ['Room', code] : []
   room.append(...roomLine)
-  const side = box('sf-pause__side', heading, room, row)
+  const pads = box('sf-pause__pads')
+  pads.dataset.role = 'pause-pads'
+  pads.setAttribute('role', 'status')
+  pads.style.display = 'none'
+  let padsSaid = ''
+  const paintPads = (): void => {
+    const line = actions.controllers?.() ?? null
+    const said = JSON.stringify(line)
+    if (said === padsSaid) return
+    padsSaid = said
+    pads.style.display = line ? '' : 'none'
+    if (!line) return
+    const who = line.who.map((slot) => {
+      const b = document.createElement('b')
+      b.textContent = playerLabel(slot)
+      b.style.color = playerColor(slot)
+      return b
+    })
+    const hint = document.createElement('small')
+    hint.textContent = line.hint
+    pads.replaceChildren(...who.flatMap((b, i) => (i > 0 ? [' and ', b] : [b])), who.length > 0 ? `: ${line.text}` : line.text, ...(line.hint ? [hint] : []))
+  }
+  const side = box('sf-pause__side', heading, pads, room, row)
   el.appendChild(box('sf-pause__inner', box('sf-pause__gun', panel.el, seq.el), side))
   const btn = (label: string, primary: boolean): HTMLButtonElement => {
     const b = document.createElement('button')
@@ -374,6 +404,7 @@ export const createPauseOverlay = (
         paintSeq()
         const text = title()
         if (heading.textContent !== text) heading.textContent = text
+        paintPads()
         // Hidden, not disabled: Refresh's lockout owns `disabled`.
         room.style.display = (actions.room || leaving) && !over ? '' : 'none' // nobody can join a room that has closed
         if (leaving?.line !== asked) {

@@ -10,7 +10,7 @@
 //   • on a television, which shows most of the deck, it stirs by how far off it is
 //   • and what hits YOU meanwhile is still felt
 //
-//   E2E_CHROMIUM=... [BASE_URL=https://...] [ONLY=<screen>] node e2e/not-your-barrel.mjs
+//   E2E_CHROMIUM=... [BASE_URL=https://...] [ONLY=<screen>] [TRIES=9] node e2e/not-your-barrel.mjs
 
 import { chromium } from 'playwright'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -20,6 +20,7 @@ import { OUT as FILMS } from './lib.mjs'
 const BASE = process.env.BASE_URL ?? 'http://localhost:4173'
 const OUT = join(FILMS, 'not-your-barrel')
 mkdirSync(OUT, { recursive: true })
+const TRIES = +(process.env.TRIES ?? 1)
 let failures = 0
 const check = (ok, what, got) => {
   console[ok ? 'log' : 'error'](`  ${ok ? 'ok  ' : 'FAIL'} ${what}: ${JSON.stringify(got)}`)
@@ -100,10 +101,15 @@ for (const [name, viewport, touch, all] of SCREENS) {
     return document.querySelector('canvas').clientHeight / 2 / (b.y - a.y) / (k || 1)
   })
   const at = async (label, dx, dy, n) => {
-    const jolts = await page.evaluate(([dx, dy, n]) => jolts(barrel(dx, dy, n)), [dx, dy, n])
-    await page.waitForTimeout(700)
-    ;(curves[name] ??= {})[label] = jolts
-    return Math.max(...jolts)
+    const tries = []
+    for (let i = 0; i < TRIES; i++) {
+      tries.push(await page.evaluate(([dx, dy, n]) => jolts(barrel(dx, dy, n)), [dx, dy, n]))
+      await page.waitForTimeout(700)
+    }
+    // Frame by frame the middle one: how many ticks fall into a frame is luck.
+    const middle = tries[0].map((_, i) => tries.map((t) => t[i] ?? 0).sort((a, b) => a - b)[TRIES >> 1])
+    ;(curves[name] ??= {})[label] = middle
+    return Math.max(...middle)
   }
   const here = await at('here', 5, 0)
   const past = await at('past the edge', 0, half + 1 + 2.4 + half)

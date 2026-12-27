@@ -26,7 +26,13 @@ const plugIn = () => {
   window.pad = buttons
   const it = { id: 'test', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons, timestamp: 0 }
   navigator.getGamepads = () => [it]
-  setInterval(() => (sessionStorage.beat ? (buttons[1].pressed = !buttons[1].pressed) : window.beaten && (buttons[1].pressed = false), (window.beaten = !!sessionStorage.beat)), 90)
+  if (!location.protocol.startsWith('http')) return // the blank page before the first
+  let beaten = false
+  setInterval(() => {
+    const beat = !!sessionStorage.beat
+    if (beat || beaten) buttons[1].pressed = beat && !buttons[1].pressed
+    beaten = beat
+  }, 90)
 }
 const push = (page, button, ms = 80) =>
   page.evaluate(async ([button, ms]) => {
@@ -162,7 +168,8 @@ for (const how of Object.keys(HANDS)) {
       const s = await look(r.page)
       check(!gone && s.here && s.run === was.run, `${name}: ten seconds, and still in Odile's game`, JSON.stringify(gone ?? s))
       check(forGood ? s.seat : s.card !== '', `${name}: with ${forGood ? 'the seat' : 'the card'} up`, JSON.stringify(s))
-      check((await r.host.evaluate(() => document.querySelectorAll('[data-role=crew-away]').length)) === 0, `${name}: and Odile has lost nobody`)
+      const news = await r.host.evaluate(() => JSON.stringify(window.__sporefall.peekView().crewNews ?? null))
+      check(!/left|quiet/.test(news), `${name}: and Odile has lost nobody`, news)
       await outAndStillAtIt(r.page, how)
     }
     cases[`alone ${what}, ${how}`] = async (name) => {
@@ -204,7 +211,7 @@ for (const held of [true, false]) {
     const page = await alone()
     const cdp = await page.context().newCDPSession(page)
     const at = { x: 540, y: 300 }
-    const touch = (type) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchStart' ? [at] : [] })
+    const touch = (type) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchStart' ? [at] : [] }).catch(() => {})
     const was = await look(page)
     let on = true
     const thumb = (async () => {

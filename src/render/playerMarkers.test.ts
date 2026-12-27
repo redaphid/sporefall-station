@@ -143,6 +143,10 @@ describe('markerStyle - downed', () => {
     expect(markerStyle(mate(1, true)).color).toBe(DOWNED_COLOR_INT)
   })
 
+  it('you are a little larger there too, and drawn a little thicker', () => {
+    for (const what of ['radius', 'width'] as const) expect(markerStyle(me(0, true))[what]).toBeGreaterThan(markerStyle(mate(1, true))[what])
+  })
+
   it('lets a downed teammate be as loud as you are - it is an emergency', () => {
     expect(markerStyle(mate(1, true)).alpha).toBeGreaterThan(markerStyle(mate(1, false)).alpha)
     expect(markerStyle(mate(1, true)).alpha).toBeGreaterThanOrEqual(markerStyle(me(0)).alpha)

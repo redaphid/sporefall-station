@@ -8,6 +8,8 @@ import type { Graphics } from 'pixi.js'
 import { HostSession } from '../app/hostSession'
 import { makeEntity, type Entity } from '../game/entity'
 import { emptyInput } from '../game/types'
+import { charFootPx } from './anim'
+import { TILE_PX } from './art'
 import { DOWNED_COLOR_INT, playerColorInt } from './playerIdentity'
 import { PlayerMarkerLayer } from './playerMarkerLayer'
 
@@ -74,6 +76,38 @@ describe('who is who on one screen', () => {
 
   it('a controller for somebody who has no body yet', () => {
     expect(look(crew(1), [1])).toEqual([[playerColorInt(0), 1]])
+  })
+
+  it('it lies at their feet, and its shadow goes round every end and still leaves the gaps open', () => {
+    const [p1, p2] = crew(2)
+    p2.prevPos = { x: 11, y: 10 } // a step behind: half way there on this frame
+    const layer = new PlayerMarkerLayer()
+    layer.update([p1, p2], 100, 0.5, 5, [1])
+    const drawn = (layer as unknown as { g: Graphics }).g.context.instructions.map((i) => {
+      const { style, path } = i.data as { style: { color: number }; path: { instructions: { action: string; data: number[] }[] } }
+      const pieces: [number, number][][] = []
+      for (const { action, data } of path.instructions) (action === 'moveTo' ? pieces[pieces.push([]) - 1] : pieces.at(-1)!).push([data[0], data[1]])
+      return { color: style.color, pieces: pieces.filter((p) => p.length > 1) }
+    })
+    const feet = [(11 + (12 - 11) / 2) * TILE_PX, charFootPx(10, TILE_PX)]
+    const [, , shadow, ring] = drawn
+    expect([shadow.color, ring.color]).toEqual([0, playerColorInt(1)])
+    const open = ({ pieces }: (typeof drawn)[number]): number[] => pieces.map((p, k) => {
+      const [x, y] = p.at(-1)!
+      const [nx, ny] = pieces[(k + 1) % pieces.length][0]
+      return Math.hypot(nx - x, ny - y)
+    })
+    for (const { pieces } of [shadow, ring]) {
+      const all = pieces.flat()
+      expect(pieces).toHaveLength(2)
+      expect((Math.min(...all.map(([x]) => x)) + Math.max(...all.map(([x]) => x))) / 2).toBeCloseTo(feet[0], 5)
+      expect((Math.min(...all.map(([, y]) => y)) + Math.max(...all.map(([, y]) => y))) / 2).toBeCloseTo(feet[1], 5)
+    }
+    open(ring).forEach((wide, k) => {
+      const dark = open(shadow)[k]
+      expect(wide - dark).toBeCloseTo(2, 1) // a pixel past each end
+      expect(dark).toBeGreaterThan(1.5) // and the floor shows between them
+    })
   })
 
   it('the picture asks the run who sits here, every frame', async () => {

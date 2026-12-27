@@ -22,7 +22,7 @@ const ME = box(W / 2 - 20, H / 2 - 44, W / 2 + 20, H / 2 + 16)
 const EVERY_WAY = Array.from({ length: 360 }, (_, i) => ((i - 180) * Math.PI) / 180)
 const place = (angle: number, taken: Box[], was?: { x: number; y: number }) => {
   const own = arrowAnchor(angle, W, H, HALF, HUD)
-  const at = stepAside(own, angle, W, H, HALF, taken, [...HUD, ME], was)
+  const at = stepAside(own, angle, W, H, HALF, taken, [...HUD, ME], was)!
   return { own, at, box: boxAround(at, HALF) }
 }
 
@@ -93,18 +93,18 @@ describe('stepAside', () => {
   ])('every spot next to the other arrow is taken by the HUD: goes past it, %s', (_, round) => {
     const own = { x: 300, y: 200 }
     const other = boxAround(own, HALF)
-    const at = stepAside(own, 0, W, H, HALF, [other], round)
+    const at = stepAside(own, 0, W, H, HALF, [other], round)!
     expect(at).not.toBe(own)
     for (const b of [other, ...round]) expect(meets(boxAround(at, HALF), b)).toBe(false)
   })
 
-  it('nowhere to go: stays put, and stays finite whatever it is given', () => {
+  it('nowhere to go: no place at all rather than a taken one, and finite whatever it is given', () => {
     const own = { x: 100, y: 100 }
-    expect(stepAside(own, 0, 200, 200, HALF, [box(0, 0, 200, 200)], [])).toBe(own)
-    expect(stepAside(own, 0, 200, 200, HALF, [box(80, 80, 120, 120)], [box(0, 0, 200, 200)])).toBe(own)
+    expect(stepAside(own, 0, 200, 200, HALF, [box(0, 0, 200, 200)], [])).toBeUndefined()
+    expect(stepAside(own, 0, 200, 200, HALF, [box(80, 80, 120, 120)], [box(0, 0, 200, 200)])).toBeUndefined()
     for (const [w, h, half] of [[0, 0, HALF], [40, 30, { w: 200, h: 200 }], [W, H, { w: 0, h: 0 }]] as const) {
       const p = stepAside(own, 1, w, h, half, [box(90, 90, 110, 110)], HUD)
-      expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true)
+      expect(!p || (Number.isFinite(p.x) && Number.isFinite(p.y))).toBe(true)
     }
   })
 })
@@ -270,6 +270,21 @@ describe('the arrows', () => {
     expect(s.goal().style.opacity).toBe('1')
   })
 
+  it('a friend who sways across the way to the exit: their arrow crosses over once, and stays', () => {
+    const s = stage()
+    let tick = 0
+    const side = (x: number): number => {
+      const [self, friend] = north(x)
+      for (let i = 0; i < 2; i++) s.frame(view(++tick, { self, entities: [self, friend] }))
+      return Math.sign((at(s.mate(2)).left + at(s.mate(2)).right) / 2 - 640)
+    }
+    const from = side(97)
+    let x = 97
+    while (x < 120 && side(x) === from) x += 0.25
+    expect(x, 'it does cross over').toBeLessThan(120)
+    for (let i = 0; i < 60; i++) expect(side(x + 0.5 * Math.sin(i * 2.1))).toBe(-from)
+  })
+
   it('the exit comes into view: the friend’s arrow goes back to its own place', () => {
     const s = stage()
     const [self, friend] = north(100)
@@ -365,5 +380,159 @@ describe('the arrows', () => {
     a.frame(view(1, { events: [{ type: 'lockdown' } as SimEvent] }))
     expect(standsAt(a.mount, 'banner')).toBeDefined()
     expect(standsAt(b.mount, 'banner')).toBeUndefined()
+  })
+})
+
+/** The smallest phone, WALK and SHOOT still up: what e2e/words-apart.mjs measures there. */
+describe('four people, one way, and a very small phone', () => {
+  const [SW, SH] = [568, 320]
+  const THUMBS = [box(28, 196, 138, 306), box(312, 196, 422, 306)]
+  const REST = [box(12, 10, 174, 95), box(174, 34, 394, 57), box(482, 10, 558, 44), box(430, 110, 548, 228)]
+  // Tight: the head and feet of a figure in the middle.
+  const FIGURE = box(SW / 2 - 18, SH / 2 - 40, SW / 2 + 18, SH / 2 + 12)
+  const WIDE = { w: 62, h: 18 }
+
+  const phone = (boxes: readonly Box[]) => {
+    const s = stage(SW, SH)
+    const hud = boxes.map((b) => {
+      const el = document.createElement('div')
+      el.dataset.hudBox = ''
+      s.mount.appendChild(el)
+      vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({ ...b, x: b.left, y: b.top, width: b.right - b.left, height: b.bottom - b.top } as DOMRect)
+      for (const [k, value] of Object.entries({ offsetLeft: b.left, offsetTop: b.top, offsetWidth: b.right - b.left, offsetHeight: b.bottom - b.top })) Object.defineProperty(el, k, { value, configurable: true })
+      return el
+    })
+    Object.defineProperty(s.goal(), 'offsetWidth', { value: 2 * WIDE.w, configurable: true })
+    Object.defineProperty(s.goal(), 'offsetHeight', { value: 2 * WIDE.h, configurable: true })
+    let tick = 0
+    /** Everybody `far` away at `deg`, the exit behind them. */
+    const look = (deg: number, crew = 3): void => {
+      const to = (off: number, far: number) => ({ x: 100 + Math.cos((deg * Math.PI) / 180 + off) * far, y: 100 + Math.sin((deg * Math.PI) / 180 + off) * far })
+      const self = player(1, 100, 100)
+      const mates = Array.from({ length: crew }, (_, i) => to([0, 0.04, -0.04][i % 3]!, 60)).map(({ x, y }, i) => player(i + 2, x, y))
+      const level = { w: 200, h: 200, exit: to(0, 90) } as unknown as RenderView['level']
+      for (let i = 0; i < 2; i++) s.frame(view(++tick, { self, entities: [self, ...mates], level }))
+    }
+    const goalBox = (): Box => {
+      const m = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(s.goal().style.transform)!
+      return boxAround({ x: Number(m[1]), y: Number(m[2]) }, WIDE)
+    }
+    /** Every arrow that can be seen, by whose it is. */
+    const seen = (crew = 3): [string, Box][] => [
+      ...(s.goal().style.display !== 'none' && s.goal().style.opacity === '1' ? [['goal', goalBox()] as [string, Box]] : []),
+      ...Array.from({ length: crew }, (_, i) => i + 2)
+        .filter((n) => s.mate(n).style.opacity === '1')
+        .map((n) => [`P${n}`, at(s.mate(n))] as [string, Box]),
+    ]
+    return { ...s, hud, look, seen, goalBox }
+  }
+  const EVERY_TEN = Array.from({ length: 36 }, (_, i) => i * 10 - 180)
+
+  it('whichever way they went, no arrow stands on you, and none on another', () => {
+    const s = phone([...REST, ...THUMBS])
+    for (const deg of EVERY_TEN) {
+      s.look(deg)
+      const arrows = s.seen()
+      for (const [who, b] of arrows) expect(meets(b, FIGURE), `${who} on the player, ${deg}°`).toBe(false)
+      arrows.forEach(([a, one], i) => arrows.slice(i + 1).forEach(([b, other]) => expect(meets(one, other), `${a} on ${b}, ${deg}°`).toBe(false)))
+    }
+  })
+
+  it('the goal is never the one left out', () => {
+    const s = phone([...REST, ...THUMBS])
+    for (const deg of EVERY_TEN) {
+      s.look(deg)
+      expect(s.seen().map(([who]) => who), `${deg}°`).toContain('goal')
+    }
+  })
+
+  it('the goal straight down, between the thumbs: beside your feet, still pointing down', () => {
+    const s = phone([...REST, ...THUMBS])
+    s.look(90, 0)
+    expect(meets(s.goalBox(), FIGURE)).toBe(false)
+    const turned = parseFloat((s.goal().firstElementChild as HTMLElement).style.transform.slice('rotate('.length))
+    expect(turned).toBeCloseTo(Math.PI / 2, 1)
+    // Beside you, not at the far end of the screen.
+    expect(Math.abs((s.goalBox().left + s.goalBox().right) / 2 - SW / 2)).toBeLessThan(120)
+  })
+
+  it('walking past the point where the other foot is nearer: the goal crosses over once, and not back for a small step', () => {
+    // As much room to the left of you as to the right.
+    const s = phone([box(SW / 2 - 160, 196, SW / 2 - 50, 306), box(SW / 2 + 50, 196, SW / 2 + 160, 306)])
+    const side = (deg: number): number => {
+      s.look(deg, 0)
+      expect(meets(s.goalBox(), FIGURE), `${deg}°`).toBe(false)
+      return Math.sign((s.goalBox().left + s.goalBox().right) / 2 - SW / 2)
+    }
+    const from = side(130)
+    let over = 130
+    while (over > 50 && side(over) === from) over -= 0.25
+    expect(over, 'it does cross over').toBeGreaterThan(50)
+    for (let i = 0; i < 60; i++) expect(side(over + 1.5 * Math.sin(i * 2.1))).toBe(-from)
+  })
+
+  it('the hints have gone: the goal is back in its own place at the edge', () => {
+    const s = phone([...REST, ...THUMBS])
+    s.look(90, 0)
+    for (const el of s.hud.slice(-2)) el.remove()
+    s.look(90, 0)
+    expect(Math.abs((s.goalBox().left + s.goalBox().right) / 2 - SW / 2)).toBeLessThan(5)
+    expect(s.goalBox().bottom).toBeGreaterThan(SH - 30)
+  })
+
+  it('more friends than there is room for: the last of them wait, and are back when there is some', () => {
+    const wall = [box(0, 0, SW, 100), box(0, 210, SW, SH), box(0, 100, 150, 210), box(420, 100, SW, 210)]
+    const s = phone(wall)
+    s.look(0, 6)
+    const shown = s.seen(6)
+    expect(shown.length).toBeLessThan(7)
+    expect(shown.length).toBeGreaterThan(1)
+    for (const [who, b] of shown) expect(meets(b, FIGURE), who).toBe(false)
+    for (const el of s.hud) el.remove()
+    s.look(0, 6)
+    expect(s.seen(6)).toHaveLength(7)
+    s.mount.append(...s.hud)
+    s.look(0, 6)
+    expect(s.seen(6)).toHaveLength(shown.length)
+  })
+
+  it('a friend with too much to say for the room there is does not cost the next friend their place', () => {
+    const s = phone([box(0, 0, SW, 100), box(0, 210, SW, SH)])
+    const [self, long, short] = [player(1, 100, 100), player(2, 160, 100), player(3, 160, 100)]
+    const level = { w: 200, h: 200, exit: { x: 20, y: 100 } } as unknown as RenderView['level']
+    s.frame(view(1, { self, entities: [self, short], level }))
+    s.frame(view(2, { self, entities: [self, short], level }))
+    const alone = at(s.mate(3))
+    s.frame(view(3, { self, entities: [self, long, short], level }))
+    Object.defineProperty(s.mate(2), 'offsetWidth', { value: 480, configurable: true })
+    long.pos.x = long.prevPos.x = 161
+    s.frame(view(4, { self, entities: [self, long, short], level }))
+    expect(s.mate(2).style.opacity).toBe('0')
+    expect(s.mate(3).style.opacity).toBe('1')
+    expect(at(s.mate(3))).toEqual(alone)
+  })
+
+  it.each([
+    ['their own', {}],
+    ['the friend they watch, once they are dead for good', { watching: { slot: 2, pos: { x: 100, y: 100 }, prevPos: { x: 100, y: 100 } } }],
+  ] as [string, Partial<RenderView>][])('a friend straight down, and no way past the buttons: their arrow keeps off the shoes too, %s', (_, seat) => {
+    const s = phone([box(0, 190, SW, SH)])
+    const self = seat.watching ? player(1, 40, 40) : player(1, 100, 100)
+    self.dead = !!seat.watching
+    const level = { w: 200, h: 200, exit: { x: 100, y: 20 } } as unknown as RenderView['level']
+    for (const tick of [1, 2]) s.frame(view(tick, { self, entities: [self, player(2, 100, 160)], level, ...seat }))
+    expect(s.mate(2).style.opacity).toBe('1')
+    expect(meets(at(s.mate(2)), FIGURE)).toBe(false)
+    expect((at(s.mate(2)).top + at(s.mate(2)).bottom) / 2, 'beside them, not somewhere else').toBeGreaterThan(SH / 2)
+  })
+
+  it('no room anywhere, not even for the goal: nothing is drawn on you, and nobody keeps clear of an arrow that is not there', () => {
+    const s = phone([box(0, 0, SW, 120), box(0, 200, SW, SH), box(0, 0, 205, SH), box(363, 0, SW, SH)])
+    s.look(90)
+    expect(s.seen()).toEqual([])
+    expect(standsAt(s.mount, 'goal')).toBeUndefined()
+    for (const el of s.hud) el.remove()
+    s.look(90)
+    expect(s.seen()).toHaveLength(4)
   })
 })

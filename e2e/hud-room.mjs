@@ -169,9 +169,10 @@ const goalAcross = async (page, { width, height }) => {
       if (Math.hypot(dx, dy) < 3) continue // on the player, who may then pick it up
       await page.evaluate(([x, y]) => window.goalAt(x, y), [dx, dy])
       await page.evaluate(SETTLE)
-      const up = await page.evaluate(marks)
+      // One look at both: between two, a frame goes by, and what the mark has just made
+      // way for stands where the mark was.
+      const { up, now } = await page.evaluate(`({ up: (${marks})(), now: (${PIECES})() })`)
       if (up.length !== 1) hit.push(`${up.length} marks at ${dx},${dy}`)
-      const now = await page.evaluate(PIECES)
       for (const at of up) {
         if (at.m === 'edge') swapped++
         for (const [m, b] of Object.entries(now)) if (m !== 'arrow' && cross(at, b)) hit.push(`${m} under the ${at.m} mark`)

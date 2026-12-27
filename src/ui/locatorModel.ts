@@ -257,6 +257,12 @@ export const underHud = (box: Box, hud: readonly Box[], was: boolean): boolean =
   return hud.some((b) => meets(wide, b))
 }
 
+/** The player's own body, standing at `self` in the world. No arrow stands on it. */
+export const ownBody = (self: { x: number; y: number }, cam: CameraState): Box => {
+  const { x, y } = projectToScreen(self.x, self.y, cam)
+  return { left: x - 20, top: y - 44, right: x + 20, bottom: y + 16 }
+}
+
 /** Clear space between two arrows that stand side by side. */
 const ARROW_GAP = 4
 /** A step along the bearing, toward the player, counts for this many steps to the side. */
@@ -270,7 +276,8 @@ const CROSS_OVER = 40
  * place ({@link arrowAnchor}), `taken` where others already stand, `hud` what it
  * has to keep clear of. It moves the least it can, along the screen edge rather
  * than in toward the player. `was` is the step it took last frame: it stays on
- * that side until the other is clearly nearer. With no room at all it stays put.
+ * that side until the other is clearly nearer. Undefined with no room at all: an
+ * arrow left out is better than one on top of something.
  */
 export const stepAside = (
   at: { x: number; y: number },
@@ -281,7 +288,7 @@ export const stepAside = (
   taken: readonly Box[],
   hud: readonly Box[],
   was?: { x: number; y: number },
-): { x: number; y: number } => {
+): { x: number; y: number } | undefined => {
   const grown = (gap: number) => (b: Box): Box => ({
     left: b.left - half.w - gap,
     top: b.top - half.h - gap,
@@ -295,7 +302,7 @@ export const stepAside = (
   const [mx, my] = [half.w + 1, half.h + 1]
   const fits = (x: number, y: number): boolean => x >= mx && x <= screenW - mx && y >= my && y <= screenH - my && !all.some((b) => inside(b, x, y))
   const [cos, sin] = [Math.cos(angle), Math.sin(angle)]
-  let best = at
+  let best: { x: number; y: number } | undefined
   let least = Infinity
   // The nearest clear spot touches the side of something: try every such pair.
   const xs = [at.x, ...all.flatMap((b) => [b.left, b.right])]

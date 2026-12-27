@@ -42,11 +42,11 @@ export interface Names {
 }
 
 /** The rows to draw: the worst few, and always the one that landed last, since
- * that is the one you saw. */
-export const rowsFor = (culprits: readonly Culprit[], names: Names): Row[] => {
-  const worst = culprits.slice(0, MAX_ROWS)
+ * that is the one you saw. With room for one it is whoever did most of it. */
+export const rowsFor = (culprits: readonly Culprit[], names: Names, room = MAX_ROWS): Row[] => {
+  const worst = culprits.slice(0, room)
   const last = culprits.find((c) => c.last)
-  if (last && !worst.includes(last)) worst[worst.length - 1] = last
+  if (last && room > 1 && !worst.includes(last)) worst[worst.length - 1] = last
   return worst.map(({ by, byPlayer, hp, last }) => {
     const row = { hp, last }
     if (byPlayer !== undefined) {

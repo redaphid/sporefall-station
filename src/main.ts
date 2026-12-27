@@ -1471,7 +1471,7 @@ const runLoop = (
     //
     // Nothing is swallowed: every failure is counted, reported to the console
     // (throttled, never muted — see ui/frameErrorModel.ts) and put on screen.
-    guardFrame(
+    const whole = guardFrame(
       () => {
         const dt = Math.min((now - last) / 1000, 0.25)
         acc += dt
@@ -1554,7 +1554,6 @@ const runLoop = (
         const use = useHint.update(view, menuOpen() || renderer.settingsUi.isOpen())
         renderer.setUseTag(use.tag, useKey(vis, caps, pads, view.self?.playerCtl?.playerId))
         renderer.draw(view, alpha, dt)
-        renderer.app.render()
         hud.update(view)
         vis = stepVisibility(vis, {
           padJoined: anyPadActive(pads),
@@ -1659,7 +1658,6 @@ const runLoop = (
           appMount.style.cursor = hide ? 'none' : ''
           cursorHidden = hide
         }
-        frameErrors = noteFrameOk(frameErrors)
       },
       (err) => {
         const noted = noteFrameError(frameErrors, frameErrorMessage(err))
@@ -1674,7 +1672,9 @@ const runLoop = (
         acc = 0
       },
       () => nextFrame(frame),
+      () => renderer.app.render(),
     )
+    if (whole) frameErrors = noteFrameOk(frameErrors)
   }
   requestAnimationFrame(frame)
 }

@@ -409,7 +409,9 @@ export class NetHostSession implements Session {
    *
    * The mission's target goes with them: a guest's objective arrow points at the
    * body it has, and at nothing when it has none. Only the arrow gives away where
-   * it is, as on the host.
+   * it is, as on the host. So does a boss once he has made his entrance: his bar
+   * stays up until he falls, however far the guest backs away from him. Before that
+   * he is nobody's business.
    *
    * PASS 2 — spend what is left of the budget on the CLOSEST in-radius entities.
    * Array order is spawn order, so it favoured whatever the level generator made
@@ -439,7 +441,8 @@ export class NetHostSession implements Session {
       const nearby: { e: Entity; d: number }[] = []
       for (const e of this.world.entities) {
         if (e.dead) continue
-        if (e.playerCtl !== undefined || e.id === this.world.mission.targetEntityId) {
+        const announced = e.archetype === 'boss' && this.world.mission.bossRevealed
+        if (e.playerCtl !== undefined || e.id === this.world.mission.targetEntityId || announced) {
           if (shown.length < SNAPSHOT_ENTITY_CAP) shown.push(e)
           continue
         }

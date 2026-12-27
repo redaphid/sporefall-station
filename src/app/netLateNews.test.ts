@@ -9,6 +9,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { spawnNpc } from '../game/populate'
+import { spawnObject } from '../game/systems/objects'
 import { walledRoom, worldFromRows } from '../game/testkit'
 import { emptyInput, type SimEvent } from '../game/types'
 import { createWorld, type World } from '../game/world'
@@ -16,7 +17,7 @@ import { updateDarkWing, type DarkWing } from '../render/complexLook'
 import { createScreens } from '../ui/screens'
 import type { Transport, TransportEvent } from '../net/types'
 import { NetClientSession } from './netClient'
-import { NetHostSession } from './netHost'
+import { NetHostSession, SNAPSHOT_ENTITY_CAP } from './netHost'
 
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r))
@@ -168,6 +169,77 @@ describe('news told once, to whoever was not there', () => {
     await f.come('b')
     await play(6)
     expect(f.bar()).toBe(true)
+  })
+
+  /** A hall long enough to back away in: the friend stands `far` tiles off. */
+  const hall = async (far: number, more: (w: World) => void = () => {}) => {
+    const p = await party(() => {
+      const w = worldFromRows(walledRoom(44, 10), { seed: 5 })
+      spawnNpc(w, 'boss', 7.5, 5.5).speed = 0
+      more(w)
+      return w
+    })
+    const f = await p.friend()
+    await f.come('a')
+    const alpha = () => f.session.renderView().entities.find((e) => e.archetype === 'boss')
+    const stand = () => {
+      const { world } = p.host
+      for (const e of world.entities) if (e.playerCtl) e.health!.hp = e.health!.max
+      const body = world.entities.find((e) => e.playerCtl?.playerId === 1)!
+      Object.assign(body.pos, { x: 7.5 + far, y: 5.5 })
+      return world.entities.find((e) => e.archetype === 'boss')!
+    }
+    /** So many ticks out there, and on how many of them the bar was up. */
+    const wait = async (ticks: number): Promise<number> => {
+      let up = 0
+      for (let i = 0; i < ticks; i++) {
+        stand()
+        await p.play(1)
+        if (f.bar()) up++
+      }
+      return up
+    }
+    return { ...p, f, alpha, stand, wait }
+  }
+
+  it.each([13, 15, 34])('backing away %i tiles does not take his bar down, and it still tells the truth', async (far) => {
+    const { host, f, alpha, stand, wait, play } = await hall(far)
+    host.beginGame()
+    await play(6)
+    expect(f.bar()).toBe(true)
+    expect(await wait(40)).toBe(40)
+    stand().health!.hp *= 0.5
+    await wait(8)
+    expect(alpha()!.health!.hp / alpha()!.health!.max).toBeCloseTo(0.5, 1)
+    stand().dead = true
+    await wait(8)
+    expect(f.bar()).toBe(false)
+    expect(alpha()).toBeUndefined()
+  })
+
+  it('a stockroom of crates does not crowd him out', async () => {
+    const { host, f, wait, play } = await hall(30, (w) => {
+      for (let i = 0; i < 90; i++) spawnObject(w, 'crate', 32.5 + (i % 10), 1.5 + (i % 7))
+    })
+    host.beginGame()
+    await play(6)
+    expect(await wait(30)).toBe(30)
+    const seen = f.session.renderView().entities
+    expect(seen.length).toBeGreaterThan(40)
+    expect(seen.length).toBeLessThanOrEqual(SNAPSHOT_ENTITY_CAP)
+  })
+
+  it('ADVERSARIAL: before he shows himself, nobody far away is told that he is there', async () => {
+    const { host, alpha, stand, wait } = await hall(30, (w) => {
+      for (let y = 1; y < 9; y++) w.level.solid[y * w.level.w + 12] = 1
+      for (let x = 1; x < 12; x++) w.level.solid[2 * w.level.w + x] = 1
+    })
+    host.beginGame()
+    for (const e of host.world.entities) if (e.playerCtl) Object.assign(e.pos, { x: 38.5, y: 5.5 })
+    await wait(20)
+    expect(stand().dead).toBeFalsy()
+    expect(host.world.mission.bossRevealed).toBeFalsy()
+    expect(alpha()).toBeUndefined()
   })
 
   it('a wing gone dark is dark for a latecomer, until the lights come back for everyone', async () => {

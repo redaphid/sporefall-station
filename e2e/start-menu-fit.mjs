@@ -109,6 +109,8 @@ for (const vp of VIEWPORTS) {
     isMobile: vp.phone,
     deviceScaleFactor: vp.phone ? 2 : 1,
   })
+  // A phone with a past: the menu is a line longer.
+  await ctx.addInitScript(() => localStorage.setItem('sporefall.deepest', '{"v":1,"floor":12}'))
   const page = await ctx.newPage()
   const errs = []
   page.on('pageerror', (e) => errs.push(String(e)))

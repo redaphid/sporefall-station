@@ -141,13 +141,30 @@ report('the host has a way back', (await tapOn(host, 'Back to menu')) ? [] : ['n
 await host.waitForTimeout(200)
 report('one stray tap keeps the room open, and asks', await host.evaluate(() => [...document.querySelectorAll('[data-role="lobby"] button')].some((b) => /Press again/.test(b.textContent))) ? [] : ['it did not ask'])
 await host.screenshot({ path: join(OUT, 'host-asked.png') })
+/** What a friend's page says from now on, each line once. */
+const listen = (page) =>
+  page.evaluate(() => {
+    window.said = []
+    const look = () => {
+      const now = document.querySelector('#status')?.textContent
+      if (now && now !== window.said.at(-1)) window.said.push(now)
+    }
+    setInterval(look, 30)
+  })
+/** They hear it from the host, soon, and are not told of a line that blinked. */
+const told = async (page) => {
+  await page.waitForFunction(() => window.said.at(-1) === 'Host left', null, { timeout: 3000 }).catch(() => {})
+  const said = await page.evaluate(() => window.said)
+  return said.at(-1) === 'Host left' && !said.some((s) => /reconnect/.test(s)) ? [] : [said.join(' > ')]
+}
+for (const f of friends) await listen(f)
 await tapOn(host, 'Stop hosting? Press again')
 report('a second tap closes it, back to the start menu', await onMenu(host))
 const friend = friends.at(-1)
 await friend.bringToFront()
 await lie(friend, SCREENS[2])
-await friend.waitForFunction(() => /Host (left|disconnected)/.test(document.querySelector('#status')?.textContent ?? ''), null, { timeout: 30000 }).catch(() => {})
-report('a friend is told', await friend.evaluate(() => (/Host (left|disconnected)/.test(document.querySelector('#status')?.textContent ?? '') ? [] : [document.querySelector('#status')?.textContent ?? 'nothing'])))
+report('a friend is told, and by the host', await told(friend))
+report('and so is every other', (await Promise.all(friends.map(told))).flat())
 await friend.screenshot({ path: join(OUT, 'friend-host-left.png') })
 report('and has a way back', (await tapOn(friend, 'Back to menu')) ? [] : ['no button'])
 report('which leads to the start menu', await onMenu(friend))

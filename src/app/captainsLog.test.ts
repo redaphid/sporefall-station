@@ -113,6 +113,7 @@ describe("the captain's log", () => {
     ['no world', (j) => void Object.assign(j, { world: undefined })],
     ['a station that this game would build otherwise', (j) => void (j.world.levelChecksum += 1)],
     ['no captain, dead or alive', (j) => void (j.world.entities = j.world.entities.filter((e) => !e.playerCtl))],
+    ['a captain among the fallen who is somebody else', (j) => void Object.assign(j, { fallen: { id: 4, playerCtl: { playerId: 1 } } })],
     ['a run that is over', (j) => void (j.world.gameOver = true)],
   ])('%s: no way back, and the page is torn out', async (_, change) => {
     expect(await spoil(change)()).toBeUndefined()
@@ -136,6 +137,17 @@ describe("the captain's log", () => {
     first.close()
     expect(await readLog(beside)).toBeDefined()
     expect(await openLog(DAKY, NAME, beside)).toBeDefined() // reading let go of it
+  })
+
+  it('a beta keeps its own log: its rooms are not to be found from the game itself', async () => {
+    const p = phone()
+    await written(p)
+    const beta = { ...p.page(), beta: 'pr-351' }
+    expect(await readLog(beta)).toBeUndefined()
+    const log = (await openLog('ZZZZ' as RoomCode, NAME, beta))!
+    expect(log.write(run())).toBe(true)
+    log.close()
+    expect((await readLog(p.page()))?.room).toBe('DAKY')
   })
 
   it('without storage, or a browser that knows its pages apart, there is none', async () => {

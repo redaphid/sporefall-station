@@ -454,13 +454,14 @@ const boot = async (): Promise<void> => {
     }
   }
   const scenario = link.scenario
-  let resumed = false
+  // Words for a run that did not begin just now. A new code has to be passed on.
+  let resumed = back && `${online === back.room ? 'Back in room' : `Room ${back.room} was taken. Your code now is`} ${online}`
   if (persister && store && session instanceof HostSession && resumesSave(link)) {
     const saved = readSave(store) // null on no/corrupt/version-mismatched save → fresh game
     if (saved) {
       session.resume(saved)
       renderer.setLevel(saved.level)
-      resumed = true
+      resumed = 'Resumed your run'
       console.log(`sporefall: resumed in-progress run (floor ${saved.floor}, tick ${saved.tick})`)
     }
   }
@@ -820,7 +821,11 @@ const backToStartMenu = (): void => {
 }
 
 /** Where a host's log is kept. Without storage or locks there is none. */
-const logDeps = (): LogDeps => ({ store: browserStore(), locks: navigator.locks as LockManager | undefined })
+const logDeps = (): LogDeps => ({
+  store: browserStore(),
+  locks: navigator.locks as LockManager | undefined,
+  beta: betaSlugFromBase(import.meta.env.BASE_URL),
+})
 
 interface SessionDeps {
   seed: number
@@ -1179,11 +1184,11 @@ const showBootError = (mount: HTMLElement, text: string, onRetry?: () => void): 
   mount.appendChild(el)
 }
 
-/** Subtle, self-dismissing "resumed" confirmation shown once when an
- * in-progress run is restored from localStorage. Presentation only. */
-const showResumedToast = (mount: HTMLElement): void => {
+/** Subtle, self-dismissing confirmation shown once when an in-progress run is
+ * restored from localStorage. Presentation only. */
+const showResumedToast = (mount: HTMLElement, text: string): void => {
   const el = document.createElement('div')
-  el.textContent = 'Resumed your run'
+  el.textContent = text
   el.style.cssText =
     'position:absolute;bottom:24px;left:50%;transform:translateX(-50%);z-index:56;' +
     'font:600 13px system-ui;color:#fff;background:#000a;padding:6px 14px;border-radius:9px;' +
@@ -1203,7 +1208,7 @@ const runLoop = (
   touch?: TouchInput,
   debug?: DebugLink,
   persister?: Persister,
-  resumed = false,
+  resumed?: string,
   /** Non-undefined only for a `?state=` link: drives the recorded run-up. */
   stateReplay?: StateReplay,
   /** Rewind ring + capture, fed after each live tick. Host/solo only. */
@@ -1271,7 +1276,7 @@ const runLoop = (
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') session.letGo?.()
   })
-  if (resumed) showResumedToast(uiMount)
+  if (resumed) showResumedToast(uiMount, resumed)
   // Host/solo can restart in place (transport preserved); a client has no
   // restart() and instead waits for the host's fresh GameStart over the link.
   // Feed the teammate locator read-only camera/screen state so it can project

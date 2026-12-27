@@ -21,8 +21,8 @@ import { CALLER_RE } from '../net/transport/wsWire'
 import { SAVE_VERSION, type KeyValueStore, type Persister } from './persistence'
 import { parseRoomCode, type RoomCode } from './roomCode'
 
+/** Where it lies, and the name of its lock. */
 export const LOG_KEY = 'sporefall.hosting'
-export const LOG_LOCK = 'sporefall.hosting'
 export const LOG_KEEPS_MS = 60 * 60_000
 
 /** A friend with a place in the run: all it takes to know them again. */
@@ -57,23 +57,27 @@ export interface LogDeps {
   store?: KeyValueStore
   locks?: Pick<LockManager, 'request'>
   now?: () => number
+  /** The beta this page is. Its rooms are its own (betaSlug.ts), and so is its log. */
+  beta?: string | null
 }
 
+const keyOf = (beta: LogDeps['beta']): string => (beta ? `${LOG_KEY}.${beta}` : LOG_KEY)
+
 /** Nobody else holds the log. Resolves with the way to let go of it, or nothing. */
-const take = (locks: LogDeps['locks']): Promise<(() => void) | undefined> =>
+const take = (locks: LogDeps['locks'], key: string): Promise<(() => void) | undefined> =>
   new Promise((settled) => {
     if (!locks) return settled(undefined)
     locks
-      .request(LOG_LOCK, { ifAvailable: true }, (lock) => {
+      .request(key, { ifAvailable: true }, (lock) => {
         if (!lock) return settled(undefined)
         return new Promise<void>((free) => settled(free))
       })
       .catch(() => settled(undefined))
   })
 
-const tearOut = (store: KeyValueStore): void => {
+const tearOut = (store: KeyValueStore, key: string): void => {
   try {
-    store.removeItem(LOG_KEY)
+    store.removeItem(key)
   } catch {
     // Blocked storage never held one.
   }
@@ -104,6 +108,7 @@ const parse = (raw: string, now: number): LogEntry | undefined => {
     if (!crew.every(isSeat) || new Set(crew.map((s) => s.slot)).size !== crew.length) return undefined
     const world = deserializeWorld(j.world as WorldJson)
     const fallen = j.fallen as Entity | undefined
+    if (fallen && (!Number.isInteger(fallen.id) || fallen.playerCtl?.playerId !== 0)) return undefined
     if (world.gameOver || (!fallen && !world.entities.some((e) => e.playerCtl?.playerId === 0))) return undefined
     return {
       room,
@@ -117,14 +122,15 @@ const parse = (raw: string, now: number): LogEntry | undefined => {
 
 /** The run this phone was hosting, if it may be taken up again. What nobody can play
  * any more is torn out on the way. */
-export const readLog = async ({ store, locks, now = Date.now }: LogDeps): Promise<LogEntry | undefined> => {
-  const letGo = store && (await take(locks))
+export const readLog = async ({ store, locks, now = Date.now, beta }: LogDeps): Promise<LogEntry | undefined> => {
+  const key = keyOf(beta)
+  const letGo = store && (await take(locks, key))
   if (!letGo) return undefined
   try {
-    const raw = store.getItem(LOG_KEY)
+    const raw = store.getItem(key)
     if (!raw) return undefined
     const entry = parse(raw, now())
-    if (!entry) tearOut(store)
+    if (!entry) tearOut(store, key)
     return entry
   } catch {
     return undefined
@@ -142,33 +148,34 @@ export interface CaptainsLog {
 }
 
 /** Keep the log for the room we host. Nothing if another page of this phone does. */
-export const openLog = async (room: RoomCode, caller: string, { store, locks, now = Date.now }: LogDeps): Promise<CaptainsLog | undefined> => {
-  let letGo = store && (await take(locks))
+export const openLog = async (room: RoomCode, caller: string, { store, locks, now = Date.now, beta }: LogDeps): Promise<CaptainsLog | undefined> => {
+  const key = keyOf(beta)
+  let letGo = store && (await take(locks, key))
   if (!store || !letGo) return undefined
   return {
     write: (run) => {
       if (!letGo) return false
       if (!run) {
-        tearOut(store)
+        tearOut(store, key)
         return false
       }
       const { world, ...rest } = run
       try {
         store.setItem(
-          LOG_KEY,
+          key,
           JSON.stringify({ v: SAVE_VERSION, wire: PROTOCOL_VERSION, savedAt: now(), room, caller, ...rest, world: serializeWorld(world) }),
         )
         return true
       } catch {
         // Private mode, or a full disk. An old page is worse than none: it would
         // bring everybody back to a place they had long left.
-        tearOut(store)
+        tearOut(store, key)
         return false
       }
     },
     close: () => {
       if (!letGo) return
-      tearOut(store)
+      tearOut(store, key)
       letGo()
       letGo = undefined
     },

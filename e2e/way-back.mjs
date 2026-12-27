@@ -1,0 +1,173 @@
+// Odile hosts, and Odile's thumb has just found the reload button. The station, the
+// crew and everybody's seat were in that page and nowhere else. Now there is a log on
+// the phone, and the way back is the first thing on the start menu.
+//
+// `node e2e/way-back.mjs`; env as in crew.mjs.
+
+import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { BASE, check, crew, dial, expire, OUT, playAll, room, seen, settled } from './crew.mjs'
+
+const words = (page) => page.locator('body').innerText().then((t) => t.replace(/\s+/g, ' '))
+const shot = (page, name) => page.screenshot({ path: join(OUT, `way-back-${name}.png`) })
+const playing = (page) => page.evaluate(() => window.__sporefall?.phase === 'playing' && !!window.__sporefall.peekView().self)
+const until = async (what, ms = 20_000) => {
+  const t0 = Date.now()
+  while (Date.now() - t0 < ms) {
+    if (await what()) return Date.now() - t0
+    await sleep(50)
+  }
+  return null
+}
+/** The start menu is up. What does its first button say? */
+const first = async (page) => {
+  await page.locator('[data-role="start-menu"] button').first().waitFor({ timeout: 60_000 })
+  return page.evaluate(() => document.querySelector('[data-role="start-menu"] button').textContent)
+}
+const goBack = async (page) => {
+  await page.getByRole('button', { name: /Back to your game/ }).tap()
+  await page.waitForFunction(() => window.__sporefall?.started, null, { timeout: 30_000 })
+}
+const log = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('sporefall.hosting') ?? 'null'))
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+/** The log as somebody would find it who comes later, or with another game. */
+const rewrite = (page, change) =>
+  page.evaluate((change) => {
+    const j = JSON.parse(localStorage.getItem('sporefall.hosting'))
+    localStorage.setItem('sporefall.hosting', JSON.stringify({ ...j, ...change(j) }))
+  }, change)
+const phases = (page) =>
+  page.evaluate(() => {
+    const s = window.__sporefall
+    const said = s.onPhaseChange
+    window.phases = []
+    s.onPhaseChange = (p) => (window.phases.push(p), said?.(p))
+  })
+
+const cases = {
+  'the reload button': async (name) => {
+    for (const query of ['', '&p2p=0']) {
+      const how = query ? ' (relay only)' : ''
+      const r = await room({ third: 'Cleo', query })
+      const [odile, cleo] = [await seen(r.host), await seen(r.third)]
+      await phases(r.page)
+      await phases(r.third)
+      const t0 = Date.now()
+      await r.host.reload()
+      const line = await first(r.host)
+      check(line === `Back to your game Room ${r.code}, floor 1, with Bram and Cleo`, `${name}${how}: the way back is first on the menu, and says where to`, line)
+      await until(async () => /The host dropped out/.test(await words(r.page)), 10_000)
+      if (!query) await Promise.all([shot(r.host, 'menu'), shot(r.page, 'waits')])
+      check(/The host dropped out/.test(await words(r.page)), 'Bram reads whom they wait for', (await words(r.page)).slice(0, 200))
+      await goBack(r.host)
+      const ms = await until(async () => (await playing(r.page)) && (await playing(r.third)))
+      check(ms !== null, `everybody is in it again (${((Date.now() - t0) / 1000).toFixed(1)} s after the thumb, ${ms} ms after the button)`)
+      const now = [await settled(r.page), await seen(r.host), await seen(r.third)]
+      check(same(now, [r.old, odile, cleo]), 'each in their own body, scrip and mods and all', JSON.stringify([r.old, odile, cleo, now]))
+      check(!(await r.page.evaluate(() => window.phases)).includes('ended'), 'and nobody was told that the host had left')
+      check((await crew(r.host)).every((e) => e.stun === 0), 'nobody stands there stunned', JSON.stringify(await crew(r.host)))
+      // The world moves for Bram, not only for Odile.
+      const tick = () => r.page.evaluate(() => window.__sporefall.peekView().snapshot.tick)
+      const before = await tick()
+      await sleep(1000)
+      check((await tick()) - before > 15, 'and the station runs on under them')
+      if (!query) await Promise.all([shot(r.host, 'host-again'), shot(r.page, 'friend-again')])
+    }
+  },
+  'the page dies without a word': async (name) => {
+    const r = await room()
+    await sleep(11_000) // the log is written now and then; this page is out of luck
+    const tick = await r.host.evaluate(() => world.tick)
+    const written = (await log(r.host)).world.tick
+    check(tick - written < 11 * 30 && tick - written >= 0, `${name}: the log was ${((tick - written) / 30).toFixed(1)} s old`)
+    const ctx = r.host.context()
+    const url = r.host.url()
+    const cdp = await ctx.newCDPSession(r.host)
+    void cdp.send('Page.crash').catch(() => {})
+    await sleep(1500)
+    const again = await ctx.newPage()
+    await again.goto(url)
+    check(/^Back to your game/.test(await first(again)), 'the next page has the way back', await first(again))
+    await goBack(again)
+    const ms = await until(() => playing(r.page))
+    check(ms !== null && same(await settled(r.page), r.old), `Bram is back ${ms} ms after the button, in the same body`)
+  },
+  'tea took two minutes': async (name) => {
+    const r = await room()
+    await r.host.reload()
+    await first(r.host)
+    const ms = await until(async () => /HOST LEFT/.test(await words(r.page)), 80_000)
+    check(ms > 50_000, `${name}: Bram waits ${Math.round(ms / 1000)} s, and then is told`, String(ms))
+    await goBack(r.host)
+    await r.page.getByRole('button', { name: 'Main menu' }).tap()
+    await r.page.getByRole('button', { name: /Play online/ }).waitFor({ timeout: 20_000 })
+    await r.bram.online(r.page)
+    await dial(r.page, r.code)
+    const now = await settled(r.page)
+    check(same(now, r.old), 'the code still finds Bram in their own body', JSON.stringify([r.old, now]))
+    check((await crew(r.host)).length === 2, 'two in the crew, not three')
+  },
+  'nobody is left after twenty minutes': async (name) => {
+    const r = await room()
+    const old = await seen(r.host)
+    await r.host.reload()
+    await first(r.host)
+    await r.page.close()
+    await rewrite(r.host, (j) => ({ savedAt: j.savedAt - 20 * 60_000 }))
+    await r.host.reload()
+    check(/^Back to your game/.test(await first(r.host)), `${name}: the run is still theirs`, await first(r.host))
+    await goBack(r.host)
+    await sleep(1000)
+    await expire(r.host)
+    await sleep(1000)
+    const now = await crew(r.host)
+    check(now.length === 1 && now[0].id === old.id && (await seen(r.host)).scrip === old.scrip, 'alone, in their own body', JSON.stringify([old, now]))
+    const tick = await r.host.evaluate(() => world.tick)
+    await sleep(1000)
+    check((await r.host.evaluate(() => world.tick)) - tick > 15 && !(await r.host.evaluate(() => world.gameOver)), 'and the run goes on')
+  },
+  'no way back': async (name) => {
+    const r = await room()
+    // Somebody opens the game a second time while the first one hosts.
+    const beside = await r.host.context().newPage()
+    await beside.goto(r.host.url())
+    check(/^Solo run/.test(await first(beside)), `${name} for a second page while the first one hosts`, await first(beside))
+    await beside.close()
+    // An older game wrote it, or it is from yesterday.
+    for (const [what, change] of [
+      ['into a run an older game wrote down', (j) => ({ v: j.v - 1 })],
+      ['after an hour', (j) => ({ savedAt: j.savedAt - 61 * 60_000 })],
+    ]) {
+      await r.host.reload()
+      check(/^Back to your game/.test(await first(r.host)), '(there is one)')
+      const whole = await log(r.host)
+      await rewrite(r.host, change)
+      await r.host.reload()
+      check(/^Solo run/.test(await first(r.host)), `${name} ${what}`, await first(r.host))
+      check((await log(r.host)) === null, 'and nothing of it is left on the phone')
+      await r.host.evaluate((j) => localStorage.setItem('sporefall.hosting', JSON.stringify(j)), whole)
+      await r.host.reload()
+      await goBack(r.host)
+      await until(() => playing(r.page))
+      await sleep(500)
+    }
+    // Everybody falls.
+    await r.host.evaluate(() => void (world.gameOver = true))
+    await sleep(500)
+    await r.host.reload()
+    check(/^Solo run/.test(await first(r.host)), `${name} to a run that is lost`, await first(r.host))
+  },
+  'the captain walks out': async (name) => {
+    const r = await room()
+    await sleep(1000)
+    await r.host.getByRole('button', { name: '☰' }).tap()
+    await r.host.getByRole('button', { name: 'Main menu' }).tap()
+    await r.host.getByRole('button', { name: /Leave|Main menu|Yes/ }).last().tap({ timeout: 3000 }).catch(() => {})
+    const ms = await until(async () => /HOST LEFT/.test(await words(r.page)), 10_000)
+    check(ms !== null && ms < 4_000, `${name}: Bram knows at once (${ms} ms)`, (await words(r.page)).slice(0, 160))
+    check(/^Solo run/.test(await first(r.host)), 'and the menu offers no way back', await first(r.host))
+    check((await log(r.host)) === null, 'the log is closed')
+  },
+}
+
+if (BASE) await playAll(cases)

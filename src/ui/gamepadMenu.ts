@@ -219,7 +219,6 @@ export const installGamepadMenuNav = (
     typeof navigator === 'undefined' || !navigator.getGamepads
       ? []
       : [...navigator.getGamepads()].flatMap((p, i): [number, PadLike][] => (p ? [[i, p]] : []))
-  const doorman = options.uninvited && createDoorman(options.now ?? (() => performance.now()))
   let handle = 0
   let focus: NavFocus = { row: 0, col: 0 }
   /** What each controller held at its last look. One with a stick that never quite comes
@@ -233,6 +232,10 @@ export const installGamepadMenuNav = (
 
   const liveRows = (): MenuNavControl[][] =>
     asRows(getButtons()).map((row) => row.filter((b) => !b.disabled && b.offsetParent !== null))
+
+  /** What is up here without having been asked for. */
+  const uninvited = (): MenuNavControl[] => (!options.suppress?.() && options.uninvited?.() ? liveRows().flat() : [])
+  const doorman = options.uninvited && createDoorman(options.now ?? (() => performance.now()), uninvited)
 
   const unpaint = (): void => {
     if (painted) painted.style.boxShadow = paintedWas
@@ -312,7 +315,7 @@ export const installGamepadMenuNav = (
     const rows = liveRows()
     const counts = rows.map((r) => r.length)
     const hidden = options.suppress?.()
-    doorman?.watch(!hidden && options.uninvited!() ? rows.flat() : [])
+    doorman?.watch(uninvited())
     if (hidden) {
       resync = 'reopened'
       away = null

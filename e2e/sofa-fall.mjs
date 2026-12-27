@@ -5,7 +5,7 @@
 //   • player two runs off: the camera goes along, and an arrow points back at the body
 //   • player two shoots, and it counts; player one mashing buttons starts nothing over
 //   • player two comes back and gets them up: the corner is as it was
-//   • both down: the run is over, and now the card comes
+//   • both down: the run is over, now the card comes, and player two can press it
 //   • player one out for good: a line, then a seat beside them, and the menu still opens
 //
 // Run: ./e2e/run-sofa-fall.sh   (own port + own-server verification)
@@ -188,6 +188,17 @@ const evening = (viewport) => async ({ page, wait, shot, glass, fell, put, hold 
   const both = await glass()
   check('both down: the run is over, and now the card', [both.card, both.corner], ['YOU GOT ROLLED', null])
   await shot('both-down')
+
+  // The thumb that lost the fight has not heard yet; the same thumb may start the next one.
+  const press = (pad, on) => page.evaluate(([pad, on]) => window.press(pad, 0, on), [pad, on])
+  for (let i = 0; i < 5; i++) for (const on of [true, false]) await press(1, on).then(() => wait(90))
+  check('player two still hammers: that starts nothing', (await glass()).card, 'YOU GOT ROLLED')
+  await wait(1200)
+  for (const on of [true, false]) await press(1, on).then(() => wait(150))
+  await wait(1200)
+  const next = await glass()
+  check('then player two presses "Run it back", and both play', [next.card, next.corner, await page.evaluate(() => [0, 1].map((n) => !!window.slot(n)))], [null, null, [true, true]])
+  await shot('and-again')
 }
 
 const TV = { width: 1280, height: 720 }

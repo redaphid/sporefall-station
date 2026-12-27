@@ -130,6 +130,12 @@ describe('what is said about it', () => {
     }
     expect(said.at(-1)).toEqual([called('pierce'), 'MAXED'])
     expect(new Set(said.slice(0, -1).map((s) => s[0]))).toEqual(new Set([`Got ${called('pierce')}`]))
+    let mine = ''
+    for (let i = 0; i < 12 && !mine.includes('MAXED'); i++) {
+      lay(w, 'pierce', people[0])
+      mine = step()
+    }
+    expect(mine).toBe(`P1 · ${called('pierce')} — MAXED`)
   })
 
   it('the second find takes the place of the first, and has its own two seconds', () => {
@@ -164,6 +170,16 @@ describe('what is said about it', () => {
     expect(p.fall).toBeTruthy()
     const shown = [...mount.querySelector('[data-role=plate]')!.children].filter((e) => (e as HTMLElement).style.display !== 'none').map((e) => e.className)
     expect(shown).toEqual(['sf-life', 'sf-fell'])
+  })
+
+  it('whoever is gone for good with it still in their pocket: gone is what the plate says', () => {
+    const { w, people, step, reader, view } = evening([1])
+    lay(w, 'frost', people[1])
+    step()
+    expect(reader.of(view())).toHaveLength(1)
+    w.entities = w.entities.filter((e) => e !== people[1])
+    const [p] = reader.of(view())
+    expect([p.fall !== undefined, p.found]).toEqual([true, undefined])
   })
 
   it('a new run begins with empty hands, and an empty line', () => {

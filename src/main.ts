@@ -35,6 +35,7 @@ import {
   DEEP_LINK_FRESHEN_MS,
   DEEP_LINK_RELOAD_GRACE_MS,
   opensOnDraft,
+  ownRun,
   persistsRun,
   readDeepLink,
   resumesSave,
@@ -102,6 +103,7 @@ import { bootProgress } from './ui/bootProgress'
 import { createHud } from './ui/hud'
 import { createUseSigns } from './ui/useSigns'
 import { createFirstSteps } from './ui/firstSteps'
+import { createDepthLog, loadDeepest, saveDeepest } from './ui/deepest'
 import { createHands, createLessons, loadDone, saveDone, type Step } from './ui/firstStepsModel'
 import { markHudBox } from './ui/hudRoom'
 import { createDebugLog } from './ui/debugLog'
@@ -1289,7 +1291,7 @@ const runLoop = (
   /** Whose shoulder a player who is dead for good looks over. */
   const seat = createSeat()
   const lids = createLids(uiMount)
-  const screens = createScreens(uiMount, onRestart, cameraSource, onNewSeed, renderer.weaponThumb, onMainMenu, renderer.entityThumb, seat.next)
+  const screens = createScreens(uiMount, onRestart, cameraSource, onNewSeed, renderer.weaponThumb, onMainMenu, renderer.entityThumb, seat.next, ownRun(new URLSearchParams(location.search)) ? createDepthLog(loadDeepest(), saveDeepest) : undefined)
   // Mission panel + objective hyperlinks: tapping a linked objective row starts a
   // VIEW-ONLY camera focus (focusModel.ts) — an animated glide to the target and
   // back. Nothing here writes sim state; determinism is untouched.
@@ -1632,7 +1634,7 @@ const runLoop = (
           firstSteps.update({ hands, playing, held, picture, at: me.pos, cam: { ...cameraSource(), ...cameraRect(view.level, x) } })
         }
         coop.update(view) // cache inventory so the pad can resolve weapon-cycle presses
-        screens.update(view, menuOpen())
+        screens.update(view, menuOpen(), !view.gameOver && !!draft.offer && !draft.inPlay)
         missionPanel.update(view)
         commOverlay.update(view)
         overlay.update(pads)

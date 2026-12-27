@@ -10,6 +10,7 @@ import type { SimEvent } from '../game/types'
 import { createWorld } from '../game/world'
 import { createHud, type Hud } from './hud'
 import { createMissionPanel } from './missionPanel'
+import { createPauseOverlay } from './pauseOverlay'
 import { createScreens, restartAffordance, type Screens } from './screens'
 
 const { level } = createWorld(7, 1)
@@ -101,6 +102,18 @@ describe('she is down and he is not', () => {
     show(view({ downed: true }))
     expect(mount.hasAttribute('data-run-over')).toBe(false)
     expect(mount.style.getPropertyValue('--sf-run-over') || '0').toBe('0')
+  })
+
+  it('the menu shows itself when it is opened: a game that stands still for no reason is worse than a card', () => {
+    const menu = createPauseOverlay(mount, { onResume: () => {}, onMainMenu: () => {} })
+    const open = (v: RenderView): boolean => {
+      menu.update(true, v)
+      return get('[data-role="pause-menu"]').style.display !== 'none'
+    }
+    expect(open(view({ downed: true }))).toBe(true)
+    expect(open(view({ dead: true }))).toBe(true)
+    expect(open(view({ dead: true }, {}, {}, false))).toBe(false)
+    expect(open(view({ dead: true }, { dead: true }, { gameOver: true }))).toBe(false)
   })
 
   it('and no new build is put in under his feet', () => {

@@ -5,7 +5,7 @@
 //   • player two runs off: the camera goes along, and an arrow points back at the body
 //   • player two shoots, and it counts; player one mashing buttons starts nothing over
 //   • player two comes back and gets them up: the corner is as it was
-//   • both down: now the card comes
+//   • both down: the run is over, and now the card comes
 //   • player one out for good: a line, then a seat beside them, and the menu still opens
 //
 // Run: ./e2e/run-sofa-fall.sh   (own port + own-server verification)
@@ -163,13 +163,16 @@ const evening = (viewport) => async ({ page, wait, shot, glass, fell, put, hold 
 
   // The fall lasts thirty seconds, and a walk to the far end takes some of them.
   await page.evaluate(() => (window.slot(0).playerCtl.downed.bleedTicks = 900))
-  const away = await hold(1, [1, 0], viewport.width > 900 ? 7000 : 4500)
+  await put(0, 8)
+  await put(1, 30)
+  await wait(2500)
+  const away = await hold(1, [1, 0], viewport.width > 900 ? 9000 : 4500)
   check('player two runs off: in the picture on every frame', all(away, (s) => inside(viewport)(s.two)), 0)
   check('and an arrow points back at the body', away.at(-1).arrows, ['P1 DOWN'])
   check('the line lies on nothing, on every frame', [...new Set(away.flatMap((s) => s.under))], [])
   await shot('far-from-the-body')
 
-  await put(1, 31)
+  await put(1, 9)
   await wait(700)
   const hand = await glass()
   check('player two stands beside them', hand.corner, 'P1 is down P2 is getting them up')
@@ -183,7 +186,7 @@ const evening = (viewport) => async ({ page, wait, shot, glass, fell, put, hold 
   await fell(1)
   await wait(500)
   const both = await glass()
-  check('both down: now the card', [both.card, both.corner], ["YOU'RE DOWN", null])
+  check('both down: the run is over, and now the card', [both.card, both.corner], ['YOU GOT ROLLED', null])
   await shot('both-down')
 }
 

@@ -44,7 +44,7 @@ import { createRosterDesk } from '../net/protocol/roster'
 import { hostKnows } from './hostKnows'
 import { bloomView, missionText } from './missionText'
 import type { RenderView, Session } from './session'
-import { createCrewWatch, crewNewsLine } from './crewWatch'
+import { createCrewWatch, crewNewsLine, QUIET_TICKS, type CrewLine } from './crewWatch'
 import { foldInputRecord, newInputState, takeTickInput, type InputState } from './inputGate'
 import { linkHealth, type LinkStatus } from './linkHealth'
 
@@ -307,7 +307,7 @@ export class NetHostSession implements Session {
     this.onTickInputs?.(this.inputs)
     tickWorld(this.world, this.inputs)
     this.expireGhosts()
-    this.watchCrew()
+    this.crewWatch.look(this.world.tick, this.crewLines())
 
     if (this.world.events.length > 0) {
       this.broadcastJson(MsgType.Events, { tick: this.world.tick, events: wireEvents(this.world.events, hostKnows(this.world)) }, joinEvents)
@@ -348,13 +348,20 @@ export class NetHostSession implements Session {
     }
   }
 
-  /** Ask after every friend in the run, on the line or waited for. */
-  private watchCrew(): void {
-    const lines = [...this.ghosts.values()].map((g) => ({ slot: g.slot, quiet: this.world.tick - g.heardAtTick, left: g.left }))
+  /** Every friend in the run, on the line or waited for. */
+  private crewLines(): CrewLine[] {
+    const lines: CrewLine[] = [...this.ghosts.values()].map((g) => ({ slot: g.slot, quiet: this.world.tick - g.heardAtTick, left: g.left }))
     for (const p of this.peers.values()) {
       if (p.slot >= 0 && p.entityId !== undefined) lines.push({ slot: p.slot, quiet: p.quietTicks, left: p.left })
     }
-    this.crewWatch.look(this.world.tick, lines)
+    return lines
+  }
+
+  /** The friends who said goodbye, for a view or a message: no field if none. A page
+   * that is only being loaded again says it too, and is back before this counts. */
+  private gone(): { gone?: number[] } {
+    const gone = this.crewLines().filter((l) => l.left && l.quiet >= QUIET_TICKS).map((l) => l.slot)
+    return gone.length ? { gone } : {}
   }
 
   /** Note who struck or fired this tick. The sign is the one the host's own
@@ -479,6 +486,7 @@ export class NetHostSession implements Session {
       revivesLeft: this.world.revivesLeft,
       ...(this.world.modifier ? { modifier: { ...this.world.modifier } } : {}),
       ...(this.crewWatch.news ? { crew: this.crewWatch.news } : {}),
+      ...this.gone(),
       huds,
     }
   }
@@ -509,6 +517,7 @@ export class NetHostSession implements Session {
       revivesLeft: this.world.revivesLeft,
       ...(this.world.modifier ? { modifier: modifierView(this.world.modifier, this.world.tick) } : {}),
       crewNews: crewNewsLine(this.crewWatch.news, 0),
+      ...this.gone(),
       self: this.self,
     }
   }

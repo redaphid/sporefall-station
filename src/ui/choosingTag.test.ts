@@ -64,6 +64,13 @@ describe('stillChoosing', () => {
     expect(slots(viewOf([me, bram, odile]))).toEqual([])
   })
 
+  it('leaves out who said goodbye with the cards still in hand: nobody is reading those', () => {
+    const [me, bram, odile] = three()
+    for (const e of [bram, odile]) holds(e)
+    expect(slots(viewOf([me, bram, odile], { gone: [1] }))).toEqual([2])
+    expect(slots(viewOf([me, bram, odile], { gone: [1, 2] }))).toEqual([])
+  })
+
   it('says nothing over a screen of your own: down, dead, run over, or not aboard yet', () => {
     const [me, bram, odile] = three()
     holds(bram)

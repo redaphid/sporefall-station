@@ -196,13 +196,130 @@ describe('while the question is open', () => {
     expect(line()).toContain('A teammate can get you up')
   })
 
-  it('a Main menu that was armed is not armed when the row comes back', () => {
-    show('down', 'up')
+  it('a Main menu armed while nobody was up asks, once somebody is', () => {
+    show('dead', 'down', 'down')
     press('Main menu')
-    press('Run it back')
+    show('dead', 'up', 'down')
+    press('Quit to the menu? Press again')
+    show('dead', 'up', 'down')
+    expect(ran).toEqual([])
+    expect(line()).toBe('P2 is still up. Quit anyway?')
     press('Keep playing')
     expect(labels()).toEqual(USUAL)
+  })
+})
+
+describe('Main menu ends the room, so with a friend still up it asks as well', () => {
+  it('says who is up, and does it on the answer', () => {
+    show('down', 'up', 'up')
     press('Main menu')
+    show('down', 'up', 'up')
+    expect(ran).toEqual([])
+    expect(line()).toBe('P2 and P3 are still up. Quit anyway?')
+    press('End it for all 3')
+    expect(ran).toEqual(['menu'])
+  })
+
+  it('is the last button of the row, and so is the safe answer: a hammering thumb never leaves', () => {
+    show('down', 'up')
+    for (let i = 0; i < 21; i++) {
+      buttons().at(-1)!.click()
+      show('down', 'up')
+    }
+    expect(ran).toEqual([])
+    expect(labels()).toEqual(['End it for both', 'Keep playing'])
+    expect(document.activeElement!.textContent).toBe('Keep playing')
+    press('Keep playing')
+    expect(document.activeElement!.textContent).toBe('Main menu')
+  })
+
+  it('each question puts the safe answer where its own button was, whichever came before', () => {
+    show('down', 'up')
+    for (const [label, order] of [
+      ['Main menu', ['End it for both', 'Keep playing']],
+      ['Run it back', ['Keep playing', 'End it for both']],
+      ['Main menu', ['End it for both', 'Keep playing']],
+      ['🎲 New Seed', ['Keep playing', 'End it for both']],
+    ] as const) {
+      press(label)
+      show('down', 'up')
+      expect(labels(), label).toEqual(order)
+      expect(line()).toContain(label === 'Main menu' ? 'Quit' : 'Start over')
+      press('Keep playing')
+    }
+    expect(ran).toEqual([])
+  })
+
+  it.each<[string, State[]]>([
+    ['alone', ['down']],
+    ['everybody down', ['down', 'down']],
+    ['everybody dead', ['dead', 'dead']],
+  ])('%s: two presses, as ever', (_, states) => {
+    show(...states)
+    press('Main menu')
+    show(...states)
+    expect(ran).toEqual([])
+    press('Quit to the menu? Press again')
+    expect(ran).toEqual(['menu'])
+  })
+
+  it('the last friend falls under the thumb: that tap neither leaves nor arms', () => {
+    show('down', 'up')
+    press('Main menu')
+    show('down', 'down')
+    expect(labels()).toEqual(USUAL)
+    now += 300
+    press('Main menu')
+    expect(labels()).toEqual(USUAL)
+    now += 500
+    press('Main menu')
+    press('Quit to the menu? Press again')
+    expect(ran).toEqual(['menu'])
+  })
+
+  it('a full station is counted, not called out by name', () => {
+    show('down', 'up', 'up', 'up', 'up', 'down')
+    press('Main menu')
+    show('down', 'up', 'up', 'up', 'up', 'down')
+    expect(line()).toBe('4 friends are still up. Quit anyway?')
+    expect(labels()[0]).toBe('End it for all 6')
+  })
+})
+
+describe('Bram had to go, and said so. Bram’s body is taking its time', () => {
+  const left = (gone: number[], ...states: State[]): void => screens.update({ ...crew(...states), gone })
+
+  it('nobody is asked about it', () => {
+    left([1], 'down', 'up')
+    press('Run it back')
+    expect(ran).toEqual(['back'])
+    left([1], 'down', 'up')
+    press('Main menu')
+    press('Quit to the menu? Press again')
+    expect(ran).toEqual(['back', 'menu'])
+  })
+
+  it('Cleo is still here: asked about Cleo, and ended for the two of you', () => {
+    left([1], 'down', 'up', 'up')
+    press('Run it back')
+    left([1], 'down', 'up', 'up')
+    expect(line()).toBe('P3 is still up. Start over anyway?')
+    expect(labels()).toEqual(['Keep playing', 'End it for both'])
+  })
+
+  it('goodbye while the question is up: it was about Bram, and goes', () => {
+    show('down', 'up')
+    press('Main menu')
+    show('down', 'up')
+    left([1], 'down', 'up')
+    expect(labels()).toEqual(USUAL)
+    expect(line()).toContain("You'll get up on your own")
+  })
+
+  it('and back again after all: asked about like anybody', () => {
+    left([1], 'down', 'up')
+    show('down', 'up')
+    press('Run it back')
     expect(ran).toEqual([])
   })
 })
@@ -232,4 +349,9 @@ it('a guest, who cannot start over, is never asked', () => {
   screens = createScreens(mount, undefined, undefined, undefined, undefined, () => ran.push('menu'))
   show('down', 'up', 'up')
   expect(labels()).toEqual(['Waiting for the host…', 'Main menu'])
+  press('Main menu')
+  show('down', 'up', 'up')
+  expect(line()).not.toContain('anyway')
+  press('Quit to the menu? Press again')
+  expect(ran).toEqual(['menu'])
 })

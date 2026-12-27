@@ -180,6 +180,58 @@ describe('what the crew hears about a phone', () => {
   })
 })
 
+describe('who is gone, for whoever counts heads', () => {
+  const state = (host: NetHostSession): StateMsg => (host as unknown as { stateMsg(): StateMsg }).stateMsg()
+
+  it('a goodbye: on every phone from the moment it is news, until the place is given up', async () => {
+    const { host, crew, run } = await boarding(['Bram', 'Odile'])
+    const [bram, odile] = crew
+    await run(2, host, bram, odile)
+    for (const s of [host, ...crew]) expect(s.renderView().gone).toBeUndefined()
+    expect('gone' in state(host)).toBe(false)
+    await bram.close()
+    await run(3, host, odile)
+    expect(host.renderView().gone, 'a page loaded again says goodbye too').toBeUndefined()
+    await run(3, host, odile)
+    for (const s of [host, odile]) expect(s.renderView().gone).toEqual([1])
+    await run(100, host, odile)
+    for (const s of [host, odile]) expect(s.renderView().gone).toBeUndefined()
+    expect(host.world.entities.some((e) => e.playerCtl?.playerId === 1 && !e.dead)).toBe(false)
+  })
+
+  it('back in their old body: not gone', async () => {
+    const { host, crew, run, join } = await boarding(['Bram', 'Odile'])
+    const [bram, odile] = crew
+    await run(2, host, bram, odile)
+    const { token } = host.peersBySlot.get(1)!
+    await bram.close()
+    await run(30, host, odile)
+    expect(odile.renderView().gone).toEqual([1])
+    const again = await join('Bram', { slot: 1, token })
+    await run(3, host, odile, again)
+    for (const s of [host, odile, again]) expect(s.renderView().gone).toBeUndefined()
+  })
+
+  it('a phone that only went quiet, or was switched off, still counts', async () => {
+    const { host, crew, run } = await boarding(['Bram', 'Odile'])
+    const [bram, odile] = crew
+    await run(2, host, bram, odile)
+    await run(20, host, odile)
+    expect(host.renderView().gone).toBeUndefined()
+    await bram.die()
+    await run(20, host, odile)
+    for (const s of [host, odile]) expect(s.renderView().gone).toBeUndefined()
+  })
+
+  it('both have gone: the host is alone with two coats', async () => {
+    const { host, crew, run } = await boarding(['Bram', 'Odile'])
+    await run(2, host, ...crew)
+    await Promise.all(crew.map((c) => c.close()))
+    await run(6, host)
+    expect([...host.renderView().gone!].sort()).toEqual([1, 2])
+  })
+})
+
 describe("the host's chip", () => {
   it('names the friend whose line it is, and never says the host is reconnecting', async () => {
     const { host, crew, run, chip } = await boarding(['Bram', 'Odile'])

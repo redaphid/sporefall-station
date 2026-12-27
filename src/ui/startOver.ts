@@ -1,7 +1,9 @@
-// "Run it back" and "New Seed" end the run for everyone in it, and the phone that
-// owns them belongs to whoever made the room. When that player falls first, the
-// buttons come up under their thumb while the others are still fighting. So with a
-// friend on their feet it is a question; alone, or with everybody down, it is not.
+// "Run it back", "New Seed" and the host's "Main menu" end the run for everyone in
+// it, and the phone that owns them belongs to whoever made the room. When that player
+// falls first, the buttons come up under their thumb while the others are still
+// fighting. So with a friend on their feet it is a question; alone, or with everybody
+// down, it is not. Somebody who said goodbye does not count: their body stands about
+// for a while, like a coat left on a hook.
 //
 // The question is not twoPress.ts's "press again": a thumb that hammers would answer
 // that. Here the safe answer comes up over the button that was tapped, all of it.
@@ -9,20 +11,34 @@
 import type { RenderView } from '../app/session'
 import { playerLabel } from '../render/playerIdentity'
 
-type Crew = Pick<RenderView, 'entities' | 'self' | 'gameOver'>
+type Crew = Pick<RenderView, 'entities' | 'self' | 'gameOver' | 'gone'>
 
-/** Whose run it is besides your own: the friends on their feet, and how many
- * players are in it, yourself among them. */
-const crewOf = ({ entities, self, gameOver }: Crew): { up: number[]; all: number } => {
-  const friends = entities.filter((e) => e.playerCtl && e.id !== self?.id && !e.dead)
-  const up = gameOver ? [] : friends.filter((e) => !e.playerCtl!.downed).map((e) => e.playerCtl!.playerId)
-  return { up: up.sort((a, b) => a - b), all: friends.length + 1 }
+interface Company {
+  /** The friends it would be taken from, by slot. */
+  up: number[]
+  /** How many players are in it, yourself among them. */
+  all: number
+  /** You are on your own feet. */
+  standing: boolean
 }
 
-const question = (up: readonly number[]): string => {
+/** Whose run it is besides your own. Once you have fallen, that is the friends still
+ * on their feet; while you stand, a friend who is down has you to come for them. */
+const crewOf = ({ entities, self, gameOver, gone }: Crew): Company => {
+  const friends = entities.filter((e) => e.playerCtl && e.id !== self?.id && !e.dead && !gone?.includes(e.playerCtl.playerId))
+  const standing = !!self && !self.dead && !self.playerCtl?.downed
+  const up = gameOver ? [] : friends.filter((e) => standing || !e.playerCtl!.downed).map((e) => e.playerCtl!.playerId)
+  return { up: up.sort((a, b) => a - b), all: friends.length + 1, standing }
+}
+
+/** More names than this and it is a head count. */
+const NAMES = 3
+
+const question = ({ up, standing }: Company, leaving: boolean): string => {
   const names = up.map(playerLabel)
   const last = names.pop()!
-  return `${names.length ? `${names.join(', ')} and ${last} are` : `${last} is`} still up. Start over anyway?`
+  const who = up.length > NAMES ? `${up.length} friends are` : names.length ? `${names.join(', ')} and ${last} are` : `${last} is`
+  return `${who} still ${standing ? 'playing' : 'up'}. ${leaving ? 'Quit' : 'Start over'} anyway?`
 }
 
 /** After a question nobody answered, how long the buttons it covered stay deaf: a
@@ -42,11 +58,16 @@ const span = (els: readonly HTMLElement[]): number => {
 export interface StartOverAsk {
   /** Make `b` run `act`: at once, or after asking. */
   wire(b: HTMLButtonElement, act: () => void): void
+  /** `b`, at the right end of the row, leaves the room and was tapped. True: that is a
+   * question now, and `act` waits for the answer. False: nobody is left behind. */
+  leave(b: HTMLButtonElement, act: () => void): boolean
   /** Every frame. `shown`: the screen these buttons are on is up. */
   update(view: Crew, shown: boolean): void
   /** What the question says while it is open. */
   readonly line: string | undefined
-  /** Its answers, for a controller. The safe one is first. */
+  /** Take the safe answer. */
+  keep(): void
+  /** Its answers, for a controller. */
   readonly answers: readonly HTMLButtonElement[]
 }
 
@@ -63,9 +84,9 @@ export const createStartOverAsk = (row: HTMLElement, line: HTMLElement, asking: 
   row.append(...answers)
 
   const wired: HTMLButtonElement[] = []
-  let crew: ReturnType<typeof crewOf> = { up: [], all: 1 }
+  let crew: Company = { up: [], all: 1, standing: false }
   /** The open question: what was tapped, what it would do, and the room it had. */
-  let open: { from: HTMLButtonElement; act: () => void; hidden: [HTMLElement, string][]; wide: number; rest: number } | undefined
+  let open: { from: HTMLButtonElement; act: () => void; leaving: boolean; hidden: [HTMLElement, string][]; wide: number; rest: number } | undefined
   let deafUntil = 0
 
   // One hold is one press, and one tap is one answer.
@@ -76,10 +97,13 @@ export const createStartOverAsk = (row: HTMLElement, line: HTMLElement, asking: 
   answers.forEach(once)
 
   /** The row is centred, so "Keep playing" has to outgrow what it covers by as much
-   * as the other answer differs from what stood beside it. */
+   * as the other answer differs from what stood beside it. In a grid (the menu on a
+   * short screen) the cells do not move, and it fills the one it is in. */
   const fit = (): void => {
     if (!open) return
-    const gap = parseFloat(getComputedStyle(row).columnGap) || 0
+    const { columnGap, display } = getComputedStyle(row)
+    if (display === 'grid') return void (keep.style.minWidth = '')
+    const gap = parseFloat(columnGap) || 0
     keep.style.minWidth = `${Math.ceil(open.wide + Math.abs(end.offsetWidth + gap - open.rest))}px`
   }
 
@@ -99,13 +123,16 @@ export const createStartOverAsk = (row: HTMLElement, line: HTMLElement, asking: 
     open = undefined
   }
 
-  const ask = (from: HTMLButtonElement, act: () => void): void => {
+  const ask = (from: HTMLButtonElement, act: () => void, leaving: boolean): void => {
     asking()
+    // The safe one, at the end where the thumb is.
+    if (leaving) keep.before(end)
+    else end.before(keep)
     const others = ([...row.children] as HTMLElement[]).filter((el) => !answers.includes(el as HTMLButtonElement))
-    const wide = span(wired)
+    const wide = span(leaving ? [from] : wired)
     // The words keep their height, or the row would move from under the thumb.
     line.style.minHeight = `${line.offsetHeight}px`
-    open = { from, act, hidden: others.map((el) => [el, el.style.display]), wide, rest: span(others) - wide }
+    open = { from, act, leaving, hidden: others.map((el) => [el, el.style.display]), wide, rest: span(others) - wide }
     for (const el of others) el.style.display = 'none'
     for (const b of answers) b.style.display = ''
     end.textContent = ''
@@ -127,14 +154,21 @@ export const createStartOverAsk = (row: HTMLElement, line: HTMLElement, asking: 
   return {
     answers,
     get line() {
-      return open && question(crew.up)
+      return open && question(crew, open.leaving)
+    },
+    keep: () => keep.click(),
+    leave(b, act) {
+      if (performance.now() < deafUntil) return true
+      if (crew.up.length === 0) return false
+      ask(b, act, true)
+      return true
     },
     wire(b, act) {
       wired.push(b)
       once(b)
       b.addEventListener('click', () => {
         if (performance.now() < deafUntil) return
-        if (crew.up.length > 0) ask(b, act)
+        if (crew.up.length > 0) ask(b, act, false)
         else act()
       })
     },

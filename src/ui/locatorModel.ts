@@ -177,6 +177,9 @@ export const boxAround = (at: { x: number; y: number }, half: { w: number; h: nu
 
 /** Clear space kept between an arrow and the HUD element it stops at. */
 const HUD_GAP = 6
+/** The same between its words and the end of the glass, where a bezel, a rounded
+ * corner or a TV that shows a little less would eat the last letter. */
+const GLASS_GAP = 8
 
 /**
  * Where an off-screen arrow of half-size `half` sits: at the screen edge like
@@ -202,7 +205,7 @@ export const arrowAnchor = (
   const cy = screenH / 2
   // A label wider than the usual inset gets a wider one, so it stays whole.
   const edgeAt = (a: number): { x: number; y: number } =>
-    edgePoint(a, screenW, screenH, Math.max(EDGE_MARGIN, hw + 1), Math.max(EDGE_MARGIN, hh + 1))
+    edgePoint(a, screenW, screenH, Math.max(EDGE_MARGIN, hw + GLASS_GAP), Math.max(EDGE_MARGIN, hh + GLASS_GAP))
   const edge = from ?? edgeAt(angle)
   const inside = (b: Box, x: number, y: number): boolean => x > b.left && x < b.right && y > b.top && y < b.bottom
   const all = boxes
@@ -299,7 +302,7 @@ export const stepAside = (
   const others = taken.map(grown(ARROW_GAP))
   if (!others.some((b) => inside(b, at.x, at.y))) return at
   const all = [...others, ...hud.map(grown(0))]
-  const [mx, my] = [half.w + 1, half.h + 1]
+  const [mx, my] = [half.w + GLASS_GAP, half.h + GLASS_GAP]
   const fits = (x: number, y: number): boolean => x >= mx && x <= screenW - mx && y >= my && y <= screenH - my && !all.some((b) => inside(b, x, y))
   const [cos, sin] = [Math.cos(angle), Math.sin(angle)]
   let best: { x: number; y: number } | undefined

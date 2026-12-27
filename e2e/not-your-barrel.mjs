@@ -7,6 +7,7 @@
 //   • on the glass the picture jumps, as it always did
 //   • half a picture past the edge it still stirs, but less
 //   • five halls away it stands still on every frame, however many there are
+//   • on a television, which shows most of the deck, it stirs by how far off it is
 //   • and what hits YOU meanwhile is still felt
 //
 //   E2E_CHROMIUM=... [BASE_URL=https://...] [ONLY=<screen>] node e2e/not-your-barrel.mjs
@@ -27,12 +28,26 @@ const check = (ok, what, got) => {
 
 const HELPERS = () => {
   const me = () => world.entities.find((e) => e.playerCtl)
+  /** The open floor nearest to a place: ground on it and on all sides. */
+  const { level } = world
+  const bare = (x, y) => [-1, 0, 1].every((a) => [-1, 0, 1].every((b) => !level.solid[(y + b) * level.w + x + a]))
+  const open = (x, y) => {
+    let best
+    for (let ty = 1; ty < level.h - 1; ty++) for (let tx = 1; tx < level.w - 1; tx++) if (bare(tx, ty) && !(best?.[2] <= Math.hypot(tx + 0.5 - x, ty + 0.5 - y))) best = [tx + 0.5, ty + 0.5, Math.hypot(tx + 0.5 - x, ty + 0.5 - y)]
+    return best.slice(0, 2)
+  }
   /** Nobody else about, and one player who can take it, in the middle of the floor. */
   window.hush = (x, y) => {
-    for (const e of world.entities) if (e.kind === 'npc') e.dead = true
+    for (const e of world.entities) if (!e.playerCtl) e.dead = true
     Object.assign(me().health, { hp: 9000, max: 9000 })
-    __verb(`teleport ${me().id} ${x} ${y}`)
+    __verb(`teleport ${me().id} ${open(x, y).join(' ')}`)
   }
+  // What we do has to fall inside a tick: whatever happened before it began is forgotten.
+  const due = []
+  world.events = new Proxy([...world.events], {
+    set: (all, k, v) => ((all[k] = v), k === 'length' && v === 0 && due.splice(0).forEach((act) => act()), true),
+  })
+  Math.random = () => 1 // the shake throws dice; let it always throw as far as it can
   const frame = () => new Promise(requestAnimationFrame)
   /** How far, in px, the picture stood from where it belongs, on each frame of a second
    * after `cause`. Taken at a place on the floor, which has no business moving. */
@@ -40,7 +55,7 @@ const HELPERS = () => {
     const at = () => __renderedProject(me().pos.x, me().pos.y)
     await frame()
     const home = at()
-    cause()
+    due.push(cause)
     const out = []
     for (const end = performance.now() + 1000; performance.now() < end; ) {
       await frame()
@@ -49,21 +64,25 @@ const HELPERS = () => {
     }
     return out
   }
+  const put = (what, x, y, more) => Object.assign(world.byId.get(JSON.parse(__verb(`spawn ${what} ${x} ${y}`)).id), more)
+  /** `n` barrels in a heap over there, and the stray shot that sets them off. */
   window.barrel = (dx, dy, n = 1) => {
-    const ids = Array.from({ length: n }, (_, i) => JSON.parse(__verb(`spawn object barrel ${me().pos.x + dx + (i % 5) * 0.3} ${me().pos.y + dy + Math.floor(i / 5) * 0.3}`)).id)
-    return () => ids.forEach((id) => __verb(`kill ${id}`))
+    const [x, y] = open(me().pos.x + dx, me().pos.y + dy)
+    for (let i = 0; i < n; i++) put('interactable barrel', x + (i % 5) * 0.3, y + Math.floor(i / 5) * 0.3, { health: { hp: 15, max: 15, iframes: 0 }, flammable: true })
+    return () => put('projectile bullet', x, y - 0.1, { vel: { x: 0, y: 1 }, projectile: { ownerId: 0, damage: 40, ttl: 20 } })
   }
 }
 
 const SCREENS = [
   ['phone', { width: 852, height: 393 }, true],
   ['small phone', { width: 568, height: 320 }, true],
-  ['television', { width: 1920, height: 1080 }, false],
+  // Shows nearly all of this deck at once, so nothing on it is ever far.
+  ['television', { width: 1920, height: 1080 }, false, true],
 ].filter(([name]) => !process.env.ONLY || name === process.env.ONLY)
 
 const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM ?? process.env.PW_CHROME })
 const curves = {}
-for (const [name, viewport, touch] of SCREENS) {
+for (const [name, viewport, touch, all] of SCREENS) {
   console.log(name)
   const page = await (await browser.newContext({ viewport, hasTouch: touch, isMobile: touch })).newPage()
   const errors = []
@@ -91,17 +110,16 @@ for (const [name, viewport, touch] of SCREENS) {
   const far = await at('five halls away', -28, -28)
   const twenty = await at('twenty of them', -28, -28, 20)
   check(here > 3, 'a barrel on the glass: the picture jumps by', here)
-  check(past > 0 && past < here, 'half a picture past the edge: less', past)
-  check(far === 0, 'five halls away: not by a hair', far)
-  check(twenty === 0, 'twenty of them there: nor then', twenty)
+  check(past > 1 && past < here * 0.8, 'half a picture past the edge: less', past)
+  if (all) {
+    check(far > 0 && far < here * 0.9, 'five halls away, a little past the edge of so big a picture: less', far)
+  } else {
+    check(far === 0, 'five halls away: not by a hair', far)
+    check(twenty === 0, 'twenty of them there: nor then', twenty)
+  }
   const both = await page.evaluate(() => {
-    const boom = barrel(-28, -28)
-    const next = []
-    world.events = new Proxy([...world.events], {
-      set: (all, k, v) => ((all[k] = v), k === 'length' && v === 0 && next.splice(0).forEach((e) => all.push(e)), true),
-    })
-    const me = world.entities.find((e) => e.playerCtl)
-    return jolts(() => (boom(), next.push({ type: 'hit', x: me.pos.x, y: me.pos.y, targetId: me.id, amount: 30 })))
+    const [boom, me] = [barrel(-28, -28), world.entities.find((e) => e.playerCtl)]
+    return jolts(() => (boom(), world.events.push({ type: 'hit', x: me.pos.x, y: me.pos.y, targetId: me.id, amount: 30 })))
   })
   check(Math.max(...both) > 2, 'and a blow to you meanwhile is felt', Math.max(...both))
   check(!errors.length, 'no errors', errors)

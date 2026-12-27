@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { Entity } from '../game/entity'
 import type { RenderView } from '../app/session'
 import type { SimEvent } from '../game/types'
+import { playerColor } from '../render/playerIdentity'
 import { ANSWER_HIDE_TICKS, cardHands, cardHint, createAnsweredHand, createDraftScreen, createHandTitle, FLOOR_TITLE, handSecondsLeft, localDraft, OPENING_TITLE, STARTED_OVER_TITLE, type CardHands } from './draftScreen'
 
 const OFFER = ['pierce', 'frost', 'overload']
@@ -46,6 +47,44 @@ describe('draft screen', () => {
     screen.update(null, [], 0)
     expect(screen.visible).toBe(false)
     expect(cards()).toHaveLength(0)
+  })
+
+  /** How solid the ring round a card is, 0 to 1. */
+  const ring = (card: HTMLElement): number => {
+    if (/none/.test(card.style.outline)) return 0
+    const [, , , alpha] = card.style.outline.match(/#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})?\b/)!.slice(1)
+    return alpha ? parseInt(alpha, 16) / 255 : 1
+  }
+
+  it('the ring is faint until their button counts, and the card neither fades nor stops hearing a finger', () => {
+    const { screen, cards, picked } = mount()
+    screen.update(OFFER, [{ playerId: 0, cursor: 1, restless: true }], 19)
+    const look = cards()[1].cloneNode(true) as HTMLElement
+    expect(ring(cards()[1])).toBeGreaterThan(0.2)
+    expect(ring(cards()[1])).toBeLessThan(0.4)
+    cards()[1].click()
+    expect(picked).toEqual([1])
+    screen.update(OFFER, [{ playerId: 0, cursor: 1 }], 19)
+    expect(ring(cards()[1])).toBe(1)
+    expect(cards()[1].style.transform).not.toBe(look.style.transform)
+    expect(cards()[1].style.opacity).toBe(look.style.opacity)
+    expect(cards()[1].innerHTML).toBe(look.innerHTML)
+    // And back, for whoever starts again: a new hand, over the old one.
+    screen.update(OFFER, [{ playerId: 0, cursor: 1, restless: true }], 19)
+    expect(ring(cards()[1])).toBeLessThan(0.4)
+  })
+
+  it('on one sofa each ring lights for its own player, and on a card for two the first who may take it wears it', () => {
+    const { screen, cards } = mount()
+    screen.update(OFFER, [{ playerId: 0, cursor: 0, restless: true }, { playerId: 1, cursor: 2 }], 19)
+    expect(cards().map(ring).map((r) => (r === 1 ? 'lit' : r > 0 ? 'faint' : 'none'))).toEqual(['faint', 'none', 'lit'])
+    screen.update(OFFER, [{ playerId: 0, cursor: 2, restless: true }, { playerId: 1, cursor: 2 }], 19)
+    expect(cards()[2].style.outline).toContain(playerColor(1))
+    expect(ring(cards()[2])).toBe(1)
+    expect(cards()[2].textContent).toContain('P1')
+    screen.update(OFFER, [{ playerId: 0, cursor: 2, restless: true }, { playerId: 1, cursor: 2, restless: true }], 19)
+    expect(cards()[2].style.outline).toContain(playerColor(0))
+    expect(ring(cards()[2])).toBeLessThan(0.4)
   })
 
   it('a tap reports the card index and leaves the loadout to the sim', () => {
@@ -113,6 +152,22 @@ describe('draft screen', () => {
     expect(short.foot.flexDirection).toBe('row')
     h = 720
     expect(show(11).foot.flexDirection).toBe('column')
+  })
+
+  it('lifts a card less where the title is close, so that no lit ring runs through its letters', () => {
+    const { el, screen, cards } = mount()
+    let h = 900
+    Object.defineProperty(el.querySelector('.draft-screen')!, 'clientHeight', { get: () => h })
+    const px = (s: string) => Number(/(-?\d+)px/.exec(s)![1])
+    const roomAbove = () => {
+      screen.update(OFFER, [{ playerId: 0, cursor: 2 }], 19)
+      const card = cards()[2]
+      const panel = card.parentElement!.parentElement!
+      return px(panel.style.gap) + px(card.style.transform) - px(card.style.outlineOffset) - px(card.style.outline)
+    }
+    expect(roomAbove()).toBeGreaterThanOrEqual(1)
+    h = 340
+    expect(roomAbove(), 'on a phone').toBeGreaterThanOrEqual(1)
   })
 
   it('writes the title smaller on the narrowest phone, where the pause button sits in the corner', () => {
@@ -272,5 +327,13 @@ describe('localDraft', () => {
     expect(localDraft([up], new Set([0]), up, -1).offer).toEqual(OFFER)
     const down = seat({ downed: { until: 900 } })
     expect(localDraft([down], new Set([0]), down, -1).offer).toBeNull()
+  })
+
+  it('hears whose button does not count yet, and nothing of the friends who sit elsewhere', () => {
+    const [ada, ben] = [0, 1].map((playerId) => ({ ...seat({ playerId }), id: playerId + 1 }) as Entity)
+    const at = (restless?: number[]) => localDraft([ada, ben], new Set([0, 1]), ada, -1, restless).seats.map((s) => !!s.restless)
+    expect(at([1, 4])).toEqual([false, true])
+    expect(at([])).toEqual([false, false])
+    expect(at()).toEqual([false, false])
   })
 })

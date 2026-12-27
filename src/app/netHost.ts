@@ -610,6 +610,7 @@ export class NetHostSession implements Session {
       ...(this.world.modifier ? { modifier: modifierView(this.world.modifier, this.world.tick) } : {}),
       crewNews: crewNewsLine(this.crewWatch.news, 0),
       ...this.gone(),
+      restless: this.hands.restless(),
       self: this.self,
     }
   }

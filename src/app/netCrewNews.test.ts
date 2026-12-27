@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyInput } from '../game/types'
 import { encodeJson } from '../net/framing/codec'
 import type { StateMsg } from '../net/protocol/messages'
-import { MsgType } from '../net/types'
+import { MAX_PLAYERS, MsgType } from '../net/types'
 import { Hub } from '../net/transport/testRelay'
 import { WsTransport } from '../net/transport/wsTransport'
 import type { Ticket } from './keptPlace'
@@ -352,6 +352,14 @@ describe('the run is over, and somebody loads the page again', () => {
       await vi.advanceTimersByTimeAsync(100)
     }
     expect(seat(1)).toBeDefined()
+  })
+
+  it('every chair taken: that is said, and nobody sits on the armrest', async () => {
+    const { host, join } = await over(['Bram'])
+    for (let i = 2; i < MAX_PLAYERS; i++) expect((await join(`Friend ${i}`)).slot).toBe(i)
+    const late = await join('Odile')
+    expect([late.phase, late.rejectReason]).toEqual(['rejected', 'lobby full'])
+    expect(host.lobbyPlayers().map((p) => p.slot)).toEqual(Array.from({ length: MAX_PLAYERS }, (_, i) => i))
   })
 
   it("and the friends who are still in the run-over screen are watched as before", async () => {

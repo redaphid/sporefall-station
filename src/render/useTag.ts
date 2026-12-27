@@ -48,6 +48,20 @@ const STAND_OFF: Record<Side, number> = { above: 0.85, below: 0.75, left: 0.75, 
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(Math.max(v, lo), Math.max(lo, hi))
 
+/** Two signs to one thing lie one on the other, this close. */
+const STACKED = 2
+
+/** On the outer side of a sign that hangs there already. Undefined where the glass ends
+ * or something else is in the way. */
+export const stackSpot = (q: { on: Box; side: Side; size: { w: number; h: number }; screen: { w: number; h: number }; taken: readonly Box[] }): TagSpot | undefined => {
+  const { on, side, size, screen } = q
+  const x = clamp((on.left + on.right - size.w) / 2, TAG_MARGIN, screen.w - TAG_MARGIN - size.w)
+  const y = side === 'below' ? on.bottom + STACKED : on.top - STACKED - size.h
+  if (y < TAG_MARGIN || y + size.h > screen.h - TAG_MARGIN) return undefined
+  if (q.taken.some((h) => h.left < x + size.w && h.right > x && h.top < y + size.h && h.bottom > y)) return undefined
+  return { side, x, y }
+}
+
 export const tagSpot = (q: {
   /** Middle of the thing. */
   at: { x: number; y: number }
@@ -63,8 +77,8 @@ export const tagSpot = (q: {
   const { at, tile, size, screen } = q
   if (!(at.x >= 0 && at.y >= 0 && at.x <= screen.w && at.y <= screen.h)) return undefined
 
-  const spot = (side: Side): TagSpot => {
-    const off = STAND_OFF[side] * tile
+  const spot = (side: Side, further = 0): TagSpot => {
+    const off = STAND_OFF[side] * tile + further
     if (side === 'left' || side === 'right') {
       const x = side === 'left' ? at.x - off - size.w : at.x + off
       return { side, x, y: clamp(at.y - size.h / 2, TAG_MARGIN, screen.h - TAG_MARGIN - size.h) }
@@ -97,5 +111,7 @@ export const tagSpot = (q: {
     const home = spot(q.prefer)
     if (lost(home, AMPLE_MARGIN) < 0.5) return home
   }
-  return spots.find((s) => lost(s) < 0.5) ?? spots.reduce((a, b) => (lost(b) < lost(a) ? b : a))
+  // With somebody's sign on every side of it: over the top of that one, or under it.
+  const beyond = [q.prefer, other].map((side) => spot(side, size.h + TAG_MARGIN))
+  return [...spots, ...beyond].find((s) => lost(s) < 0.5) ?? spots.reduce((a, b) => (lost(b) < lost(a) ? b : a))
 }

@@ -78,7 +78,7 @@ describe('one sign to a door', () => {
     ['a shut door shows its key and its verb', (w) => door(w), 'E', ['E', 'Open']],
     ['on a phone, the verb alone', (w) => door(w), undefined, ['Open']],
     ['a refusal shows no key: there is nothing to press', (w) => (spawnObject(w, 'vending', 12, 6).used = true), 'E', ['Empty']],
-    ['a plain lock keeps its own fuller sign, and only that', (w) => door(w, { locked: true, lockLevel: 2 }), 'E', ['Lock II · Use to pick (3.5s)']],
+    ['a plain lock keeps its own fuller sign, and only that', (w) => door(w, { locked: true, lockLevel: 2 }), 'E', ['Pick lock · 3.5s']],
     ['a sealed hatch says what it wants', (w) => door(w, { locked: true, lockLevel: 2, sealKind: 'keycard', keyId: 'keycard:wing1' }), 'E', ['Needs keycard']],
     ['an empty room says nothing', () => {}, 'E', []],
   ])('%s', async (_name, furnish, key, words) => {

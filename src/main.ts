@@ -593,6 +593,12 @@ const boot = async (): Promise<void> => {
         // Where a click lands: on the glass, not on the page that is drawn larger on it.
         return { x: at.x * currentScale(), y: at.y * currentScale() }
       }
+      // The words painted on the canvas, which no selector can find, on the glass.
+      ;(window as unknown as { __signs: () => unknown }).__signs = () =>
+        renderer.signsNow().map(({ sign, box }) => {
+          const [l, t, r, b] = [box.left, box.top, box.right, box.bottom].map((px) => Math.round(px * currentScale()))
+          return { words: [...sign.keys, sign.text].join(' '), by: sign.readers, box: { l, t, r, b } }
+        })
       // GROUND TRUTH projection: where the world container ACTUALLY drew a
       // world point this frame (post edge-clamp + shake). e2es assert the DOM
       // overlays (mission 🎯, locator) against THIS, so any drift between the
@@ -1548,7 +1554,7 @@ const runLoop = (
         const followed = view.self?.playerCtl?.playerId
         const useBy = (slot: number): string | undefined => (slot === followed ? useKey(vis, caps, pads, slot) : padUseKey())
         const use = useSigns.update(view, useBy, menuOpen() || renderer.settingsUi.isOpen())
-        renderer.setUseSigns(use.signs)
+        renderer.setUseSigns(use.signs, useBy)
         renderer.draw(view, alpha, dt)
         hud.update(view)
         vis = stepVisibility(vis, {

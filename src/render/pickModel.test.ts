@@ -53,7 +53,7 @@ describe('pick prompt (before committing)', () => {
     const door = lockedDoor(2, 10.8, 10)
     const t = createPickTracker()
     const near = t.update(view({ entities: [self, door], self }))
-    expect(near.prompt).toEqual({ doorId: 2, x: 10.8, y: 10, text: 'Lock II · Use to pick (3.5s)' })
+    expect(near.prompt).toEqual({ doorId: 2, x: 10.8, y: 10, text: 'Pick lock · 3.5s' })
     expect(near.ring).toBeUndefined()
     self.pos.x = 20 // walked away
     expect(t.update(view({ entities: [self, door], self, tick: 1 })).prompt).toBeUndefined()
@@ -76,14 +76,14 @@ describe('pick prompt (before committing)', () => {
     }
     const pickable = lockedDoor(2, 10.8, 10)
     pickable.door!.sealKind = 'pick'
-    expect(createPickTracker().update(view({ entities: [self, pickable], self })).prompt?.text).toBe('Lock II · Use to pick (3.5s)')
+    expect(createPickTracker().update(view({ entities: [self, pickable], self })).prompt?.text).toBe('Pick lock · 3.5s')
   })
 
   it('prompt text covers every lock level and clamps degenerate ones', () => {
-    expect(promptText(1)).toBe('Lock I · Use to pick (2.0s)')
-    expect(promptText(3)).toBe('Lock III · Use to pick (5.0s)')
-    expect(promptText(0)).toBe('Lock I · Use to pick (2.0s)') // clamped, never "Lock 0"
-    expect(promptText(99)).toBe('Lock III · Use to pick (5.0s)')
+    expect(promptText(1)).toBe('Pick lock · 2.0s')
+    expect(promptText(3)).toBe('Pick lock · 5.0s')
+    expect(promptText(0)).toBe('Pick lock · 2.0s') // clamped, as the pick itself is
+    expect(promptText(99)).toBe('Pick lock · 5.0s')
   })
 })
 

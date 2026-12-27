@@ -1,4 +1,4 @@
-import { Application, ColorMatrixFilter, Container, Graphics, Sprite, Text, Texture, type TextStyleOptions } from 'pixi.js'
+import { Application, ColorMatrixFilter, Container, Graphics, Sprite, Texture } from 'pixi.js'
 import { Capacitor } from '@capacitor/core'
 import type { Level } from '../game/levelgen/level'
 import { storeyBounds, storeyOf } from '../game/stairs'
@@ -42,7 +42,7 @@ import {
   tickHitstop,
   tintForEvent,
 } from './juice'
-import { createLocks, type LockScene } from './locks'
+import { createLocks } from './locks'
 import { drawPickRing } from './pickRing'
 import { PlayerMarkerLayer } from './playerMarkerLayer'
 import { ReviveRingLayer } from './reviveRingLayer'
@@ -58,21 +58,8 @@ import { hudBoxes, looseBoxes } from '../ui/hudRoom'
 import type { Box } from '../ui/locatorModel'
 import { currentScale } from '../ui/orientation'
 import type { UseSign } from '../ui/useSigns'
-import { textWidth } from './useTag'
 import { UseSignsLayer } from './useTagLayer'
 import { indoorArtKey, isIndoorLevel } from './indoorSkin'
-
-/** World-space label style for the lockpick prompt/toast (small, outlined). */
-const pickTextStyle = (fill: number): TextStyleOptions => ({
-  fontFamily: 'monospace',
-  fontSize: 12,
-  fontWeight: 'bold',
-  fill,
-  stroke: { color: 0x000000, width: 3 },
-})
-
-/** How tall a line of it is, in world px. */
-const LOCK_LINE = 16
 
 /** Cold blue used to recolour frost (shatter/shock) sparks. */
 const FROST_TINT = 0x8fd0ff
@@ -103,8 +90,12 @@ export interface GameRenderer {
    * (computed by input/aim.padAimReticles). Pass [] to clear. Presentation
    * only — the sim never sees them. */
   setReticles(reticles: readonly { x: number; y: number }[]): void
-  /** The Use tags to draw this frame (ui/useSigns.ts). Pass [] to clear. */
-  setUseSigns(signs: readonly UseSign[]): void
+  /** The Use tags to draw this frame (ui/useSigns.ts), and the button that does Use in
+   * each player's hands, for the signs at a lock. Pass [] to clear. */
+  setUseSigns(signs: readonly UseSign[], keyOf?: (slot: number) => string | undefined): void
+  /** The signs as they were last painted, each with the glass it covers: what an e2e
+   * cannot read off a canvas. */
+  signsNow(): readonly { sign: UseSign; box: Box }[]
   /** The stage changed its size, its turn or its scale. */
   resize(): void
   /** The settings panel, for the start menu's Settings entry: `open` shows the
@@ -243,48 +234,15 @@ export const createRenderer = async (
   // so the camera transform (and shake) applies for free. Fed per frame via
   // setReticles; pool grows to the largest simultaneous count and hides spares.
   const reticleLayer = new Container()
-  // Lockpick affordance: progress ring on the door being picked, a lock-level
-  // prompt over a nearby locked door, and a "pick broken" toast on cancel.
-  // Models in pickModel.ts and locks.ts (pure, tested); this layer only draws them.
+  // Lockpick affordance: a progress ring on the door being picked. What is said about
+  // it hangs with the other signs. Models in pickModel.ts and locks.ts (pure, tested).
   const pickLayer = new Container()
   pickLayer.eventMode = 'none'
   const pickRingG = new Graphics()
-  const pickWords = new Container()
-  pickLayer.addChild(pickRingG, pickWords)
+  pickLayer.addChild(pickRingG)
   const reviveRings = new ReviveRingLayer()
   pickLayer.addChild(reviveRings.root)
   const locks = createLocks()
-  const drawPickUi = (view: RenderView): LockScene => {
-    const scene = locks.update(view)
-    const { rings, words } = scene
-    pickRingG.clear()
-    for (const ring of rings) drawPickRing(pickRingG, ring)
-    while (pickWords.children.length < words.length) {
-      const line = new Text({ text: '', style: pickTextStyle(0xffffff) })
-      line.anchor.set(0.5, 1)
-      pickWords.addChild(line)
-    }
-    pickWords.children.forEach((child, i) => {
-      const line = child as Text
-      const say = words[i]
-      line.visible = !!say
-      if (!say) return
-      line.text = say.text
-      line.style.fill = say.broke ? 0xff8a7a : 0xffe28a
-      line.alpha = say.alpha
-      line.position.set(say.x * TILE_PX, (say.y - 0.85) * TILE_PX)
-    })
-    return scene
-  }
-  /** The glass the locks' words cover, for the signs of whoever stands beside. */
-  const lockBoxes = (): Box[] =>
-    pickWords.children
-      .filter((line) => line.visible)
-      .map((line) => {
-        const [zoom, half] = [world.scale.x, textWidth((line as Text).text) / 2]
-        const [x, y] = [world.position.x + line.position.x * zoom, world.position.y + line.position.y * zoom]
-        return { left: x - half * zoom, top: y - LOCK_LINE * zoom, right: x + half * zoom, bottom: y }
-      })
   // The pick layer lives INSIDE `world`: it is world-space affordance art, so
   // it rides the camera transform and (deliberately) the distortion field too.
   // Player markers sit directly ABOVE the entity layer — so no prop can hide the
@@ -360,6 +318,7 @@ export const createRenderer = async (
   const distortion = new DistortionPool()
   const useTags = new UseSignsLayer()
   let useSigns: readonly UseSign[] = []
+  let keyOf = (_slot: number): string | undefined => undefined
   const hudNow = (): Box[] => [...hudBoxes(chromeMount), ...looseBoxes(chromeMount)]
   app.stage.addChild(pipeline.view, useTags.root)
   // Read-only pipeline introspection for e2e/perf harnesses: proves the
@@ -585,9 +544,11 @@ export const createRenderer = async (
     setReticles(reticles): void {
       reticleList = reticles
     },
-    setUseSigns(signs): void {
+    setUseSigns(signs, keys = () => undefined): void {
       useSigns = signs
+      keyOf = keys
     },
+    signsNow: () => useTags.shown,
     setLevel(level: Level): void {
       currentLevel = level
       entities.setLevel(level)
@@ -731,14 +692,16 @@ export const createRenderer = async (
       tells.update(view, alpha)
       activityFx.update(shown, view.tick)
       drawReticles()
-      const lock = drawPickUi(view)
+      const lock = locks.update(view, keyOf)
+      pickRingG.clear()
+      for (const ring of lock.rings) drawPickRing(pickRingG, ring)
       if (reviveRings.update(view, alpha, onStorey)) sound.revived()
       if (bounds) camera.apply(world, app.screen.width, app.screen.height, bounds.w, bounds.h, bounds.x0, bounds.y0)
       else camera.apply(world, app.screen.width, app.screen.height, levelW, levelH)
       // After the camera, whose edges it keeps to. One sign to a door: the lock's
       // own words come first.
-      const signs = useSigns.filter((s) => !lock.words.some((w) => w.doorId === s.id) && !s.readers.every((slot) => lock.told.has(slot)))
-      useTags.update(signs, world, app.screen, () => [...hudNow(), ...lockBoxes()])
+      const signs = useSigns.filter((s) => !lock.signs.some((l) => l.id === s.id) && !s.readers.every((slot) => lock.told.has(slot)))
+      useTags.update([...lock.signs, ...signs], world, app.screen, hudNow)
       camera.viewRect(app.screen.width, app.screen.height, viewRect)
       tilemap.cull(viewRect.x, viewRect.y, viewRect.w, viewRect.h, slot)
       tideLayer.alpha = easeTide(tideLayer.alpha, !!view.modifier?.flooded, dt)

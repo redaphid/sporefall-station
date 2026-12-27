@@ -10,7 +10,7 @@ import type { Box } from '../ui/locatorModel'
 import type { UseSign } from '../ui/useSigns'
 import { CHAR_FOOT_OFFSET } from './anim'
 import { TILE_PX } from './art'
-import { FONT_PX, KEY_GAP, KEY_H, KEYS_APART, keyWidth, PAD_X, TAG_H, tagScale, tagSize, tagSpot, textWidth, type Side } from './useTag'
+import { FONT_PX, KEY_GAP, KEY_H, KEYS_APART, keyWidth, PAD_X, stackSpot, TAG_H, tagScale, tagSize, tagSpot, textWidth, type Side, type TagSpot } from './useTag'
 
 const INK = 0x0b1016
 const PAPER = 0xf3ead2
@@ -44,6 +44,12 @@ const printed = (fill: number): Text => {
   return t
 }
 
+/** Where a sign hangs: which side of its thing, and the glass it covers. */
+export interface Hung {
+  side: Side
+  box: Box
+}
+
 export class UseTagLayer {
   readonly root = new Container()
   private readonly plate = new Graphics()
@@ -65,24 +71,30 @@ export class UseTagLayer {
   }
 
   /** `world` holds this frame's camera. `taken` is the HUD, read only when there
-   * is a tag to place. Returns the glass it covers. */
-  update(tag: UseSign | undefined, world: Container, screen: { width: number; height: number }, taken: () => readonly Box[]): Box | undefined {
+   * is a tag to place. `onto`: another sign of the same thing, to lie on. Returns the
+   * glass it covers, and which side of the thing that is. */
+  update(tag: UseSign | undefined, world: Container, screen: { width: number; height: number }, taken: () => readonly Box[], onto?: Hung): Hung | undefined {
     const zoom = world.scale.x
     const at = tag && { x: world.position.x + tag.x * TILE_PX * zoom, y: world.position.y + tag.y * TILE_PX * zoom }
     const scale = tagScale(zoom)
     const size = tag && tagSize(tag.text, tag.keys)
-    const spot =
-      at &&
-      size &&
-      tagSpot({
+    let spot: TagSpot | undefined
+    let stacked = false
+    if (tag && at && size) {
+      const [box, glass] = [{ w: size.w * scale, h: size.h * scale }, { w: screen.width, h: screen.height }]
+      const inTheWay = [...taken(), ...tag.stand.map((at) => bodyBox(at, world)), ...tag.fallen.map((at) => fallenBox(at, world))]
+      spot = onto && stackSpot({ on: onto.box, side: onto.side, size: box, screen: glass, taken: inTheWay })
+      stacked = !!spot
+      spot ??= tagSpot({
         at,
         tile: TILE_PX * zoom,
-        size: { w: size.w * scale, h: size.h * scale },
+        size: box,
         prefer: tag.below ? 'below' : 'above',
         was: this.on?.id === tag.id && this.on.side !== (tag.below ? 'above' : 'below') ? this.on.side : undefined,
-        screen: { w: screen.width, h: screen.height },
-        taken: [...taken(), ...tag.stand.map((at) => bodyBox(at, world)), ...tag.fallen.map((at) => fallenBox(at, world))],
+        screen: glass,
+        taken: inTheWay,
       })
+    }
     this.root.visible = !!spot
     if (!tag || !at || !size || !spot) {
       this.on = undefined
@@ -93,21 +105,22 @@ export class UseTagLayer {
     this.root.position.set(Math.round(spot.x), Math.round(spot.y))
     this.root.scale.set(scale)
     this.root.alpha = tag.alpha
-    this.print(tag, spot.side, at.x, scale, size.w)
+    this.print(tag, stacked ? undefined : spot.side, at.x, scale, size.w)
     const { x, y } = this.root.position
-    return { left: x, top: y, right: x + size.w * scale, bottom: y + size.h * scale }
+    return { side: spot.side, box: { left: x, top: y, right: x + size.w * scale, bottom: y + size.h * scale } }
   }
 
-  private print(tag: UseSign, side: Side, over: number, scale: number, w: number): void {
+  /** `side`: of the thing, which the tail points at. One that lies on another has none. */
+  private print(tag: UseSign, side: Side | undefined, over: number, scale: number, w: number): void {
     const tail = Math.round(Math.min(Math.max((over - this.root.position.x) / scale, TAIL + 3), w - TAIL - 3))
-    const now = `${tag.text}|${tag.keys.join()}|${tag.acts}|${tag.color}|${side}|${tail}`
+    const now = `${tag.text}|${tag.keys.join()}|${tag.acts}|${tag.color}|${tag.ink}|${side}|${tail}`
     if (now === this.drawn) return
     this.drawn = now
     const g = this.plate.clear()
     chip(g, 0, 0, w, TAG_H).fill({ color: INK, alpha: 0.88 })
     const lit = { color: tag.color ?? (tag.acts ? PAPER : DIM), alpha: tag.color === undefined ? (tag.acts ? 0.6 : 0.3) : 1 }
     g.rect(1, 0, w - 2, 1).rect(1, TAG_H - 1, w - 2, 1).rect(0, 1, 1, TAG_H - 2).rect(w - 1, 1, 1, TAG_H - 2).fill(lit)
-    for (let i = 0; i < TAIL; i++) {
+    for (let i = 0; side && i < TAIL; i++) {
       const [half, mid] = [TAIL - i, TAG_H / 2]
       if (side === 'above') g.rect(tail - half, TAG_H + i, half * 2, 1)
       else if (side === 'below') g.rect(tail - half, -1 - i, half * 2, 1)
@@ -129,7 +142,7 @@ export class UseTagLayer {
       x += kw + KEY_GAP
     })
     this.text.text = tag.text
-    this.text.style.fill = tag.acts ? PAPER : DIM
+    this.text.style.fill = tag.ink ?? (tag.acts ? PAPER : DIM)
     this.text.position.set(x, TAG_H / 2)
   }
 }
@@ -138,6 +151,8 @@ export class UseTagLayer {
  * others keeps off those before it. */
 export class UseSignsLayer {
   readonly root = new Container()
+  /** What hangs there now, and the glass it covers. */
+  shown: readonly (Hung & { sign: UseSign })[] = []
   private readonly tags: UseTagLayer[] = []
 
   constructor() {
@@ -148,20 +163,22 @@ export class UseSignsLayer {
     const free = [...this.tags]
     const take = (i: number): UseTagLayer | undefined => (i < 0 ? undefined : free.splice(i, 1)[0])
     // Whichever hangs there already goes on hanging there: it knows on which side.
-    const hung = signs.map((sign) => take(free.findIndex((t) => t.at === sign.id)))
-    const inTheWay: Box[] = []
+    const there = signs.map((sign) => take(free.findIndex((t) => t.at === sign.id)))
+    const shown: (Hung & { sign: UseSign })[] = []
     let hud: readonly Box[] | undefined
     signs.forEach((sign, i) => {
-      let tag = hung[i] ?? take(free.length - 1)
+      let tag = there[i] ?? take(free.length - 1)
       if (!tag) {
         tag = new UseTagLayer()
         this.tags.push(tag)
         this.root.addChild(tag.root)
       }
       const others = signs.flatMap((s) => (s === sign ? [] : s.stand)).map((at) => bodyBox(at, world))
-      const box = tag.update(sign, world, screen, () => [...(hud ??= taken()), ...inTheWay, ...others])
-      if (box) inTheWay.push(box)
+      const onto = shown.filter((s) => s.sign.id === sign.id).pop()
+      const hung = tag.update(sign, world, screen, () => [...(hud ??= taken()), ...shown.map((s) => s.box), ...others], onto)
+      if (hung) shown.push({ sign, ...hung })
     })
     for (const tag of free) tag.update(undefined, world, screen, taken)
+    this.shown = shown
   }
 }

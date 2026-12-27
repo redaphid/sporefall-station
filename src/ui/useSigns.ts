@@ -5,6 +5,7 @@
 
 import type { RenderView } from '../app/session'
 import { perSeat, seatOf } from '../app/sofa'
+import type { Entity } from '../game/entity'
 import { playerColorInt } from '../render/playerIdentity'
 import { createUseHint, type UseIntent, type UseTag } from './useHintModel'
 
@@ -19,6 +20,32 @@ export interface UseSign extends UseTag {
   /** Its edge, on a shared screen: the colour of the one it is for. A sign for two, or
    * on a screen of one's own, has none. */
   color?: number
+  /** Its print, where that is not the usual. */
+  ink?: number
+}
+
+export const signFor = ({ sofa }: Pick<RenderView, 'sofa'>, who: Entity | undefined, tag: UseTag, key: string | undefined): UseSign => {
+  const slot = seatOf(who)
+  return { ...tag, readers: [slot], keys: key && tag.acts ? [key] : [], stand: [tag.self], ...(sofa?.length && { color: playerColorInt(slot) }) }
+}
+
+/** Hang `sign` with the others: on its own, or its reader and their key go on the one
+ * that says the same of the same thing. */
+export const hang = (signs: UseSign[], sign: UseSign): void => {
+  const i = signs.findIndex((s) => s.id === sign.id && s.text === sign.text)
+  if (i < 0) {
+    signs.push(sign)
+    return
+  }
+  const there = signs[i]
+  signs[i] = {
+    ...there,
+    color: undefined,
+    alpha: Math.max(there.alpha, sign.alpha),
+    readers: [...there.readers, ...sign.readers],
+    keys: [...new Set([...there.keys, ...sign.keys])],
+    stand: [...there.stand, ...sign.stand],
+  }
 }
 
 export interface UseSigns {
@@ -31,30 +58,12 @@ export const createUseSigns = (): UseSigns => {
   const hints = perSeat(createUseHint)
   return {
     update(view, keyOf, menu = false) {
-      const shared = !!view.sofa?.length
       let intent: UseIntent | undefined
       const signs: UseSign[] = []
       for (const [who, hint] of hints(view)) {
         const now = hint.update({ ...view, self: who }, menu)
         if (who?.id === view.self?.id) intent = now.intent
-        const { tag } = now
-        if (!tag) continue
-        const slot = seatOf(who)
-        const key = tag.acts ? keyOf(slot) : undefined
-        const same = signs.findIndex((s) => s.id === tag.id && s.text === tag.text)
-        if (same < 0) {
-          signs.push({ ...tag, readers: [slot], keys: key ? [key] : [], stand: [tag.self], ...(shared && { color: playerColorInt(slot) }) })
-          continue
-        }
-        const sign = signs[same]
-        signs[same] = {
-          ...sign,
-          color: undefined,
-          alpha: Math.max(sign.alpha, tag.alpha),
-          readers: [...sign.readers, slot],
-          keys: key && !sign.keys.includes(key) ? [...sign.keys, key] : sign.keys,
-          stand: [...sign.stand, tag.self],
-        }
+        if (now.tag) hang(signs, signFor(view, who, now.tag, keyOf(seatOf(who))))
       }
       return { intent, signs }
     },

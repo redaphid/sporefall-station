@@ -4,7 +4,7 @@ import type { RenderView } from '../app/session'
 import { createAlarmMark } from './alarmMark'
 import { createHealFlash } from './healFlash'
 import { hotbarSlots } from './hotbarModel'
-import { markHudBox, TOP_COLUMN_WIDTH } from './hudRoom'
+import { markHudBox, markVeiled, TOP_COLUMN_WIDTH } from './hudRoom'
 import { reviveBadge, type ReviveBadge } from './reviveModel'
 import { buildSequence } from './sequenceModel'
 import { createSequenceStrip } from './sequenceStrip'
@@ -36,6 +36,7 @@ export const createHud = (mount: HTMLElement, onModSwap?: (a: number, b: number)
     // phone the weapon line is long enough to run under it.
     `max-width:max(96px, calc(50% - ${TOP_COLUMN_WIDTH} / 2 - var(--sf-safe-left, 0px) - 20px))`
   markHudBox(root)
+  markVeiled(root)
   root.innerHTML = `
     <div style="width:160px;height:14px;background:#3338;border:1px solid #000;border-radius:3px;overflow:hidden">
       <div id="hp" style="width:100%;height:100%;background:linear-gradient(#7fd17f,#4a9a4a);transition:width .15s"></div>

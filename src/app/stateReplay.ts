@@ -27,7 +27,7 @@ import { APP_VERSION } from './version'
 import { serializeWorld } from '../game/serialize'
 import { SIM_RATE, type InputCmd } from '../game/types'
 import { tickWorld, type World } from '../game/world'
-import { markHudBox } from '../ui/hudRoom'
+import { markHudBox, RUN_OVER_TITLE, shortStage } from '../ui/hudRoom'
 
 export interface StateReplay {
   /** True while recorded frames remain. main.ts drives `step()` instead of
@@ -38,7 +38,7 @@ export interface StateReplay {
 
 // WHERE IT SITS: a caption in the lower left, the only room clear of everything
 // on a 740x360 phone (e2e/hud-room.mjs measures it). It starts below the feet of
-// a player in mid-screen, which is also below the tallest player HUD, and short
+// a player in mid-screen, and below the tallest player HUD (UNDER_HUD), and short
 // texts end above the toasts. Under the top-centre column it would land on his
 // head once a boss bar is up; centred below him it would hide him at the foot of
 // a map, where the camera stops and he walks down the screen. Its right edge
@@ -54,20 +54,22 @@ export interface StateReplay {
 const RUN_OVER = 'var(--sf-run-over, 0)'
 /** From the caption's top (10px) to that line: the screen starts at 62px, then the
  * title and a gap. A headline of two rows and ROWS_DOWN rows of text fit in it. */
-const RUN_OVER_ROOM = 98
+const RUN_OVER_ROOM = `(57.2px + 1.2 * ${RUN_OVER_TITLE})`
 const ROWS_DOWN = 4
+/** The foot of the player HUD at its fullest: three rows of mods. */
+const UNDER_HUD = 196
 const BASE_STYLE =
   'position:absolute;z-index:1;left:calc(var(--sf-safe-left, 0px) + 12px);' +
-  `top:calc((1 - ${RUN_OVER}) * max(50% + 27px, 100% - 260px) + ${RUN_OVER} * (var(--sf-safe-top, 0px) + 10px));` +
+  `top:calc((1 - ${RUN_OVER}) * max(50% + 27px, 100% - 260px, ${UNDER_HUD}px) + ${RUN_OVER} * (var(--sf-safe-top, 0px) + 10px));` +
   `width:max-content;max-width:min(420px, 50% - 64px - ${RUN_OVER} * 126px - var(--sf-safe-left, 0px));` +
-  `max-height:calc((1 - ${RUN_OVER}) * min(50% - 39px, 248px) + ${RUN_OVER} * ${RUN_OVER_ROOM}px);box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;` +
+  `max-height:calc((1 - ${RUN_OVER}) * min(50% - 39px, 100% - ${UNDER_HUD + 10}px, 248px) + ${RUN_OVER} * ${RUN_OVER_ROOM});box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;` +
   'font:600 12px/1.25 system-ui;font-variant-numeric:tabular-nums;padding:4px 9px;border-radius:6px;' +
   'pointer-events:none;box-shadow:0 2px 10px rgba(0,0,0,.45);transition:opacity .4s ease'
 
-/** Cut with an ellipsis after `rows` lines, or ROWS_DOWN on the run-over screen. The
+/** Cut with an ellipsis after `rows` lines, or `down` on the run-over screen. The
  * console has it whole. */
-const cutAfter = (rows: number): string =>
-  `display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:calc(${rows} + ${ROWS_DOWN - rows} * ${RUN_OVER});overflow:hidden`
+const cutAfter = (rows: number, down = ROWS_DOWN): string =>
+  `display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:calc(${rows} + ${down - rows} * ${RUN_OVER});overflow:hidden`
 const NOTE_STYLE = cutAfter(3)
 
 /** How long the green banner stays: a glance for the headline alone, and time to
@@ -127,7 +129,7 @@ export const startStateReplay = (
   const total = frames.length
   const el = banner(mount)
   const note = quoted(payload.meta.note)
-  const live = (headline: string): void => show(el, headline, 'rgba(20,120,60,.92)', '#fff', note, NOTE_STYLE)
+  const live = (more: string): void => show(el, ['▶ LIVE', aside(more)], 'rgba(20,120,60,.92)', '#fff', note, NOTE_STYLE)
   let i = 0
   // The first replayed tick whose per-tick signature disagreed with the
   // sender's. Those signatures (`StateFrame.sig` = [rng cursor, entity count])
@@ -186,7 +188,7 @@ export const startStateReplay = (
     }
 
     if (check.ok) {
-      live('▶ LIVE — you have control')
+      live(' — you have control')
       const stay = note ? LIVE_NOTE_MS : LIVE_MS
       setTimeout(() => (el.style.opacity = '0'), stay)
       setTimeout(() => el.remove(), stay + FADE_MS)
@@ -216,7 +218,7 @@ export const startStateReplay = (
       // it in the south-west corner of a map.
       show(
         el,
-        ['⚠ REPLAY DIVERGED', aside(` — this link does not reproduce the sender's state`)],
+        ['⚠ REPLAY DIVERGED', shortStage() ? '' : aside(` — this link does not reproduce the sender's state`)],
         'rgba(160,30,30,.72)',
         '#fff',
         skew +
@@ -224,7 +226,7 @@ export const startStateReplay = (
           `first difference: ${difference!.path}\n` +
           `expected ${difference!.expected} · got ${difference!.actual}\n` +
           scale,
-        `font-size:11px;margin-top:2px;${cutAfter(99)}`,
+        `font-size:11px;margin-top:2px;${shortStage() ? cutAfter(6, 3) : cutAfter(99)}`,
       )
       console.error(`sporefall: ${check.reason}`)
     }
@@ -254,7 +256,7 @@ export const startStateReplay = (
     // nothing to play — but the verdict is still published, so a check that
     // waits on `__stateReplay` passes or fails rather than hanging.
     finish()
-    if (el.textContent?.startsWith('▶ LIVE')) live('▶ LIVE — captured frame')
+    if (el.textContent?.startsWith('▶ LIVE')) live(' — captured frame')
   } else {
     show(el, `⏵ REPLAY  0/${total} ticks  ·  ${(total / SIM_RATE).toFixed(1)}s to live`, 'rgba(30,30,40,.88)', '#ffd479')
   }

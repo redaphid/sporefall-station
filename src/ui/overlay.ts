@@ -6,9 +6,9 @@
 //     pins/arrows/circles/text banners. Text is legible by construction (measured,
 //     clamped fully on-screen, de-overlapped, backed + shadowed — see
 //     annotationLayout.ts, which is unit-tested).
-//   • Inspect: the player clicks (desktop) or taps/long-presses (touch) an
+//   • Inspect: the player right-clicks (mouse) or taps/long-presses (touch) an
 //     entity to pop up information on it. A quick tap opens a compact CHIP
-//     (name + one line); a long-press — or a desktop click, or tapping the
+//     (name + one line); a long-press — or a right-click, or tapping the
 //     chip — opens the full CARD (hp bar, per-kind rows from inspectModel's
 //     buildInfoCard, mission locate action). The card anchors BESIDE the
 //     entity, clamped fully on-screen (cardAnchor), follows it as it moves,
@@ -227,8 +227,8 @@ export const createOverlay = (mount: HTMLElement, cameraSource?: CameraSource, o
 
   // --- pointer wiring on the canvas mount. On phones the touch layer's stick
   // zones sit above this mount and forward neutral presses via inspectAt(); this
-  // path serves the desktop mouse and the controller-active case (touch controls
-  // hidden → taps land here). Same pure press discrimination (pressModel.ts).
+  // path serves the controller-active case (touch controls hidden → taps land here)
+  // and the left mouse button where nobody plays with it. Same pure press discrimination (pressModel.ts).
   const press = createPressTracker()
   let pressTimer: ReturnType<typeof setTimeout> | undefined
   mount.addEventListener('pointerdown', (ev) => {
@@ -260,7 +260,7 @@ export const createOverlay = (mount: HTMLElement, cameraSource?: CameraSource, o
     const outcome = press.up(ev.pointerId, performance.now())
     if (outcome === null) return
     const p = toStage(ev.clientX, ev.clientY)
-    // Desktop click = the full card straight away; a touch tap opens the chip,
+    // A mouse click = the full card straight away; a touch tap opens the chip,
     // a threshold-crossing release (late timer) still opens the card.
     if (ev.pointerType === 'mouse') inspectAt('card', p.x, p.y)
     else inspectAt(outcome === 'longpress' ? 'card' : 'chip', p.x, p.y)

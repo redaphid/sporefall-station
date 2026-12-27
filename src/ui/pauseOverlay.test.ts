@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { HostSession } from '../app/hostSession'
 import { emptyInput } from '../game/types'
+import { spawnPlayer } from '../game/player'
 import { arm } from '../game/testkit'
 import { createGamepadCoop } from '../input/gamepadCoop'
 import { createModSwapQueue } from '../input/modSwapQueue'
@@ -63,7 +64,7 @@ afterEach(() => {
 })
 
 /** A solo run wired the way main.ts wires it, with a pistol carrying three mods. */
-const rig = (opts: { canResume?: () => boolean } = {}) => {
+const rig = (opts: { canResume?: () => boolean; ownsRoom?: boolean } = {}) => {
   const session = new HostSession(18, { sample: () => emptyInput() }, createGamepadCoop(() => pads))
   arm(session.self, 'rivetDriver').mods = [
     { id: 'frost', stacks: 1 },
@@ -93,6 +94,7 @@ const rig = (opts: { canResume?: () => boolean } = {}) => {
     },
     modSwaps: swaps,
     canResume: opts.canResume,
+    ownsRoom: opts.ownsRoom,
   })
   /** One app frame: the pad state, a sim tick, the overlay repaint, then the menu poll. */
   const frame = (held: readonly number[] | null): void => {
@@ -417,6 +419,7 @@ describe('when there is nothing to resume (a client whose host left)', () => {
     r.open()
     expect([...document.querySelectorAll('button')].some((b) => b.textContent === 'Resume' && b.offsetParent !== null)).toBe(false)
     expect(r.focused()).toBe('Main menu')
+    expect(r.mainMenuBtn().style.gridColumn, 'the whole row is its own').toBe('1 / -1')
     r.press(B)
     expect(r.calls).toEqual([])
     r.press(A)
@@ -435,6 +438,45 @@ describe('when there is nothing to resume (a client whose host left)', () => {
     r.press(START) // close
     r.open()
     expect(r.focused()).toBe('Resume')
+    expect(r.mainMenuBtn().style.gridColumn).toBe('')
+  })
+})
+
+describe('a host with a friend aboard, by controller', () => {
+  const asked = (): ReturnType<typeof rig> => {
+    const r = rig({ ownsRoom: true })
+    spawnPlayer(r.session.world, 1, r.session.self.pos.x + 1, r.session.self.pos.y)
+    r.open()
+    for (let i = 0; i < 3; i++) r.press(RIGHT)
+    expect(r.focused()).toBe('Main menu')
+    r.press(A)
+    return r
+  }
+
+  it('Main menu asks, with the cursor on the safe answer; the other is to its left', () => {
+    const r = asked()
+    expect(r.focused()).toBe('Keep playing')
+    expect(r.rings().map((b) => b.textContent)).toEqual(['Keep playing'])
+    r.press(LEFT)
+    expect(r.focused()).toBe('End it for both')
+    r.press(A)
+    expect(r.calls).toEqual(['mainMenu'])
+  })
+
+  it('B takes the safe answer, and only the next B closes the menu', () => {
+    const r = asked()
+    r.press(B)
+    expect(r.calls).toEqual([])
+    expect(r.session.isPaused).toBe(true)
+    expect(r.focused()).toBe('Main menu')
+    r.press(B)
+    expect(r.calls).toEqual(['resume'])
+  })
+
+  it('A hammered on Main menu never leaves', () => {
+    const r = asked()
+    for (let i = 0; i < 20; i++) r.press(A)
+    expect(r.calls).toEqual([])
   })
 })
 

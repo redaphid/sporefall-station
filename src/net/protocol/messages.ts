@@ -922,6 +922,9 @@ export interface StateMsg {
   modifier?: FloorModifier
   /** For as long as it is news. Optional for back-compat. */
   crew?: CrewNews
+  /** Who said goodbye and still has a body here (see RenderView.gone). Optional for
+   * back-compat. */
+  gone?: number[]
   /** Per-slot HUD extras for each player's own display.
    *
    * `bandages` is a MISNOMER kept for wire compatibility: netHost.ts fills it

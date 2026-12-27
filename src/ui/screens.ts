@@ -359,7 +359,6 @@ export const createScreens = (
       toast.style.left = `${middleIn(gap, toast.offsetWidth, w)}px`
     } else {
       const { up, aside } = low ?? clearOf(words, w, taken, 0) ?? clearOf(words, w, hud, 0) ?? { up: 0, aside: 0 }
-      if (up === 0 && aside === 0) return
       put(up, aside ? `${w / 2 + aside}px` : '50%')
     }
     standNews(toast, 'toast', 0)

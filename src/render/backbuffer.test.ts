@@ -109,7 +109,7 @@ describe('BackbufferPipeline — pass structure', () => {
   const GLASS = [[640, 360], [667, 375], [740, 360], [780, 360], [800, 360], [844, 390], [852, 393], [896, 414], [915, 412], [932, 430], [360, 740], [960, 540], [961, 540]] as const
 
   it.each(GLASS)('%ix%i: the picture has whole px, covers the glass, and is shown at its own size', (w, h) => {
-    for (const density of [1, 4 / 3, 1366 / 960, 2]) {
+    for (const density of [1, 4 / 3, 1366 / 960, 1.6, 2]) {
       const r = fakeRenderer(w, h)
       const pipe = new BackbufferPipeline(r, new Container(), { mode: 'full' })
       pipe.setDensity(density)

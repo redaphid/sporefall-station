@@ -358,7 +358,7 @@ export const createPauseOverlay = (
       // Never over the death/game-over overlay — that screen owns its own panel —
       // unless the session is over, when only this menu has a way out.
       const over = actions.sessionOver?.() ?? false
-      const show = paused && (over || (!view.gameOver && (!view.self?.dead || !!view.watching)))
+      const show = paused && (over || (!view.gameOver && (!view.self?.dead || !!view.watching || !!view.standIn)))
       // Opaque when it covers a death screen, so its "Waiting for the host…"
       // does not show through.
       el.style.background = over ? '#0b0b12' : '#0009'

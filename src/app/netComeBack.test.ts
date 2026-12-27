@@ -365,6 +365,39 @@ describe('three screens, one Bram', () => {
   })
 })
 
+describe('a friend who is dead for good', () => {
+  const buried = async () => {
+    const hub = new Hub()
+    const host = await hosting(hub)
+    host.hush()
+    const bram = await visit(hub, {})
+    await run(1_000, host, bram)
+    const body = bodyOf(host, bram)
+    host.world.revivesLeft = 0
+    body.dead = true
+    await run(1_000, host, bram)
+    expect(bram.renderView().self!.dead).toBe(true)
+    return { host, bram, body }
+  }
+
+  it('whose phone nodded off has the same seat when it wakes, and watches the same friend', async () => {
+    const { host, bram, body } = await buried()
+    const { slot } = bram
+    await run(60_000, host)
+    await run(8_000, host, bram)
+    expect([bram.phase, bram.slot]).toEqual(['playing', slot])
+    expect(bram.renderView().self).toMatchObject({ id: body.id, dead: true })
+    expect(host.crew()).toHaveLength(1)
+    const scenery = () => bram.renderView().entities.filter((e) => !e.playerCtl)
+    expect(scenery().length).toBeLessThan(2) // what they are all here for, and no more
+    for (let i = 0; i < 10; i++) {
+      bram.watch(0)
+      await run(100, host, bram)
+    }
+    expect(scenery().length).toBeGreaterThan(5)
+  })
+})
+
 describe('an old build and a new one', () => {
   /** A host from before `orNew`: the word is not there to be read. */
   const older = (host: Host): Host => {

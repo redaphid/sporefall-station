@@ -10,7 +10,7 @@ import { kill } from '../game/systems/combat'
 import { nextFloor } from '../game/systems/missions'
 import { runTicks, walledRoom, worldFromRows } from '../game/testkit'
 import type { World } from '../game/world'
-import { downedText } from './downedModel'
+import { downedText, fallOf } from './downedModel'
 
 /** An empty room and `n` people in it, far apart, with something to lose. */
 const party = (n: number, mode: World['mode'] = 'normal'): { w: World; people: Entity[] } => {
@@ -216,5 +216,67 @@ describe('a phone that does not know the clock', () => {
     const { w, people: [me] } = party(1)
     expect(read(w, me)).toBeUndefined()
     expect(downedText({ self: undefined, entities: [] }, true)).toBeUndefined()
+  })
+})
+
+describe('the same, for a sofa: by name, in a corner', () => {
+  const said = (w: World, who: Entity): string => {
+    const f = fallOf(w, who)
+    return f ? [f.head, f.tail].filter(Boolean).join('. ') : ''
+  }
+
+  it('the friend is up: when it ends by itself, and who can end it sooner; both are true', () => {
+    for (const helped of [false, true]) {
+      const { w, people: [me, mate] } = party(2)
+      expect(said(w, me)).toBe('')
+      down(w, me)
+      expect(said(w, me)).toBe('P1 is back up in 30s. Sooner, if P2 gets to them')
+      if (helped) {
+        beside(mate, me)
+        expect(said(w, me)).toBe('P1 is down. P2 is getting them up')
+        runTicks(w, new Map(), 89)
+      } else {
+        runTicks(w, new Map(), 899)
+        expect(said(w, me)).toContain('in 1s')
+      }
+      expect(said(w, me), `helped: ${helped}`).not.toBe('')
+      runTicks(w, new Map(), 1)
+      expect(said(w, me), `helped: ${helped}`).toBe('')
+    }
+  })
+
+  it('two down: it says dies, and dies is what happens', () => {
+    const { w, people: [me, mate] } = party(3)
+    down(w, mate)
+    down(w, me)
+    mate.playerCtl!.downed!.bleedTicks = 2000
+    expect(said(w, me)).toBe('P1 dies in 30s. P3 must get to them')
+    expect(said(w, mate)).toBe('P2 dies in 67s. P3 must get to them')
+    runTicks(w, new Map(), 899)
+    expect(said(w, me)).toContain('dies in 1s')
+    runTicks(w, new Map(), 1)
+    expect([me.dead, said(w, me)]).toEqual([true, 'P1 is out for good'])
+    runTicks(w, new Map(), 5)
+    expect(said(w, me)).toBe('P1 is out for good')
+    expect(said(w, mate)).toMatch(/^P2 is back up in \d+s\. Sooner, if P3 gets to them$/) // the dead no longer count against them
+  })
+
+  it('names everybody who can come, and only those', () => {
+    const { w, people } = party(4)
+    down(w, people[1])
+    expect(said(w, people[1])).toBe('P2 is back up in 30s. Sooner, if P1, P3 or P4 gets to them')
+    down(w, people[0])
+    expect(said(w, people[1])).toBe('P2 dies in 30s. P3 or P4 must get to them')
+    beside(people[0], people[1]) // lying beside them is no help
+    expect(said(w, people[1])).toContain('dies')
+  })
+
+  it('nobody can come: it says when, and no more', () => {
+    const { w, people } = party(2)
+    for (const p of people) down(w, p)
+    expect(said(w, people[0])).toBe('P1 dies in 30s')
+    const alone = party(1)
+    down(alone.w, alone.people[0])
+    expect(said(alone.w, alone.people[0])).toBe('P1 is back up in 30s')
   })
 })

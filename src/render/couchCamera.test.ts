@@ -285,6 +285,48 @@ describe('whom it follows', () => {
     expect(ids(crowd(p, here, p[0]!, watching(p[3]!)))).toEqual([0, 1, 2])
   })
 
+  it('the first is down and somebody here is not: that one leads, and whoever lies there is held like the rest', () => {
+    const p = four()
+    p[0]!.playerCtl!.downed = { bleedTicks: 900, reviveProgress: 0 }
+    expect(ids(crowd(p, here, p[0]!, undefined, p[1]!))).toEqual([1, 0, 2])
+    expect(crowd(p, here, p[0]!, undefined, p[1]!).here).toBe(true)
+  })
+
+  it('and runs too far for both: it goes with the one who is running', () => {
+    const [p0, p1] = four() as [Entity, Entity]
+    const cam = createCouchCamera()
+    const frame = (standIn?: Entity): Look => {
+      const { lead, others } = crowd([p0, p1], here, p0, undefined, standIn)
+      const at = (e: { id: number; pos: { x: number; y: number } }): Spot => spot(e.id, e.pos.x, e.pos.y)
+      return cam.look(at(lead), others.map(at), TV, FRAME)
+    }
+    for (let i = 0; i < 300; i++) frame()
+    p0.playerCtl!.downed = { bleedTicks: 900, reviveProgress: 0 }
+    let was = frame()
+    for (; p1.pos.x < 100; p1.pos.x += 0.12) {
+      const look = frame(p1)
+      expect(Math.abs(look.x - was.x), `at ${p1.pos.x}`).toBeLessThan(2) // it glides there
+      expect(inside(look, spot(p1.id, p1.pos.x, p1.pos.y)), `at ${p1.pos.x}`).toBe(true)
+      was = look
+    }
+  })
+
+  it('they are up the stairs: the eyes are with them, and only whoever is there too is held', () => {
+    const p = four()
+    p[0]!.playerCtl!.downed = { bleedTicks: 900, reviveProgress: 0 }
+    p[2]!.pos.x += STOREY_STRIDE
+    const up = crowd(p, here, p[0]!, undefined, p[2]!)
+    expect([ids(up), up.here]).toEqual([[2], true])
+  })
+
+  it('dead for good: the friend beside them until they have sat down, and then whom they watch', () => {
+    const p = four()
+    p[0]!.dead = true
+    p[1]!.playerCtl!.downed = { bleedTicks: 900, reviveProgress: 0 }
+    expect(ids(crowd(p, here, p[0]!, undefined, p[2]!))).toEqual([2, 1])
+    expect(ids(crowd(p, here, p[0]!, watching(p[1]!), p[2]!))).toEqual([1, 2])
+  })
+
   it('the friend here is on another storey: the eyes go there after a blink, and hold whoever is there too', () => {
     const p = four()
     p[0]!.dead = true

@@ -9,6 +9,7 @@ import { NetClientSession } from './app/netClient'
 import { NetHostSession } from './app/netHost'
 import type { RenderView, Session } from './app/session'
 import { createSeat } from './app/seat'
+import { standInFor } from './app/sofa'
 import { pickNewSeed } from './app/newSeed'
 import { CORNER_REACH, markUiChrome, widenTap } from './ui/chrome'
 import { hostFailureMessage } from './app/hostError'
@@ -368,8 +369,8 @@ const boot = async (): Promise<void> => {
   input = draftPicks
   // A net session's menu opens over a sim it cannot stop. While it is up, the
   // local player stands still rather than acting on presses meant for the menu.
-  /** `seated`: they are dead for good and watching a friend, with no card in the way of
-   * the menu (app/seat.ts). */
+  /** `seated`: they are dead for good and watch a friend (app/seat.ts), or one beside
+   * them plays on (app/sofa.ts), and there is no card in the way of the menu. */
   const menuGate = { open: false, seated: false }
   // Solo and couch play hand the pads to the session, one player each. A shared
   // game has one player per phone, so there they join this phone's own input.
@@ -1499,8 +1500,10 @@ const runLoop = (
         const padIds: ReadonlySet<number> = new Set(pads.flatMap((p) => (p.slot === null ? [] : [p.slot])))
         const watching = seat.look(drawn, dt, padIds, screens.asking)
         session.watch?.(seat.asks)
-        menuGate.seated = !!watching
-        const view: RenderView = { ...drawn, eventLog: eventLog.entries, ...(watching && { watching }) }
+        // Knocked down, with somebody beside them who is not: the picture is that one's.
+        const standIn = standInFor(drawn, padIds)
+        const view: RenderView = { ...drawn, eventLog: eventLog.entries, ...(watching && { watching }), ...(standIn && { standIn }) }
+        menuGate.seated = !!watching || !!standIn
         inspect.frame(view) // cache the view for sporefall reads (+ client event harvest)
         if (view.level !== currentLevel) {
           currentLevel = view.level
@@ -1509,7 +1512,7 @@ const runLoop = (
         const localIds = new Set(padIds)
         if (view.self?.playerCtl) localIds.add(view.self.playerCtl.playerId)
         if (view.self) {
-          const { lead, others, here } = crowd(view.entities, localIds, view.self, watching)
+          const { lead, others, here } = crowd(view.entities, localIds, view.self, watching, standIn)
           const at = ({ id, pos, prevPos }: Seen): Spot => ({ id, x: prevPos.x + (pos.x - prevPos.x) * alpha, y: prevPos.y + (pos.y - prevPos.y) * alpha })
           const { width: w, height: h } = renderer.app.screen
           const { x: px, y: py, zoom } = couch.look(at(lead), others.map(at), { w, h, zoom: renderer.camera.zoomTarget }, dt)
@@ -1614,7 +1617,7 @@ const runLoop = (
         pauseOverlay.update(paused, view)
         // Same visibility rule as the overlay itself: gone while the pause menu
         // is up (Resume owns that), gone on death/game-over (that screen does).
-        pauseBtn.style.display = paused || view.gameOver || (view.self?.dead && !watching) ? 'none' : 'block'
+        pauseBtn.style.display = paused || view.gameOver || (view.self?.dead && !menuGate.seated) ? 'none' : 'block'
         // Tell the updater where the player is, so a downloaded build can swap
         // itself in at a moment that costs nothing (src/app/updatePolicy.ts). The
         // floor-change window is held open for the length of the "FLOOR n" banner

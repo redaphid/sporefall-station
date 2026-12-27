@@ -21,6 +21,8 @@ export interface BossViewLike {
   self?: Entity
   /** Dead, and back in the fight as somebody's lookout (app/seat.ts). */
   watching?: object
+  /** Down, with a friend on this very screen still up (app/sofa.ts). */
+  standIn?: object
   /** The run is over. */
   gameOver?: boolean
 }
@@ -37,7 +39,7 @@ export interface BossViewLike {
  * *this* module.
  */
 export const playerOutOfFight = (view: BossViewLike): boolean =>
-  !!view.gameOver || (!view.watching && (!!view.self?.dead || !!view.self?.playerCtl?.downed))
+  !!view.gameOver || (!view.watching && !view.standIn && (!!view.self?.dead || !!view.self?.playerCtl?.downed))
 
 /** What to draw. `null` from `bossBar` means: draw nothing at all. */
 export interface BossBar {

@@ -213,15 +213,19 @@ export const installGamepadMenuNav = (
   const schedule = options.schedule ?? ((cb) => requestAnimationFrame(cb))
   const cancel = options.cancel ?? ((h) => cancelAnimationFrame(h))
   const activate = options.activate ?? ((el: MenuNavControl) => el.click())
-  const readPads = (): PadLike | null => {
-    if (typeof navigator === 'undefined' || !navigator.getGamepads) return null
-    for (const p of navigator.getGamepads()) if (p) return p
-    return null
-  }
+  /** Every controller there is, by its place in the browser's list. Whoever is on the
+   * sofa can press what is on the screen: player one may be the one who is out. */
+  const readPads = (): [number, PadLike][] =>
+    typeof navigator === 'undefined' || !navigator.getGamepads
+      ? []
+      : [...navigator.getGamepads()].flatMap((p, i): [number, PadLike][] => (p ? [[i, p]] : []))
   const doorman = options.uninvited && createDoorman(options.now ?? (() => performance.now()))
   let handle = 0
   let focus: NavFocus = { row: 0, col: 0 }
-  let mem = emptyNavMemory()
+  /** What each controller held at its last look. One with a stick that never quite comes
+   * home must not hold that direction down for the others. One that is gone has let go
+   * of nothing: a button held all the while is no press when it comes back. */
+  const mem = new Map<number, NavMemory>()
   let painted: MenuNavControl | null = null
   /** Nothing live but what the cursor does not land on by itself. */
   let nowhere = false
@@ -314,8 +318,8 @@ export const installGamepadMenuNav = (
       away = null
       unpaint()
     } else if (counts.some((n) => n > 0) || options.back) {
-      const gp = readPads()
-      const reading = readMenuPad(gp, options.confirmButtons, options.back?.buttons)
+      const pads = readPads()
+      const read = (gp: PadLike): PadReading => readMenuPad(gp, options.confirmButtons, options.back?.buttons)
       if (resync) {
         const reopened = resync === 'reopened'
         resync = null
@@ -327,22 +331,30 @@ export const installGamepadMenuNav = (
         }
         focus = stepMenuNav(emptyNavMemory(), emptyNavMemory(), focus, counts).focus
         shyAway(rows)
-        mem = reading
-        if (gp) doorman?.pad(allHeld(gp), isFinger)
+        for (const [who, gp] of pads) {
+          mem.set(who, read(gp))
+          doorman?.pad(allHeld(gp), isFinger, who)
+        }
         paint(rows, reopened) // show the cursor at once; presses act from the next frame
-      } else if (!gp) {
-        // No pad is not a release: keep the memory, so a button held through a
-        // disconnect cannot edge-fire when the pad comes back.
+      } else if (pads.length === 0) {
+        // Nobody walks the ring here, so when its control goes the focus is not pulled
+        // on to the next one: it is the keyboard's, or a finger's.
         const back = stand(rows)
         paint(rows, back)
       } else {
         const back = stand(rows)
         const before = focus
-        if (doorman && !doorman.pad(allHeld(gp), isFinger)) mem = reading
-        const step = stepMenuNav(reading, mem, focus, counts)
-        const steered = (['up', 'down', 'left', 'right'] as const).some((k) => reading[k] && !mem[k])
+        // Pressed since the last look, by anybody.
+        const fresh = emptyNavMemory()
+        for (const [who, gp] of pads) {
+          const reading = read(gp)
+          const held = doorman && !doorman.pad(allHeld(gp), isFinger, who) ? reading : (mem.get(who) ?? emptyNavMemory())
+          for (const k of Object.keys(fresh) as (keyof PadReading)[]) fresh[k] ||= reading[k] && !held[k]
+          mem.set(who, reading)
+        }
+        const step = stepMenuNav(fresh, emptyNavMemory(), focus, counts)
+        const steered = fresh.up || fresh.down || fresh.left || fresh.right
         const shown = !nowhere
-        mem = step.mem
         // The first push brings the cursor out; it does not walk it as well.
         if (shown) focus = step.focus
         else if (steered) nowhere = false

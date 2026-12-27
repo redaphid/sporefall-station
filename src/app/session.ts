@@ -80,6 +80,10 @@ export interface RenderView {
   /** Dead for good, and looking over a friend's shoulder (app/seat.ts): the camera is
    * theirs, and nothing else is. `self` is still the one who fell. */
   watching?: Watched
+  /** `self` is down or dead, and this friend, who plays on the same screen, is not: the
+   * picture is theirs (app/sofa.ts). The camera goes with them, and no card covers
+   * what they are in the middle of. */
+  standIn?: Entity
   /** Friends who said goodbye, by slot, for as long as their body stands about. Not
    * the ones who only went quiet: they may be back. Absent when there are none. */
   gone?: readonly number[]
@@ -106,7 +110,8 @@ export interface Watched {
 
 /** Where this screen looks from. Not whose health, hands or controls it has: those
  * are `self`'s, dead or alive. */
-export const eyesOf = (view: Pick<RenderView, 'self' | 'watching'>): Pick<Entity, 'pos' | 'prevPos'> | undefined => view.watching ?? view.self
+export const eyesOf = (view: Pick<RenderView, 'self' | 'watching' | 'standIn'>): Pick<Entity, 'pos' | 'prevPos'> | undefined =>
+  view.watching ?? view.standIn ?? view.self
 
 /**
  * The solo/host/client seam. HostSession runs the authoritative sim

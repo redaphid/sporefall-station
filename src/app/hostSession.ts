@@ -5,6 +5,7 @@ import { spawnPlayer } from '../game/player'
 import { dealOpeningDraft, dealOpeningHand } from '../game/systems/draft'
 import { playerSpawnPoint } from '../game/spawnPlacement'
 import { startRun } from '../game/runStart'
+import { farewell } from '../game/went'
 import { lockdownView } from '../game/systems/alarm'
 import { stationAlerted, tickWorld, type RunMode, type World } from '../game/world'
 import type { InputCmd } from '../game/types'
@@ -167,6 +168,7 @@ export class HostSession implements Session {
       revivesLeft: this.world.revivesLeft,
       ...(this.world.modifier ? { modifier: modifierView(this.world.modifier, this.world.tick) } : {}),
       restless: this.hands.restless(),
+      ...farewell(this.world),
       self: this.self,
       annotations: this.world.annotations,
     }

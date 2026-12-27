@@ -270,6 +270,21 @@ describe('the arrows', () => {
     expect(s.goal().style.opacity).toBe('1')
   })
 
+  it('a friend who sways across the way to the exit: their arrow crosses over once, and stays', () => {
+    const s = stage()
+    let tick = 0
+    const side = (x: number): number => {
+      const [self, friend] = north(x)
+      for (let i = 0; i < 2; i++) s.frame(view(++tick, { self, entities: [self, friend] }))
+      return Math.sign((at(s.mate(2)).left + at(s.mate(2)).right) / 2 - 640)
+    }
+    const from = side(97)
+    let x = 97
+    while (x < 120 && side(x) === from) x += 0.25
+    expect(x, 'it does cross over').toBeLessThan(120)
+    for (let i = 0; i < 60; i++) expect(side(x + 0.5 * Math.sin(i * 2.1))).toBe(-from)
+  })
+
   it('the exit comes into view: the friend’s arrow goes back to its own place', () => {
     const s = stage()
     const [self, friend] = north(100)
@@ -441,14 +456,19 @@ describe('four people, one way, and a very small phone', () => {
     expect(Math.abs((s.goalBox().left + s.goalBox().right) / 2 - SW / 2)).toBeLessThan(120)
   })
 
-  it('a step to either side of straight down does not throw the goal from one foot to the other', () => {
-    const s = phone([...REST, ...THUMBS])
-    const side: number[] = []
-    for (let i = 0; i < 60; i++) {
-      s.look(90 + 1.5 * Math.sin(i * 2.1), 0)
-      side.push(Math.sign((s.goalBox().left + s.goalBox().right) / 2 - SW / 2))
+  it('walking past the point where the other foot is nearer: the goal crosses over once, and not back for a small step', () => {
+    // As much room to the left of you as to the right.
+    const s = phone([box(SW / 2 - 160, 196, SW / 2 - 50, 306), box(SW / 2 + 50, 196, SW / 2 + 160, 306)])
+    const side = (deg: number): number => {
+      s.look(deg, 0)
+      expect(meets(s.goalBox(), FIGURE), `${deg}°`).toBe(false)
+      return Math.sign((s.goalBox().left + s.goalBox().right) / 2 - SW / 2)
     }
-    expect(new Set(side).size).toBe(1)
+    const from = side(130)
+    let over = 130
+    while (over > 50 && side(over) === from) over -= 0.25
+    expect(over, 'it does cross over').toBeGreaterThan(50)
+    for (let i = 0; i < 60; i++) expect(side(over + 1.5 * Math.sin(i * 2.1))).toBe(-from)
   })
 
   it('the hints have gone: the goal is back in its own place at the edge', () => {
@@ -471,6 +491,25 @@ describe('four people, one way, and a very small phone', () => {
     for (const el of s.hud) el.remove()
     s.look(0, 6)
     expect(s.seen(6)).toHaveLength(7)
+    s.mount.append(...s.hud)
+    s.look(0, 6)
+    expect(s.seen(6)).toHaveLength(shown.length)
+  })
+
+  it('a friend with too much to say for the room there is does not cost the next friend their place', () => {
+    const s = phone([box(0, 0, SW, 100), box(0, 210, SW, SH)])
+    const [self, long, short] = [player(1, 100, 100), player(2, 160, 100), player(3, 160, 100)]
+    const level = { w: 200, h: 200, exit: { x: 20, y: 100 } } as unknown as RenderView['level']
+    s.frame(view(1, { self, entities: [self, short], level }))
+    s.frame(view(2, { self, entities: [self, short], level }))
+    const alone = at(s.mate(3))
+    s.frame(view(3, { self, entities: [self, long, short], level }))
+    Object.defineProperty(s.mate(2), 'offsetWidth', { value: 480, configurable: true })
+    long.pos.x = long.prevPos.x = 161
+    s.frame(view(4, { self, entities: [self, long, short], level }))
+    expect(s.mate(2).style.opacity).toBe('0')
+    expect(s.mate(3).style.opacity).toBe('1')
+    expect(at(s.mate(3))).toEqual(alone)
   })
 
   it('no room anywhere, not even for the goal: nothing is drawn on you, and nobody keeps clear of an arrow that is not there', () => {

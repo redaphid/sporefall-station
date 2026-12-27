@@ -92,7 +92,7 @@ export const createSettingsPanel = (
   markUiChrome(gear)
   markHudBox(gear, 'corner')
   gear.style.cssText =
-    'position:absolute;right:10px;top:10px;z-index:74;width:34px;height:34px;border-radius:8px;' +
+    'position:absolute;right:calc(var(--sf-safe-right, 0px) + 10px);top:calc(var(--sf-safe-top, 0px) + 10px);z-index:74;width:34px;height:34px;border-radius:8px;' +
     'border:1px solid #0008;background:#222c;color:#eee;font-size:18px;cursor:pointer;pointer-events:auto;' +
     'touch-action:manipulation'
   widenTap(gear, CORNER_REACH.gear)
@@ -102,8 +102,8 @@ export const createSettingsPanel = (
   panel.className = 'sf-settings'
   markUiChrome(panel)
   panel.style.cssText =
-    'position:absolute;right:10px;top:52px;z-index:74;display:none;box-sizing:border-box;min-width:266px;max-width:330px;' +
-    'max-height:calc(100% - 62px - var(--sf-safe-bottom, 0px));overflow-y:auto;padding:12px 14px;' +
+    'position:absolute;right:calc(var(--sf-safe-right, 0px) + 10px);top:calc(var(--sf-safe-top, 0px) + 52px);z-index:74;display:none;box-sizing:border-box;min-width:266px;max-width:330px;' +
+    'max-height:calc(100% - 62px - var(--sf-safe-top, 0px) - var(--sf-safe-bottom, 0px));overflow-y:auto;padding:12px 14px;' +
     'background:#1a1a22ee;color:#eee;font:13px system-ui;border:1px solid #0008;border-radius:10px;' +
     'box-shadow:0 6px 24px #0008;pointer-events:auto;touch-action:manipulation'
 

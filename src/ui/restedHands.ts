@@ -49,8 +49,9 @@ export const createHands = (): Hands => {
 }
 
 export interface Doorman {
-  /** Every frame: the controls that are up by themselves, or none. */
-  watch(up: readonly HTMLElement[]): void
+  /** Every frame: the controls that are up by themselves, or none. `visit`: another one
+   * means they have been away and see it anew, though it never went. */
+  watch(up: readonly HTMLElement[], visit?: number): void
   /** Everything on the controller that is held, in a fixed order, and which of those
    * can be trusted to be a finger. A cheap pad rests with an axis or a trigger down.
    * False: what was pressed just now was not meant for what is up. `who`: which
@@ -68,6 +69,7 @@ export const createDoorman = (now: () => number): Doorman => {
   let seen = 0
   let looked = now()
   let up: readonly HTMLElement[] = []
+  let seenOn = 0
   /** When it came up, by the controllers' clock. */
   let since = 0
   const holder = (who: number): { hands: Hands; was: readonly boolean[] } => {
@@ -121,17 +123,18 @@ export const createDoorman = (now: () => number): Doorman => {
   ]
   for (const [type, f] of listeners) window.addEventListener(type, f as EventListener, true)
   return {
-    watch(controls) {
+    watch(controls, visit = 0) {
       const t = now()
       seen += Math.min(t - looked, SEEN_MS)
       looked = t
-      if (up.length === 0 && controls.length > 0) {
+      if (controls.length > 0 && (up.length === 0 || visit !== seenOn)) {
         since = seen
         for (const { hands } of pads.values()) hands.opened(seen)
         keys.opened(t)
         begun = null
       }
       up = controls
+      seenOn = visit
     },
     pad(held, fingers, who = 0) {
       const mine = holder(who)

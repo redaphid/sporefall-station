@@ -137,6 +137,9 @@ export const createPauseOverlay = (
      * link died). The menu then shows even over the death or game-over screen,
      * which would otherwise wait for a host that is gone. Read each frame. */
     sessionOver?: () => boolean
+    /** Which time they have come back to this menu from out of sight, 0 for never
+     * (app/outOfSight.ts). Read each frame. */
+    back?: () => number
     /** The code of the online room this run is played in: a friend can come aboard
      * at any time, if somebody can still tell them where. */
     room?: string
@@ -351,7 +354,7 @@ export const createPauseOverlay = (
       },
     },
     home: () => (resumable() ? resumeBtn : mainMenuBtn),
-    uninvited: () => actions.sessionOver?.() ?? false,
+    uninvited: () => actions.sessionOver?.() || (actions.back?.() ?? 0),
   })
   let wasPaused = false
   return {

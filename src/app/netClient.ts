@@ -188,6 +188,9 @@ export const RECONNECT_GIVE_UP_MS = 90_000
 /** The most one tick can add to that. Ticks stop while a phone sleeps, and time
  * asleep is not time spent looking. */
 const LOOKED_MS = 1000
+/** The most one try can add to it: Bluetooth calls for ten seconds, and it was two
+ * before the call and one after. More than that, and the phone was asleep. */
+const LONGEST_TRY_MS = 13_000
 /** What the line gets to say something after we wake, before it counts as dead. */
 export const WAKING_MS = 1000
 
@@ -480,7 +483,15 @@ export class NetClientSession implements Session {
   private async reconnectLoop(search: number): Promise<void> {
     const looking = (): boolean => this.phase === 'reconnecting' && this.search === search && !this.departure
     this.trying = true
+    let last = this.now()
     for (let attempt = 0; attempt < RECONNECT_ATTEMPTS && looking(); attempt++) {
+      // A run counts the time by its ticks (watchLink), and a lobby has none.
+      if (!this.boarded) {
+        const t = this.now()
+        this.lookedMs += Math.min(t - last, LONGEST_TRY_MS)
+        if (this.lookedMs >= RECONNECT_GIVE_UP_MS) break
+        last = t
+      }
       await new Promise((r) => setTimeout(r, RECONNECT_SPACING_MS))
       if (!looking()) return
       try {

@@ -863,7 +863,16 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
     // themselves — see toHostLabel — which needs no advertisement bytes and works
     // against hosts running older builds too.
     dbg.log(`host: mode start, native=${native}, name="${deps.name}"`)
-    const lobby = createLobbyUi(deps.uiMount, true, backToStartMenu)
+    // Who is on the air. "Stop hosting" says goodbye before it hangs up, as the
+    // main menu does in a run.
+    let onAir: NetHostSession | undefined
+    const stopHosting = createQuitToMenu({
+      abandonRun: () => {},
+      closeNet: () => onAir?.close() ?? Promise.resolve(),
+      goToMenu: backToStartMenu,
+      wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    })
+    const lobby = createLobbyUi(deps.uiMount, true, () => void stopHosting())
     // Bring a host session up on `transport`. Start is only offered once this
     // succeeds, so a host that is not on the air never looks like one.
     const goLive = async (transport: Transport): Promise<NetHostSession> => {
@@ -876,8 +885,9 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
         await transport.stop().catch(() => {})
         throw err
       }
-      stopTransportOnPagehide(transport)
+      stopTransportOnPagehide(transport, () => session.sayBye())
       watchLinkPairs(transport)
+      onAir = session
       return session
     }
     let session: NetHostSession

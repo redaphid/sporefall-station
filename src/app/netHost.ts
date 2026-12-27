@@ -188,13 +188,20 @@ export class NetHostSession implements Session {
     await this.transport.start()
   }
 
+  /** Tell everybody that the host is going. Over Bluetooth nothing else does: a host
+   * who takes its service down leaves the line itself standing, and the guests on it
+   * wait for a game that nobody holds any more. */
+  sayBye(): void {
+    const bye = encodeJson(MsgType.Bye, {})
+    for (const p of this.peers.values()) p.queue.queueReliable(bye)
+  }
+
   /** Leave on purpose (Main menu): tell every peer the host left, let that
    * reach the radio, then hang up. Peers end their run instead of waiting on a
    * reconnect that can never come. */
   async close(): Promise<void> {
-    const bye = encodeJson(MsgType.Bye, {})
     const peers = [...this.peers.values()]
-    for (const p of peers) p.queue.queueReliable(bye)
+    this.sayBye()
     await Promise.all(peers.map((p) => p.queue.flushed()))
     for (const p of peers) p.queue.stop()
     await this.transport.stop()

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from 'vitest'
 import { defaultButtonMap, resetButtonMapCacheForTest, setButtonMap } from './remap'
-import { useKey } from './useKey'
+import { takeButton, useKey } from './useKey'
 
 const DESK = { touchCapable: false, coarsePrimary: false }
 const PHONE = { touchCapable: true, coarsePrimary: true }
@@ -29,5 +29,19 @@ describe('the button on the tag is the one in this player’s hands', () => {
     expect(useKey({ lastActor: 'pad' }, DESK, pad(0), 0)).toBe('Y')
     setButtonMap({ ...defaultButtonMap(), interact: [] })
     expect(useKey({ lastActor: 'pad' }, DESK, pad(0), 0)).toBeUndefined()
+  })
+})
+
+describe('the button that takes a card', () => {
+  it('fire: A, or whatever it was moved to', () => {
+    expect(takeButton()).toBe('A')
+    setButtonMap({ ...defaultButtonMap(), attack: [5], interact: [0] })
+    expect(takeButton()).toBe('RB')
+  })
+  it('Use does it too, so where fire has no button it is that one', () => {
+    setButtonMap({ ...defaultButtonMap(), attack: [], interact: [2] })
+    expect(takeButton()).toBe('X')
+    setButtonMap({ ...defaultButtonMap(), attack: [], interact: [] })
+    expect(takeButton()).toBe('fire')
   })
 })

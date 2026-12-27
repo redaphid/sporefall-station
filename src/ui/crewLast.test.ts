@@ -15,7 +15,7 @@ import { arm, walledRoom, worldFromRows } from '../game/testkit'
 import { emptyInput } from '../game/types'
 import { tickWorld } from '../game/world'
 import { playerColor } from '../render/playerIdentity'
-import { createStands } from './crewLast'
+import { createCrewLast, createStands } from './crewLast'
 import { createScreens } from './screens'
 
 const GUNS: [weapon: string, name: string, mods: string[]][] = [
@@ -129,6 +129,7 @@ describe('the run is over for both of them', () => {
     expect(e.card(2)!.querySelector('[data-mod-id="frost"]')!.textContent).toContain('Cryo Rounds')
     expect(e.card(2)!.querySelector('[data-mod-id="pierce"]')!.textContent).not.toContain('Piercing')
     expect(e.card(3)!.querySelector('.sf-last__mods')).toBeNull()
+    expect(e.card(1)!.querySelector('.sf-last__key')!.textContent).toMatch(/^\d+ dmg[\d.]+\/s$/) // and no "next shot": there is none
   })
 
   it('what they carried is what all of them carried', () => {
@@ -248,6 +249,18 @@ describe('whose blast that was', () => {
   })
 })
 
+describe('a page that was loaded again', () => {
+  it('has their guns, and makes nobody up', () => {
+    const e = evening(2)
+    for (const s of [0, 1]) e.tick(e.bite(s, 'brute', 999))
+    const stands = createStands()({ entities: e.w.entities, events: [], eventLog: [], tick: e.w.tick, runEpoch: 1, sofa: [1], self: e.body(0) } as unknown as RenderView, undefined)
+    const last = createCrewLast()
+    expect(last.update(stands, (a) => a, true)).toBe(true)
+    expect(last.el.querySelectorAll('.sf-last__gun')).toHaveLength(2)
+    expect(last.el.querySelectorAll('[data-culprit]')).toHaveLength(0)
+  })
+})
+
 describe('nobody beside them', () => {
   it('alone it is the screen it was', () => {
     const e = evening(1)
@@ -283,7 +296,7 @@ describe('nobody beside them', () => {
 
 describe('how much of it fits', () => {
   /** Rows of a card and what each takes, on a glass this high. */
-  const glass = (e: ReturnType<typeof evening>, room: number): void => {
+  const glass = (e: ReturnType<typeof evening>, room: number, width = 800): void => {
     const el = e.mount.querySelector<HTMLElement>('[data-role="crew-last"]')!
     const need = (c: HTMLElement): number =>
       30 + 22 * c.querySelectorAll('[data-culprit]').length + (c.querySelector('.sf-last__mods') ? (c.querySelector('.sf-last__key') ? 44 : 22) : 0)
@@ -295,7 +308,7 @@ describe('how much of it fits', () => {
         return Math.max(room, Math.max(...all.slice(0, 2)) + (all.length > 2 ? Math.max(...all.slice(2)) + 6 : 0))
       },
     })
-    Object.defineProperty(e.mount.querySelector<HTMLElement>('#loadoutHost')!.parentElement!, 'clientHeight', { configurable: true, get: () => room + 200 })
+    Object.defineProperty(e.mount.querySelector<HTMLElement>('#loadoutHost')!.parentElement!, 'clientWidth', { configurable: true, get: () => width })
   }
   const over = (n: number, room: number) => {
     const e = evening(n)
@@ -326,9 +339,12 @@ describe('how much of it fits', () => {
     expect(e.who(1)).toHaveLength(1)
     expect(e.who(1)[0]).not.toContain('Sporeling')
   })
-  it('a phone that is turned while they read gets it anew', () => {
+  it('a window that is pulled wider while they read gets it anew, and one that is not is left alone', () => {
     const e = over(2, 100)
-    glass(e, 400)
+    const was = e.card(1)
+    e.draw()
+    expect(e.card(1)).toBe(was)
+    glass(e, 400, 801)
     e.draw()
     expect(seen(e, 1)).toEqual({ who: 3, mods: 3, named: true, numbers: true })
   })

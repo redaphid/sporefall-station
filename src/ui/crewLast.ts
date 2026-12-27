@@ -67,7 +67,10 @@ const CSS = `
 .sf-last[data-wide]{grid-column:1 / -1;justify-self:center}
 .sf-last__one{box-sizing:border-box;min-width:0;padding:4px 8px 5px;border-radius:10px;border:2px solid var(--who);background:#141822f2;
   display:flex;flex-direction:column;gap:4px;text-align:left;color:#e7e7ee;font:700 13px system-ui}
+.sf-last[data-least]{gap:5px 8px}
+.sf-last[data-least] .sf-last__one{padding:2px 8px 3px;gap:2px}
 .sf-last__line{display:flex;align-items:center;gap:7px;min-width:0;white-space:nowrap}
+.sf-last__head{flex-wrap:wrap;gap:0 7px}
 .sf-last__who{flex:none;padding:0 5px;border-radius:3px;background:var(--who);color:#14161c;font:800 12px/16px system-ui}
 .sf-last__face{flex:none;width:24px;height:20px;display:flex;align-items:center;justify-content:center;font-size:14px}
 .sf-last__face img{max-width:100%;max-height:100%;object-fit:contain;image-rendering:pixelated}
@@ -96,8 +99,8 @@ export interface CrewLast {
    * only one of you, who has the whole screen (loadoutPanel.ts). `alone`: nothing
    * stands on the left of it. */
   update(stands: readonly Stand[] | undefined, nameOf: (archetype: string) => string, alone: boolean): boolean
-  /** Every frame it is on the screen, with how high that is. */
-  fit(room: number): void
+  /** Every frame it is on the screen, with how large that is. */
+  fit(width: number, height: number): void
 }
 
 /** `gunThumb`, `thumb`: the pictures of a gun, and of whoever did it (renderer.ts). */
@@ -114,8 +117,9 @@ export const createCrewLast = (gunThumb?: WeaponThumb, thumb?: (artKey: string) 
   markHudBox(el)
   let shown: readonly Stand[] = []
   let name = (archetype: string): string => archetype
-  let fitted: number | undefined
+  let fitted: string | undefined
 
+  /** Its numbers go without "next shot": there is none. */
   const card = ({ body, fall }: Stand, level: Level): string => {
     const gun = buildLoadout(body)
     const labels = new Map<EntityId, string>(shown.map((s) => [s.body.id, playerLabel(seatOf(s.body))]))
@@ -124,14 +128,15 @@ export const createCrewLast = (gunThumb?: WeaponThumb, thumb?: (artKey: string) 
     const art = gun && gunThumb?.(gun.weaponId)
     const mods = level.mods === 'none' ? [] : (gun?.mods ?? [])
     return `<div class="sf-last__one" data-seat="${seatOf(body)}" style="--who:${playerColor(seatOf(body))}">
-      <div class="sf-last__line"><span class="sf-last__who">${playerLabel(seatOf(body))}</span>${
+      <div class="sf-last__line sf-last__head"><span class="sf-last__who">${playerLabel(seatOf(body))}</span>${
         gun ? `${art ? `<span class="sf-last__face"><img src="${escapeHtml(art)}" alt=""></span>` : ''}<span class="sf-last__name sf-last__gun">${escapeHtml(gun.name)}</span>` : ''
-      }${gun && level.mods === 'named' ? `<span class="sf-last__key">${inShort(gun)}</span>` : ''}</div>
+      }${gun && level.mods === 'named' ? `<span class="sf-last__key">${inShort({ ...gun, statsScope: 'every shot' })}</span>` : ''}</div>
       ${mods.length ? `<div class="sf-last__mods">${mods.map((m) => mod(m, level.mods === 'named')).join('')}</div>` : ''}
       ${rows.map((r) => `<div class="sf-last__line" data-culprit>${face(r, thumb)}<span class="sf-last__name">${escapeHtml(r.name)}</span><span class="sf-last__hp">${r.hp}</span></div>`).join('')}
     </div>`
   }
   const draw = (level: Level): void => {
+    el.toggleAttribute('data-least', level.mods === 'none')
     el.innerHTML = shown.map((s) => card(s, level)).join('')
   }
 
@@ -154,9 +159,10 @@ export const createCrewLast = (gunThumb?: WeaponThumb, thumb?: (artKey: string) 
       el.toggleAttribute('data-wide', alone)
       return together
     },
-    fit(room) {
-      if (room === fitted || !shown.length) return
-      fitted = room
+    fit(width, height) {
+      const glass = `${width}x${height}`
+      if (glass === fitted || !shown.length) return
+      fitted = glass
       for (const level of LEVELS) {
         draw(level)
         if (el.scrollHeight <= el.clientHeight) return

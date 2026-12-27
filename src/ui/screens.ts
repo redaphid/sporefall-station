@@ -737,7 +737,7 @@ export const createScreens = (
         if (overlay.style.getPropertyValue('--sf-run-over-top') !== top) overlay.style.setProperty('--sf-run-over-top', top)
         loadout.fit()
         wentBefore.fit(overlay.clientHeight)
-        crewLast.fit(overlay.clientHeight)
+        crewLast.fit(overlay.clientWidth, overlay.clientHeight)
       }
     },
   }

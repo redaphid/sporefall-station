@@ -101,6 +101,7 @@ describe('whose it is', () => {
     const nobody = { self: undefined, entities: [] }
     expect(felt({ type: 'death', x: 53, y: 26, entityId: 9 }, nobody)).toBe(1)
     expect(felt({ type: 'death', ...FAR, entityId: 9 }, nobody)).toBe(0)
+    expect(felt({ type: 'explosion', ...FAR, radius: 2 }, nobody)).toBe(0)
   })
 
   it('another storey is another world, however close it lies on the map', () => {

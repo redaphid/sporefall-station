@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { SimEvent } from '../game/types'
-import type { GameSettings } from '../app/settings'
+import { defaultSettings, type GameSettings } from '../app/settings'
 import { createHaptics, hapticForEvent, soften, type HapticCmd, type HapticDriver } from './haptics'
 
 const SELF = { id: 7 }
@@ -175,6 +175,28 @@ describe('createHaptics runtime', () => {
     const h = harness()
     h.haptics.handle([{ type: 'noise', x: 0, y: 0 }, { type: 'doorToggle', entityId: 1, open: true }], SELF)
     expect(h.calls).toHaveLength(0)
+  })
+})
+
+describe('choosing how strong', () => {
+  it('is felt on a phone at the strength just chosen, as the hardest hit there is', () => {
+    const impact = vi.fn()
+    let settings: GameSettings = { ...defaultSettings(), hapticsIntensity: 0.3 }
+    let native = true
+    let t = 0
+    const h = createHaptics({ isNative: () => native, impact, now: () => (t += 500) }, () => settings)
+    h.tryOut()
+    settings = { ...settings, hapticsIntensity: 0.9 }
+    h.tryOut()
+    expect(impact.mock.calls.map(([cmd, much]) => [cmd.style, much])).toEqual([['heavy', 0.3], ['heavy', 0.9]])
+    settings = { ...settings, hapticsEnabled: false }
+    h.tryOut()
+    settings = { ...settings, hapticsEnabled: true, hapticsIntensity: 0 }
+    h.tryOut()
+    native = false
+    settings = { ...settings, hapticsIntensity: 1 }
+    h.tryOut()
+    expect(impact).toHaveBeenCalledTimes(2)
   })
 })
 

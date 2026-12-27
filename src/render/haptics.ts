@@ -110,7 +110,11 @@ export interface Haptics {
    * buzz fits in GLOBAL_GAP_MS, so the heaviest of them gets it. `felt`: how much of
    * each reaches this screen, 0..1. */
   handle(events: readonly SimEvent[], self?: HapticSelf, felt?: (ev: SimEvent) => number): void
+  /** The hardest hit there is, for somebody choosing how hard that should be. */
+  tryOut(): void
 }
+
+export const HARDEST: HapticCmd = { key: 'try', style: 'heavy' }
 
 /**
  * Wire the pure mapping + debounce to a driver. No native/settings work happens
@@ -140,5 +144,6 @@ export const createHaptics = (driver: HapticDriver, getSettings: () => GameSetti
       })
       for (const cmd of cmds.sort((a, b) => weight(b) - weight(a))) fire(cmd)
     },
+    tryOut: () => fire(HARDEST),
   }
 }

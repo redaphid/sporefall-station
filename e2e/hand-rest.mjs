@@ -44,19 +44,18 @@ const cards = (page) => page.locator('.draft-card').first().waitFor({ state: 'vi
 
 await playAll({
   hammered: async () => {
-    const r = await room()
+    const r = await room({ scale: 1 })
     const before = await hands(r.host)
     const stop = [hammer(r.host, 'j'), hammer(r.page, 'e')]
     await sleep(1000)
     await stairs(r.host)
-    await sleep(700)
-    await r.host.screenshot({ path: join(OUT, 'hand-rest-host.png') })
-    await r.page.screenshot({ path: join(OUT, 'hand-rest-friend.png') })
-    await sleep(2500)
+    await sleep(3200)
     let now = await hands(r.host)
     check(now.every((p, i) => p.choosing && p.mods === before[i].mods), 'three seconds of hammering, and both are still choosing', say({ before, now }))
     check((await r.host.locator('.draft-card').count()) >= 3 && (await r.page.locator('.draft-card').count()) >= 3, 'both see their cards')
     await Promise.all(stop.map((s) => s()))
+    await r.host.screenshot({ path: join(OUT, 'hand-rest-host.png') })
+    await r.page.screenshot({ path: join(OUT, 'hand-rest-friend.png') })
     await sleep(1000)
     now = await hands(r.host)
     check(now.every((p) => p.choosing), 'they stop to read, and that takes nothing either', say(now))
@@ -67,7 +66,7 @@ await playAll({
     check(now.every((p, i) => !p.choosing && p.mods === before[i].mods + 1), 'then one press, one card', say({ before, now }))
   },
   tapped: async () => {
-    const r = await room()
+    const r = await room({ scale: 1 })
     const before = await hands(r.host)
     const stop = hammer(r.host, 'j')
     await sleep(500)

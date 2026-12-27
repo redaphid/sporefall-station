@@ -39,6 +39,7 @@ const SCREENS = [
   { label: 'phone-740x360', viewport: { width: 740, height: 360 }, ...phone },
   { label: 'phone-844x390-notch', viewport: { width: 844, height: 390 }, ...phone, safe: { left: 47, right: 47, bottom: 21 } },
   { label: 'phone-667x375', viewport: { width: 667, height: 375 }, ...phone },
+  { label: 'phone-568x320', viewport: { width: 568, height: 320 }, ...phone },
   { label: 'portrait-360x740-turned', viewport: { width: 360, height: 740 }, ...phone },
 ]
 const only = process.env.ONLY
@@ -190,7 +191,10 @@ const mateRound = async (page, up) => {
     const at = await page.evaluate(PIECES)
     if (!at.mate) continue
     seen++
-    for (const [n, b] of Object.entries(at)) if (n !== 'mate' && n !== 'toast' && cross(at.mate, b)) far.push(n)
+    // The smallest phone has no clear room: there an arrow may lie on what this screen
+    // has greyed out, though never on a word of its own.
+    const grey = (n) => page.viewportSize().height < 340 && /^(hud:|side:(?!pause|gear))/.test(n)
+    for (const [n, b] of Object.entries(at)) if (n !== 'mate' && n !== 'toast' && !grey(n) && cross(at.mate, b)) far.push(n)
     if (i === 12) await up?.()
   }
   if (seen < 12) far.push(`only ${seen}/16 arrows seen`)
@@ -508,7 +512,8 @@ for (const s of SCREENS) {
     await live.page.evaluate(() => window.release())
     await landed(live)
     await live.page.evaluate(SETTLE)
-    await inspect(live, 'live')
+    // On the smallest phone's down screen a long note ends in "…": four rows is all there is.
+    await inspect(live, 'live', { cut: hud === 'downed' && ctxOpts.viewport.height < 340 })
     await live.page.waitForFunction(() => window.bannerAt.gone, null, { timeout: 15000 }).catch(() => {})
     const verdict = await live.page.evaluate(() => ({ ok: window.__stateReplay.ok, reason: window.__stateReplay.reason }))
     report(`banner, ${hud}, live: the link replays true`, verdict.ok ? [] : [verdict.reason])
@@ -532,7 +537,8 @@ for (const s of SCREENS) {
     await red.page.evaluate(HELPERS, safe)
     if (await red.page.evaluate(() => window.__stateReplay.ok)) report(`banner, ${hud}, diverged: is red`, ['it was green'])
     await dryFloor(red)
-    await inspect(red, 'diverged', { cut: hud === 'downed', dry: hud === 'downed' })
+    // The smallest phone has no room for the last digits either: the console has them.
+    await inspect(red, 'diverged', { cut: hud === 'downed' || ctxOpts.viewport.height < 340, dry: hud === 'downed' })
     if (hud === 'downed') report(`banner, ${hud}, diverged: a teammate's arrow goes round it`, await mateRound(red.page))
     else report(`banner, ${hud}, diverged: the objective arrow goes round it`, await arrowRound(red.page, ctxOpts.viewport))
     await close(red, 'diverged')

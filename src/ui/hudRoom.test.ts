@@ -7,8 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RenderView } from '../app/session'
 import { makeEntity, type Entity } from '../game/entity'
 import { createHud } from './hud'
-import { hudBoxes, looseBoxes, markHudBox } from './hudRoom'
-import { underHud, type Box } from './locatorModel'
+import { createTouch } from '../input/touch'
+import { hudBoxes, looseBoxes, markHudBox, markVeiled, shortStage } from './hudRoom'
+import { boxAround, meets, underHud, type Box } from './locatorModel'
 import { createMissionPanel } from './missionPanel'
 import { installStage } from './orientation'
 import { createScreens } from './screens'
@@ -156,6 +157,119 @@ describe('the off-screen arrows and the player HUD', () => {
     screens.update(both)
     const p = anchor(root)
     expect(p.x - 30 > 270 || p.y - 21 > 180).toBe(true)
+  })
+})
+
+// 568x320 is the smallest phone we measure (e2e/hud-room.mjs). Knocked down there, the
+// buttons, the loadout and the greyed-out HUD between them leave an arrow nowhere to be.
+describe('knocked down, with a friend still walking the deck', () => {
+  const PANE = { left: 0, top: 0, right: W, bottom: H }
+  /** The words of the run-over screen, clean across the middle of the stage. */
+  const WORDS = { left: 0, top: 260, right: W, bottom: 460 }
+  const HALF = { w: 30, h: 21 }
+  const add = (b: Box, veiled = false): HTMLElement => {
+    const el = document.createElement('div')
+    markHudBox(el)
+    if (veiled) markVeiled(el)
+    place(el, rect(b.left, b.top, b.right, b.bottom))
+    mount.appendChild(el)
+    return el
+  }
+  const down = (): Entity => {
+    const self = player(1, 100, 100)
+    self.playerCtl = { ...self.playerCtl!, downed: { bleedTicks: 900, reviveProgress: 0 } }
+    return self
+  }
+  /** The arrow to a friend 60 tiles off at `angle`, as the box it covers. */
+  const arrowAt = (screens: ReturnType<typeof createScreens>, angle: number, self = down()): Box => {
+    const friend = player(2, 100 + Math.cos(angle) * 60, 100 + Math.sin(angle) * 60)
+    // Twice: the arrows are set before the screen they make room for comes up.
+    for (let frame = 0; frame < 2; frame++) screens.update(view({ self, entities: [self, friend] }))
+    const root = [...mount.querySelectorAll<HTMLElement>('div')].find((e) => e.childElementCount === 2 && /^P2 · \d+m$/.test(e.lastElementChild!.textContent!))!
+    return boxAround(anchor(root), HALF)
+  }
+  const ROUND = Array.from({ length: 32 }, (_, i) => (i * Math.PI) / 16)
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(HALF.w * 2)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(HALF.h * 2)
+  })
+
+  it('with every inch taken, the arrow lies on what is greyed out, never on a word that counts', () => {
+    const screens = createScreens(mount, undefined, camera)
+    add(PANE, true)
+    add(WORDS)
+    for (const angle of ROUND) expect(meets(arrowAt(screens, angle), WORDS), `${angle} rad`).toBe(false)
+  })
+
+  it('with room to spare, it keeps off the greyed-out things as well', () => {
+    const screens = createScreens(mount, undefined, camera)
+    const old = { left: 12, top: 10, right: 270, bottom: 200 }
+    add(old, true)
+    add(WORDS)
+    for (const angle of ROUND) {
+      const box = arrowAt(screens, angle)
+      expect(meets(box, old) || meets(box, WORDS), `${angle} rad`).toBe(false)
+    }
+  })
+
+  it('back on your feet, the HUD is in its way again', () => {
+    const screens = createScreens(mount, undefined, camera)
+    const left = { left: 0, top: 0, right: 300, bottom: H }
+    add(left, true)
+    const words = add(WORDS)
+    arrowAt(screens, Math.PI)
+    words.remove()
+    expect(meets(arrowAt(screens, Math.PI, player(1, 100, 100)), left)).toBe(false)
+  })
+
+  it('on your feet nothing is greyed out: hemmed in, the arrow stays where it always did', () => {
+    const screens = createScreens(mount, undefined, camera)
+    const panes = [add(PANE), add({ left: 900, top: 0, right: W, bottom: H })]
+    const plain = ROUND.map((angle) => arrowAt(screens, angle, player(1, 100, 100)))
+    panes.forEach(markVeiled)
+    expect(ROUND.map((angle) => arrowAt(screens, angle, player(1, 100, 100)))).toEqual(plain)
+  })
+
+  it('the stage says when that screen is up, and stops saying it', () => {
+    const screens = createScreens(mount, undefined, camera)
+    expect(mount.hasAttribute('data-run-over')).toBe(false)
+    screens.update(view({ self: down() }))
+    expect(mount.hasAttribute('data-run-over')).toBe(true)
+    screens.update(view())
+    expect(mount.hasAttribute('data-run-over')).toBe(false)
+  })
+
+  it('the vitals, the lamps and the thumb buttons are greyed out; the words and the menu buttons are not', () => {
+    createHud(mount)
+    createScreens(mount, undefined, camera)
+    createTouch(mount)
+    const veiled = (el: Element | null | undefined): boolean => !!el!.closest('[data-hud-veiled]')
+    expect(veiled(mount.querySelector('#hp'))).toBe(true)
+    expect(veiled(mount.querySelector('[data-role="alarm"]'))).toBe(true)
+    const thumbs = mount.querySelectorAll('[data-hud-box="touch-actions"]')
+    expect(thumbs.length).toBeGreaterThan(0)
+    for (const el of thumbs) expect(veiled(el)).toBe(true)
+    for (const id of ['#headline', '#stats', '#btnRow']) expect(veiled(mount.querySelector(id)), id).toBe(false)
+    expect(veiled(mount.querySelector('[data-role="floor-modifier"]'))).toBe(false)
+  })
+})
+
+describe('a short stage', () => {
+  it.each([
+    [568, 320, true],
+    [320, 568, true], // held upright: the stage is turned, and as short
+    [740, 359, true],
+    [740, 360, false],
+    [360, 740, false],
+    [1280, 720, false],
+  ])('%i x %i: %s', (w, h, short) => {
+    vi.stubGlobal('innerWidth', w)
+    vi.stubGlobal('innerHeight', h)
+    try {
+      expect(shortStage()).toBe(short)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 

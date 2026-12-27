@@ -435,7 +435,7 @@ export class NetClientSession implements Session {
       else if (ev.type === 'pathChanged') this.onPathChanged(ev.path)
       else if (ev.type === 'data') {
         this.lastHeardAt = this.now()
-        if (this.knockedMs !== undefined) this.knockedMs = 0
+        this.knockedMs &&= 0
         if (ev.datagram) this.onMessage(ev.bytes)
         else {
           let whole = false
@@ -703,7 +703,7 @@ export class NetClientSession implements Session {
     this.sentRecords = []
     this.sentTaps = []
     const rejoining = this.phase === 'reconnecting' && this.rejoinToken && this.slot >= 0
-    this.knockedMs = this.transport.medium === 'online' && rejoining ? 0 : undefined
+    this.knockedMs = this.transport.medium === 'online' ? 0 : undefined
     const kept = rejoining ? undefined : this.place?.ticket
     this.claiming = kept !== undefined
     // A fresh link is a fresh handshake: new bytes, attempts back to zero, and

@@ -288,6 +288,14 @@ describe('online client: silence on an open socket', () => {
       expect(reads(r)).toEqual(OURS)
       await r.advance(2000)
       expect(r.reconnects, 'the line is tried again, as the first time').toBe(dialled + 1)
+      // And this time it is Bram's own: the lift has a second passenger.
+      answers(r)
+      r.onReopen.value = 'no signal'
+      await r.advance(STALLED_AFTER_MS + 200)
+      for (let i = 0; i < 10; i++) {
+        expect(reads(r)).toEqual(OURS)
+        await r.advance(1000)
+      }
     })
 
     it('a host who answers slowly is not out', async () => {

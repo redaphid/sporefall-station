@@ -20,7 +20,10 @@ export const fakePixi = <P extends typeof Pixi>(pixi: P): P => {
       extract: { canvas: () => document.createElement('canvas') },
       render: () => {},
       resolution: 1,
-      on: () => {},
+      heard: {} as Record<string, () => void>,
+      on(this: { heard: Record<string, () => void> }, type: string, f: () => void) {
+        this.heard[type] = f
+      },
     }
     resize = (): void => {}
     init = async (): Promise<void> => {}

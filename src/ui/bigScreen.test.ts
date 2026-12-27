@@ -122,6 +122,8 @@ describe('the world on it', () => {
     c.snapZoom(1.5)
     c.setUnit(0.5)
     expect([c.zoom, c.zoomTarget]).toEqual([0.75, 1.5]) // at once, not on its way there
+    c.snapZoom(1.5) // a choice kept from last night is there from the first frame
+    expect([c.zoom, c.zoomTarget]).toEqual([0.75, 1.5])
     expect(drawn(c)).toBe(0.75)
     c.setZoom(4)
     expect(drawn(c)).toBe(2)

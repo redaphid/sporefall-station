@@ -87,6 +87,22 @@ describe('BackbufferPipeline — pass structure', () => {
     expect(rt.height).toBe(480)
   })
 
+  it('on a page drawn larger, the same picture is made of that many more pixels, from the next frame on', () => {
+    const r = fakeRenderer(960, 540)
+    const pipe = new BackbufferPipeline(r, new Container(), { mode: 'full', scale: 0.75 })
+    const made = (): number[][] => {
+      r.calls.length = 0
+      pipe.render(1, 0)
+      pipe.render(2, 0) // the other of the pair
+      return r.calls.map(({ target: t }) => [t.width, t.height, t.source.pixelWidth, t.source.pixelHeight])
+    }
+    expect(made()).toEqual(Array(4).fill([960, 540, 720, 405]))
+    pipe.setDensity(2)
+    expect(made()).toEqual(Array(4).fill([960, 540, 1440, 810]))
+    pipe.setDensity(1)
+    expect(made()).toEqual(Array(4).fill([960, 540, 720, 405]))
+  })
+
   it('uniform arrays are stable identities sized for the shader loop', () => {
     const pipe = new BackbufferPipeline(fakeRenderer(), new Container(), {})
     expect(pipe.primA).toHaveLength(MAX_PRIMS * 4)

@@ -100,6 +100,7 @@ interface Ghost {
   slot: number
   name: string
   token: string
+  /** The body they left standing here, or `NO_BODY`. */
   entityId: number
   expiresAtTick: number
   /** The tick their phone last spoke. */
@@ -109,6 +110,9 @@ interface Ghost {
 }
 
 const REJOIN_GRACE_TICKS = 90 * 30
+
+/** In the crew, and nowhere to be seen: the run began while their phone was away. */
+const NO_BODY = -1
 
 /** The dead go on seeing the place where they fell this long, or the enemies would
  * be gone from it in the moment that it matters who they were. A guest asks for a
@@ -210,7 +214,8 @@ export class NetHostSession implements Session {
     let rtt: number | null = null
     let path: LinkPath | undefined
     for (const p of this.peers.values()) {
-      if (p.slot < 0) continue
+      // Nor is a friend in the lobby quiet: there is nothing to say there.
+      if (p.slot < 0 || p.entityId === undefined) continue
       const since = this.now() - p.lastHeardAt
       if (linkHealth(since) !== 'good') struggling++
       if (since > silent) [silent, who] = [since, p.slot]
@@ -261,6 +266,17 @@ export class NetHostSession implements Session {
     p.queue.queueReliable(encodeJson(MsgType.State, this.stateMsg()))
     const events = [revealInForce(this.world), blackoutInForce(this.world)].filter((ev) => ev !== undefined)
     if (events.length > 0) p.queue.queueReliable(encodeJson(MsgType.Events, { tick: this.world.tick, events }))
+  }
+
+  /** A body for somebody who comes when the run is already going. The same
+   * collision-checked placement as the lobby start (beginGame), and the same
+   * function of (level, slot): they land where that slot would have landed had
+   * they been there from the beginning. */
+  private land(slot: number): number {
+    const at = playerSpawnPoint(this.world.level, slot)
+    const avatar = spawnPlayer(this.world, slot, at.x, at.y)
+    if (this.opening) dealOpeningHand(this.world, avatar)
+    return avatar.id
   }
 
   private freshWorld(): World {
@@ -315,14 +331,28 @@ export class NetHostSession implements Session {
   restart(seed?: number): void {
     if (seed !== undefined) this.seed = seed >>> 0
     this.runEpoch++
+    const { tick } = this.world
     this.world = this.freshWorld()
-    this.ghosts.clear()
+    this.keepSeats(this.world.tick - tick)
     this.crewWatch.reset()
     // Force a fresh inventory push after respawn: the new loadout must reach every
     // client even if it happens to hash-match the pre-restart one.
     for (const p of this.peers.values()) p.lastInvSig = ''
     this.started = false
     this.beginGame()
+  }
+
+  /** A new run waits for whoever was off the line when it began, for what is left
+   * of their time: a phone can blink just as somebody presses "Run it back". Their
+   * body went with the old run, and nobody stands about for them in this one.
+   * Whoever said goodbye did it to that run, and comes to this one as anyone would. */
+  private keepSeats(ticks: number): void {
+    for (const ghost of this.ghosts.values()) {
+      if (ghost.left) this.ghosts.delete(ghost.slot)
+      ghost.entityId = NO_BODY
+      ghost.expiresAtTick += ticks
+      ghost.heardAtTick += ticks
+    }
   }
 
   tick(): void {
@@ -375,11 +405,14 @@ export class NetHostSession implements Session {
     }
   }
 
-  /** Every friend in the run, on the line or waited for. */
+  /** Every friend in the run, on the line or waited for. One who loaded the page
+   * again after the end waits in the lobby, and has not left. */
   private crewLines(): CrewLine[] {
     const lines: CrewLine[] = [...this.ghosts.values()].map((g) => ({ slot: g.slot, quiet: this.world.tick - g.heardAtTick, left: g.left }))
     for (const p of this.peers.values()) {
-      if (p.slot >= 0 && p.entityId !== undefined) lines.push({ slot: p.slot, quiet: p.quietTicks, left: p.left })
+      if (p.slot < 0) continue
+      const waiting = p.entityId === undefined
+      lines.push({ slot: p.slot, quiet: waiting ? 0 : p.quietTicks, left: p.left, waiting })
     }
     return lines
   }
@@ -657,15 +690,17 @@ export class NetHostSession implements Session {
     // next snapshot, says so, and lets them watch the others. An app that was
     // closed in between has nothing to say it with, and starts as somebody new.
     const parked = this.world.byId.get(ghost.entityId)
-    if (orNew && (!parked || parked.dead)) return 'You died while away. Join again to start fresh'
+    const newRun = ghost.entityId === NO_BODY
+    if (orNew && !newRun && (!parked || parked.dead)) return 'You died while away. Join again to start fresh'
     p.slot = slot
     p.name = ghost.name
     p.token = token
-    p.entityId = ghost.entityId
+    // The run they come to may be over as well by now. Then they see how it ended.
+    p.entityId = newRun && !this.world.gameOver ? this.land(slot) : ghost.entityId
     this.peersBySlot.set(slot, p)
     if (parked?.status) parked.status.stun = 0
     p.queue.queueReliable(encodeJson(MsgType.Welcome, { slot, token }))
-    this.letIn(p, ghost.entityId)
+    this.letIn(p, p.entityId)
     this.onLobbyChange?.(this.lobbyPlayers())
     this.broadcastJson(MsgType.LobbyState, { players: this.lobbyPlayers() })
     return undefined
@@ -789,19 +824,21 @@ export class NetHostSession implements Session {
         p.slot = slot
         p.name = hello.name
         p.token = Math.random().toString(36).slice(2, 12)
-        // Same collision-checked placement as the lobby start (beginGame), and the
-        // same function of (level, slot) — a friend who joins mid-run lands where
-        // that slot would have landed had they been there from the beginning.
-        const at = playerSpawnPoint(this.world.level, slot)
-        const avatar = spawnPlayer(this.world, slot, at.x, at.y)
-        if (this.opening) dealOpeningHand(this.world, avatar)
-        p.entityId = avatar.id
+        p.entityId = this.land(slot)
         this.peersBySlot.set(slot, p)
         p.queue.queueReliable(encodeJson(MsgType.Welcome, { slot, token: p.token }))
-        this.letIn(p, avatar.id)
+        this.letIn(p, p.entityId)
         this.onLobbyChange?.(this.lobbyPlayers())
         this.broadcastJson(MsgType.LobbyState, { players: this.lobbyPlayers() })
         return
+      }
+
+      // Back in the lobby on a new line, while the old one still looks open here. It
+      // is one friend, and gets one chair: two would be two bodies at the start.
+      const before = !this.started && hello.rejoin && this.peersBySlot.get(hello.rejoin.slot)
+      if (before && before.token === hello.rejoin!.token) {
+        this.refuse(before, ELSEWHERE)
+        this.park(before)
       }
 
       // Lobby admission — pre-start, and also where a post-game-over joiner waits
@@ -809,9 +846,11 @@ export class NetHostSession implements Session {
       // hold dropped players' reserved slots, and handing one out twice would put
       // two peers on one avatar.
       const used = new Set([0, ...[...this.peers.values()].map((q) => q.slot), ...this.ghosts.keys()])
-      let slot = 1
-      while (used.has(slot)) slot++
-      if (slot > MAX_SLOT) {
+      const free = Array.from({ length: MAX_SLOT }, (_, i) => i + 1).filter((s) => !used.has(s))
+      // Whoever sat here before gets the same chair, if it is still free, and with it
+      // the colour their friends know them by.
+      const slot = free.find((s) => s === hello.rejoin?.slot) ?? free[0]
+      if (slot === undefined) {
         this.refuse(p, 'lobby full')
         return
       }

@@ -3,7 +3,8 @@
 //
 // Three phones over the real relay. A double tap anywhere on either button ends
 // nothing, on every size of glass; the answer that does end it is beside it, and the
-// friends read who it was. Keys and a controller answer it as well.
+// friends read who it was. Keys and a controller answer it as well. And a friend whose
+// line blinks in that very second is not left behind on the last floor.
 //
 //   E2E_CHROMIUM=... node e2e/ws-start-over.mjs     (needs a built dist/, or BASE_URL)
 
@@ -147,6 +148,38 @@ await playAll({
     check(heads.every((h) => /^LANDFALL/.test(h)), 'and nobody is blamed for it', heads.join(' | '))
     const left = await Promise.all([r.host, r.page, r.third].map(clock))
     check(left[0] > 10 && left.every((s) => Math.abs(s - left[0]) <= 1), 'the same seconds under the cards here too', left)
+  },
+
+  'a friend blinks as the thumb comes down': async () => {
+    const r = await room({ third: 'Cleo' })
+    const before = await runs(r)
+    const said = () =>
+      r.page.evaluate(() => {
+        const [s, menu] = [window.__sporefall, document.querySelector('[data-role="pause-title"]')]
+        return [s.phase, s.rejectReason, menu?.checkVisibility() && menu.textContent].filter(Boolean).join(', ')
+      })
+    for (const slot of [0, 1, 2]) await fall(r, slot)
+    await sleep(1500)
+    await shoot(r, 'blink-over')
+    await r.page.evaluate(() => window.cutLines())
+    await r.page.waitForFunction(() => window.__sporefall.phase === 'reconnecting', null, { timeout: 15000 })
+    await tap(r.host, 'Run it back')
+    await sleep(700)
+    const here = await r.host.evaluate(() => world.entities.filter((e) => e.playerCtl && !e.dead).map((e) => e.playerCtl.playerId))
+    check(String(here) === '0,2', 'the new run starts, and nobody stands about for Bram', here)
+    await r.page.waitForFunction(() => window.__sporefall.phase !== 'reconnecting', null, { timeout: 40000 })
+    await sleep(2500)
+    await shoot(r, 'blink-back')
+    check((await said()) === 'playing', 'three seconds later he is in it too, with no menu over it', await said())
+    const me = await r.page.evaluate(() => {
+      const { self, gameOver, floor } = window.__sporefall.peekView()
+      return { slot: self?.playerCtl.playerId, id: self?.id, gameOver, floor }
+    })
+    const his = await r.host.evaluate(() => world.entities.filter((e) => e.playerCtl?.playerId === 1 && !e.dead).map((e) => e.id))
+    check(me.slot === 1 && !me.gameOver && me.floor === 1 && String(his) === String(me.id), 'in his own seat, in one body', JSON.stringify([me, his]))
+    check((await runs(r))[0] === before[0] + 1, 'and it is one new run', await runs(r))
+    const heads = await Promise.all([r.host, r.page].map(title))
+    check(heads.every((h) => /^LANDFALL/.test(h)), 'with the same cards to choose from', heads.join(' | '))
   },
 
   'every spot on both buttons, on every glass': async () => {

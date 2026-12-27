@@ -10,7 +10,7 @@ import { BOSS_CARD_MS, bossBar, bossRevealName, latchBossId, playerOutOfFight } 
 import { arrowAnchor, boxAround, locatorMarkers, meets, ownBody, playerLabel, stepAside, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
 import { markUiChrome } from './chrome'
 import { createSeatBar } from './seatBar'
-import { hudBoxes, markHudBox, markLooseBox, NEWS, RUN_OVER_TEXT, RUN_OVER_TITLE, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
+import { hudBoxes, markGlassEdges, markHudBox, markLooseBox, NEWS, RUN_OVER_TEXT, RUN_OVER_TITLE, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
 import { createLoadoutPanel, type WeaponThumb } from './loadoutPanel'
 import { buildLoadout, selfModVerdict } from './loadoutModel'
 import { installGamepadMenuNav, MENU_CONFIRM_BUTTONS, PAD_A } from './gamepadMenu'
@@ -99,6 +99,7 @@ export const createScreens = (
   /** Dead for good and watching: on to the next friend. */
   onNextFriend: () => void = () => {},
 ): Screens => {
+  markGlassEdges(mount)
   const banner = document.createElement('div')
   banner.dataset.role = 'banner'
   banner.style.cssText =

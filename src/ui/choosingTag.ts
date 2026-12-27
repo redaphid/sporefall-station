@@ -2,7 +2,7 @@
 // phone looked like somebody whose battery had died. So it says so over their head.
 // Friends who land together choose together: one line for all of them, over the lot.
 
-import type { RenderView } from '../app/session'
+import { eyesOf, type RenderView } from '../app/session'
 import type { Entity } from '../game/entity'
 import { cameraRect, onViewerStorey } from '../game/stairs'
 import { playerLabel } from '../render/playerIdentity'
@@ -10,11 +10,13 @@ import type { CameraSource } from './screens'
 import { hudBoxes, markLooseBox, stand, standsAt, underNews } from './hudRoom'
 import { meets, pointMarker, projectToScreen, type Box } from './locatorModel'
 
-/** The friends still holding a hand, for a player who is up and has answered their own.
+/** The friends still holding a hand, for a player who is up and has answered their own,
+ * or one who is dead and watching somebody stand there.
  * `local`: who plays on this screen, where their cards are in plain sight. */
 export const stillChoosing = (view: RenderView, local: ReadonlySet<number>): Entity[] => {
   const me = view.self
-  if (!me?.playerCtl || me.dead || me.playerCtl.downed || me.playerCtl.draft || view.gameOver) return []
+  const upright = !!me?.playerCtl && !me.dead && !me.playerCtl.downed && !me.playerCtl.draft
+  if (view.gameOver || (!upright && !view.watching)) return []
   return view.entities.filter(
     ({ playerCtl: p, dead }) => p?.draft && !p.downed && !dead && !local.has(p.playerId) && !view.gone?.includes(p.playerId),
   )
@@ -94,7 +96,7 @@ export const createChoosingTag = (mount: HTMLElement): ChoosingTag => {
     update(view, local, screen) {
       const friends = screen ? stillChoosing(view, local) : []
       if (!screen || friends.length === 0) return show()
-      const me = view.self!.pos
+      const me = eyesOf(view)!.pos
       const cam = { ...screen, ...cameraRect(view.level, me.x) }
       // Out of sight, or on another deck: the arrow at the edge says it instead.
       const inSight = friends.flatMap((e) => {

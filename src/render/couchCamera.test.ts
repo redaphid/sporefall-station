@@ -1,11 +1,12 @@
 // The sofa: two controllers, one TV, and a picture that only ever followed one of them.
 
 import { describe, expect, it } from 'vitest'
+import type { Watched } from '../app/session'
 import type { Entity } from '../game/entity'
 import { createWorld } from '../game/world'
 import { spawnPlayer } from '../game/player'
 import { STOREY_STRIDE } from '../game/levelgen/level'
-import { createCouchCamera, crowd, farthest, standing, type CouchCamera, type Glass, type Look, type Spot } from './couchCamera'
+import { createCouchCamera, crowd, farthest, type CouchCamera, type Crowd, type Glass, type Look, type Spot } from './couchCamera'
 import { TILE_PX } from './art'
 
 const TV: Glass = { w: 1280, h: 720, zoom: 1 }
@@ -236,7 +237,9 @@ describe('whom it follows', () => {
     return [0, 1, 2, 3].map((i) => spawnPlayer(w, i, 10 + i, 10))
   }
   const here = new Set([0, 1, 2])
-  const ids = ({ lead, others }: { lead: Entity; others: Entity[] }) => [lead, ...others].map((e) => e.playerCtl!.playerId)
+  const ids = ({ lead, others }: Crowd) => [lead, ...others].map((e) => (e as Entity).playerCtl?.playerId ?? `the place of ${e.id}`)
+  /** Dead for good, and looking over the shoulder of this one. */
+  const watching = (e: Entity): Watched => ({ slot: e.playerCtl!.playerId, pos: { ...e.pos }, prevPos: { ...e.pos } })
 
   it('everybody who plays on this screen, and nobody who plays elsewhere', () => {
     const p = four()
@@ -249,7 +252,6 @@ describe('whom it follows', () => {
     p[1]!.playerCtl!.downed = { bleedTicks: 900, reviveProgress: 0 }
     p[2]!.dead = true
     expect(ids(crowd(p, here, p[0]!))).toEqual([0, 1])
-    expect(standing(p, here).map((e) => e.playerCtl!.playerId)).toEqual([0])
   })
 
   it('the first of the living leads when the one it followed is dead', () => {
@@ -257,7 +259,63 @@ describe('whom it follows', () => {
     p[0]!.dead = true
     expect(ids(crowd([...p].reverse(), here, p[0]!))).toEqual([1, 2])
     p[1]!.dead = p[2]!.dead = true
-    expect(ids(crowd(p, here, p[0]!))).toEqual([0]) // nobody left here: it stays
+    const { lead, others } = crowd(p, here, p[0]!) // nobody left here: it stays
+    expect([lead.pos, others]).toEqual([p[0]!.pos, []])
+  })
+
+  it('the dead watch one of these: that one leads, the others stay beside them, and the lights stay on', () => {
+    const p = four()
+    p[0]!.dead = true
+    expect(ids(crowd(p, here, p[0]!, watching(p[2]!)))).toEqual([2, 1])
+    expect(crowd(p, here, p[0]!, watching(p[2]!)).here).toBe(true)
+    expect(crowd(p, here, p[0]!).here).toBe(true) // before they have sat down, too
+    expect(crowd([...four()], here, four()[0]!).here).toBe(true) // and with nobody dead
+  })
+
+  it('the dead watch a friend who plays elsewhere: it looks where that friend is, by itself, after a blink', () => {
+    const p = four()
+    p[0]!.dead = p[1]!.dead = p[2]!.dead = true
+    const seat = watching(p[3]!)
+    expect(crowd(p, here, p[0]!, seat)).toEqual({ lead: { id: p[0]!.id, pos: seat.pos, prevPos: seat.prevPos }, others: [], here: false })
+  })
+
+  it('the living have their own eyes, whatever a seat says', () => {
+    const p = four()
+    expect(crowd(p, here, p[0]!, watching(p[3]!)).lead).toBe(p[0])
+  })
+
+  it('the friend here is on another storey: the eyes go there after a blink, and hold whoever is there too', () => {
+    const p = four()
+    p[0]!.dead = true
+    for (const e of [p[1]!, p[2]!]) e.pos.x += STOREY_STRIDE
+    expect(crowd(p, here, p[0]!)).toMatchObject({ lead: { id: p[0]!.id, pos: p[0]!.pos }, others: [], here: false })
+    const seated = crowd(p, here, p[0]!, watching(p[2]!))
+    expect(ids(seated)).toEqual([2, 1])
+    expect(seated.here).toBe(false)
+  })
+
+  it('sitting down beside somebody it already follows does not move it at all', () => {
+    const p = four()
+    p[0]!.dead = true
+    const cam = createCouchCamera()
+    const look = (seat?: Watched): Look => {
+      const { lead, others } = crowd(p, here, p[0]!, seat)
+      const at = (e: { id: number; pos: { x: number; y: number } }): Spot => spot(e.id, e.pos.x, e.pos.y)
+      return cam.look(at(lead), others.map(at), TV, FRAME)
+    }
+    for (let i = 0; i < 300; i++) look()
+    const before = look()
+    expect(look(watching(p[1]!))).toEqual(before)
+  })
+
+  it('up the stairs there is no gliding: it is there at once', () => {
+    const cam = createCouchCamera()
+    hold(cam, [spot(1, 10), spot(2, 14)], 3)
+    const up = STOREY_STRIDE + 12
+    expect(cam.look(spot(2, up), [], TV, FRAME)).toEqual({ x: up, y: 20 })
+    // And with somebody taken in on the way, no more than that: it glides from the one who leads.
+    hold(cam, [spot(1, 10), spot(2, 14)], 3)
+    expect(cam.look(spot(1, up), [spot(3, up + 4)], TV, FRAME).x).toBeGreaterThanOrEqual(up)
   })
 
   it('nobody on another storey', () => {

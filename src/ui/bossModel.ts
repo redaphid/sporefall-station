@@ -19,6 +19,8 @@ export interface BossViewLike {
   events: readonly SimEvent[]
   /** The entity this device controls. Absent on a spectator/pre-spawn frame. */
   self?: Entity
+  /** Dead, and back in the fight as somebody's lookout (app/seat.ts). */
+  watching?: object
   /** The run is over. */
   gameOver?: boolean
 }
@@ -35,7 +37,7 @@ export interface BossViewLike {
  * *this* module.
  */
 export const playerOutOfFight = (view: BossViewLike): boolean =>
-  !!view.gameOver || !!view.self?.dead || !!view.self?.playerCtl?.downed
+  !!view.gameOver || (!view.watching && (!!view.self?.dead || !!view.self?.playerCtl?.downed))
 
 /** What to draw. `null` from `bossBar` means: draw nothing at all. */
 export interface BossBar {

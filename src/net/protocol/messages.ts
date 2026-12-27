@@ -799,6 +799,10 @@ export interface PongMsg {
   t: number
 }
 
+export interface WatchMsg {
+  slot: number
+}
+
 export interface GoMsg {
   startTick: number
   /** slot → entity id of that player's avatar */

@@ -429,8 +429,7 @@ const boot = async (): Promise<void> => {
   if (persister && store && session instanceof HostSession && resumesSave(link)) {
     const saved = readSave(store) // null on no/corrupt/version-mismatched save → fresh game
     if (saved) {
-      session.world = saved
-      session.self = saved.entities.find((e) => e.playerCtl) ?? session.self
+      session.resume(saved)
       renderer.setLevel(saved.level)
       resumed = true
       console.log(`sporefall: resumed in-progress run (floor ${saved.floor}, tick ${saved.tick})`)

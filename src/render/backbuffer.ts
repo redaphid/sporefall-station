@@ -37,6 +37,13 @@ export type { ShaderFxMode }
 const SCALE_MIN = 0.25
 const SCALE_MAX = 2
 
+/** Whoever stands in the middle of a tile, as everybody does at the start, puts the
+ * edges of the floor on exact halves of this picture's px. Which way each half was
+ * rounded lay with the last bit of a float: some columns of tiles came out a px narrow,
+ * with dark lines from wall to wall. The scene stands this many px aside, too little
+ * to see, and they all go the same way. */
+export const OFF_THE_HALF = 1 / 64
+
 const VERTEX = /* glsl */ `
   attribute vec2 aPosition;
   attribute vec2 aUV;
@@ -297,6 +304,7 @@ export class BackbufferPipeline {
       this.broken = true
       console.warn('[backbuffer] pipeline unavailable, rendering direct', err)
     }
+    sceneRoot.position.set(OFF_THE_HALF)
     this.attach()
   }
 
@@ -407,12 +415,11 @@ export class BackbufferPipeline {
     this.w = width
     this.h = height
     const scale = this.scale * this.density
-    this.rig.scene.resize(width, height, scale)
-    this.rig.ping.resize(width, height, scale)
-    this.rig.pong.resize(width, height, scale)
-    this.rig.mesh.scale.set(width, height)
-    this.rig.out.width = width
-    this.rig.out.height = height
+    // Whole px, and enough of them. 390 high is 292½ of these: the half was left
+    // black along the bottom, and every row above it a little out of place.
+    const [across, down] = [width, height].map((side) => Math.ceil(side * scale - 1e-6) / scale)
+    for (const picture of [this.rig.scene, this.rig.ping, this.rig.pong]) picture.resize(across, down, scale)
+    this.rig.mesh.scale.set(across, down)
   }
 
   /**
@@ -442,9 +449,9 @@ export class BackbufferPipeline {
       this.renderer.render({ container: this.sceneRoot, target: rig.scene, clear: true })
       this.renderer.render({ container: rig.meshRoot, target, clear: true })
       rig.out.texture = target
-      // Presented at logical screen size regardless of the RT's backing scale.
-      rig.out.width = this.w
-      rig.out.height = this.h
+      // Presented at its logical size regardless of the RT's backing scale.
+      rig.out.width = target.width
+      rig.out.height = target.height
       this.flip = !this.flip
     } catch (err) {
       this.broken = true

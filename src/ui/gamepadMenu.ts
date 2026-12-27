@@ -16,6 +16,8 @@
 // should always get through. The pause menu narrows that to A, gives B to back,
 // and puts its one destructive button (New Seed) behind a second press.
 
+import { createDoorman } from './restedHands'
+
 /** One frame's worth of intent decoded from a pad: the four directions,
  * confirm, and back. */
 export interface PadReading {
@@ -142,6 +144,7 @@ export interface GamepadMenuNavOptions {
    * Defaults to requestAnimationFrame/cancelAnimationFrame. */
   schedule?: (cb: () => void) => number
   cancel?: (handle: number) => void
+  now?: () => number
   /**
    * While true, this navigator is INERT: no focus paint, no movement, no
    * activation. On the first frame after suppression lifts, the edge memory is
@@ -167,11 +170,28 @@ export interface GamepadMenuNavOptions {
    * back to the first live control. Without it the cursor stays wherever it
    * was left. */
   home?: () => MenuNavControl | null
+  /** True while this menu is up without anybody having asked for it: a run is over,
+   * a host has left. Presses left over from the game do nothing in it, neither from
+   * the pad nor from the keys and the mouse (restedHands.ts). */
+  uninvited?: () => boolean
+  /** Controls the cursor never lands on by itself, such as the way out. With nothing
+   * else live there is no cursor, and nothing to confirm, until a direction is
+   * pressed or a tap puts it there. */
+  shy?: (el: MenuNavControl) => boolean
 }
 
 /** A flat list is one row; the pause menu passes rows (the wand strip above the
  * action buttons). */
 export type MenuNavLayout = MenuNavControl[] | MenuNavControl[][]
+
+/** Everything on the pad that can be pressed, and whether it is: the sticks, both
+ * ways of both axes, and then the buttons. */
+const allHeld = (gp: PadLike): boolean[] => [
+  ...[0, 1, 2, 3].flatMap((i) => [(gp.axes[i] ?? 0) <= -MENU_STICK_DEADZONE, (gp.axes[i] ?? 0) >= MENU_STICK_DEADZONE]),
+  ...gp.buttons.map((b) => b.pressed),
+]
+/** Of those, what readMenuPad trusts: the left stick, the face buttons, Start, the d-pad. */
+const isFinger = (i: number): boolean => i < 4 || [...MENU_CONFIRM_BUTTONS, 12, 13, 14, 15].includes(i - 8)
 
 const asRows = (layout: MenuNavLayout): MenuNavControl[][] =>
   layout.length > 0 && Array.isArray(layout[0]) ? (layout as MenuNavControl[][]) : [layout as MenuNavControl[]]
@@ -198,10 +218,13 @@ export const installGamepadMenuNav = (
     for (const p of navigator.getGamepads()) if (p) return p
     return null
   }
+  const doorman = options.uninvited && createDoorman(options.now ?? (() => performance.now()))
   let handle = 0
   let focus: NavFocus = { row: 0, col: 0 }
   let mem = emptyNavMemory()
   let painted: MenuNavControl | null = null
+  /** Nothing live but what the cursor does not land on by itself. */
+  let nowhere = false
   let paintedWas = '' // the control's own shadow (the strip glows its next chip), restored on unpaint
 
   const liveRows = (): MenuNavControl[][] =>
@@ -215,7 +238,7 @@ export const installGamepadMenuNav = (
   /** Ring the focused control. Pull real focus onto it when the pad moved the
    * cursor, or when nothing else holds focus (a just-shown overlay). */
   const paint = (rows: MenuNavControl[][], moved: boolean): void => {
-    const cur = rows[focus.row]?.[focus.col] ?? null
+    const cur = nowhere ? null : (rows[focus.row]?.[focus.col] ?? null)
     if (cur !== painted) {
       unpaint()
       if (cur) {
@@ -253,6 +276,27 @@ export const installGamepadMenuNav = (
     })
   }
 
+  /** Where the cursor stands this frame. True: it went back to a control that did. */
+  const stand = (rows: MenuNavControl[][]): boolean => {
+    const back = comeBack(rows)
+    if (!back) adoptRealFocus(rows)
+    shyAway(rows)
+    return back
+  }
+
+  /** The cursor fell on a control it does not go to by itself: on to the first one
+   * where it may stand. */
+  const shyAway = (rows: MenuNavControl[][]): void => {
+    const cur = rows[focus.row]?.[focus.col]
+    nowhere = !!cur && cur !== painted && cur !== document.activeElement && !!options.shy?.(cur)
+    if (!nowhere) return
+    const bold = (b: MenuNavControl): boolean => !options.shy!(b)
+    const row = rows.findIndex((r) => r.some(bold))
+    if (row < 0) return
+    focus = { row, col: rows[row].findIndex(bold) }
+    nowhere = false
+  }
+
   // The first live frame re-baselines the edge memory instead of acting: a press
   // already down belongs to whatever was here before. `reopened`: suppression lifted
   // (see GamepadMenuNavOptions.suppress). `new`: this menu was just put up, or had
@@ -263,7 +307,9 @@ export const installGamepadMenuNav = (
   const frame = (): void => {
     const rows = liveRows()
     const counts = rows.map((r) => r.length)
-    if (options.suppress?.()) {
+    const hidden = options.suppress?.()
+    doorman?.watch(!hidden && options.uninvited!() ? rows.flat() : [])
+    if (hidden) {
       resync = 'reopened'
       away = null
       unpaint()
@@ -280,25 +326,30 @@ export const installGamepadMenuNav = (
           focus = row >= 0 ? { row, col: rows[row].indexOf(home!) } : { row: rows.findIndex((r) => r.length > 0), col: 0 }
         }
         focus = stepMenuNav(emptyNavMemory(), emptyNavMemory(), focus, counts).focus
+        shyAway(rows)
         mem = reading
+        if (gp) doorman?.pad(allHeld(gp), isFinger)
         paint(rows, reopened) // show the cursor at once; presses act from the next frame
       } else if (!gp) {
         // No pad is not a release: keep the memory, so a button held through a
         // disconnect cannot edge-fire when the pad comes back.
-        const back = comeBack(rows)
-        if (!back) adoptRealFocus(rows)
+        const back = stand(rows)
         paint(rows, back)
       } else {
-        const back = comeBack(rows)
-        if (!back) adoptRealFocus(rows)
+        const back = stand(rows)
         const before = focus
+        if (doorman && !doorman.pad(allHeld(gp), isFinger)) mem = reading
         const step = stepMenuNav(reading, mem, focus, counts)
+        const steered = (['up', 'down', 'left', 'right'] as const).some((k) => reading[k] && !mem[k])
+        const shown = !nowhere
         mem = step.mem
-        focus = step.focus
-        const moved = focus.row !== before.row || focus.col !== before.col
+        // The first push brings the cursor out; it does not walk it as well.
+        if (shown) focus = step.focus
+        else if (steered) nowhere = false
+        const moved = shown ? focus.row !== before.row || focus.col !== before.col : steered
         if (moved || step.activate) away = null
         paint(rows, back || moved)
-        if (step.activate) {
+        if (step.activate && shown) {
           const focused = rows[focus.row]?.[focus.col]
           if (focused) activate(focused)
         }
@@ -315,6 +366,7 @@ export const installGamepadMenuNav = (
   handle = schedule(frame)
   return () => {
     cancel(handle)
+    doorman?.stop()
     unpaint()
   }
 }

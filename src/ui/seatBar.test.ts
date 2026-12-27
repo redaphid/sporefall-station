@@ -10,6 +10,7 @@ import { playerColor } from '../render/playerIdentity'
 import { createHud } from './hud'
 import { createMissionPanel } from './missionPanel'
 import { createPauseOverlay } from './pauseOverlay'
+import { REST_MS } from './restedHands'
 import { createScreens, type Screens } from './screens'
 
 const { level } = createWorld(7, 1)
@@ -46,6 +47,14 @@ const view = (over: Partial<RenderView> = {}): RenderView =>
 
 let mount: HTMLElement
 let pads: () => void
+/** The hands come to rest: what is pressed now is meant for what is on the screen. */
+const rest = (): void => {
+  const t = performance.now()
+  for (let ms = 0; ms <= REST_MS + 50; ms += 50) {
+    vi.spyOn(performance, 'now').mockReturnValue(t + ms)
+    pads()
+  }
+}
 beforeEach(() => {
   mount = document.createElement('div')
   document.body.appendChild(mount)
@@ -55,6 +64,7 @@ beforeEach(() => {
 afterEach(() => {
   mount.remove()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 const q = <T extends HTMLElement = HTMLElement>(sel: string): T => mount.querySelector<T>(sel)!
@@ -214,6 +224,7 @@ describe('the news', () => {
 })
 
 describe('a controller', () => {
+  const RIGHT = 15
   const press = (button = 0): void => {
     const pad = (down: boolean) => ({ index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down && i === button, value: down && i === button ? 1 : 0 })) })
     for (const down of [false, true, false]) {
@@ -230,6 +241,7 @@ describe('a controller', () => {
     const s = glass(false)
     s.update(view({ watching: by(odile, { other: 2 }) }))
     layOut()
+    rest()
     press()
     expect(s.did).toEqual(['next'])
   })
@@ -238,11 +250,14 @@ describe('a controller', () => {
     const s = glass(false)
     s.update(view({ watching: by(odile, { other: 2 }) }))
     layOut()
+    rest()
     press()
     s.update(view({ watching: by(odile) }))
     pads()
     ;(document.activeElement as HTMLElement).blur()
     pads()
+    press()
+    expect(s.asking, 'with only the way out on the bar there is no ring, and A is nobody\'s').toBe(false)
     s.update(view({ watching: by(odile, { other: 2 }) }))
     pads()
     expect(q('[data-role=seat-next]').style.boxShadow).not.toBe('')
@@ -256,12 +271,18 @@ describe('a controller', () => {
     const s = glass(false)
     s.update(view())
     layOut()
+    rest()
+    press(9)
+    expect(s.asking).toBe(false) // the ring does not start on the way out
+    press(RIGHT)
     press(9)
     expect(s.asking).toBe(true) // on the card there is no menu to open, and Start confirms, as ever
     mount.replaceChildren()
     const g = glass(false)
     g.update(view({ watching: by(odile) }))
     layOut()
+    rest()
+    press(RIGHT)
     for (let i = 0; i < 4; i++) press(9)
     expect(g.asking).toBe(false)
     expect(g.did).toEqual([])
@@ -274,6 +295,7 @@ describe('a controller', () => {
     const v = view({ self: player(0, 10, { dead: true }), entities: [player(1, 30)] })
     s.update({ ...v, watching: by(v.entities[0], { beside: true }) })
     layOut()
+    rest()
     for (let i = 0; i < 5; i++) press()
     expect(s.did).toEqual([])
     expect(s.asking).toBe(false)

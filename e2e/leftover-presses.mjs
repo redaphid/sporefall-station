@@ -1,0 +1,235 @@
+// Bram went down with a thumb still on the button. The card comes up over the fight,
+// and for as long as Bram goes on hammering it must not hear a thing: not the way out
+// of Odile's game, not a new run, not the front menu behind it.
+//
+// Ten seconds of hammering, by keyboard and by controller: a friend who is down, a
+// friend who is dead for good, a friend whose host has left, and somebody alone. Then
+// the hands stop, and the same button does what it says.
+//
+//   E2E_CHROMIUM=... [BASE_URL=https://.../betas/<name>] [ONLY=alone] node e2e/leftover-presses.mjs
+//
+// Pictures land in E2E_OUT: "left-<case>-end.png", and of the controller one a second.
+
+import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { BASE, check, OUT, phone, playAll, room } from './crew.mjs'
+
+const HAMMERED = 10_000
+const RESTED = 800
+const A = 0
+const RIGHT = 15
+
+/** A controller, there from the first moment of every page. Left beating, it beats on
+ * through the change from one page to the next. */
+const plugIn = () => {
+  const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }))
+  window.pad = buttons
+  const it = { id: 'test', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons, timestamp: 0 }
+  navigator.getGamepads = () => [it]
+  setInterval(() => (sessionStorage.beat ? (buttons[1].pressed = !buttons[1].pressed) : window.beaten && (buttons[1].pressed = false), (window.beaten = !!sessionStorage.beat)), 90)
+}
+const push = (page, button, ms = 80) =>
+  page.evaluate(async ([button, ms]) => {
+    pad[button].pressed = true
+    await new Promise((f) => setTimeout(f, ms))
+    pad[button].pressed = false
+    await new Promise((f) => setTimeout(f, 60))
+  }, [button, ms])
+/** What the thumb was doing when it happened, on and on until told to stop, and how to
+ * press on purpose. The keys do not wait for the page: it may be busy, or gone. */
+const HANDS = {
+  Space: {
+    start: async (page) => {
+      const cdp = await page.context().newCDPSession(page)
+      let waiting = 0 // this page is slow: do not bury it
+      const key = (type) => void (waiting++, cdp.send('Input.dispatchKeyEvent', { type, code: 'Space', key: ' ', windowsVirtualKeyCode: 32, ...(type === 'keyDown' ? { text: ' ' } : {}) }).catch(() => {}).then(() => waiting--))
+      let down = false
+      const stroke = () => waiting < 3 && key((down = !down) ? 'keyDown' : 'keyUp')
+      stroke()
+      const beat = setInterval(stroke, 120)
+      return async () => {
+        clearInterval(beat)
+        if (down) key('keyUp')
+      }
+    },
+    press: (page) => page.keyboard.press('Space', { delay: 60 }),
+  },
+  roll: {
+    start: async (page) => {
+      await page.evaluate(() => void (sessionStorage.beat = 1))
+      return () => page.evaluate(() => void delete sessionStorage.beat)
+    },
+    press: (page) => push(page, A).catch(() => {}), // the page may be gone by then
+  },
+}
+
+const LOOK = () => {
+  const up = (el) => !!el && el.getClientRects().length > 0
+  const text = (q) => (up(document.querySelector(q)) ? document.querySelector(q).textContent.trim() : '')
+  const v = window.__sporefall?.peekView?.()
+  if (window.stillHere && window.world && window.world !== window.ran) window.ran = (window.runs = (window.runs ?? 0) + 1, window.world)
+  return {
+    here: !!window.stillHere,
+    run: v?.runEpoch ?? window.runs,
+    tick: v?.tick ?? window.world?.tick,
+    front: up(document.querySelector('[data-role=start-menu]')),
+    card: text('#headline'),
+    seat: up(document.querySelector('[data-role=seat-bar]')),
+    armed: document.querySelectorAll('[data-armed]').length,
+    ring: [...document.querySelectorAll('button')].filter((b) => up(b) && b.style.boxShadow.includes('0px 0px 0px 3px')).map((b) => b.textContent.trim()).join('+'),
+    left: up(document.querySelector('[data-role=pause-main-menu]')),
+  }
+}
+const look = (page) => page.evaluate(LOOK).catch((e) => ({ gone: String(e).slice(0, 60) }))
+
+/** Hammer for ten seconds, four or five presses in each, and never a pause. */
+const hammer = async (page, how, name, ms = HAMMERED) => {
+  const was = (await look(page)).run
+  const stop = await HANDS[how].start(page)
+  const t0 = Date.now()
+  let shots = 0
+  let gone = null
+  while (Date.now() - t0 < ms) {
+    const s = await look(page)
+    if (!gone && (!s.here || s.armed || s.run !== was)) gone = { after: Date.now() - t0, ...s }
+    if (name && Date.now() - t0 > shots * 1000 && shots < 4) await page.screenshot({ path: join(OUT, `left-${name}-${how}-${shots++}.png`) }).catch(() => {})
+    await sleep(70)
+  }
+  if (name) await page.screenshot({ path: join(OUT, `left-${name}-${how}-end.png`) }).catch(() => {})
+  await stop()
+  return gone
+}
+const settle = (page) => page.evaluate(() => void (window.stillHere = true))
+
+/** Somebody's run, on a floor with nobody else on it. */
+const alone = async () => {
+  const { ctx } = await phone('Odile')
+  await ctx.addInitScript(plugIn)
+  const page = await ctx.newPage()
+  await page.goto(`${BASE}/?mode=solo&seed=3&draft=off&debug`)
+  await page.waitForFunction(() => window.world?.tick > 5, null, { timeout: 60000 })
+  await settle(page)
+  return page
+}
+const fell = (page, slot, forGood) =>
+  page.evaluate(([slot, forGood]) => {
+    const e = world.entities.find((e) => e.playerCtl?.playerId === slot)
+    for (const o of world.entities) if (o.ai && slot === 0) o.dead = true
+    e.playerCtl.downed = { bleedTicks: 900, reviveProgress: 0 }
+    e.health.hp = 0
+    if (forGood) world.revivesLeft = 0, (e.dead = true)
+  }, [slot, forGood])
+/** Leaves by the way out, on purpose, and goes on hammering on the front menu. */
+const outAndStillAtIt = async (page, how) => {
+  await sleep(RESTED)
+  const s = await look(page)
+  check(s.ring === '', `${how}: with only the way out to press, no ring stands on it`, JSON.stringify(s))
+  await HANDS[how].press(page)
+  await HANDS[how].press(page)
+  check((await look(page)).here, `${how}: and a press goes nowhere`)
+  if (how === 'roll') await push(page, RIGHT)
+  else await page.locator('[data-role=gameover-main-menu]:visible, [data-role=seat-menu]:visible').first().focus()
+  check((await look(page)).ring === 'Main menu', `${how}: sent there, the ring stands on Main menu`, JSON.stringify(await look(page)))
+  await HANDS[how].press(page)
+  const t0 = Date.now()
+  const stop = await HANDS[how].start(page) // the second press is the first of many
+  if (how === 'roll') await HANDS[how].press(page)
+  const out = await page.waitForSelector('[data-role=start-menu]', { timeout: 15000 }).then(() => true, () => false)
+  await sleep(t0 + 8000 - Date.now())
+  const f = await look(page)
+  await page.screenshot({ path: join(OUT, `left-front-menu-${how}.png`) })
+  await stop()
+  check(out && f.front && f.tick === undefined, `${how}: two presses leave, and hammering on for eight seconds starts no other run`, JSON.stringify(f))
+  await sleep(RESTED)
+  await HANDS[how].press(page)
+  check(await page.waitForFunction(() => window.world?.tick > 5, null, { timeout: 20000 }).then(() => true, () => false), `${how}: and one on purpose does`)
+}
+
+const cases = {}
+for (const how of Object.keys(HANDS)) {
+  for (const forGood of [false, true]) {
+    const what = forGood ? 'dead for good' : 'down'
+    cases[`friend ${what}, ${how}`] = async (name) => {
+      console.log(name, `(${Math.round(performance.now() / 1000)} s)`)
+      const r = await room({ plug: plugIn })
+      await settle(r.page)
+      const was = await look(r.page)
+      // Odile stands right there and is no help: the card has to stay for the whole of it.
+      await r.host.evaluate(() => setInterval(() => { for (const e of world.entities) if (e.playerCtl?.downed) e.playerCtl.downed.reviveProgress = 0 }, 30))
+      await hammer(r.page, how, '', 600) // in the fight
+      await fell(r.host, 1, forGood)
+      const gone = await hammer(r.page, how, `friend-${forGood ? 'dead' : 'down'}`)
+      const s = await look(r.page)
+      check(!gone && s.here && s.run === was.run, `${name}: ten seconds, and still in Odile's game`, JSON.stringify(gone ?? s))
+      check(forGood ? s.seat : s.card !== '', `${name}: with ${forGood ? 'the seat' : 'the card'} up`, JSON.stringify(s))
+      check((await r.host.evaluate(() => document.querySelectorAll('[data-role=crew-away]').length)) === 0, `${name}: and Odile has lost nobody`)
+      await outAndStillAtIt(r.page, how)
+    }
+    cases[`alone ${what}, ${how}`] = async (name) => {
+      console.log(name, `(${Math.round(performance.now() / 1000)} s)`)
+      const page = await alone()
+      const was = await look(page)
+      await hammer(page, how, '', 600)
+      await fell(page, 0, forGood)
+      const gone = await hammer(page, how, `alone-${forGood ? 'dead' : 'down'}`)
+      const s = await look(page)
+      check(!gone && s.run === was.run && s.card !== '', `${name}: ten seconds, and the card can still be read`, JSON.stringify(gone ?? s))
+      await sleep(RESTED)
+      await HANDS[how].press(page)
+      await sleep(600)
+      const now = await look(page)
+      check(now.here && now.run !== was.run && now.card === '', `${name}: then one press runs it back`, JSON.stringify(now))
+    }
+  }
+  cases[`host left, ${how}`] = async (name) => {
+    console.log(name, `(${Math.round(performance.now() / 1000)} s)`)
+    const r = await room({ plug: plugIn })
+    await settle(r.page)
+    await hammer(r.page, how, '', 600)
+    await r.host.close()
+    const gone = await hammer(r.page, how, 'host-left')
+    const s = await look(r.page)
+    check(!gone && s.here && s.left, `${name}: ten seconds, and the last screen can still be read`, JSON.stringify(gone ?? s))
+    await sleep(RESTED)
+    await HANDS[how].press(r.page)
+    await HANDS[how].press(r.page)
+    check(await r.page.waitForSelector('[data-role=start-menu]', { timeout: 15000 }).then(() => true, () => false), `${name}: then two presses go home`)
+  }
+}
+
+/** On a phone "Main menu" comes up under the thumb that shoots. */
+for (const held of [true, false]) {
+  cases[held ? 'thumb held on the shooting stick' : 'thumb tapping the shooting stick'] = async (name) => {
+    console.log(name, `(${Math.round(performance.now() / 1000)} s)`)
+    const page = await alone()
+    const cdp = await page.context().newCDPSession(page)
+    const at = { x: 540, y: 300 }
+    const touch = (type) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchStart' ? [at] : [] })
+    const was = await look(page)
+    let on = true
+    const thumb = (async () => {
+      for (; on; await sleep(120)) {
+        await touch('touchStart')
+        await sleep(held ? 1500 : 80)
+        await touch('touchEnd')
+        if (held) return
+      }
+    })()
+    await sleep(300)
+    await fell(page, 0, false)
+    const out = page.locator('[data-role=gameover-main-menu]')
+    await out.waitFor()
+    const box = await out.boundingBox()
+    check(at.x > box.x && at.x < box.x + box.width && at.y > box.y && at.y < box.y + box.height, `${name}: "Main menu" is right under it`, JSON.stringify(box))
+    await sleep(held ? 1500 : 5000)
+    on = false
+    await thumb
+    const s = await look(page)
+    check(s.here && !s.armed && s.run === was.run && s.card !== '', `${name}: and it has pressed nothing`, JSON.stringify(s))
+    await page.locator('#restart').tap()
+    await sleep(600)
+    check((await look(page)).run !== was.run, `${name}: a tap on "Run it back" counts at once`, JSON.stringify(await look(page)))
+  }
+}
+
+await playAll(cases)

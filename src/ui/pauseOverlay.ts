@@ -9,7 +9,7 @@ import { markUiChrome } from './chrome'
 import { createLoadoutPanel, type WeaponThumb } from './loadoutPanel'
 import { buildLoadout } from './loadoutModel'
 import { buildSequence } from './sequenceModel'
-import { installGamepadMenuNav } from './gamepadMenu'
+import { installGamepadMenuNav, PAD_A } from './gamepadMenu'
 import { FINGER_SCROLL } from './orientation'
 import { createStartOverAsk } from './startOver'
 import { createTwoPressGroup, MAIN_MENU_ARMED_LABEL, MAIN_MENU_LABEL } from './twoPress'
@@ -27,8 +27,7 @@ import {
   type ShareState,
 } from './shareModel'
 
-/** Standard-mapping face buttons: A is the bottom one, B the right one. */
-const PAD_A = 0
+/** Standard-mapping face buttons: A is the bottom one (gamepadMenu.ts), B the right one. */
 const PAD_B = 1
 
 /**
@@ -358,7 +357,7 @@ export const createPauseOverlay = (
       // Never over the death/game-over overlay — that screen owns its own panel —
       // unless the session is over, when only this menu has a way out.
       const over = actions.sessionOver?.() ?? false
-      const show = paused && (over || (!view.gameOver && !view.self?.dead))
+      const show = paused && (over || (!view.gameOver && (!view.self?.dead || !!view.watching)))
       // Opaque when it covers a death screen, so its "Waiting for the host…"
       // does not show through.
       el.style.background = over ? '#0b0b12' : '#0009'

@@ -17,7 +17,7 @@
 //     compass. During an active focus the target gets a pulsing ring.
 //     None of it accepts pointer events — gameplay input is never blocked.
 
-import type { RenderView } from '../app/session'
+import { eyesOf, type RenderView } from '../app/session'
 import { cameraRect, onViewerStorey, storeyBadge } from '../game/stairs'
 import { isLate, missionObjectives, missionChipLines, missionChipText, resolveLink, type Objective, type ObjectiveLink } from './missionModel'
 import { arrowAnchor, boxAround, pointMarker, underHud, type CameraState } from './locatorModel'
@@ -214,7 +214,7 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
   let caretHalf: { w: number; h: number } | undefined
   const updateMarkers = (view: RenderView): void => {
     const camRaw = opts.cameraSource?.()
-    const self = view.self
+    const self = eyesOf(view)
     const cam: CameraState | undefined = camRaw ? { ...camRaw, ...cameraRect(view.level, self?.pos.x ?? camRaw.x) } : undefined
 
     // Persistent objective locator — the FIRST active linked row: the mission

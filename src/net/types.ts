@@ -12,6 +12,8 @@ export type PeerId = string
  * through the gate, and then the older peer quietly renders every new object
  * as another copy of the player. Nothing errors; the game just lies.
  *
+ * 20 — a guest who is dead for good says whose shoulder they look over (Watch, 24).
+ *     An old host reads message 24 as a framing desync.
  * 19 — no wire change, but a body on the tip of a corner now rolls round it, and
  *     a client walks its own figure by that rule too. An old friend with a new
  *     host would hang on the door frame that the host has already let go of,
@@ -68,7 +70,7 @@ export type PeerId = string
  *     registered rather than only the enemies.
  * 1 — initial.
  */
-export const PROTOCOL_VERSION = 19
+export const PROTOCOL_VERSION = 20
 
 /** GATT service/characteristic UUIDs (BLE transport). */
 export const BLE_SERVICE_UUID = '5f47a3c0-9b1e-4a52-8f6d-2c3e4b5a6d70'
@@ -132,6 +134,9 @@ export const MsgType = {
   /** Host → one client: who is which player and who holds what, for the bodies
    * in its snapshots. Reliable, only what is new (net/protocol/roster.ts). */
   Roster: 23,
+  /** Client → host, from a player who is dead for good: `{ slot }`, the friend they
+   * are watching (app/seat.ts). Said again every so often. */
+  Watch: 24,
 } as const
 
 const KNOWN_MSG_TYPES: ReadonlySet<number> = new Set(Object.values(MsgType))

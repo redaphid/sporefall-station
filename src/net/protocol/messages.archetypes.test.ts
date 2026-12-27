@@ -121,7 +121,7 @@ describe('ARCHETYPES covers everything the game can spawn', () => {
       statuses: WIRE_STATUSES.length,
       activities: WIRE_ACTIVITIES.length,
     }).toEqual({
-      version: 19,
+      version: 20,
       archetypes: 105,
       mods: 18,
       statuses: 6,

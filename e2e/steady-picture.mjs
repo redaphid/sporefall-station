@@ -46,26 +46,25 @@ const HELPERS = () => {
   }
   // What we do has to fall inside a tick: whatever happened before it began is forgotten.
   const due = []
+  let bangs = 0
   world.events = new Proxy([...world.events], {
-    set: (all, k, v) => ((all[k] = v), k === 'length' && v === 0 && due.splice(0).forEach((act) => act()), true),
+    set: (all, k, v) => ((all[k] = v), (bangs += v?.type === 'explosion'), k === 'length' && v === 0 && due.splice(0).forEach((act) => act()), true),
   })
   const frame = () => new Promise(requestAnimationFrame)
   const put = (what, x, y, more) => Object.assign(world.byId.get(JSON.parse(__verb(`spawn ${what} ${x} ${y}`)).id), more)
-  /** Set off a barrel four tiles off, by a real shot. How far the floor stood from where it
+  /** Set off a barrel by a real shot, too far off to push you and near enough to shake you. How far the floor stood from where it
    * belongs on each frame of the next second, and how many blasts there were. */
   window.blast = async () => {
-    const [x, y] = open(me().pos.x + 4, me().pos.y)
+    const [x, y] = open(me().pos.x + 7 * Math.sign(level.w / 2 - me().pos.x), me().pos.y)
     const at = () => __renderedProject(goal.x, goal.y)
     await frame()
     const home = at()
-    let bangs = 0
+    bangs = 0
     put('interactable barrel', x, y, { health: { hp: 15, max: 15, iframes: 0 }, flammable: true })
     due.push(() => put('projectile bullet', x, y - 0.1, { vel: { x: 0, y: 1 }, projectile: { ownerId: 0, damage: 40, ttl: 20 } }))
-    let [most, seen] = [0, -1]
+    let most = 0
     for (const end = performance.now() + 1000; performance.now() < end; ) {
       await frame()
-      if (world.tick !== seen) bangs += world.events.filter((e) => e.type === 'explosion').length
-      seen = world.tick
       const now = at()
       most = Math.max(most, Math.hypot(now.x - home.x, now.y - home.y))
     }
@@ -134,7 +133,8 @@ for (const [name, viewport, touch] of SCREENS) {
     check(still ? mark === 0 : mark > 3, `${why}: the mark over the goal ${still ? 'stands' : 'bobs'}`, mark)
     await away()
     const seen = await page.evaluate(() => lookThere())
-    check(still ? seen[2] < 1 : seen[2] > 5, `${why}: tap the goal, and ${still ? 'you are there' : 'you fly there'}`, seen)
+    const left = seen[2] - seen.at(-1) // the exit lies at the edge of the deck, never in the very middle
+    check(still ? left === 0 && seen[0] < 9 : left > 5, `${why}: tap the goal, and ${still ? 'you are there' : 'you fly there'}`, seen)
     await page.waitForTimeout(still ? 200 : 2500)
     const ring = await page.evaluate(() => wander('[data-mission-marker=ring]', 1200))
     check(still ? ring === 0 : ring > 5, `${why}: the ring round it ${still ? 'stands' : 'breathes'}`, ring)

@@ -7,6 +7,9 @@ import { anchoredCenter, clampZoom, smoothZoom, ZOOM_DEFAULT } from './zoomModel
 /** How long (s) a zoom gesture pauses player-follow so the anchored world point
  * really stays under the finger/cursor instead of being lerped away mid-gesture. */
 const FOLLOW_HOLD_S = 0.3
+/** A steady picture walks with you, and never travels: what it is to look at next is
+ * farther off than this (tiles), so it is there at once. Nobody runs away from it. */
+const GLIDE_MAX = 3
 
 /** Camera in world (tile) coordinates, applied as a container translation. */
 export class Camera {
@@ -25,6 +28,8 @@ export class Camera {
   /** How large a zoom of 1 is drawn: less than 1 where the whole page is drawn larger
    * and the world is not to come closer with it (bigScreen.ts). */
   unit = 1
+  /** Never shakes, and cuts where it would have flown (app/steady.ts). */
+  steady = false
   /** Screen-px anchor the current zoom change pivots around (null = screen centre). */
   private anchorX: number | null = null
   private anchorY = 0
@@ -83,7 +88,7 @@ export class Camera {
     // An in-flight anchored zoom owns the camera; player-follow resumes after.
     if (this.followHold > 0) return
     // Framerate-independent exponential lerp
-    const k = 1 - Math.exp(-rate * dt)
+    const k = this.steady && Math.hypot(tx - this.x, ty - this.y) > GLIDE_MAX ? 1 : 1 - Math.exp(-rate * dt)
     this.x += (tx - this.x) * k
     this.y += (ty - this.y) * k
   }
@@ -97,6 +102,7 @@ export class Camera {
   update(dt: number): void {
     this.zoomDt = dt
     this.followHold = Math.max(0, this.followHold - dt)
+    if (this.steady) this.shakeMag = 0
     if (this.shakeMag > 0) {
       // Render-side randomness is fine — this is not the sim.
       this.shakeX = (Math.random() * 2 - 1) * this.shakeMag

@@ -15,36 +15,47 @@ import type { World } from '../game/world'
 // It sits where all commands meet, before they are recorded and before the sim sees them:
 // a friend's thumb is still on the way here when the cards are dealt.
 
+// And who has not rested yet can see it: the ring round the card is what a button takes,
+// so it stays faint until a button takes anything (ui/draftScreen.ts).
+
 export const REST_TICKS = Math.round(0.6 * SIM_RATE)
 
 export interface HandRest {
   /** Take the presses out of `inputs` that were not meant for the cards. */
   calm(w: World, inputs: Map<number, InputCmd>): void
+  /** One tick of one player. `hand`: the cards in front of them, whatever tells one deal
+   * from the next, or undefined for none. True when a press would count. */
+  feel(playerId: number, hand: unknown, pressing: boolean): boolean
+  /** Whose cards are up and whose button takes none of them yet. */
+  restless(): number[]
 }
 
-export const createHandRest = (): HandRest => {
+/** `rest`: how long a hand must be still. */
+export const createHandRest = (rest = REST_TICKS): HandRest => {
   /** By player: the hand they were dealt, and how long they have been still since. */
-  const holders = new Map<number, { hand: object; still: number }>()
-  return {
+  const holders = new Map<number, { hand: unknown; still: number }>()
+  const self: HandRest = {
+    feel(playerId, hand, pressing) {
+      if (hand === undefined) {
+        holders.delete(playerId)
+        return true
+      }
+      let holder = holders.get(playerId)
+      if (holder?.hand !== hand) holders.set(playerId, (holder = { hand, still: 0 }))
+      if (holder.still >= rest) return true
+      holder.still = pressing ? 0 : holder.still + 1
+      return !pressing
+    },
     calm(w, inputs) {
       for (const { playerCtl } of w.entities) {
         if (!playerCtl) continue
         const { playerId, draft } = playerCtl
-        if (!draft) {
-          holders.delete(playerId)
-          continue
-        }
-        let holder = holders.get(playerId)
-        if (holder?.hand !== draft) holders.set(playerId, (holder = { hand: draft, still: 0 }))
-        if (holder.still >= REST_TICKS) continue
         const cmd = inputs.get(playerId)
-        if (!cmd?.attack && !cmd?.interact) {
-          holder.still++
-          continue
-        }
-        holder.still = 0
-        inputs.set(playerId, { ...cmd, attack: false, interact: false })
+        const pressing = !!cmd && (cmd.attack || cmd.interact)
+        if (!self.feel(playerId, draft, pressing) && cmd) inputs.set(playerId, { ...cmd, attack: false, interact: false })
       }
     },
+    restless: () => [...holders].flatMap(([playerId, { still }]) => (still < rest ? [playerId] : [])),
   }
+  return self
 }

@@ -68,7 +68,9 @@ import {
 import { emptyInput, SIM_DT, type InputCmd } from './game/types'
 import { padAimReticles, pointerAim, type Aim, type ReticleAnchor } from './input/aim'
 import { anyPadActive, createGamepadCoop } from './input/gamepadCoop'
+import { createInHand } from './input/padsInHand'
 import { withSharedPads } from './input/sharedPads'
+import { withMenu } from './input/spentPresses'
 import {
   anyPadProducing,
   detectTouchCaps,
@@ -389,14 +391,15 @@ const boot = async (): Promise<void> => {
   // What this player's own hands are doing. A script's or a demo's are nobody's.
   const own: OwnHands = { walking: false, firing: false, mouse }
   const played = !script && !demoBot
-  input = {
+  const hands: InputSource = {
     sample: () => {
-      const cmd = ungated.sample() // still drained, so edges pressed in the menu do not fire after it
+      const cmd = ungated.sample()
       own.walking = played && Math.hypot(cmd.moveX, cmd.moveY) > 0.3
       own.firing = played && cmd.attack
-      return menuGate.open ? emptyInput() : cmd
+      return cmd
     },
   }
+  input = withMenu(hands, () => menuGate.open)
 
   const session = await createSession(mode, {
     seed,
@@ -1452,6 +1455,7 @@ const runLoop = (
   const useSigns = createUseSigns()
   let vis = initialVisibility()
   const whoseHands = createHands(caps)
+  const inHand = createInHand()
   let touchSeen = false
   window.addEventListener(
     'pointerdown',
@@ -1556,12 +1560,13 @@ const runLoop = (
           const at = ({ id, pos, prevPos }: Seen): Spot => ({ id, x: prevPos.x + (pos.x - prevPos.x) * alpha, y: prevPos.y + (pos.y - prevPos.y) * alpha })
           const { unit, zoomTarget } = renderer.camera
           const glass = { w: renderer.app.screen.width / unit, h: renderer.app.screen.height / unit, zoom: zoomTarget }
-          const { x: px, y: py, zoom } = couch.look(at(lead), others.map(at), glass, dt)
+          const { x: px, y: py, zoom } = couch.look(at(lead), others.map(at), glass, dt, renderer.camera.steady)
           renderer.camera.stepBack(zoom)
           lids.show(here ? 0 : seat.dark)
           if (seat.cut && !here) renderer.camera.snapTo(px, py)
           // Objective focus: while live, the camera glides to the link target and
-          // back (focusPanRate < normal → an animated pan, never a cut). The focus
+          // back (focusPanRate < normal → an animated pan, and a cut only for whoever
+          // asked for a steady picture). The focus
           // dies on its own timer, when the player moves, or if the target despawns.
           const focusPos = focus ? resolveLink(focus.target, view.entities) : undefined
           focus = tickFocus(focus, dt, view.self.pos, focusPos)
@@ -1602,7 +1607,7 @@ const runLoop = (
         // Floor draft: one card row shared by every LOCAL player still holding a
         // hand (the keyboard/touch player plus joined pads); remote peers pick on
         // their own screens.
-        const draft = localDraft(view.entities, localIds, view.self, answered.until(view.runEpoch, view.tick))
+        const draft = localDraft(view.entities, localIds, view.self, answered.until(view.runEpoch, view.tick), view.restless)
         // The menu and the run-over screen own the moment: cards over either would
         // bury the only buttons that work (a paused sim takes no pick).
         draftScreen.update(
@@ -1626,6 +1631,8 @@ const runLoop = (
         for (const e of view.entities)
           if (e.playerCtl) anchors.push({ pos: e.pos, playerId: e.playerCtl.playerId, dead: e.dead })
         renderer.setReticles(padAimReticles(pads, anchors))
+        const feels = !covered && !view.gameOver && !document.hidden
+        renderer.setPads(feels ? inHand(pads, navigator.getGamepads?.() ?? [], { slot: mySlot, busy: !!own && (own.walking || own.firing) }) : [])
         // Exposed-but-unjoined pad: nudge the player that any input joins.
         showPadHint(pads.some((p) => p.slot === null))
         touch?.setVisible(sticksVisible(vis, caps) && !watching)

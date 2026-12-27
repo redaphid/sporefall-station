@@ -9,9 +9,9 @@ const createGroupFxTracker = () => {
   const fx = trackerOf()
   const minds = createMinds()
   return {
-    update: (view: Parameters<typeof fx.update>[0]) => {
+    update: (view: Parameters<typeof fx.update>[0], steady?: boolean) => {
       minds.update({ floor: 1, ...view })
-      return fx.update(view, minds)
+      return fx.update(view, minds, steady)
     },
   }
 }
@@ -48,6 +48,19 @@ describe('group fx: the sapper charge', () => {
     const lit = new Set<boolean>()
     for (let t = 1; t < 48; t++) lit.add(fx.update(frame(t)).charges[0].lit)
     expect(lit).toEqual(new Set([true, false]))
+  })
+
+  it('in a steady picture it blinks to the end as it began, and only the number hurries', () => {
+    const lamp = (steady?: boolean) => {
+      const fx = createGroupFxTracker()
+      return Array.from({ length: 48 }, (_, t) => fx.update(frame(t, t ? [] : [plant]), steady).charges[0])
+    }
+    const lights = (on: { lit: boolean }[]): string => on.map((c) => (c.lit ? '#' : '.')).join('')
+    expect(lights(lamp(true))).toBe('######......'.repeat(4))
+    expect(lights(lamp(false))).toBe(lights(lamp()))
+    const flips = lights(lamp()).match(/#\.|\.#/g)!.length
+    expect(flips).toBeGreaterThan(8)
+    expect(lamp(true).map((c) => c.label)).toEqual(lamp().map((c) => c.label))
   })
 
   it('the breach of the charged door swaps the charge for an expanding shockwave', () => {

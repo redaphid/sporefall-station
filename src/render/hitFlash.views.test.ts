@@ -251,6 +251,60 @@ describe('the flash never stops the body', () => {
     expect(seen.slice(62).some((f) => f.tex.startsWith('white:')), 'and nothing white is left behind').toBe(false)
   })
 
+  describe('in a steady picture', () => {
+    /** The ticks it was white on, struck every `every` ticks for three seconds. */
+    const whites = (every: number, steady = true, ids = [1]) => {
+      const s = stage()
+      s.views.setSteady(steady)
+      const bodies = ids.map((id) => body('mutant', 0, id))
+      const out = ids.map((): number[] => [])
+      for (let tick = 100; tick < 190; tick++) {
+        bodies.forEach((e, i) => (tick - 100 + i * 5) % every === 0 && struck(e, tick))
+        s.views.update(bodies, 0, tick)
+        spritesOf(s).filter((c) => /mutant/.test(label(c))).forEach((c, i) => label(c).startsWith('white:') && out[i].push(tick - 100))
+      }
+      return out
+    }
+    /** The ticks it turned white on. */
+    const starts = (on: number[]): number[] => on.filter((t) => !on.includes(t - 1))
+
+    it('one blow is as white as ever, and so is every blow of a slow gun', () => {
+      expect(whites(90)).toEqual([[0, 1, 2]])
+      for (const every of [10, 12, 15, 30]) expect(whites(every)).toEqual(whites(every, false))
+    })
+
+    it.each([1, 2, 3, 4, 5, 6, 7, 8, 9])('struck every %i ticks, it turns white three times in any second and no more', (every) => {
+      const [on] = whites(every)
+      const at = starts(on)
+      expect(at[0]).toBe(0)
+      for (let t = 0; t <= 60; t++) expect(at.filter((s) => s >= t && s < t + 30).length).toBeLessThanOrEqual(3)
+      expect(at.length, 'nor is it left dark').toBeGreaterThanOrEqual(5)
+      expect(on.length).toBeLessThanOrEqual(3 * at.length)
+    })
+
+    it('everybody else sees every one of them, as before', () => {
+      expect(starts(whites(5, false)[0])).toHaveLength(18)
+      expect(whites(2, false)[0]).toHaveLength(90)
+    })
+
+    it('one body does not use up the white of another', () => {
+      const [a, b] = whites(10, true, [1, 2])
+      expect([a.slice(0, 3), b.slice(0, 3)]).toEqual([[0, 1, 2], [5, 6, 7]])
+    })
+
+    it('a run started over is not held to the whites of the last one', () => {
+      const s = stage()
+      s.views.setSteady(true)
+      const e = body('mutant', 0)
+      s.views.update([struck(e, 500)], 0, 500)
+      const on = Array.from({ length: 90 }, (_, tick) => tick).filter((tick) => {
+        s.views.update([tick % 4 ? e : struck(e, tick)], 0, tick)
+        return label(bodyOf(s)).startsWith('white:')
+      })
+      expect(on).toEqual(whites(4)[0])
+    })
+  })
+
   it('a drawn flinch plays through the flash: hurt.0 in white, then hurt.1 in colour', () => {
     const seen = march(40, (i) => i === 10, 'drowner').slice(10, 10 + 15)
     expect(seen.map((f) => f.tex)).toEqual(

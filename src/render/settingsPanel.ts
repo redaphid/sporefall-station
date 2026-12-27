@@ -1,6 +1,6 @@
 /**
  * A tiny gear-button settings panel for the feel knobs: effects quality (for
- * low-end devices), haptics (phone-only), theme, and controller button
+ * low-end devices), vibration (the phone's and the controllers'), theme, and controller button
  * remapping. Self-contained DOM mounted on the game canvas host; persists via
  * settings.ts / remap.ts and reports changes so the live renderer/haptics/
  * gamepad reader pick them up without a reload.
@@ -16,6 +16,7 @@
 
 import { FEATURE_FLAGS } from '../app/featureFlags'
 import { loadSettings, saveSettings, type EffectsQuality, type GameSettings, type ShaderFxMode } from '../app/settings'
+import { deviceMotion, isSteady } from '../app/steady'
 import { createButtonCapture, type ButtonCapture } from '../input/padCapture'
 import { buttonPressed } from '../input/readPad'
 import {
@@ -31,7 +32,7 @@ import {
   setPadCapture,
   type PadAction,
 } from '../input/remap'
-import { CORNER_REACH, markUiChrome, widenTap } from '../ui/chrome'
+import { CORNER_REACH, markUiChrome, widenTap, handBackKeys } from '../ui/chrome'
 import { markHudBox } from '../ui/hudRoom'
 import { enterFullscreen, exitFullscreen } from '../ui/fullscreenModel'
 import { installGamepadMenuNav, type GamepadMenuNavOptions, type MenuNavControl } from '../ui/gamepadMenu'
@@ -78,8 +79,11 @@ export const createSettingsPanel = (
   getPads: () => readonly (Gamepad | null)[] = () => navigator.getGamepads?.() ?? [],
   // Scheduler injection for the panel's own gamepad navigation (tests).
   navOptions: GamepadMenuNavOptions = {},
+  // Let them feel the vibration they have just chosen.
+  tryOut: () => void = () => {},
 ): SettingsPanel => {
   let current = loadSettings()
+  const device = deviceMotion()
 
   // The gear + panel are UI CHROME (chrome.ts): they must mount on the UI
   // layer ABOVE the touch controls' full-screen stick zones (renderer.ts passes
@@ -96,6 +100,7 @@ export const createSettingsPanel = (
     'border:1px solid #0008;background:#222c;color:#eee;font-size:18px;cursor:pointer;pointer-events:auto;' +
     'touch-action:manipulation'
   widenTap(gear, CORNER_REACH.gear)
+  handBackKeys(gear)
 
   installSettingsStyle()
   const panel = document.createElement('div')
@@ -121,6 +126,10 @@ export const createSettingsPanel = (
         <option value="reduced">Reduced</option>
         <option value="off">Off</option>
       </select>
+    </label>
+    <label style="display:flex;align-items:flex-start;gap:8px;margin-bottom:10px">
+      <input type="checkbox" id="steady">
+      <span>Steady picture<br><span style="opacity:.6;font-size:.85em">No shaking, no ripples</span></span>
     </label>`
   // Theme picker only when more than one theme is installed. Selection is
   // presentation-only (persisted locally; never crosses the wire).
@@ -160,15 +169,13 @@ export const createSettingsPanel = (
     <label style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
       <input type="checkbox" id="fs"> Fullscreen
     </label>`
-  const hapticRows = native
-    ? `
+  const hapticRows = `
     <label style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
       <input type="checkbox" id="hen"> Vibration
     </label>
     <label style="display:block">Strength
       <input type="range" id="hin" min="0" max="1" step="0.1" style="width:100%;margin-top:3px">
     </label>`
-    : `<div style="opacity:.6">Vibration: phone only</div>`
 
   panel.innerHTML = qualityRow + themeRow + flagRows + fullscreenRow + hapticRows
 
@@ -332,6 +339,15 @@ export const createSettingsPanel = (
   q.value = current.effectsQuality
   const fx = panel.querySelector<HTMLSelectElement>('#fx')!
   fx.value = current.shaderFx
+  const steady = panel.querySelector<HTMLInputElement>('#steady')!
+  /** As it is now: until they touch it, their phone may still change its mind. The
+   * ripples are not theirs to choose while the picture stands. */
+  const showSteady = (): void => {
+    steady.checked = fx.disabled = isSteady(current, device)
+    fx.style.opacity = fx.disabled ? '.5' : ''
+  }
+  showSteady()
+  device.addEventListener?.('change', showSteady)
   const th = panel.querySelector<HTMLSelectElement>('#th')
   if (th && themes.some((t) => t.id === current.theme)) th.value = current.theme
   const fs = panel.querySelector<HTMLInputElement>('#fs') // null on native
@@ -343,10 +359,10 @@ export const createSettingsPanel = (
     box.checked = current.flags?.[key] === true
     box.addEventListener('change', () => apply({ flags: { ...current.flags, [key]: box.checked } }))
   }
-  const hen = panel.querySelector<HTMLInputElement>('#hen')
-  const hin = panel.querySelector<HTMLInputElement>('#hin')
-  if (hen) hen.checked = current.hapticsEnabled
-  if (hin) hin.value = String(current.hapticsIntensity)
+  const hen = panel.querySelector<HTMLInputElement>('#hen')!
+  const hin = panel.querySelector<HTMLInputElement>('#hin')!
+  hen.checked = current.hapticsEnabled
+  hin.value = String(current.hapticsIntensity)
 
   const apply = (next: Partial<GameSettings>): void => {
     current = { ...current, ...next }
@@ -372,12 +388,10 @@ export const createSettingsPanel = (
   gear.addEventListener('click', () => setOpen(!isOpen()))
   closeBtn.addEventListener('click', () => setOpen(false))
 
-  // Every control the pad can land on, in DOM order: the selects/checkboxes,
-  // then each remap bind + reset row, Reset to defaults, and Close. Sliders
-  // (haptics strength, native-only) are deliberately skipped — a confirm press
-  // cannot drive a range, and the native panel is touch-first anyway.
+  // Every control the pad can land on, in DOM order: the selects, checkboxes and
+  // the slider, then each remap bind + reset row, Reset to defaults, and Close.
   const navControls = (): MenuNavControl[] =>
-    Array.from(panel.querySelectorAll<MenuNavControl>('button, select, input[type="checkbox"]'))
+    Array.from(panel.querySelectorAll<MenuNavControl>('button, select, input'))
   // Suppressed unless armed AND open — and ALWAYS while a bind capture is
   // live: the press being captured must bind, not confirm-click whatever row
   // holds the nav cursor. The capture flag stays up until the captured button
@@ -387,6 +401,15 @@ export const createSettingsPanel = (
   installGamepadMenuNav(navControls, {
     ...navOptions,
     suppress: () => !padNav || !isOpen() || isPadCaptureActive(),
+    steer: (el, dir) => {
+      if (el !== hin) return false
+      const next = Math.min(1, Math.max(0, Math.round(Number(hin.value) * 10 + dir) / 10))
+      if (next !== Number(hin.value)) {
+        hin.value = String(next)
+        hin.dispatchEvent(new Event('input'))
+      }
+      return true
+    },
     activate: (el) => {
       // A synthetic click cannot open a <select>'s native dropdown, so confirm
       // CYCLES it instead: each press advances to the next option and fires
@@ -395,12 +418,18 @@ export const createSettingsPanel = (
         if (el.options.length === 0) return
         el.selectedIndex = (el.selectedIndex + 1) % el.options.length
         el.dispatchEvent(new Event('change'))
+      } else if (el === hin) {
+        tryOut()
       } else {
         el.click()
       }
     },
   })
   q.addEventListener('change', () => apply({ effectsQuality: q.value as EffectsQuality }))
+  steady.addEventListener('change', () => {
+    apply({ steady: steady.checked })
+    showSteady()
+  })
   fx.addEventListener('change', () => apply({ shaderFx: fx.value as ShaderFxMode }))
   th?.addEventListener('change', () => apply({ theme: th.value }))
   // The checkbox change IS the user gesture, so enter/exit fullscreen directly
@@ -411,8 +440,14 @@ export const createSettingsPanel = (
     else exitFullscreen()
     apply({ fullscreen: fs.checked })
   })
-  hen?.addEventListener('change', () => apply({ hapticsEnabled: hen.checked }))
-  hin?.addEventListener('input', () => apply({ hapticsIntensity: Number(hin.value) }))
+  hen.addEventListener('change', () => {
+    apply({ hapticsEnabled: hen.checked })
+    if (hen.checked) tryOut()
+  })
+  hin.addEventListener('input', () => {
+    apply({ hapticsIntensity: Number(hin.value) })
+    tryOut()
+  })
 
   return {
     settings: () => current,

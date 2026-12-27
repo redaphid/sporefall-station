@@ -76,6 +76,8 @@ export interface OverlayOpts {
    * affordances would be unreachable under them. Defaults to `mount`. Both
    * mounts are full-viewport fixed layers, so coordinates line up 1:1. */
   cardMount?: HTMLElement
+  /** Somebody plays with this mouse, so its left button shoots and never asks. */
+  mouseShoots?: boolean
 }
 
 const DEFAULT_COLOR = '#ffd76a'
@@ -210,6 +212,19 @@ export const createOverlay = (mount: HTMLElement, cameraSource?: CameraSource, o
     openOn(hit.id, mode, view.tick)
   }
 
+  // The mouse asks with its right button, which is the one event every machine
+  // sends for it: also for Ctrl and a click, or two fingers, on a Mac. The browser's
+  // own menu has no business over the game, but a link or a field keeps it.
+  let pressedBy = ''
+  document.addEventListener('pointerdown', (ev) => void (pressedBy = ev.pointerType), true)
+  document.addEventListener('contextmenu', (ev) => {
+    if (!(ev.target instanceof Element && ev.target.closest('a, input, textarea'))) ev.preventDefault()
+    // A thumb held down has asked already, below.
+    if (pressedBy !== 'mouse' || isUiChrome(ev.target)) return
+    const p = toStage(ev.clientX, ev.clientY)
+    inspectAt('card', p.x, p.y)
+  })
+
   // --- pointer wiring on the canvas mount. On phones the touch layer's stick
   // zones sit above this mount and forward neutral presses via inspectAt(); this
   // path serves the desktop mouse and the controller-active case (touch controls
@@ -220,6 +235,8 @@ export const createOverlay = (mount: HTMLElement, cameraSource?: CameraSource, o
     // Presses on interactive UI chrome (settings gear/panel, …) belong to the
     // chrome, never to inspect (chrome.ts) — structural, not per-widget.
     if (isUiChrome(ev.target)) return
+    // The mouse's left button is a trigger wherever somebody plays with it.
+    if (ev.pointerType === 'mouse' && (ev.button !== 0 || opts.mouseShoots)) return
     // Stage coordinates at the boundary (ui/orientation.ts), so the press
     // tracker's origin — which becomes the inspect point — is already correct
     // on a rotated stage.

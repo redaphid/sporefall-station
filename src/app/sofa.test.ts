@@ -105,6 +105,7 @@ describe('who sits here', () => {
     const { people, view: v } = view(4, [3, 1])
     expect(seatsHere(v)).toEqual([people[0], people[1], people[3]])
     expect(seatsHere({ ...v, self: people[3], sofa: [1, 0] })).toEqual([people[3], people[0], people[1]])
+    expect(seatsHere({ ...v, entities: [...v.entities].reverse() }), 'in whatever order they came in').toEqual([people[0], people[1], people[3]])
     expect(seatsHere({ ...v, self: people[1] }), 'a list with your own slot in it').toEqual([people[1], people[3]])
   })
 

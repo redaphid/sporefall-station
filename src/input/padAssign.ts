@@ -3,7 +3,7 @@
  * pad indices present this frame, and the indices currently pressing a join
  * button, produce the new map plus join/leave events. Slots are stable player
  * lanes: a survivor keeps its slot, a disconnect frees it, a new joiner takes
- * the lowest free one.
+ * the one it had before (`own`, lostSeats.ts) or else the lowest free one.
  */
 export type AssignEvent =
   | { type: 'join'; padIndex: number; slot: number }
@@ -24,6 +24,7 @@ export const assignPads = (
   prev: Map<number, number>,
   connected: number[],
   joining: number[],
+  own: (padIndex: number) => number | undefined = () => undefined,
 ): AssignResult => {
   const assignments = new Map<number, number>()
   const events: AssignEvent[] = []
@@ -36,7 +37,8 @@ export const assignPads = (
   const used = new Set(assignments.values())
   for (const padIndex of joining) {
     if (assignments.has(padIndex)) continue
-    const slot = lowestFree(used)
+    const had = own(padIndex)
+    const slot = had === undefined || used.has(had) ? lowestFree(used) : had
     used.add(slot)
     assignments.set(padIndex, slot)
     events.push({ type: 'join', padIndex, slot })

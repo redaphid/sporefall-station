@@ -25,7 +25,7 @@
 // All positions come from the read-only camera projection (locatorModel.ts);
 // the renderer's draw code is untouched.
 
-import type { RenderView } from '../app/session'
+import { eyesOf, type RenderView } from '../app/session'
 import { cameraRect } from '../game/stairs'
 import type { Annotation } from '../game/types'
 import { visibleAnnotations } from '../game/annotations'
@@ -163,7 +163,7 @@ export const createOverlay = (mount: HTMLElement, cameraSource?: CameraSource, o
 
   const camState = (view: RenderView): CameraState | undefined => {
     const cam = cameraSource?.()
-    return cam ? { ...cam, ...cameraRect(view.level, view.self?.pos.x ?? cam.x) } : undefined
+    return cam ? { ...cam, ...cameraRect(view.level, eyesOf(view)?.pos.x ?? cam.x) } : undefined
   }
 
   const close = (): void => {

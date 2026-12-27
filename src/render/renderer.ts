@@ -3,7 +3,7 @@ import { Capacitor } from '@capacitor/core'
 import type { Level } from '../game/levelgen/level'
 import { storeyBounds, storeyOf } from '../game/stairs'
 import { createEventReader } from '../app/eventLog'
-import type { RenderView } from '../app/session'
+import { eyesOf, type RenderView } from '../app/session'
 import { flagOn } from '../app/featureFlags'
 import { loadSettings, type ShaderFxMode } from '../app/settings'
 import { beltY } from './anim'
@@ -602,18 +602,19 @@ export const createRenderer = async (
       // ---- Storeys: show only the viewer's storey (stairs spec §3.5). The
       // viewer is the local player; the storey is a function of x alone.
       const multi = !!currentLevel?.storeys
-      const slot = multi ? storeyOf(view.self?.pos.x ?? camera.x) : 0
+      const eyes = eyesOf(view)
+      const slot = multi ? storeyOf(eyes?.pos.x ?? camera.x) : 0
       if (slot !== viewSlot) {
         // A climb is an 80-tile teleport: cut the camera, don't pan it.
-        if (viewSlot !== -1 && view.self) {
-          camera.snapTo(view.self.pos.x, view.self.pos.y)
+        if (viewSlot !== -1 && eyes) {
+          camera.snapTo(eyes.pos.x, eyes.pos.y)
           storeyFade = 1
         }
         viewSlot = slot
       }
       const onStorey = (x: number): boolean => !multi || storeyOf(x) === slot
       const shown = multi ? view.entities.filter((e) => onStorey(e.pos.x)) : view.entities
-      const bounds = currentLevel ? storeyBounds(currentLevel, view.self?.pos.x ?? camera.x) : undefined
+      const bounds = currentLevel ? storeyBounds(currentLevel, eyes?.pos.x ?? camera.x) : undefined
       const fx = settings.effectsQuality
       const juicing = fx !== 'off'
       /** This frame shows a hit heavy enough to stop on. */
@@ -707,7 +708,7 @@ export const createRenderer = async (
         entities.setSight({ view: viewRect, brownout: view.modifier?.kind === 'brownout' })
         entities.update(shown, alpha, view.tick, view.floor, view.eventLog ?? [{ tick: view.tick, events: view.events }])
         playerMarkers.update(shown, view.self?.id, alpha, view.tick)
-        verbMarkers.update(shown, alpha, view.tick, minds, entities.startled(), view.self?.pos)
+        verbMarkers.update(shown, alpha, view.tick, minds, entities.startled(), eyes?.pos)
         statusFx.update(shown, alpha, view.tick)
         bullets.update(shown, alpha, view.tick, view.entities)
         effects.update(view.tick, alpha)

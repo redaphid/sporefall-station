@@ -10,6 +10,7 @@
 // Pure, and view only: the sim never sees the camera. One player on a screen gets
 // their own position back, exactly.
 
+import type { Watched } from '../app/session'
 import type { Entity } from '../game/entity'
 import { sameStorey } from '../game/stairs'
 import { TILE_PX } from './art'
@@ -102,7 +103,8 @@ export const createCouchCamera = (): CouchCamera => {
       const now = new Set(group.slice(1).map((s) => s.id))
       const mid = box(group)
       const goal = { x: mid.x - lead.x, y: mid.y - lead.y }
-      if (last && last.id !== lead.id) rest = { x: last.x + middle.x + rest.x - mid.x, y: last.y + middle.y + rest.y - mid.y }
+      if (last && !sameStorey(last.x, lead.x)) rest = { x: 0, y: 0 }
+      else if (last && last.id !== lead.id) rest = { x: last.x + middle.x + rest.x - mid.x, y: last.y + middle.y + rest.y - mid.y }
       else if (now.size !== held.size || [...now].some((id) => !held.has(id)))
         rest = { x: middle.x + rest.x - goal.x, y: middle.y + rest.y - goal.y }
       rest = { x: ease(rest.x, 0, PAN, step), y: ease(rest.y, 0, PAN, step) }
@@ -128,15 +130,25 @@ export const createCouchCamera = (): CouchCamera => {
 const playing = (entities: Iterable<Entity>, here: ReadonlySet<number>): Entity[] =>
   [...entities].filter((e) => e.playerCtl && !e.dead && here.has(e.playerCtl.playerId))
 
-/** Those of them on their feet. */
-export const standing = (entities: Iterable<Entity>, here: ReadonlySet<number>): Entity[] =>
-  playing(entities, here).filter((e) => !e.playerCtl?.downed)
+/** Somebody the camera can look at. */
+export type Seen = Pick<Entity, 'id' | 'pos' | 'prevPos'>
+
+export interface Crowd {
+  lead: Seen
+  others: Seen[]
+  /** The eyes are on somebody who plays on this screen, near enough to go there with
+   * the lights on: they are in the middle of a fight. */
+  here: boolean
+}
 
 /** Whom the camera follows and whom it keeps beside them. `self` leads until they are
- * dead for good; then the first of the others does, if they are on the same storey. */
-export const crowd = (entities: Iterable<Entity>, here: ReadonlySet<number>, self: Entity): { lead: Entity; others: Entity[] } => {
-  const near = playing(entities, here).filter((e) => e.id !== self.id && sameStorey(e.pos.x, self.pos.x))
-  if (!self.dead || !near.length) return { lead: self, others: near }
-  const [lead, ...others] = near.sort((a, b) => a.playerCtl!.playerId - b.playerCtl!.playerId) as [Entity, ...Entity[]]
-  return { lead, others }
+ * dead for good; then whoever they watch does (app/seat.ts), and until they watch
+ * somebody, the first of the others here. */
+export const crowd = (entities: Iterable<Entity>, ids: ReadonlySet<number>, self: Entity, watched?: Watched): Crowd => {
+  const eyes = self.dead ? (watched ?? self) : self
+  const near = playing(entities, ids).filter((e) => e.id !== self.id && sameStorey(e.pos.x, eyes.pos.x))
+  if (!self.dead) return { lead: self, others: near, here: true }
+  const lead = near.find((e) => e.playerCtl!.playerId === watched?.slot) ?? near.sort((a, b) => a.playerCtl!.playerId - b.playerCtl!.playerId)[0]
+  if (!lead) return { lead: { id: self.id, pos: eyes.pos, prevPos: eyes.prevPos }, others: [], here: false }
+  return { lead, others: near.filter((e) => e !== lead), here: sameStorey(lead.pos.x, self.pos.x) }
 }

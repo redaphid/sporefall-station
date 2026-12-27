@@ -114,6 +114,9 @@ const DELAYS_KEPT = 5
  */
 const PROJECT_CAP_TICKS = 4.5
 
+/** How often a guest in the best seat says again whom they are watching. */
+const ASK_AGAIN_TICKS = 2 * 30
+
 /**
  * Is `tick` strictly newer than `prev` on the u32 wire counter?
  *
@@ -349,6 +352,8 @@ export class NetClientSession implements Session {
   /** The predicted lock as of the last step the host has taken. */
   private ackedLock = false
   private pendingEdges = { attack: false, interact: false, special: false, roll: false, throwItem: false }
+  /** Whom the host was last asked to show us, and when. */
+  private asked?: { slot: number; tick: number }
   /** Hotbar slot tapped since the last input packet went out (-1 = none). Latched
    * so a tap between send-ticks isn't dropped — the host applies it as an edge. */
   private pendingHotbar = -1
@@ -530,6 +535,19 @@ export class NetClientSession implements Session {
       path: this.transport.pathOf?.('host'),
       session: this.phase === 'reconnecting' ? 'reconnecting' : this.over ? 'ended' : 'live',
     }
+  }
+
+  /** Dead for good, and looking over the shoulder of the friend in this slot: from
+   * now on the host sends what is round them. For every frame, since a letter can
+   * be lost when the line changes hands. `undefined` asks for nothing. */
+  watch(slot: number | undefined): void {
+    if (slot === undefined || this.phase !== 'playing') {
+      this.asked = undefined
+      return
+    }
+    if (this.asked?.slot === slot && this.tickCount - this.asked.tick < ASK_AGAIN_TICKS) return
+    this.asked = { slot, tick: this.tickCount }
+    this.queue.queueReliable(encodeJson(MsgType.Watch, { slot }))
   }
 
   /** Tell the host we are going, so that the crew does not wonder about our

@@ -43,6 +43,9 @@ export interface PadLike {
   axes: readonly number[]
 }
 
+/** The bottom face button of a standard pad. */
+export const PAD_A = 0
+
 /** The buttons that confirm by default: any face button, or Start. */
 export const MENU_CONFIRM_BUTTONS: readonly number[] = [0, 1, 2, 3, 9]
 

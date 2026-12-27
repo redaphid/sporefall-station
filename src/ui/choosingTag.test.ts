@@ -71,6 +71,15 @@ describe('stillChoosing', () => {
     expect(slots(viewOf([me, bram, odile], { gone: [1, 2] }))).toEqual([])
   })
 
+  it('says it to somebody dead who is watching, also of the friend they watch, and not over the end', () => {
+    const [me, bram, odile] = three()
+    holds(bram)
+    me.dead = true
+    const watching = { slot: 1, pos: bram.pos, prevPos: bram.pos }
+    expect(slots(viewOf([bram, odile], { self: me, watching }))).toEqual([1])
+    expect(slots(viewOf([bram, odile], { self: me, watching, gameOver: true }))).toEqual([])
+  })
+
   it('says nothing over a screen of your own: down, dead, run over, or not aboard yet', () => {
     const [me, bram, odile] = three()
     holds(bram)

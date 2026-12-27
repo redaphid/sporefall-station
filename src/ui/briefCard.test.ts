@@ -174,6 +174,18 @@ describe('more on it than the box holds', () => {
     expect(c.el.dataset.tight).toBe('')
   })
 
+  it('the next gun is a small one: its names are back', () => {
+    const c = panel()
+    const box = { has: 80, needs: 130, bare: 60 }
+    measured(c.el, box)
+    c.fit()
+    expect(c.el.dataset.tight).toBe('')
+    Object.assign(box, { needs: 70, bare: 50 })
+    c.update(buildLoadout(player(holding('rivetDriver', one('heavy')))))
+    c.fit()
+    expect(c.el.dataset.tight).toBeUndefined()
+  })
+
   it('settles: a hundred frames of the same do not take it to pieces and put it together', () => {
     const c = panel()
     measured(c.el, { has: 80, needs: 130, bare: 60 })

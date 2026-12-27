@@ -62,7 +62,7 @@ const HELPERS = () => {
       clash: parts.flatMap((a, i) => parts.slice(i + 1).filter((b) => touch(a, b)).map((_, j) => [i, i + 1 + j])),
       mods: mods.filter(shown).map((e) => e.dataset.modId),
       live: mods.filter((e) => e.dataset.verdict !== 'inert').length,
-      named: mods.filter((e) => [...e.querySelectorAll('.sf-gun-mod')].some(shown)).length,
+      named: mods.filter((e) => shown(e) && /[a-z]{3}/i.test(e.innerText)).length,
       gun: el.innerText.split('\n')[0],
       numbers: [...el.querySelectorAll('.sf-gun-key')].filter(shown).map((e) => e.innerText.trim())[0] ?? (/Damage/.test(el.innerText) ? 'list' : undefined),
     }

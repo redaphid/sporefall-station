@@ -499,6 +499,11 @@ export const createRenderer = async (
       pipeline.setMode(urlFx ?? s.shaderFx)
     },
     themeList,
+    undefined,
+    undefined,
+    () => {
+      if (!padHaptics.tryOut(navigator.getGamepads?.() ?? [])) haptics.tryOut()
+    },
   )
   let settings = settingsPanel.settings()
   const haptics = createHaptics(nativeHapticDriver(), () => settings)

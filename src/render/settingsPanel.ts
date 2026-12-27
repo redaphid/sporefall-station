@@ -78,6 +78,8 @@ export const createSettingsPanel = (
   getPads: () => readonly (Gamepad | null)[] = () => navigator.getGamepads?.() ?? [],
   // Scheduler injection for the panel's own gamepad navigation (tests).
   navOptions: GamepadMenuNavOptions = {},
+  // Let them feel the vibration they have just chosen.
+  tryOut: () => void = () => {},
 ): SettingsPanel => {
   let current = loadSettings()
 
@@ -370,12 +372,10 @@ export const createSettingsPanel = (
   gear.addEventListener('click', () => setOpen(!isOpen()))
   closeBtn.addEventListener('click', () => setOpen(false))
 
-  // Every control the pad can land on, in DOM order: the selects/checkboxes,
-  // then each remap bind + reset row, Reset to defaults, and Close. Sliders
-  // (the strength of the vibration) are deliberately skipped: a confirm press
-  // cannot drive a range. The switch beside it, it can.
+  // Every control the pad can land on, in DOM order: the selects, checkboxes and
+  // the slider, then each remap bind + reset row, Reset to defaults, and Close.
   const navControls = (): MenuNavControl[] =>
-    Array.from(panel.querySelectorAll<MenuNavControl>('button, select, input[type="checkbox"]'))
+    Array.from(panel.querySelectorAll<MenuNavControl>('button, select, input'))
   // Suppressed unless armed AND open — and ALWAYS while a bind capture is
   // live: the press being captured must bind, not confirm-click whatever row
   // holds the nav cursor. The capture flag stays up until the captured button
@@ -385,6 +385,15 @@ export const createSettingsPanel = (
   installGamepadMenuNav(navControls, {
     ...navOptions,
     suppress: () => !padNav || !isOpen() || isPadCaptureActive(),
+    steer: (el, dir) => {
+      if (el !== hin) return false
+      const next = Math.min(1, Math.max(0, Math.round(Number(hin.value) * 10 + dir) / 10))
+      if (next !== Number(hin.value)) {
+        hin.value = String(next)
+        hin.dispatchEvent(new Event('input'))
+      }
+      return true
+    },
     activate: (el) => {
       // A synthetic click cannot open a <select>'s native dropdown, so confirm
       // CYCLES it instead: each press advances to the next option and fires
@@ -393,6 +402,8 @@ export const createSettingsPanel = (
         if (el.options.length === 0) return
         el.selectedIndex = (el.selectedIndex + 1) % el.options.length
         el.dispatchEvent(new Event('change'))
+      } else if (el === hin) {
+        tryOut()
       } else {
         el.click()
       }
@@ -409,8 +420,14 @@ export const createSettingsPanel = (
     else exitFullscreen()
     apply({ fullscreen: fs.checked })
   })
-  hen.addEventListener('change', () => apply({ hapticsEnabled: hen.checked }))
-  hin.addEventListener('input', () => apply({ hapticsIntensity: Number(hin.value) }))
+  hen.addEventListener('change', () => {
+    apply({ hapticsEnabled: hen.checked })
+    if (hen.checked) tryOut()
+  })
+  hin.addEventListener('input', () => {
+    apply({ hapticsIntensity: Number(hin.value) })
+    tryOut()
+  })
 
   return {
     settings: () => current,

@@ -8,7 +8,8 @@
 //   • a shot of their own that lands is not felt
 //   • the pause card stops what still hums, and nothing hums behind it
 //   • one that never sat down is silent, and one with no motor breaks nothing
-//   • the switch in the settings, and its strength
+//   • the switch in the settings
+//   • its strength, from the sofa: a controller walks to it, moves it and feels each step
 //
 //   E2E_CHROMIUM=... [BASE_URL=http://127.0.0.1:4173] node e2e/whose-hit.mjs
 //
@@ -26,7 +27,7 @@ const check = (ok, what, got) => {
   console[ok ? 'log' : 'error'](`  ${ok ? 'ok  ' : 'FAIL'} ${what}: ${JSON.stringify(got)}`)
   if (!ok) failures++
 }
-const [A, START] = [0, 9]
+const [A, START, DOWN, LEFT, RIGHT] = [0, 9, 13, 14, 15]
 
 const PADS = () => {
   const list = [null, null, null, null]
@@ -225,6 +226,43 @@ await page.waitForTimeout(900)
 check((await page.evaluate(() => felt.length)) === 0, 'off is off', await who(page))
 check(page.errors.length === 0, 'no errors', page.errors)
 await page.context().close()
+
+console.log('the strength, from the sofa')
+{
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage()
+  errorsOf(page)
+  await page.addInitScript(PADS)
+  await page.goto(`${BASE}/?e2e=1`)
+  await page.waitForSelector('[data-role=start-menu]', { timeout: 60000 })
+  await page.evaluate(() => (pads.in('odile'), pads.in('bram')))
+  const ring = () => page.evaluate(() => [...document.querySelectorAll('button, select, input')].find((e) => e.style.boxShadow.includes('255, 215, 106') || e.style.boxShadow.includes('#ffd76a')))
+  const walk = async (what) => {
+    for (let i = 0; i < 30; i++) {
+      if (await page.evaluate((what) => [...document.querySelectorAll('button, select, input')].some((e) => /255, 215, 106|#ffd76a/.test(e.style.boxShadow) && (e.id === what || e.textContent.includes(what))), what)) return true
+      await tap(page, 'bram', DOWN, 90)
+    }
+    return false
+  }
+  check((await walk('Settings')) && (await tap(page, 'bram', A), await page.locator('#hin').isVisible()), 'player two opens the settings', await ring())
+  check(await walk('hin'), 'and gets to the strength', await ring())
+  await page.evaluate(() => (felt.length = 0))
+  const steps = []
+  for (const way of [LEFT, LEFT, LEFT, RIGHT]) {
+    await tap(page, 'bram', way)
+    steps.push(await page.evaluate(() => Number(document.querySelector('#hin').value)))
+  }
+  check(JSON.stringify(steps) === '[0.6,0.5,0.4,0.5]', 'left is less, right is more', steps)
+  film.strength = await page.evaluate(() => felt)
+  const strong = film.strength.filter((f) => f.who === 'bram' && f.kind !== 'stop').map((f) => Math.round(f.strongMagnitude * 100) / 100)
+  check(JSON.stringify(strong) === '[0.54,0.45,0.36,0.45]', 'and each step is felt, as strong as chosen', strong)
+  check((await who(page)).odile === 0, 'in the hands that choose it, and no others', await who(page))
+  await page.screenshot({ path: join(OUT, 'strength.png') })
+  await page.reload()
+  await page.waitForSelector('[data-role=start-menu]', { timeout: 60000 })
+  check((await page.evaluate(() => Number(document.querySelector('#hin').value))) === 0.5, 'it is kept', await page.evaluate(() => document.querySelector('#hin').value))
+  check(page.errors.length === 0, 'no errors', page.errors)
+  await page.context().close()
+}
 
 console.log('no motor, and one that will not')
 {

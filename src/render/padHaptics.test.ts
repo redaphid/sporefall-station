@@ -363,3 +363,71 @@ describe('a motor that will not', () => {
     expect(a.playEffect).not.toHaveBeenCalled()
   })
 })
+
+describe('choosing how strong', () => {
+  const pad = (pressed: number[] = [], over: object = {}, axes = [0, 0, 0, 0]) => {
+    const m = motor()
+    return { m, connected: true, axes, buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: pressed.includes(i) })), vibrationActuator: m, ...over } as unknown as Gamepad & { m: Fake }
+  }
+  const [LEFT, A] = [14, 0]
+
+  it('is felt on the controller it is chosen with, and on no other', () => {
+    const { hums } = sofa({ hapticsIntensity: 0.5 })
+    const [mine, theirs] = [pad([LEFT]), pad()]
+    expect(hums.tryOut([theirs, null, mine])).toBe(true)
+    expect(theirs.m.playEffect).not.toHaveBeenCalled()
+    expect(plays(mine.m)).toEqual([{ duration: 170, strongMagnitude: 0.45, weakMagnitude: 0.4 }])
+  })
+
+  it('by the stick as well', () => {
+    const { hums } = sofa()
+    const [stick, still] = [pad([], {}, [-0.9, 0, 0, 0]), pad([], {}, [0.1, 0, 0, 0])]
+    expect(hums.tryOut([stick, still])).toBe(true)
+    expect([stick.m, still.m].map((m) => m.playEffect.mock.calls.length)).toEqual([1, 0])
+  })
+
+  it('with a finger or a mouse, every controller there is says it, and so may the phone', () => {
+    const { hums } = sofa()
+    const all = [pad(), pad()]
+    expect(hums.tryOut(all)).toBe(false)
+    expect(all.map((p) => p.m.playEffect.mock.calls.length)).toEqual([1, 1])
+  })
+
+  it('every step is felt, however soon it comes after the last', () => {
+    const { hums, settings } = sofa()
+    const mine = pad([LEFT])
+    for (const s of [0.6, 0.5, 0.4]) {
+      settings.hapticsIntensity = s
+      hums.tryOut([mine])
+    }
+    const strong = plays(mine.m).map((p) => p.strongMagnitude!)
+    expect(strong).toHaveLength(3)
+    expect(strong).toEqual([...strong].sort((x, y) => y - x))
+  })
+
+  it('all the way down there is nothing to feel, and switched off neither', () => {
+    for (const over of [{ hapticsIntensity: 0 }, { hapticsEnabled: false }]) {
+      const { hums } = sofa(over)
+      const mine = pad([LEFT])
+      expect(hums.tryOut([mine])).toBe(true) // it was this one all the same
+      expect(mine.m.playEffect).not.toHaveBeenCalled()
+    }
+  })
+
+  it('one without a motor, one that was pulled out, one that says no: no matter', () => {
+    const { hums } = sofa()
+    const no = () => Promise.reject(new Error('no such effect'))
+    const gone = pad([LEFT], { connected: false })
+    expect(hums.tryOut([pad([A], { vibrationActuator: null }), pad([A], { vibrationActuator: undefined }), pad([A], { vibrationActuator: {} }), pad([A], { vibrationActuator: { playEffect: no } })])).toBe(true)
+    expect(hums.tryOut([gone])).toBe(false)
+    expect(gone.m.playEffect).not.toHaveBeenCalled()
+    expect(hums.tryOut([])).toBe(false)
+  })
+
+  it('does not count as a hit: the next real one is felt', () => {
+    const { a, hums, happens } = sofa()
+    hums.tryOut([pad([LEFT], { vibrationActuator: a })])
+    happens(hit(ODILE.id, 1))
+    expect(a.playEffect).toHaveBeenCalledTimes(2)
+  })
+})

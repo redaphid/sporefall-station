@@ -463,8 +463,10 @@ describe('settings panel — gamepad navigation', () => {
       axes: [0, 0, 0, 0],
     }) as unknown as Gamepad
 
+  const told = vi.fn<(s: GameSettings) => void>()
+  const felt = vi.fn()
   const create = () =>
-    createSettingsPanel(root, false, () => {}, THEMES, () => pads, { schedule: clock.schedule, cancel: clock.cancel })
+    createSettingsPanel(root, false, told, THEMES, () => pads, { schedule: clock.schedule, cancel: clock.cancel }, felt)
 
   /** The nav walks real layout (`offsetParent`), which happy-dom doesn't do —
    * force every panel control visible, the same trick gamepadMenu.test uses. */
@@ -474,7 +476,7 @@ describe('settings panel — gamepad navigation', () => {
   }
 
   const navList = (): HTMLElement[] =>
-    Array.from(panelOf(root).querySelectorAll<HTMLElement>('button, select, input[type="checkbox"]'))
+    Array.from(panelOf(root).querySelectorAll<HTMLElement>('button, select, input'))
 
   /** One press-then-release of a pad control, stepping the nav both frames. */
   const pulse = (button: number): void => {
@@ -502,6 +504,8 @@ describe('settings panel — gamepad navigation', () => {
     resetButtonMapCacheForTest()
     setPadCapture(false)
     pads = []
+    told.mockReset()
+    felt.mockReset()
     clock = makeClock()
     root = mount()
     origGetGamepads = navigator.getGamepads
@@ -631,9 +635,102 @@ describe('settings panel — gamepad navigation', () => {
     panel.close()
     expect(isPadCaptureActive()).toBe(false)
   })
+
+  describe('the strength of the vibration', () => {
+    const [UP, LEFT, RIGHT] = [12, 14, 15]
+    const slider = () => panelOf(root).querySelector<HTMLInputElement>('#hin')!
+    const at = () => navList().find((el) => el.style.boxShadow.includes('#ffd76a') || el.style.boxShadow.includes('255, 215, 106'))
+    const there = () => {
+      create().openForPad()
+      patchOffsets()
+      clock.tick()
+      stepTo(slider())
+      expect(at()).toBe(slider())
+      told.mockClear()
+    }
+
+    it('left is less and right is more, one step a press, felt each time', () => {
+      there()
+      pulse(RIGHT)
+      expect([slider().value, told.mock.lastCall![0].hapticsIntensity, felt.mock.calls.length]).toEqual(['0.8', 0.8, 1])
+      pulse(LEFT)
+      pulse(LEFT)
+      expect([slider().value, told.mock.lastCall![0].hapticsIntensity, felt.mock.calls.length]).toEqual(['0.6', 0.6, 3])
+      expect(at()).toBe(slider())
+    })
+
+    it('ends at both ends, and is silent there', () => {
+      there()
+      for (let i = 0; i < 6; i++) pulse(RIGHT)
+      expect([slider().value, felt.mock.calls.length]).toEqual(['1', 3])
+      for (let i = 0; i < 14; i++) pulse(LEFT)
+      expect([slider().value, felt.mock.calls.length]).toEqual(['0', 13])
+      expect(told.mock.lastCall![0].hapticsIntensity).toBe(0)
+      expect(at()).toBe(slider())
+    })
+
+    it('up and down go on past it, and change nothing', () => {
+      there()
+      pulse(NEXT)
+      expect(at()).not.toBe(slider())
+      pulse(UP)
+      expect(at()).toBe(slider())
+      pulse(UP)
+      expect(at()!.id).toBe('hen')
+      expect([told.mock.calls.length, felt.mock.calls.length, slider().value]).toEqual([0, 0, '0.7'])
+    })
+
+    it('held, it takes one step and not a hundred', () => {
+      there()
+      pads = [fakePad([RIGHT])]
+      for (let i = 0; i < 100; i++) clock.tick()
+      expect(slider().value).toBe('0.8')
+    })
+
+    it('both ways at once is no way', () => {
+      there()
+      pulse(LEFT)
+      pads = [fakePad([LEFT, RIGHT])]
+      clock.tick()
+      expect(slider().value).toBe('0.6')
+    })
+
+    it('A plays it once more and leaves it as it is', () => {
+      there()
+      pulse(CONFIRM)
+      expect([slider().value, told.mock.calls.length, felt.mock.calls.length]).toEqual(['0.7', 0, 1])
+    })
+
+    it('elsewhere left and right walk as they always did', () => {
+      there()
+      pulse(UP)
+      pulse(RIGHT)
+      expect(at()).toBe(slider())
+      pulse(UP)
+      pulse(LEFT)
+      expect(at()).toBe(navList()[navList().indexOf(slider()) - 2])
+      expect(slider().value).toBe('0.7')
+    })
+  })
 })
 
 describe('vibration', () => {
+  it('can be felt with every step of a thumb or a mouse, and when it is switched on, but not off', () => {
+    localStorage.clear()
+    const root = mount()
+    const settings: GameSettings[] = []
+    const felt: GameSettings[] = []
+    createSettingsPanel(root, false, (s) => settings.push(s), THEMES, undefined, undefined, () => felt.push(settings.at(-1)!))
+    const [on, much] = [panelOf(root).querySelector<HTMLInputElement>('#hen')!, panelOf(root).querySelector<HTMLInputElement>('#hin')!]
+    much.value = '0.4'
+    much.dispatchEvent(new Event('input'))
+    expect(felt.map((s) => s.hapticsIntensity)).toEqual([0.4]) // the new strength, not the one before
+    on.click()
+    expect(felt).toHaveLength(1)
+    on.click()
+    expect(felt.map((s) => s.hapticsEnabled)).toEqual([true, true])
+  })
+
   it.each([true, false])('has its switch and its strength, on a phone and anywhere a controller goes (native: %s)', (native) => {
     localStorage.clear()
     const root = mount()

@@ -146,3 +146,22 @@ describe('the phone', () => {
     expect(phone.pulses.length).toBeGreaterThan(0)
   })
 })
+
+describe('the strength, from the sofa', () => {
+  const pressing = (m: ReturnType<typeof motor> | null, down: number[] = []) =>
+    ({ connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down.includes(i) })), vibrationActuator: m }) as unknown as Gamepad
+
+  it.each([
+    ['with a controller: that one, and not the phone', [15], [1, 0, 0]],
+    ['with a thumb on the glass: every controller, and the phone', [], [1, 1, 1]],
+  ])('%s', async (_, down, [mine, theirs, glass]) => {
+    const { a, b } = await deck()
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { getGamepads: () => [pressing(a, down), pressing(b)] }))
+    const slider = [...document.querySelectorAll<HTMLInputElement>('#hin')].at(-1)!
+    slider.value = '0.2'
+    slider.dispatchEvent(new Event('input'))
+    vi.unstubAllGlobals()
+    expect([a.asked.length, b.asked.length, phone.pulses.length]).toEqual([mine, theirs, glass])
+    expect(a.asked[0].strongMagnitude).toBeCloseTo(0.18) // the new strength, already
+  })
+})

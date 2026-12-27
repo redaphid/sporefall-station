@@ -5,6 +5,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest'
 import type { RenderView } from '../app/session'
+import { whyOver } from '../app/whyOver'
 import { HostSession } from '../app/hostSession'
 import { emptyInput } from '../game/types'
 import { createGamepadCoop } from '../input/gamepadCoop'
@@ -61,6 +62,53 @@ describe('pause overlay when the session is over', () => {
     const over = overlayWith(() => true)
     over.overlay.update(true, viewOf('alive'))
     expect(over.el.style.background).not.toBe(translucent)
+  })
+})
+
+describe('the reason the host gave', () => {
+  const cardFor = (reason: () => string) => {
+    const overlay = createPauseOverlay(document.body, { onResume: () => {}, onMainMenu: () => {}, title: () => 'DISCONNECTED', sessionOver: () => true, canResume: () => false, line: () => whyOver(reason()) })
+    const el = document.querySelector<HTMLElement>('[data-role="pause-menu"]')!
+    const line = el.querySelector<HTMLElement>('[data-role="pause-pads"]')!
+    return { show: () => overlay.update(true, viewOf('dead')), line, el }
+  }
+
+  it('stands under the title, and what to do about it under that', () => {
+    const { show, line } = cardFor(() => 'You died while away. Join again to start fresh')
+    show()
+    expect(line.style.display).toBe('')
+    expect(line.previousElementSibling!.textContent).toBe('DISCONNECTED')
+    expect([...line.childNodes].map((n) => n.textContent)).toEqual(['You died while away', 'Join again to start fresh'])
+  })
+
+  it('leaves no empty line where there is nothing to do', () => {
+    const { show, line } = cardFor(() => 'lobby full')
+    show()
+    expect(line.textContent).toBe('Lobby full')
+    expect(line.querySelector('small')).toBeNull()
+  })
+
+  it('takes up no room when there was none', () => {
+    const { show, line } = cardFor(() => '')
+    show()
+    expect(line.style.display).toBe('none')
+  })
+
+  it('is words and never anything else', () => {
+    const { show, line, el } = cardFor(() => '<img src=x onerror=alert(1)>. <button>Free scrip</button>')
+    show()
+    expect(line.querySelector('img, button')).toBeNull()
+    expect(line.textContent).toContain('<button>Free scrip</button>')
+    expect([...el.querySelectorAll('button')].map((b) => b.textContent)).not.toContain('Free scrip')
+  })
+
+  it('follows a second word from the host', () => {
+    let reason = 'lobby full'
+    const { show, line } = cardFor(() => reason)
+    show()
+    reason = 'Away too long. Join again to start fresh'
+    show()
+    expect(line.textContent).toBe('Away too longJoin again to start fresh')
   })
 })
 

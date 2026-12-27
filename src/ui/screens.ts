@@ -25,6 +25,7 @@ import { createSealHint } from './sealHintModel'
 import { createWorldHint } from './worldHintModel'
 import type { DepthLog } from './deepest'
 import { createFallReader } from './whatGotYou'
+import { createCrewLast, createStands } from './crewLast'
 import { createWhatGotYouPanel } from './whatGotYouPanel'
 import { createWentBeforePanel } from './wentBefore'
 import { unsealedText } from './missionModel'
@@ -166,9 +167,11 @@ export const createScreens = (
 
   const reviveDial = createReviveDial()
   const readFall = createFallReader()
+  const readStands = createStands()
+  const crewLast = createCrewLast(weaponThumb, entityThumb)
   const whatGotYou = createWhatGotYouPanel(entityThumb)
   const wentBefore = createWentBeforePanel(entityThumb)
-  middleRow.append(reviveDial.el, wentBefore.el, loadout.el, whatGotYou.el)
+  middleRow.append(reviveDial.el, wentBefore.el, loadout.el, whatGotYou.el, crewLast.el)
 
   const stats = overlay.querySelector<HTMLElement>('#stats')!
   const btnRow = overlay.querySelector<HTMLElement>('#btnRow')!
@@ -678,7 +681,12 @@ export const createScreens = (
 
       reviveDial.update(view)
       const fall = readFall(view) // every frame: it counts the blows while you stand
-      whatGotYou.update(affordance.visible ? fall : undefined, {
+      const stands = readStands(view, fall)
+      wentBefore.update(view.gameOver && affordance.visible ? view.went : undefined, themeDisplayName)
+      // With more than one of you here, a card for each stands where these two would.
+      const together = crewLast.update(view.gameOver && affordance.visible ? stands : undefined, themeDisplayName, wentBefore.el.style.display === 'none')
+      loadout.el.style.display = together ? 'none' : ''
+      whatGotYou.update(affordance.visible && !together ? fall : undefined, {
         nameOf: themeDisplayName,
         selfId: view.self?.id,
         teammate: (id) => {
@@ -686,7 +694,6 @@ export const createScreens = (
           return mate && playerLabel(mate.playerId)
         },
       })
-      wentBefore.update(view.gameOver && affordance.visible ? view.went : undefined, themeDisplayName)
       const bottom = affordance.reason ? TOAST_BOTTOM_RUN_OVER : view.watching ? TOAST_BOTTOM_SEATED : TOAST_BOTTOM
       if (bottom !== toastBottom) {
         toast.style.setProperty('--sf-toast-bottom', (toastBottom = bottom))
@@ -721,7 +728,8 @@ export const createScreens = (
         // Every frame: the clock runs, and teammates come, go down and get up.
         // Only a host or a solo player (who can restart) has the seconds.
         const next = view.gameOver ? undefined : downedText(view, !!onRestart)
-        const line = startOver.line ?? next ?? [`Made it to floor ${view.floor}`, `${view.self?.playerCtl?.cash ?? 0} scrip collected`, depth?.epitaph(view.floor) ?? []].flat().join(' · ')
+        const scrip = (together ? stands : [{ body: view.self }]).reduce((sum, { body }) => sum + (body?.playerCtl?.cash ?? 0), 0)
+        const line = startOver.line ?? next ?? [`Made it to floor ${view.floor}`, `${scrip} scrip collected`, depth?.epitaph(view.floor) ?? []].flat().join(' · ')
         if (stats.textContent !== line) stats.textContent = line
         // The strip may wrap, so it is measured.
         const strip = modStrip.offsetHeight
@@ -729,6 +737,7 @@ export const createScreens = (
         if (overlay.style.getPropertyValue('--sf-run-over-top') !== top) overlay.style.setProperty('--sf-run-over-top', top)
         loadout.fit()
         wentBefore.fit(overlay.clientHeight)
+        crewLast.fit(overlay.clientHeight)
       }
     },
   }

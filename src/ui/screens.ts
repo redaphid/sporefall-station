@@ -14,7 +14,7 @@ import { CARD_WIDTH, createLoadoutPanel, RUN_OVER_BOX, type WeaponThumb } from '
 import { buildLoadout, foundWords } from './loadoutModel'
 import { installGamepadMenuNav, MENU_CONFIRM_BUTTONS, PAD_A } from './gamepadMenu'
 import { onStage } from './orientation'
-import { aStepAside, gapIn, middleIn, upBy } from './toastSpot'
+import { clearOf, gapIn, middleIn } from './toastSpot'
 import { NEWS_BOTTOM, NEWS_LINE, NEWS_SIZE, NEWS_WIDTH, pastThem } from './bigNews'
 import { createReviveDial } from './reviveDial'
 import { createStartOverAsk } from './startOver'
@@ -329,8 +329,8 @@ export const createScreens = (
     'width:max-content;max-width:calc(100% - 24px);text-wrap:balance'
   mount.appendChild(toast)
   /** Low and in the middle; where something is there already, a step aside, or over it,
-   * or, with no room under the player's feet, beside it, or over their head. Looked up
-   * once for each message. */
+   * or, with no room under the player's feet, beside it, or over their head. Across
+   * somebody only if it is that or across the cards. Looked up once for each message. */
   const placeToast = (): void => {
     const put = (up: number, left = '50%', widest = 'calc(100% - 24px)'): void => {
       toast.style.setProperty('--sf-toast-up', `${up}px`)
@@ -341,23 +341,20 @@ export const createScreens = (
     standNews(toast, 'toast', 0)
     const words = standsAt(mount, 'toast')
     if (!words || toastBottom === TOAST_BOTTOM_RUN_OVER) return
-    const taken = [...hudBoxes(mount), ...peopleHere(), ...printed('banner')]
+    const hud = [...hudBoxes(mount), ...printed('banner')]
+    const taken = [...hud, ...peopleHere()]
     const [w, h] = [mount.offsetWidth, mount.offsetHeight]
     const feet = h / 2 + UNDERFOOT
-    const up = upBy(words, taken, feet)
-    if (up === 0) return
-    const aside = aStepAside(words, w, taken)
-    if (aside !== undefined) {
-      put(0, `${w / 2 + aside}px`)
-      standNews(toast, 'toast', 0)
-      return
-    }
-    const gap = up === undefined ? gapIn(w, feet, words.bottom, taken) : undefined
-    if (up !== undefined) put(up)
-    else if (gap) {
+    const low = clearOf(words, w, taken, feet)
+    const gap = low ? undefined : gapIn(w, feet, words.bottom, taken)
+    if (gap) {
       put(0, '50%', `${gap.right - gap.left}px`)
       toast.style.left = `${middleIn(gap, toast.offsetWidth, w)}px`
-    } else put(upBy(words, taken, 0) ?? 0)
+    } else {
+      const { up, aside } = low ?? clearOf(words, w, taken, 0) ?? clearOf(words, w, hud, 0) ?? { up: 0, aside: 0 }
+      if (up === 0 && aside === 0) return
+      put(up, aside ? `${w / 2 + aside}px` : '50%')
+    }
     standNews(toast, 'toast', 0)
   }
   let toastTimer: ReturnType<typeof setTimeout> | undefined
@@ -445,10 +442,13 @@ export const createScreens = (
     floorToSay = undefined
   }
   /** A turned phone or a resized window lays the words out anew. So does a hand of cards
-   * that has lain over them and is down now, or has shrunk to a strip at the foot. */
+   * that has lain over them and is down now, or has shrunk to a strip at the foot: one
+   * frame after that, when the friends' plates have found their own places round it. */
   let screenKey = ''
+  let cardsWere = false
   const restandNews = (cards: boolean): void => {
-    const key = `${window.innerWidth}x${window.innerHeight} ${cards}`
+    const key = `${window.innerWidth}x${window.innerHeight} ${cardsWere}`
+    cardsWere = cards
     if (key === screenKey) return
     screenKey = key
     if (banner.style.opacity === '1') placeBanner()

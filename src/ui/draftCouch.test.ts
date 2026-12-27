@@ -143,6 +143,29 @@ describe('floor draft at the couch', () => {
     el.remove()
   })
 
+  it('on the smallest phone the strip is a picture and a name, and a warning; on the next one it says more again', () => {
+    const w = run(2)
+    takeExit(w)
+    const el = document.createElement('div')
+    const screen = createDraftScreen(el, () => {})
+    const words = () => [...el.querySelectorAll<HTMLElement>('.draft-card')].map((c) => [...c.children].slice(1).filter((x) => (x as HTMLElement).style.display !== 'none').map((x) => x.className))
+    const [was, wasHigh] = [window.innerWidth, window.innerHeight]
+    const on = (width: number, height: number, layout: DraftLayout) => {
+      Object.assign(window, { innerWidth: width, innerHeight: height })
+      screen.update(['explosive', 'frost', 'rapid'], [{ playerId: 1, cursor: 0 }], 10, 'full')
+      screen.update(['explosive', 'frost', 'rapid'], [{ playerId: 1, cursor: 0 }], 10, layout)
+      return words()
+    }
+    const least = [['', 'draft-name', 'draft-warn'], ['', 'draft-name'], ['', 'draft-name']]
+    expect(on(568, 320, 'strip')).toEqual(least)
+    expect(on(320, 568, 'strip'), 'held upright').toEqual(least)
+    expect(on(740, 360, 'strip')).toEqual([['', 'draft-name', 'draft-warn'], ['', 'draft-name', 'draft-rarity'], ['', 'draft-name', 'draft-rarity']])
+    expect(on(568, 320, 'full')[1]).toEqual(['', 'draft-name', 'draft-blurb', 'draft-rarity'])
+    // Whose card it is stays in sight on all of them.
+    expect(el.querySelector('.draft-card')!.firstElementChild!.textContent).toBe('P2')
+    Object.assign(window, { innerWidth: was, innerHeight: wasHigh })
+  })
+
   it('a remote peer who picked does not shrink this screen: only local players count', () => {
     const w = run(2)
     takeExit(w)

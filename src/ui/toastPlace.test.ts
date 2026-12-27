@@ -206,13 +206,28 @@ describe('a message at the foot of the screen', () => {
     show([], {}, true)
     const hand = plate(box(100, 150, 468, 320))
     show()
+    // On the next frame, for this is the one in which player two's plate steps aside.
+    const p2 = plate(box(300, 60, 556, 144))
+    show()
     const beside = words()
     expect(meets(beside, box(100, 150, 468, 320))).toBe(false)
+    expect(meets(beside, box(300, 60, 556, 144))).toBe(false)
+    p2.remove()
     expect(standsAt(mount, 'toast')).toEqual(beside)
     hand.remove()
     show()
     show()
     expect(words(), 'one move, no hop back').toEqual(beside)
+  })
+
+  it('room for the words only where somebody stands: there, for they are gone in two seconds and the cards are not', () => {
+    const [cards, top] = [box(100, 150, 468, 320), box(0, 0, 568, 110)]
+    plate(cards)
+    plate(top)
+    found()
+    expect(meets(words(), cards)).toBe(false)
+    expect(meets(words(), top)).toBe(false)
+    expect(words().bottom).toBe(cards.top - 6)
   })
 
   it('no room anywhere: where it always was', () => {

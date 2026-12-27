@@ -5,7 +5,8 @@
 // leads down.
 //
 //   • no message, no arrow and nobody's health lies on the cards or under them
-//   • the message is on the glass, and on nobody's body
+//   • the message is on the glass, and on nobody's body, but for the smallest phone
+//   • player two's health stays in sight
 //   • one said while the cards were over everything is clear of them when they shrink
 //   • it moves once then, and does not hop back when the last card is taken
 //   • with the hand gone the next one stands where it always did
@@ -68,7 +69,7 @@ const PAGE = () => {
       .filter((e) => e !== toast && lit(e) && e.textContent.trim())
       .map((e) => ({ ...box(e.getBoundingClientRect(), e.dataset.role || e.dataset.missionMarker || e.textContent.trim().slice(0, 20)), lit: +getComputedStyle(e).opacity }))
       .filter((b) => b.r > b.l && b.b > b.t)
-    return { strip, says: toast.style.opacity === '1' ? toast.textContent : '', toast: toast.style.opacity === '1' ? box(range.getBoundingClientRect()) : undefined, feet, print }
+    return { at: performance.now(), strip, says: toast.style.opacity === '1' ? toast.textContent : '', toast: toast.style.opacity === '1' ? box(range.getBoundingClientRect()) : undefined, feet, print }
   }
 }
 const meets = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b
@@ -134,14 +135,19 @@ for (const [name, { width, height, touch = false }] of SCREENS) {
   }), ms)
   const faults = (seen) => {
     const out = new Set()
-    for (const { strip, toast, says, feet, print } of seen) {
+    let since
+    for (const { at, strip, toast, says, feet, print } of seen) {
       if (!strip) continue
+      if (!print.some((p) => p.who === 'plate')) out.add('nobody can see how player two is doing')
       if (toast && meets(toast, strip)) out.add(`"${says}" lies on the cards`)
-      if (toast && feet.some((f) => meets(f, toast))) out.add(`"${says}" lies on somebody`)
+      // Unless there is no other place: across somebody for two seconds, or across the cards.
+      if (toast && height >= 360 && feet.some((f) => meets(f, toast))) out.add(`"${says}" lies on somebody`)
       if (toast && (toast.l < 0 || toast.t < 0 || toast.r > width || toast.b > height)) out.add(`"${says}" is off the glass`)
       for (const p of print) if (meets(p, strip)) out.add(`${p.who} lies on the cards`)
-      // An arrow under a message fades out of its way.
-      for (const p of print) if (toast && p.lit > 0.6 && meets(p, toast)) out.add(`"${says}" lies on ${p.who}`)
+      // An arrow under a message fades out of its way, and that is not a matter of one frame.
+      const under = strip && toast && print.find((p) => p.lit > 0.6 && meets(p, toast))
+      since = under ? (since ?? at) : undefined
+      if (under && at - since > 500) out.add(`"${says}" lies on ${under.who}`)
     }
     return [...out]
   }

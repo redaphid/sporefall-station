@@ -204,6 +204,17 @@ describe('one row of cards, two guns', () => {
     expect([warned(['rivetDriver', 'fists']), warned(['fists', 'rivetDriver']), warned(['fists', 'fists'])]).toEqual([true, true, false])
   })
 
+  it('a card that spoils the ram is no dud: it is not grey, and it says so in red', () => {
+    const note = (card: HTMLElement) => card.querySelector<HTMLElement>('.draft-verdict')!
+    const w = table(['bulk', 'choke', 'overload'])
+    const beside = note(frame(w, [0, 1]).cards[0])
+    arm(player(w, 0), 'cageRam')
+    const both = frame(w, [0, 1]).cards
+    expect([beside.textContent, note(both[0]).textContent]).toEqual(['ONLY LOWERS DAMAGE FOR P2', 'ONLY LOWERS DAMAGE'])
+    expect(both.map(greyed)).toEqual([false, true, false])
+    expect([beside, note(both[0]), note(both[1])].map((n) => n.style.color)).toEqual(['#ffb39e', '#ffb39e', '#c8c8d2'])
+  })
+
   it('three at one screen: the two who would get nothing are named together', () => {
     const w = table(['pierce', 'choke', 'overload'], 3)
     arm(player(w, 2), 'cageRam')
@@ -221,6 +232,23 @@ describe('one row of cards, two guns', () => {
     // Pierce is a dud for the ram alone; a choke for both, and that is still said.
     expect(cards.map(shown)).toEqual([[], ['NO EFFECT'], []])
     expect(cards.map(greyed)).toEqual([false, true, false])
+  })
+
+  it('and the names are back when the one who was fighting has fallen, and all have the screen again', () => {
+    const w = table(['pierce', 'choke', 'overload'], 3)
+    arm(player(w, 2), 'rivetDriver')
+    const el = document.createElement('div')
+    const screen = createDraftScreen(el, () => {})
+    const { offer, seats } = localDraft(w.entities, new Set([1, 2]), undefined, -1)
+    const note = (): string => {
+      const n = el.querySelector<HTMLElement>('.draft-verdict')!
+      return n.style.display === 'none' ? 'hidden' : n.textContent!
+    }
+    const seen = (['full', 'strip', 'full'] as const).map((layout) => {
+      screen.update(offer, seats, 9, layout)
+      return note()
+    })
+    expect(seen).toEqual(['NO EFFECT FOR P2', 'hidden', 'NO EFFECT FOR P2'])
   })
 
   it('stowed for one and maxed for the other: two short lines, each with its name', () => {

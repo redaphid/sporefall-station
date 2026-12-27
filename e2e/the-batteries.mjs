@@ -62,6 +62,7 @@ const PADS = () => {
   /** The line, how large it is on the glass, and what it lies on or falls off. */
   window.place = () => {
     const el = document.querySelector('[data-role="pause-pads"]')
+    if (!seen(el)) return 'no line at all'
     const box = (e) => e.getBoundingClientRect()
     const r = box(el)
     const hits = (b) => b.left < r.right - 1 && b.right > r.left + 1 && b.top < r.bottom - 1 && b.bottom > r.top + 1
@@ -130,7 +131,7 @@ for (const [name, screen, large] of SCREENS) {
   await page.waitForTimeout(1500)
   check((await look(page)).tick === gone.tick, 'and goes on waiting', (await look(page)).tick - gone.tick)
   const at = await page.evaluate(() => place())
-  check(at.px >= large && !at.off && at.on.length === 0 && at.cut === 0, 'large enough, on the glass, clear of everything', at)
+  check(at.px >= large && !at.off && !at.on.length && !at.cut, 'large enough, on the glass, clear of everything', at)
   await page.screenshot({ path: join(OUT, `${name.replace(' ', '-')}.png`) })
   await go(page, 'in', 'bram')
   await tap(page, 'bram', A, 400)

@@ -103,7 +103,7 @@ describe('draft screen', () => {
 
   it('titles an opening hand as a landfall pick and flips back on a floor hand', () => {
     const { screen, el } = mount()
-    screen.update(OFFER, [{ playerId: 0, cursor: 0 }], 12, 'full', undefined, OPENING_TITLE)
+    screen.update(OFFER, [{ playerId: 0, cursor: 0 }], 12, 'full', OPENING_TITLE)
     expect(el.textContent).toContain('LANDFALL')
     screen.update(OFFER, [{ playerId: 0, cursor: 0 }], 11)
     expect(el.textContent).toContain('FLOOR CLEARED')
@@ -112,7 +112,7 @@ describe('draft screen', () => {
 
   it('tells the friends of a host who gave up on the run who that was', () => {
     const { screen, el } = mount()
-    screen.update(OFFER, [{ playerId: 1, cursor: 0 }], 12, 'full', undefined, STARTED_OVER_TITLE)
+    screen.update(OFFER, [{ playerId: 1, cursor: 0 }], 12, 'full', STARTED_OVER_TITLE)
     expect(el.textContent).toContain('P1 STARTED OVER — take one mod')
   })
 
@@ -204,7 +204,7 @@ describe('how to take a card, said to the hands that are asking', () => {
 
   it('changes on the open hand when the phone is handed over, without dealing the cards again', () => {
     const { screen, el, cards } = mount()
-    const show = (hint: string): void => screen.update(OFFER, seats(0), 12, 'full', undefined, OPENING_TITLE, hint)
+    const show = (hint: string): void => screen.update(OFFER, seats(0), 12, 'full', OPENING_TITLE, hint)
     show(cardHint('thumbs', 'A'))
     const before = cards()
     expect(el.textContent).toContain('Tap a card to take it')
@@ -213,7 +213,7 @@ describe('how to take a card, said to the hands that are asking', () => {
     expect(el.textContent).not.toContain('Tap a card')
     expect(cards()).toEqual(before)
     // And on the next hand, dealt afresh.
-    screen.update(['magnum'], seats(0), 12, 'full', undefined, FLOOR_TITLE, cardHint('keys', 'A'))
+    screen.update(['magnum'], seats(0), 12, 'full', FLOOR_TITLE, cardHint('keys', 'A'))
     expect(el.textContent).toContain('SPACE takes it')
   })
 })

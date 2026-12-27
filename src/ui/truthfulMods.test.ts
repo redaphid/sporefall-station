@@ -172,10 +172,7 @@ describe('DOM', () => {
   it('a draft card for a dead pick shows the reason in its face, not a tooltip', () => {
     const mount = document.createElement('div')
     const screen = createDraftScreen(mount, () => {})
-    screen.update(['pierce', 'overload'], [{ playerId: 0, cursor: 0 }], 10, 'full', {
-      weapon: WEAPONS.cageRam,
-      mods: [],
-    })
+    screen.update(['pierce', 'overload'], [{ playerId: 0, cursor: 0, gun: { weapon: WEAPONS.cageRam, mods: [] } }], 10, 'full')
     const card = (id: string) => mount.querySelector(`[data-mod-id="${id}"]`)!
     expect(card('pierce').querySelector('.draft-verdict')!.textContent).toBe('NO EFFECT ON MELEE')
     expect(card('overload').querySelector('.draft-verdict')).toBeNull()
@@ -186,10 +183,10 @@ describe('draft screen re-renders when a verdict changes', () => {
   it('the same hand redraws once the gun can no longer use a card', () => {
     const mount = document.createElement('div')
     const screen = createDraftScreen(mount, () => {})
-    const seats = [{ playerId: 0, cursor: 0 }]
-    screen.update(['pierce'], seats, 10, 'full', { weapon: WEAPONS.rivetDriver, mods: [] })
+    const holding = (weapon: string) => [{ playerId: 0, cursor: 0, gun: { weapon: WEAPONS[weapon], mods: [] } }]
+    screen.update(['pierce'], holding('rivetDriver'), 10, 'full')
     expect(mount.querySelector('[data-mod-id="pierce"] .draft-verdict')).toBeNull()
-    screen.update(['pierce'], seats, 9, 'full', { weapon: WEAPONS.cageRam, mods: [] })
+    screen.update(['pierce'], holding('cageRam'), 9, 'full')
     expect(mount.querySelector('[data-mod-id="pierce"] .draft-verdict')!.textContent).toBe('NO EFFECT ON MELEE')
   })
 })

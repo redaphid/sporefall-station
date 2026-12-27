@@ -264,6 +264,38 @@ describe('the slate by the airlock', () => {
   })
 })
 
+describe('after the shift, on the bench by the airlock', () => {
+  const [BENCH, OUT]: { slot: number; quiet: number; waiting?: boolean }[][] = [[{ slot: BRAM, quiet: 0, waiting: true }], [{ slot: BRAM, quiet: 0 }]]
+  /** What is written while `lines` hold for so many ticks each. */
+  const story = (...parts: [typeof BENCH, number][]): string[] => {
+    const watch = createCrewWatch()
+    const said: string[] = []
+    let [tick, n] = [0, 0]
+    for (const [lines, ticks] of parts) {
+      for (let i = 0; i < ticks; i++) {
+        watch.look(++tick, lines)
+        const line = crewNewsLine(watch.news, HOST)
+        if (line && line.n !== n) said.push(line.text)
+        n = line?.n ?? n
+      }
+    }
+    return said
+  }
+
+  it('from the floor to the bench is not leaving; from the bench to the lift is', () => {
+    expect(story([OUT, 10 * S], [BENCH, 600 * S])).toEqual([])
+    expect(story([OUT, 10 * S], [BENCH, 10 * S], [[], 10 * S])).toEqual(['P2 left the run'])
+  })
+
+  it('somebody who only ever sat there comes and goes unwritten', () => {
+    expect(story([BENCH, 10 * S], [[], 10 * S], [BENCH, 10 * S])).toEqual([])
+  })
+
+  it('gone, and then on the bench: back', () => {
+    expect(story([OUT, 10 * S], [[], 1], [BENCH, 10 * S])).toEqual(['P2 left the run', 'P2 is back'])
+  })
+})
+
 describe('the same slate, read by each', () => {
   const news = (word: 'quiet' | 'back' | 'left', ...who: number[]) => ({ n: 7, word, who })
   it.each([

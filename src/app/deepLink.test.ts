@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { opensOnDraft, overridesSave, persistsRun, readDeepLink, resumesSave, unknownScenarioMessage, wantsFreshBuild } from './deepLink'
+import { opensOnDraft, overridesSave, ownRun, persistsRun, readDeepLink, resumesSave, unknownScenarioMessage, wantsFreshBuild } from './deepLink'
 
 const link = (qs: string) => readDeepLink(new URLSearchParams(qs))
 
@@ -85,5 +85,14 @@ describe('opensOnDraft', () => {
   })
   it.each(['scenario=armed', 'state=abc', 'world=castle-siege', 'script=modGrab', 'play=hard-hits', 'mode=solo&seed=7&play=hard-hits'])('%s starts from the state it names', (qs) => {
     expect(opensOnDraft(link(qs))).toBe(false)
+  })
+})
+
+describe('ownRun: who got this deep by themselves', () => {
+  it.each(['', 'mode=solo', 'mode=solo&draft=off', 'mode=join&transport=tabs&room=camp', 'join=AF98'])('?%s', (qs) => {
+    expect(ownRun(new URLSearchParams(qs))).toBe(true)
+  })
+  it.each(['seed=7', 'scenario=armed', 'state=abc', 'world=castle-siege', 'play=hard-hits', 'script=modGrab', 'floor=8', 'debug', 'mode=solo&debug=phone', 'mode=solo&floor='])('not ?%s', (qs) => {
+    expect(ownRun(new URLSearchParams(qs))).toBe(false)
   })
 })

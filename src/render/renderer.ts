@@ -44,6 +44,7 @@ import {
 } from './juice'
 import { createLocks } from './locks'
 import { drawPickRings } from './pickRing'
+import { feltBy } from './nearness'
 import { PlayerMarkerLayer } from './playerMarkerLayer'
 import { ReviveRingLayer } from './reviveRingLayer'
 import { createSettingsPanel } from './settingsPanel'
@@ -601,6 +602,7 @@ export const createRenderer = async (
         lastEventTick = view.tick
         const shakes: number[] = []
         const stops: number[] = []
+        const felt = feltBy(view, viewRect, onStorey)
         for (const ev of view.events) {
           // Another storey's sparks and shakes are not ours to see.
           if (multi && 'x' in ev && typeof ev.x === 'number' && !onStorey(ev.x)) continue
@@ -636,12 +638,13 @@ export const createRenderer = async (
             if (by) effects.spawn('pickup', by.pos.x, by.pos.y, view.tick)
           }
           if (juicing) {
-            shakes.push(shakeForEvent(ev, isSelf))
-            stops.push(hitstopForEvent(ev, isSelf))
+            const near = felt(ev)
+            shakes.push(near * shakeForEvent(ev, isSelf))
+            stops.push(near * hitstopForEvent(ev, isSelf))
             const t = tintForEvent(ev)
             // Only blasts are warm, and the light of ten is not ten times the light.
-            warm = Math.max(warm, t.warm)
-            cold = Math.min(1, cold + t.cold)
+            warm = Math.max(warm, near * t.warm)
+            cold = Math.min(1, cold + near * t.cold)
             if (isSelf) lost += healthLost(ev)
           }
         }
@@ -657,7 +660,7 @@ export const createRenderer = async (
           darkLayer.rect(r.x * TILE_PX, r.y * TILE_PX, r.w * TILE_PX, r.h * TILE_PX).fill({ color: 0x02040a, alpha: DARK_ALPHA })
         }
         sound.handle(view.events)
-        haptics.handle(view.events, view.self)
+        haptics.handle(view.events, view.self, felt)
         // Distortion primitives (backbuffer pipeline): expire, then spawn from
         // this tick's events and refresh the sustained (fire-cell / deep-stack
         // round) prims. Pool-capped; pure functions of the tick + world state.

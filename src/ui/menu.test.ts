@@ -122,6 +122,23 @@ describe('pickMode — fits a phone', () => {
   })
 })
 
+describe('pickMode: how deep this phone has been', () => {
+  const line = (saved?: string): string | null | undefined => {
+    localStorage.clear()
+    if (saved) localStorage.setItem('sporefall.deepest', saved)
+    const root = mount()
+    void pickMode(root)
+    return root.querySelector('[data-role="deepest"]')?.textContent
+  }
+
+  it('says it, and says nothing before there is anything to say', () => {
+    expect(line('{"v":1,"floor":8}')).toBe('Your deepest: floor 8')
+    expect(line()).toBeUndefined()
+    expect(line('{"v":1,"floor":1}')).toBeUndefined()
+    expect(line('floor 8')).toBeUndefined()
+  })
+})
+
 describe('showJoinUnsupported: a device that cannot join says so', () => {
   it('shows the reason in words instead of an empty lobby', () => {
     const root = mount()

@@ -1,4 +1,5 @@
 import { APP_VERSION, otaBundleVersion } from '../app/version'
+import { deepestLine, loadDeepest } from './deepest'
 import { MAX_PLAYERS } from '../net/types'
 import { playerColor, playerLabel } from '../render/playerIdentity'
 import { markUiChrome } from './chrome'
@@ -57,6 +58,7 @@ const START_MENU_CSS = `
 .sf-start__blurb{display:block;opacity:.6;font-weight:400;font-size:clamp(11px,3.4cqh,13px)}
 .sf-start__ver{margin-top:clamp(4px,4.5cqh,26px);font:800 clamp(16px,5.5cqh,22px) system-ui;letter-spacing:1px;
   color:#7fd17f;text-align:center;overflow-wrap:anywhere}
+.sf-start__deepest{font:600 clamp(12px,3.6cqh,14px)/1.35 system-ui;color:#ffd76a;text-align:center}
 .sf-start__notes{display:flex;flex-direction:column;align-items:center;gap:2px;max-width:min(320px,100%);
   font:400 clamp(11px,3.2cqh,12px)/1.35 system-ui;color:#ffffff80;text-align:center}
 @container (max-height:560px) and (min-width:480px){
@@ -178,6 +180,14 @@ export const pickMode = (
     // Brief, player-facing "what's new" notes directly under the version number.
     // Small and muted so it reads as supporting text, not a headline. Source of
     // truth + formatting live in releaseNotes.ts (curated per merge to `main`).
+    const deepest = deepestLine(loadDeepest())
+    if (deepest) {
+      const mark = document.createElement('div')
+      mark.className = 'sf-start__deepest'
+      mark.dataset.role = 'deepest'
+      mark.textContent = deepest
+      inner.appendChild(mark)
+    }
     const notes = formatReleaseNotes()
     if (notes.length > 0) {
       const notesBox = document.createElement('div')

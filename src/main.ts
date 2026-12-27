@@ -825,7 +825,7 @@ interface SessionDeps {
 const stopTransportOnPagehide = (transport: Transport, goodbye?: () => void): void => {
   const leave = (): void => {
     goodbye?.()
-    void transport.stop().catch(() => {})
+    void transport.stop(true).catch(() => {})
   }
   window.addEventListener('pagehide', leave, { once: true })
 }
@@ -919,6 +919,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
       dbg.log(`host: lobby now ${players.length} player(s)`)
       lobby.setPlayers(players)
     }
+    session.onRoomShut = lobby.setRoomShut
     await lobby.waitForStart()
     session.beginGame()
     lobby.close()
@@ -1394,6 +1395,7 @@ const runLoop = (
           canResume: () => !(session instanceof NetClientSession && session.over),
           sessionOver: () => session instanceof NetClientSession && session.over,
           room,
+          roomShut: () => session instanceof NetHostSession && session.roomShut,
           ownsRoom: session instanceof NetHostSession,
         }),
     weaponThumb: renderer.weaponThumb,

@@ -8,15 +8,59 @@
 //                       wifi to cell. freeze(role, false) releases it all in order.
 //   kill(role)          terminate the sockets with no close frame: a host whose
 //                       network vanished mid-run.
+//   strand(role)        the same on the page's side alone: the relay goes on counting a
+//                       line that nobody holds.
+//   shut(role, true)    kill(role), and nobody of that role gets through until
+//                       shut(role, false).
+//   hush(ms)            a road that takes a line down after so long without a frame
+//                       from the relay. What the page says does not count: seen on the
+//                       live site from behind a proxy (12-27).
 //   delay(ms, jitter)   one-way latency on every frame, order preserved.
+//
+// `knock(path)` is the relay's answer to a dial, as an HTTP status (101: let in);
+// `count(role)`, the frames that role's pages have sent; `path(role)`, where it last
+// dialled.
+//
+// `upstream` is the relay's port under `wrangler dev`, or the origin of a deployed one
+// (`wss://…`). A listen port of 0 takes a free one: see `port`.
 
 import http from 'node:http'
+import net from 'node:net'
+import tls from 'node:tls'
 import { WebSocket, WebSocketServer } from 'ws'
+
+/** Where the way out is a proxy (HTTPS_PROXY), `ws` has to be shown it. */
+const tunnel = (origin) => {
+  const out = process.env.HTTPS_PROXY
+  if (!out || !origin.startsWith('wss:')) return undefined
+  const { hostname } = new URL(origin)
+  return (_options, done) => {
+    const proxy = new URL(out)
+    const socket = net.connect(Number(proxy.port), proxy.hostname)
+    socket.once('error', done)
+    socket.write(`CONNECT ${hostname}:443 HTTP/1.1\r\nHost: ${hostname}:443\r\n\r\n`)
+    socket.once('data', (answer) => {
+      if (!/^HTTP\/1\.\d 200/.test(String(answer))) return done(new Error(String(answer).split('\r\n')[0]))
+      socket.off('error', done)
+      const secure = tls.connect({ socket, servername: hostname, ALPNProtocols: ['http/1.1'] })
+      // Hanging up must reach the far end as a line that broke, not as a goodbye.
+      secure.once('close', () => socket.destroy())
+      done(null, secure)
+    })
+    return undefined
+  }
+}
 
 const roleOf = (url) => new URL(url, 'http://x').searchParams.get('role') ?? 'client'
 
-export const startFaultProxy = (listenPort, upstreamPort) =>
+export const startFaultProxy = (listenPort, upstream) =>
   new Promise((resolve) => {
+    const origin = typeof upstream === 'number' ? `ws://127.0.0.1:${upstream}` : upstream
+    const createConnection = tunnel(origin)
+    const away = new Set()
+    const sent = { host: 0, client: 0 }
+    const dialled = {}
+    let hushMs = 0
     const frozen = new Set()
     const live = new Set()
     const parkedUpgrades = []
@@ -37,13 +81,15 @@ export const startFaultProxy = (listenPort, upstreamPort) =>
       server,
       // A frozen network cannot complete a handshake either.
       verifyClient: (info, done) => {
-        if (frozen.has(roleOf(info.req.url))) parkedUpgrades.push({ role: roleOf(info.req.url), done })
+        if (away.has(roleOf(info.req.url))) done(false, 503)
+        else if (frozen.has(roleOf(info.req.url))) parkedUpgrades.push({ role: roleOf(info.req.url), done })
         else done(true)
       },
     })
     wss.on('connection', (down, req) => {
       const role = roleOf(req.url)
-      const up = new WebSocket(`ws://127.0.0.1:${upstreamPort}${req.url}`)
+      dialled[role] = req.url.split('?')[0]
+      const up = new WebSocket(`${origin}${req.url}`, { createConnection })
       const held = []
       const pending = []
       const toUp = ordered()
@@ -52,6 +98,8 @@ export const startFaultProxy = (listenPort, upstreamPort) =>
         role,
         down,
         up,
+        last: Date.now(),
+        stranded: false,
         flush: () => {
           for (const fn of held.splice(0)) fn()
         },
@@ -66,26 +114,64 @@ export const startFaultProxy = (listenPort, upstreamPort) =>
         for (const [d, b] of pending.splice(0)) up.send(d, { binary: b })
       })
       down.on('message', (data, binary) => {
+        sent[role]++
         if (frozen.has(role)) held.push(() => sendUp(data, binary))
         else toUp(() => sendUp(data, binary))
       })
       up.on('message', (data, binary) => {
+        pair.last = Date.now()
         if (frozen.has(role)) held.push(() => sendDown(data, binary))
         else toDown(() => sendDown(data, binary))
       })
       const end = () => {
+        if (pair.stranded && up.readyState !== WebSocket.CLOSED) return
         live.delete(pair)
         down.terminate()
         up.terminate()
       }
-      for (const s of [up, down]) {
-        s.on('close', end)
+      for (const [s, other] of [[up, down], [down, up]]) {
         s.on('error', end)
+        // A goodbye is passed on as one. 1006: there was none, the line broke.
+        s.on('close', (code, reason) => {
+          if (code === 1006 || other.readyState !== WebSocket.OPEN || frozen.has(role)) return end()
+          live.delete(pair)
+          if (code === 1005) other.close()
+          else other.close(code, reason)
+        })
       }
       up.on('unexpected-response', end)
     })
 
+    const silence = setInterval(() => {
+      for (const p of [...live]) if (hushMs && Date.now() - p.last >= hushMs) p.down.terminate()
+    }, 250)
+
     const api = {
+      strand: (role) => {
+        for (const p of [...live]) {
+          if (p.role !== role || p.stranded) continue
+          p.stranded = true
+          p.down.terminate()
+        }
+      },
+      shut: (role, on) => {
+        if (on) {
+          away.add(role)
+          api.kill(role)
+        } else away.delete(role)
+      },
+      hush: (ms) => {
+        hushMs = ms
+      },
+      count: (role) => sent[role],
+      path: (role) => dialled[role],
+      knock: (path) =>
+        new Promise((done) => {
+          const ws = new WebSocket(`${origin}${path}`, { createConnection })
+          ws.on('unexpected-response', (_req, res) => (done(res.statusCode), ws.terminate()))
+          ws.on('open', () => (done(101), ws.terminate()))
+          ws.on('error', () => done(0))
+        }),
       freeze: (role, on) => {
         if (on) {
           frozen.add(role)
@@ -108,10 +194,14 @@ export const startFaultProxy = (listenPort, upstreamPort) =>
       },
       close: () =>
         new Promise((done) => {
-          for (const p of live) p.down.terminate()
+          clearInterval(silence)
+          for (const p of live) {
+            p.down.terminate()
+            if (p.stranded) p.up.terminate()
+          }
           wss.close()
           server.close(() => done())
         }),
     }
-    server.listen(listenPort, () => resolve(api))
+    server.listen(listenPort, () => resolve(Object.assign(api, { port: server.address().port })))
   })

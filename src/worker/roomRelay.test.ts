@@ -4,7 +4,6 @@ import {
   type Action,
   admit,
   CLOSE_HOST_TAKEN,
-  CLOSE_REJECTED,
   CLOSE_TOO_BIG,
   type Conn,
   MAX_CONTROL_FRAME,
@@ -15,6 +14,7 @@ import {
   planFrame,
   planOpen,
 } from './roomRelay'
+import { CLOSE_REJECTED } from '../net/transport/wsWire'
 import { MAX_PLAYERS } from '../net/types'
 
 const host = (conn: string): Conn => ({ conn, role: 'host' })
@@ -143,6 +143,67 @@ describe('admit — refused before the upgrade', () => {
   it('a second host is refused, and a full room still takes its host back', () => {
     expect(admit(room(0), 'host')).toEqual({ ok: false, status: 409, reason: 'room already has a host' })
     expect(admit(room(MAX_ROOM_CLIENTS).slice(1), 'host')).toEqual({ ok: true })
+  })
+})
+
+describe('a caller who comes back while the old line is still on the books', () => {
+  const ODILE = '0d11e0d11e0d11e0'.repeat(2)
+  const TAM = '7a3000000000007a'.repeat(2)
+  const night: Conn[] = [
+    { conn: 'H', role: 'host', caller: ODILE },
+    { conn: 'T', role: 'client', clientId: 'c-tam', caller: TAM },
+    { conn: 'O', role: 'client', clientId: 'c-1234abcd' }, // an older page: no name of its own
+  ]
+
+  it('gets the place, and the old line is the one to go', () => {
+    expect(admit(night, 'host', ODILE)).toEqual({ ok: true, instead: 'H' })
+    expect(admit(night, 'client', TAM)).toEqual({ ok: true, instead: 'T' })
+  })
+
+  it('nobody else gets the room, whatever they call themselves', () => {
+    const no = { ok: false, status: 409, reason: 'room already has a host' }
+    expect(admit(night, 'host')).toEqual(no)
+    expect(admit(night, 'host', 'f'.repeat(32))).toEqual(no)
+    // A guest's name opens nothing but that guest's own seat.
+    expect(admit(night, 'host', TAM)).toEqual(no)
+    expect(admit(night, 'client', ODILE)).toEqual({ ok: true })
+  })
+
+  it('a room whose host never gave a name cannot be asked for by leaving the name out', () => {
+    const old: Conn[] = [{ conn: 'H', role: 'host' }]
+    expect(admit(old, 'host')).toMatchObject({ ok: false })
+    expect(admit(old, 'host', undefined)).toMatchObject({ ok: false })
+  })
+
+  it('a full room has room for its own', () => {
+    const full: Conn[] = [night[0], ...Array.from({ length: MAX_ROOM_CLIENTS }, (_, i) => ({ conn: `k${i}`, role: 'client' as const, clientId: `c-${i}`, caller: `${i}`.repeat(32) }))]
+    expect(admit(full, 'client', '3'.repeat(32))).toEqual({ ok: true, instead: 'k3' })
+    expect(admit(full, 'client', 'e'.repeat(32))).toMatchObject({ ok: false })
+  })
+
+  it('the others hear of the going before the coming', () => {
+    const [, t, o] = night
+    const back: Conn = { conn: 'H2', role: 'host', caller: ODILE }
+    expect(planOpen([t, o, back], 'H2', { instead: true })).toEqual([
+      { kind: 'send', conn: 'T', data: { t: 'host-', reason: 'error' } },
+      { kind: 'send', conn: 'H2', data: { t: 'peer+', id: 'c-tam' } },
+      { kind: 'send', conn: 'T', data: { t: 'host+' } },
+      { kind: 'send', conn: 'O', data: { t: 'host-', reason: 'error' } },
+      { kind: 'send', conn: 'H2', data: { t: 'peer+', id: 'c-1234abcd' } },
+      { kind: 'send', conn: 'O', data: { t: 'host+' } },
+    ])
+    const tam: Conn = { ...t, conn: 'T2' }
+    expect(planOpen([night[0], o, tam], 'T2', { instead: true })).toEqual([
+      { kind: 'send', conn: 'H', data: { t: 'peer-', id: 'c-tam', reason: 'error' } },
+      { kind: 'send', conn: 'H', data: { t: 'peer+', id: 'c-tam' } },
+      { kind: 'send', conn: 'T2', data: { t: 'host+' } },
+    ])
+  })
+
+  it('an empty chair says whether the door was closed behind it', () => {
+    const alone = [night[1]]
+    expect(planOpen(alone, 'T')).toEqual([{ kind: 'send', conn: 'T', data: { t: 'nohost' } }])
+    expect(planOpen(alone, 'T', { hostLeft: true })).toEqual([{ kind: 'send', conn: 'T', data: { t: 'nohost', left: true } }])
   })
 })
 

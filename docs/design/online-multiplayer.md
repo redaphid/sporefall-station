@@ -131,15 +131,15 @@ The behaviour below is measured by `e2e/ws-online-reliability.mjs`, which puts
   and reads "Weak connection", "Reconnecting…" or "Disconnected" when those
   apply. The host's chip shows its worst player's round trip, which each guest
   reports in its Ping.
-- **Host left.** The relay's `host-` now reaches the session as a `left` drop
-  and goes to the HOST LEFT menu from #145, the same menu its Bye uses. A host
-  whose network vanished with no Bye and no close frame showed HOST LEFT on the
-  guest within 0.5 s. A client that reconnects to a room with no host gets
-  an explicit `nohost` frame from the relay and ends on HOST LEFT too. A slow
-  or lost frame never ends the run: without `nohost` the guest keeps
-  retrying. A host the relay still
-  lists but that never answers gives up after 60 s as CONNECTION LOST. No
-  online text says Bluetooth: `LINK_COPY` words each message per medium.
+- **Host left, or only the line.** A door closed and a line that broke are two
+  things, and the relay says which (`host-` with `remote` or `error`). A host who
+  closed it has left: HOST LEFT at once, the same menu their Bye uses. One whose
+  line broke gets a minute to come back (`HOST_AWAY_MS`), and the guest reads
+  "The host dropped out — waiting…" meanwhile. A guest whose own line was down at
+  the moment the host left is told on the next dial (`nohost` with `left`). A slow
+  or lost frame never ends the run. A host the relay still lists but that never
+  answers gives up after 90 s as CONNECTION LOST. No online text says Bluetooth:
+  `LINK_COPY` words each message per medium.
 - **Room codes.** `hostOnline` (`src/app/onlineSession.ts`) tries up to three
   codes, because a held code and a dropped network fail the same way in the
   browser. Only after every attempt fails does it show the reason with Retry and
@@ -153,6 +153,30 @@ The behaviour below is measured by `e2e/ws-online-reliability.mjs`, which puts
   player (version, full lobby, expired rejoin) sends `drop`, and the relay
   closes that socket with 4003. `e2e/ws-relay.mjs` checks each of these against
   the real Durable Object.
+
+- **The way back.** Each transport makes up a name of 128 random bits
+  (`newCaller`) and says it on every dial. With it the relay gives a caller its own
+  old seat back even while it still counts the old line, which on a changed network
+  can take minutes to die; anybody else gets the 409. The name stays in the page's
+  memory and on the relay's side of the line, and goes with them. The host knows a
+  guest by a digest of theirs, which is the same from line to line. (It is part of
+  the address, so it does stand in the Worker's own request log, beside the room
+  code. It is of no use once the page has closed.) A host dials its own room again by
+  itself, for as long as it hosts: after 0.25, 0.5, 1 and 2 s, then every 5 s. Once
+  the code has opened nothing for two seconds, the lobby and the menu say so.
+- **The murmur.** Something along the way takes down a line on which the relay says
+  nothing: seen on the live site after 300 s, four times out of four, from behind our
+  own proxy. How often a phone's road does it we do not know. A game on direct links
+  has nothing to say to the relay, nor has a host alone in a lobby. So both ends send
+  `ping` every 25 s, and the Durable Object's auto-response answers `pong` without
+  waking up. Being answered is what keeps the line; speaking alone does not. It is
+  also how a dead line is found out: three murmurs unanswered, on a relay that has
+  answered before and with the page awake all the while, and the line is left for a
+  new one (close code 4005, which says that it is no goodbye).
+- **An update never catches both sides at once.** A page from before the names, or a
+  relay from before them, plays as it did: the guest's blink costs a rejoin, and a
+  host is let back in as soon as the relay has seen the old line go. An older relay
+  never answers a murmur and is not left for that.
 
 - **Sharing online moments.** An online host arms the `?state=` ring like a
   solo run. Its ring records every player's commands, so the guest replays as
@@ -203,6 +227,13 @@ fallback (`src/net/transport/rtcTransport.ts`, #155).
   session does not drop: the peer keeps its slot and avatar, and both sides
   stop using the link. `?p2p=0` on the host keeps every peer on the relay; on a guest it keeps that
   guest there, and the host stops offering it a direct link.
+- **The relay may go.** A direct link does not need the relay any more. When either
+  end's line to it breaks, or the relay is started again, the sessions hear nothing
+  of it: the link is `adrift`, the host's transport and the guest's each see to their
+  own line, and a peer that comes back into the room under the same id is moored to
+  the link it had. Only if the direct link dies as well is the peer gone. One end may
+  have lost the link while the other still holds it, so whoever meets a peer anew says
+  `new` first, and the other lets go of what it had.
 - **Back to P2P.** A peer on the relay does not stay there. The host retries a
   direct link after 5 s, 15 s, then every 60 s, and the peer moves back the
   moment one opens, so a wifi blip or a locked phone costs seconds of relay

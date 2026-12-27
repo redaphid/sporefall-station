@@ -346,8 +346,9 @@ const STOP_HOSTING_LABEL = 'Stop hosting? Press again'
 /** What a host reads once there is nobody left to wait for. */
 export const FULL_HOUSE = "Everyone's here. The room is full"
 
-/** What a host reads while the code under the title lets nobody in. */
-export const ROOM_SHUT = 'No connection. The code works again as soon as there is one'
+/** What a host reads while the code under the title lets nobody in. No longer than the
+ * words it stands in for: a second line would push Start away from under a thumb. */
+export const ROOM_SHUT = 'No connection: the code is off for now'
 
 /** A hand on the list, by number and in the colour the station will know them by. */
 const lobbyRow = ({ slot, name }: { slot: number; name: string }): HTMLElement => {

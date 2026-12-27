@@ -92,7 +92,7 @@ describe('in the middle of a run on direct links', () => {
     happen(f)
     let worst = 0
     await f.sail(20_000, () => {
-      for (const { me } of f.crew) worst = Math.max(worst, f.host.world.tick - (me.renderView().simTick ?? 0))
+      for (const { me } of f.crew) worst = Math.max(worst, f.host.world.tick - me.renderView().snapshot!.tick)
     })
     for (const { me, phases } of f.crew) {
       expect(phases.at(-1)).toBe('playing')

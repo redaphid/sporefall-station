@@ -51,7 +51,7 @@ interface Kept {
  * relay goes on believing in the old one, as it does when a phone changes networks. */
 const phone = async (hub: Hub, name: string, kept: Kept = {}) => {
   let dark = false
-  let cut = (_unnoticed: boolean): void => {}
+  let cut: (unnoticed: boolean) => void = () => {}
   const line = new WsTransport('client', 'AF98', 'ws://relay/ws', (url) => {
     if (dark) throw new Error('no signal')
     const socket = hub.connect(url)

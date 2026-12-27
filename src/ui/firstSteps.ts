@@ -6,6 +6,7 @@
 // thumb lifts, and goes for good once the player has walked, or fired
 // (firstStepsModel.ts). A keyboard gets the keys instead. Nothing here takes a tap.
 
+import { STEADY } from '../app/steady'
 import { meets, projectToScreen, type Box, type CameraState } from './locatorModel'
 import { hudBoxes, markHudBox, stageBox, underNews } from './hudRoom'
 import type { Done, Hands, Step } from './firstStepsModel'
@@ -77,7 +78,7 @@ const injectCss = (): void => {
     '@keyframes sporefall-thumb{0%,12%{transform:translateX(0)}45%,70%{transform:translateX(27px)}92%,100%{transform:translateX(0)}}' +
     '@keyframes sporefall-ring-in{from{opacity:0}}[data-first-step]{animation:sporefall-ring-in .3s ease-out}' +
     '[data-first-step] [data-nub]{animation:sporefall-thumb 1.9s ease-in-out infinite}' +
-    '@media (prefers-reduced-motion:reduce){[data-first-step] [data-nub]{animation:none;transform:translateX(27px)}}'
+    `[${STEADY}] [data-first-step] [data-nub]{animation:none;transform:translateX(27px)}`
   document.head.appendChild(style)
 }
 

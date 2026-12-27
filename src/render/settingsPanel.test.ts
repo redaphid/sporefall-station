@@ -551,6 +551,25 @@ describe('settings panel — gamepad navigation', () => {
     expect(q.value).toBe('high') // wraps — no dead end
   })
 
+  it('the steady-picture switch is on the way, and the ripples are not while it is on', () => {
+    const panel = create()
+    patchOffsets()
+    panel.openForPad()
+    clock.tick()
+    const box = panelOf(root).querySelector<HTMLInputElement>('#steady')!
+    const lit = (): string => navList().find((el) => el.style.boxShadow !== '')?.id ?? ''
+    /** Once round, and what the cursor stood on. */
+    const round = (): string[] => navList().map(() => (pulse(NEXT), lit()))
+    expect(round()).toEqual(expect.arrayContaining(['fx', 'steady']))
+    for (let i = 0; lit() !== 'steady' && i < 60; i++) pulse(NEXT)
+    pulse(CONFIRM)
+    expect(box.checked).toBe(true)
+    expect(lit(), 'the cursor stays where they pressed').toBe('steady')
+    const now = round()
+    expect(now).toContain('steady')
+    expect(now).not.toContain('fx')
+  })
+
   it('cycling a select through the navigator persists like a mouse change would', () => {
     const panel = create()
     patchOffsets()
@@ -629,5 +648,78 @@ describe('settings panel — gamepad navigation', () => {
     expect(isPadCaptureActive()).toBe(true)
     panel.close()
     expect(isPadCaptureActive()).toBe(false)
+  })
+})
+
+describe('settings panel — a steady picture', () => {
+  const kept = new Map<string, string>()
+  let phone: { matches: boolean; tell: () => void; addEventListener: (what: string, f: () => void) => void }
+  const say = (matches: boolean): void => {
+    phone.matches = matches
+    phone.tell()
+  }
+  beforeEach(() => {
+    kept.clear()
+    phone = { matches: false, tell: () => {}, addEventListener: (what, f) => void (what === 'change' && (phone.tell = f)) }
+    vi.stubGlobal('matchMedia', (q: string) => (q === '(prefers-reduced-motion: reduce)' ? phone : { matches: false }))
+    vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  const open = () => {
+    const told: (boolean | undefined)[] = []
+    const root = mount()
+    const panel = createSettingsPanel(root, false, (s) => told.push(s.steady), THEMES)
+    const box = root.querySelector<HTMLInputElement>('#steady')!
+    const fx = root.querySelector<HTMLSelectElement>('#fx')!
+    return { root, panel, box, fx, told, now: () => [box.checked, fx.disabled] }
+  }
+
+  it('shows what the phone asks for while nobody chose, and goes with it, without calling that a choice', () => {
+    const { now, told, panel } = open()
+    expect(now()).toEqual([false, false])
+    say(true)
+    expect(now()).toEqual([true, true])
+    say(false)
+    expect(now()).toEqual([false, false])
+    expect([told, kept.size, panel.settings().steady]).toEqual([[], 0, undefined])
+  })
+
+  it('another setting changed meanwhile is not a choice of this one either', () => {
+    const { root } = open()
+    const q = root.querySelector<HTMLSelectElement>('#q')!
+    q.value = 'low'
+    q.dispatchEvent(new Event('change'))
+    expect(JSON.parse(kept.get('sporefall.settings')!)).not.toHaveProperty('steady')
+    say(true)
+    expect(open().now()).toEqual([true, true])
+  })
+
+  it('what they choose wins over the phone, from then on, on or off', () => {
+    say(true)
+    const first = open()
+    first.box.click()
+    expect(first.now()).toEqual([false, false])
+    say(false)
+    say(true)
+    expect(first.now()).toEqual([false, false])
+    const second = open()
+    expect(second.now()).toEqual([false, false])
+    second.box.click()
+    say(false)
+    expect(second.now()).toEqual([true, true])
+    expect([first.told, second.told]).toEqual([[false], [true]])
+    expect(open().now()).toEqual([true, true])
+  })
+
+  it('leaves what they chose for the ripples alone, and gives it back', () => {
+    const { fx, box } = open()
+    fx.value = 'reduced'
+    fx.dispatchEvent(new Event('change'))
+    box.click()
+    expect([fx.value, fx.disabled]).toEqual(['reduced', true])
+    box.click()
+    expect([fx.value, fx.disabled]).toEqual(['reduced', false])
+    expect(JSON.parse(kept.get('sporefall.settings')!)).toMatchObject({ shaderFx: 'reduced', steady: false })
   })
 })

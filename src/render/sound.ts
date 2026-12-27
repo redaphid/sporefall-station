@@ -1,4 +1,8 @@
 import type { SimEvent } from '../game/types'
+import { AT_YOUR_EAR, evenOut, type Heard } from './hearing'
+
+/** What nobody would hear is not played. */
+const FAINTEST = 0.01
 
 /**
  * Zero-asset WebAudio synth: every effect is an oscillator/noise envelope.
@@ -7,7 +11,7 @@ import type { SimEvent } from '../game/types'
 export class Sound {
   private ctx: AudioContext | null = null
   private master: GainNode | null = null
-  private lastPlayed = new Map<string, number>()
+  private lastPlayed = new Map<string, { at: number; vol: number }>()
 
   constructor() {
     const unlock = (): void => {
@@ -34,39 +38,42 @@ export class Sound {
     return this.ctx
   }
 
-  handle(events: readonly SimEvent[]): void {
-    for (const ev of events) {
+  /** `hear`: how each of them reaches this screen (hearing.ts). Of several of a kind in
+   * one call the loudest is played. */
+  handle(events: readonly SimEvent[], hear: (ev: SimEvent) => Heard = () => AT_YOUR_EAR): void {
+    const heard = events.map((ev) => [ev, hear(ev)] as const).filter(([, h]) => h.vol > FAINTEST)
+    for (const [ev, h] of heard.sort(([, a], [, b]) => b.vol - a.vol)) {
       switch (ev.type) {
         case 'hit':
-          this.blip('hit', 160, 90, 0.06, 'square', 0.5)
+          this.blip('hit', 160, 90, 0.06, 'square', 0.5, h)
           break
         case 'death':
-          this.sweep('death', 220, 40, 0.25)
+          this.sweep('death', 220, 40, 0.25, h)
           break
         case 'pickup':
-          this.blip('pickup', 660, 990, 0.09, 'sine', 0.6)
+          this.blip('pickup', 660, 990, 0.09, 'sine', 0.6, h)
           break
         case 'modPickup':
           // A brighter two-step chirp than a plain pickup — "you upgraded your gun".
-          this.blip('modPickup', 880, 1320, 0.14, 'triangle', 0.7)
+          this.blip('modPickup', 880, 1320, 0.14, 'triangle', 0.7, h)
           break
         case 'doorToggle':
-          this.blip('door', 120, 80, 0.08, 'triangle', 0.7)
+          this.blip('door', 120, 80, 0.08, 'triangle', 0.7, h)
           break
         case 'pickStart':
           // Soft tumbler click — "the pick is in, hold still".
-          this.blip('pick', 880, 440, 0.05, 'square', 0.35)
+          this.blip('pick', 880, 440, 0.05, 'square', 0.35, h)
           break
         case 'pickCancel':
           // Low dud thunk — the channel broke, distinct from any success sound.
-          this.blip('pickfail', 140, 60, 0.12, 'sawtooth', 0.5)
+          this.blip('pickfail', 140, 60, 0.12, 'sawtooth', 0.5, h)
           break
         case 'doorBreach':
           // Splintering crack on top of the blast's boom.
-          this.blip('breach', 500, 90, 0.18, 'sawtooth', 0.8)
+          this.blip('breach', 500, 90, 0.18, 'sawtooth', 0.8, h)
           break
         case 'explosion':
-          this.noise('boom', 0.35, 0.9)
+          this.noise('boom', 0.35, 0.9, h)
           break
         case 'missionComplete':
           this.jingle()
@@ -79,22 +86,22 @@ export class Sound {
           break
         case 'windup':
           // A snort and a scrape: the brute is about to charge, on screen or off.
-          this.noise('windup', 0.3, 0.6)
+          this.noise('windup', 0.3, 0.6, h)
           break
         case 'noise':
-          this.blip('crack', 300, 150, 0.12, 'sawtooth', 0.4)
+          this.blip('crack', 300, 150, 0.12, 'sawtooth', 0.4, h)
           break
         case 'floorChange':
           this.jingle(1.25)
           break
         case 'burnDoused':
           // A short falling hiss — steam off a smothered burn.
-          this.noise('douse', 0.12, 0.35)
+          this.noise('douse', 0.12, 0.35, h)
           break
         case 'steam':
           // A longer, brighter hiss: a whole soaking boiling off at once. Quiet on
           // purpose, since a high-passed burst carries far more than a low one.
-          this.noise('steam', 0.4, 0.1, 'highpass', 2500)
+          this.noise('steam', 0.4, 0.1, h, 'highpass', 2500)
           break
       }
     }
@@ -105,48 +112,74 @@ export class Sound {
     this.blip('revived', 523, 784, 0.3, 'sine', 0.45)
   }
 
-  /** Rate-limit each effect key so event bursts don't stack into noise. */
-  private gate(key: string, minGapMs = 60): boolean {
+  /** Rate-limit each effect key so event bursts don't stack into noise. A near one does
+   * not wait for the echo of one far off. */
+  private gate(key: string, minGapMs = 60, vol = 1): boolean {
     const now = performance.now()
-    if (now - (this.lastPlayed.get(key) ?? 0) < minGapMs) return false
-    this.lastPlayed.set(key, now)
+    const last = this.lastPlayed.get(key)
+    if (last && now - last.at < minGapMs && vol <= last.vol * 2) return false
+    this.lastPlayed.set(key, { at: now, vol })
     return true
   }
 
-  private blip(key: string, from: number, to: number, dur: number, type: OscillatorType, vol: number): void {
+  /** Where a sound goes in, and how loud, for it to come out from over there. A browser
+   * that cannot turn a sound to a side plays it in the middle. */
+  private from(ctx: AudioContext, { vol, pan, cut }: Heard): { to: AudioNode; loud: number } {
+    let to: AudioNode = this.master!
+    let loud = vol
+    if (pan && typeof ctx.createStereoPanner === 'function') {
+      const side = ctx.createStereoPanner()
+      side.pan.value = pan
+      side.connect(to)
+      to = side
+      loud *= evenOut(pan)
+    }
+    if (cut < Infinity) {
+      const walls = ctx.createBiquadFilter()
+      walls.type = 'lowpass'
+      walls.frequency.value = cut
+      walls.connect(to)
+      to = walls
+    }
+    return { to, loud }
+  }
+
+  private blip(key: string, high: number, low: number, dur: number, type: OscillatorType, vol: number, h = AT_YOUR_EAR): void {
     const ctx = this.ensure()
-    if (!ctx || !this.gate(key)) return
+    if (!ctx || !this.gate(key, 60, h.vol)) return
+    const { to, loud } = this.from(ctx, h)
     const osc = ctx.createOscillator()
     const gain = ctx.createGain()
     osc.type = type
-    osc.frequency.setValueAtTime(from, ctx.currentTime)
-    osc.frequency.exponentialRampToValueAtTime(Math.max(1, to), ctx.currentTime + dur)
-    gain.gain.setValueAtTime(vol, ctx.currentTime)
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur)
-    osc.connect(gain).connect(this.master!)
+    osc.frequency.setValueAtTime(high, ctx.currentTime)
+    osc.frequency.exponentialRampToValueAtTime(Math.max(1, low), ctx.currentTime + dur)
+    gain.gain.setValueAtTime(vol * loud, ctx.currentTime)
+    gain.gain.exponentialRampToValueAtTime(0.001 * loud, ctx.currentTime + dur)
+    osc.connect(gain).connect(to)
     osc.start()
     osc.stop(ctx.currentTime + dur)
   }
 
-  private sweep(key: string, from: number, to: number, dur: number): void {
-    this.blip(key, from, to, dur, 'sawtooth', 0.5)
+  private sweep(key: string, from: number, to: number, dur: number, h: Heard): void {
+    this.blip(key, from, to, dur, 'sawtooth', 0.5, h)
   }
 
-  private noise(key: string, dur: number, vol: number, cut: BiquadFilterType = 'lowpass', freq = 400): void {
+  private noise(key: string, dur: number, vol: number, h: Heard, cut: BiquadFilterType = 'lowpass', freq = 400): void {
     const ctx = this.ensure()
-    if (!ctx || !this.gate(key, 150)) return
+    if (!ctx || !this.gate(key, 150, h.vol)) return
+    const { to, loud } = this.from(ctx, h)
     const buffer = ctx.createBuffer(1, ctx.sampleRate * dur, ctx.sampleRate)
     const data = buffer.getChannelData(0)
     for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length)
     const src = ctx.createBufferSource()
     src.buffer = buffer
     const gain = ctx.createGain()
-    gain.gain.setValueAtTime(vol, ctx.currentTime)
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur)
+    gain.gain.setValueAtTime(vol * loud, ctx.currentTime)
+    gain.gain.exponentialRampToValueAtTime(0.001 * loud, ctx.currentTime + dur)
     const filter = ctx.createBiquadFilter()
     filter.type = cut
     filter.frequency.value = freq
-    src.connect(filter).connect(gain).connect(this.master!)
+    src.connect(filter).connect(gain).connect(to)
     src.start()
   }
 

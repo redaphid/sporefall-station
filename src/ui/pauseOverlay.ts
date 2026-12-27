@@ -15,6 +15,7 @@ import { buildLoadout, inOrder } from './loadoutModel'
 import { buildSequence } from './sequenceModel'
 import { installGamepadMenuNav, PAD_A } from './gamepadMenu'
 import { FINGER_SCROLL } from './orientation'
+import { createReadOn } from './readOn'
 import { createStartOverAsk } from './startOver'
 import { createTwoPressGroup, MAIN_MENU_ARMED_LABEL, MAIN_MENU_LABEL } from './twoPress'
 import { createSequenceStrip, stripChips } from './sequenceStrip'
@@ -194,6 +195,7 @@ export const createPauseOverlay = (
   // The card brings a size of its own, for the run-over screen; here the layout has the say.
   panel.el.classList.add('sf-pause__card')
   panel.el.style.width = panel.el.style.maxHeight = ''
+  const readOn = createReadOn(panel.el)
   // Sequenced mods: the wand order, reorderable while paused. The sim is
   // stopped, so swaps queue and apply on the first tick after Resume; the strip
   // previews the queued order meanwhile. Touch and mouse tap two chips; a pad
@@ -463,7 +465,8 @@ export const createPauseOverlay = (
         }
       }
       el.style.display = show ? 'flex' : 'none'
-      if (show && !wasPaused) panel.el.scrollTop = 0 // back at the gun's name, however far the last look went
+      if (show) readOn.look(performance.now())
+      else readOn.away() // back at the gun's name, however far this look went
       wasPaused = show
     },
   }

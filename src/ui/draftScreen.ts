@@ -433,7 +433,8 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
         const ready = !!lead && !lead.restless
         card.style.outline = lead ? `3px solid ${seats.length > 1 ? playerColor(lead.playerId) : POINTING}${ready ? '' : FAINT}` : 'none'
         card.style.outlineOffset = '3px'
-        card.style.transform = ready ? 'translateY(-6px)' : 'none'
+        // On a short stage the title is close above, and its letters have tails.
+        card.style.transform = ready ? `translateY(${compact ? -2 : -6}px)` : 'none'
         const chips = chipRows[i]
         const want = here.map((s) => playerLabel(s.playerId)).join(',')
         if (chips.dataset.seats === want) return

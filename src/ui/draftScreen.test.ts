@@ -154,6 +154,22 @@ describe('draft screen', () => {
     expect(show(11).foot.flexDirection).toBe('column')
   })
 
+  it('lifts a card less where the title is close, so that no lit ring runs through its letters', () => {
+    const { el, screen, cards } = mount()
+    let h = 900
+    Object.defineProperty(el.querySelector('.draft-screen')!, 'clientHeight', { get: () => h })
+    const px = (s: string) => Number(/(-?\d+)px/.exec(s)![1])
+    const roomAbove = () => {
+      screen.update(OFFER, [{ playerId: 0, cursor: 2 }], 19)
+      const card = cards()[2]
+      const panel = card.parentElement!.parentElement!
+      return px(panel.style.gap) + px(card.style.transform) - px(card.style.outlineOffset) - px(card.style.outline)
+    }
+    expect(roomAbove()).toBeGreaterThanOrEqual(1)
+    h = 340
+    expect(roomAbove(), 'on a phone').toBeGreaterThanOrEqual(1)
+  })
+
   it('writes the title smaller on the narrowest phone, where the pause button sits in the corner', () => {
     const size = (w: number): number => {
       const { screen, el } = mount()

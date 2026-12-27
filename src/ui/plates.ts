@@ -32,6 +32,7 @@ const STYLE = `
 [data-role=plate]>.sf-mods{white-space:normal}
 [data-role=plate]>.sf-fell{white-space:normal;text-wrap:balance}
 .sf-fell b{display:block;font:700 14px system-ui;color:#ff8a80}
+.sf-found{color:var(--who);font-weight:700}
 .sf-mods{font-size:14px;display:flex;flex-wrap:wrap;gap:0 5px}
 .sf-things{display:flex;gap:4px;font-size:11px}
 .sf-things>span{padding:1px 6px;border:1px solid #ffffff1f;border-radius:4px;background:#00000073;color:#c9c9c9}
@@ -94,7 +95,8 @@ const THIN = '0.3'
 
 interface Drawn {
   el: HTMLElement
-  update(p: Plate, tight: boolean): void
+  /** True if it says something else than before, and may be higher or lower for it. */
+  update(p: Plate, tight: boolean): boolean
   /** Where it stands, and how much of it is there. No box: nowhere. */
   stand(glass: Box, box: Box | undefined, thick: string): void
   spot?: number
@@ -122,6 +124,7 @@ const draw = (slot: number): Drawn => {
   const [lost, left, hp] = [...bar.children] as HTMLElement[]
   const [head, tail] = [...fell.children] as HTMLElement[]
   name.style.background = playerColor(slot)
+  el.style.setProperty('--who', playerColor(slot))
   say(name, playerLabel(slot))
   const show = (part: HTMLElement, on: boolean): void => {
     const display = on ? '' : 'none'
@@ -145,22 +148,26 @@ const draw = (slot: number): Drawn => {
       if (left.dataset.color !== color) left.style.background = left.dataset.color = color
       const points = p.fall ? '' : String(p.hp)
       if (points !== count) say(hp, (count = points))
-      const rest = JSON.stringify([tight, p.gun, p.purse, p.mods, p.things, p.more, p.fall])
-      if (rest === said) return
+      const rest = JSON.stringify([tight, p.gun, p.purse, p.mods, p.things, p.more, p.fall, p.found])
+      if (rest === said) return false
       said = rest
-      for (const part of [gun, purse]) show(part, !p.fall && !tight)
-      show(mods, !p.fall && p.mods.length > 0)
+      // A find takes the place of what stood there, so that nothing else moves.
+      show(gun, !p.fall && (!tight || !!p.found))
+      show(purse, !p.fall && !tight)
+      show(mods, !p.fall && p.mods.length > 0 && !(tight && p.found))
+      gun.classList.toggle('sf-found', !!p.found)
       show(things, !p.fall && !tight && p.things.length > 0)
       show(fell, !!p.fall)
       if (p.fall) {
         say(head, p.fall.head)
         say(tail, tight ? '' : p.fall.tail)
-        return
+        return true
       }
-      say(gun, p.gun)
-      say(purse, p.purse)
+      say(gun, p.found?.what ?? p.gun)
+      say(purse, p.found?.but ?? p.purse)
       fill(mods, modWords(p.mods, tight).map((m) => [m]))
       fill(things, [...p.things.map((t) => [`${t.name}\u00a0${t.qty}`, t.inHand ? 'sf-hand' : '']), ...(p.more ? [[`+${p.more}`]] : [])])
+      return true
     },
     stand(glass, box, thick) {
       const at = box ? `${box.left - glass.left} ${box.top - glass.top} ${thick}` : ''
@@ -211,12 +218,13 @@ export const createPlates = (mount: HTMLElement): { update(view: RenderView, scr
         }
         return { p, d }
       })
-      // As high as what they said a frame ago. Somebody new has said it already.
-      const sizes = all.map(({ d }) => ({ w: d.el.offsetWidth, h: d.el.offsetHeight }))
+      const sizeOf = ({ el }: Drawn): { w: number; h: number } => ({ w: el.offsetWidth, h: el.offsetHeight })
+      // Read before anybody writes. Whoever says something new is measured again.
+      const sizes = all.map(({ d }) => sizeOf(d))
       for (const [i, { p, d }] of all.entries()) {
-        d.update(p, tight)
+        const changed = d.update(p, tight)
         if (!glass) continue
-        const size = sizes[i]
+        const size = changed ? sizeOf(d) : sizes[i]
         d.spot = plateSpot(glass, size, taken, d.spot)
         const box = d.spot === undefined ? undefined : plateSpots(glass, size)[d.spot]
         if (box) taken.push(box)

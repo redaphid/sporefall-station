@@ -5,6 +5,7 @@
 //   • a plate for each friend, in their colour, with the health they really have
 //   • it touches no other HUD, no arrow, no other plate, and stays on the glass
 //   • whoever walks behind a plate shines through it
+//   • what somebody finds is named on their own plate, and stands there long enough to read
 //   • down, it says what became of them; up again, their things are back
 //
 // Run: ./e2e/run-sofa-plates.sh   (own port + own-server verification)
@@ -137,6 +138,32 @@ const evening = (count) => async ({ page, wait, shot, walk }) => {
   check('with the health they have', await page.evaluate(() => window.plates().map((p) => Math.abs(Number(p.hp) - window.slot(p.who).health.hp) <= 5)), friends.map(() => true))
   await shot('beside-each-other')
 
+  // Something for everybody, all on one tick. The middle of the screen has player one's.
+  const small = count > 2 && page.viewportSize().height < 480
+  const before = await page.evaluate(() => window.plates().map((p) => p.text))
+  const finds = await page.evaluate(async (count) => {
+    ;['pierce', 'frost', 'homing', 'lifesteal'].slice(0, count).forEach((id, i) => {
+      const { x, y } = window.slot(i).pos
+      const lying = JSON.parse(sporefall.verb(`spawn pickup mod.${id} ${x} ${y}`))
+      world.entities.find((e) => e.id === lying.id).pickup = { itemId: id, qty: 1 }
+    })
+    const [start, seen] = [performance.now(), []]
+    while (performance.now() - start < 1200) {
+      await new Promise(requestAnimationFrame)
+      const on = window.lies().on
+      seen.push({ on, got: window.plates().map((p) => /Got \S+ [A-Z]/.test(p.text)) })
+    }
+    return { seen, toast: document.querySelector('[data-role="toast"]').textContent }
+  }, count)
+  await shot('finds')
+  check('player one reads theirs in the middle', finds.toast, (t) => /^P1 · Got \S+ [A-Z]/.test(t))
+  check('everybody else on their own plate', finds.seen.at(-1).got, friends.map(() => true))
+  check('and no plate lies on anything meanwhile', [...new Set(finds.seen.flatMap((s) => s.on))], [])
+  await wait(2200)
+  const after = await page.evaluate(() => window.plates().map((p) => p.text))
+  check('two seconds later the gun is back in its place', after.map((t) => /Got/.test(t)), friends.map(() => false))
+  if (!small) check('the same gun', after.map((t, i) => t.split(' ')[2] === before[i].split(' ')[2]), friends.map(() => true))
+
   const apart = [[1, 0], [-1, 0], [0.7, 0.7], [-0.7, -0.7]].slice(0, count)
   const seen = [...(await walk(apart, 3500)), ...(await walk(apart.map(([x, y]) => [-x, -y]), 5000)), ...(await walk(apart, 2500))]
   await shot('apart')
@@ -171,7 +198,7 @@ const evening = (count) => async ({ page, wait, shot, walk }) => {
   await wait(500)
   const two = await page.evaluate(() => window.plates().map((p) => p.text))
   check('two of four are down: each plate says who can still help', two.slice(0, 2).map((t) => t.replace(/\d+s/, 'Ns')), ['P2', 'P3'].map((p) => `${p} ${p} dies in Ns${tight ? '' : ' P1 or P4 must get to them'}`))
-  check('and the fourth has their things', two[2], (t) => (tight ? /^P4 \d+$/ : /^P4 .*scrip/).test(t))
+  check('and the fourth has their things', two[2], (t) => (tight ? /^P4 \d+ \S+$/ : /^P4 .*scrip/).test(t))
   await shot('two-of-four-down')
   await page.evaluate(() => sporefall.verb(`kill ${window.slot(0).id}`))
   await wait(500)

@@ -200,6 +200,8 @@ const EXPECTED_TYPE: readonly { readonly ext: RegExp; readonly type: RegExp }[] 
   { ext: /\.json$/i, type: /\bjson\b/i },
   { ext: /\.webmanifest$/i, type: /\b(json|manifest)\b/i },
   { ext: /\.(png|webp|svg|ico)$/i, type: /\bimage\/|\bsvg\b/i },
+  // The light art. Hosts disagree on a name for "just bytes"; a page it is not.
+  { ext: /\.bin$/i, type: /^(?!text\/html)/i },
 ]
 
 /**

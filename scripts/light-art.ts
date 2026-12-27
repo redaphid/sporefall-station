@@ -1,6 +1,7 @@
-// Build step: writes the light pack (src/render/lightPack.ts) and proves it.
+// Build step: writes the light packs (src/render/lightPack.ts), one per theme the
+// Settings offer, and proves them.
 //
-// The build fails if one pixel of the pack differs from the file it stands for, or
+// The build fails if one pixel of a pack differs from the file it stands for, or
 // if one art file does not ship exactly as it lies in public/. See docs/deploy.md.
 
 import { createHash } from 'node:crypto'
@@ -8,20 +9,26 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { inflateSync } from 'node:zlib'
 import type { Plugin } from 'vite'
+import { HASH_CHARS } from '../src/render/lightMend'
 import { readLightPack, withoutPaperwork, writeLightPack } from '../src/render/lightPack'
-import { BASE_THEME_ID, DEFAULT_THEME_ID, resolveSpritePaths, validateManifest, type ThemeChain } from '../src/render/theme'
+import { BASE_THEME_ID, resolveSpritePaths, validateManifest, type ThemeChain } from '../src/render/theme'
 
 const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex')
 
-/** Every picture the default theme can ask for, in the order its manifest lists them. */
-export const defaultArt = (publicDir: string): string[] => {
-  const chain: ThemeChain = [DEFAULT_THEME_ID, BASE_THEME_ID].map((id) => {
+/** The themes with a pack: those a player can choose. */
+export const packedThemes = (publicDir: string): string[] =>
+  (JSON.parse(readFileSync(join(publicDir, 'themes/index.json'), 'utf8')) as { id: string }[]).map((t) => t.id)
+
+/** Every file theme `theme` can ask for (themeLoader.ts' loadThemeChain), in the order
+ * its manifest lists them. */
+export const themeArt = (publicDir: string, theme: string): string[] => {
+  const chain: ThemeChain = [...new Set([theme, BASE_THEME_ID])].map((id) => {
     const dir = `themes/${id}/`
     const { manifest } = validateManifest(JSON.parse(readFileSync(join(publicDir, dir, 'manifest.json'), 'utf8')))
     return { id, dir, manifest }
   })
   const keys = new Set(chain.flatMap((t) => Object.keys(t.manifest.sprites)))
-  return [...new Set([...keys].flatMap((k) => resolveSpritePaths(k, chain) ?? []))].filter((p) => p.endsWith('.png'))
+  return [...new Set([...keys].flatMap((k) => resolveSpritePaths(k, chain) ?? []))]
 }
 
 /** The pixels of a PNG, row by row, with its size and colour type in front. Only the
@@ -79,32 +86,33 @@ export const provePack = async (pack: Uint8Array, files: ReadonlyMap<string, Uin
 }
 
 export const lightArt = (publicDir: string): Plugin => {
-  let files = new Map<string, Uint8Array>()
-  let pack: Uint8Array<ArrayBuffer> | undefined
-  let name = ''
+  const packs: { theme: string; name: string; pack: Uint8Array<ArrayBuffer>; files: ReadonlyMap<string, Uint8Array> }[] = []
   let outDir = 'dist'
   return {
     name: 'sporefall-light-art',
     async config(_, { command }) {
-      if (command === 'build') {
-        files = new Map(defaultArt(publicDir).map((p) => [p, readFileSync(join(publicDir, p))]))
-        pack = writeLightPack(new Map([...files].map(([p, f]) => [p, withoutPaperwork(f)])))
+      packs.length = 0
+      for (const theme of command === 'build' ? packedThemes(publicDir) : []) {
+        const art = themeArt(publicDir, theme).filter((p) => p.endsWith('.png'))
+        const files = new Map(art.map((p) => [p, readFileSync(join(publicDir, p))]))
+        const pack = writeLightPack(new Map([...files].map(([p, f]) => [p, withoutPaperwork(f)])))
         await provePack(pack, files)
-        name = `assets/art-${sha(pack).slice(0, 12)}.bin`
+        packs.push({ theme, name: `assets/art-${sha(pack).slice(0, HASH_CHARS)}.bin`, pack, files })
       }
-      return { define: { __LIGHT_ART__: JSON.stringify(name) } }
+      return { define: { __LIGHT_ART__: JSON.stringify(Object.fromEntries(packs.map((p) => [p.theme, p.name]))) } }
     },
     configResolved(config) {
       outDir = config.build.outDir
     },
     generateBundle() {
-      if (pack) this.emitFile({ type: 'asset', fileName: name, source: pack })
+      for (const { name, pack } of packs) this.emitFile({ type: 'asset', fileName: name, source: pack })
     },
     writeBundle() {
-      if (!pack) return
-      for (const [p, f] of files) if (sha(readFileSync(join(outDir, p))) !== sha(f)) throw new Error(`${p} does not ship as it lies in ${publicDir}`)
-      const before = [...files.values()].reduce((n, f) => n + f.length, 0)
-      console.log(`light art: ${files.size} pictures, ${(before / 1e6).toFixed(1)} MB of files, ${(pack.length / 1e6).toFixed(1)} MB in ${name}`)
+      for (const { theme, name, pack, files } of packs) {
+        for (const [p, f] of files) if (sha(readFileSync(join(outDir, p))) !== sha(f)) throw new Error(`${p} does not ship as it lies in ${publicDir}`)
+        const before = [...files.values()].reduce((n, f) => n + f.length, 0)
+        console.log(`light art: ${theme}, ${files.size} pictures, ${(before / 1e6).toFixed(1)} MB of files, ${(pack.length / 1e6).toFixed(1)} MB in ${name}`)
+      }
     },
   }
 }

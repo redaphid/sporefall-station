@@ -15,7 +15,9 @@ import { meets, pointMarker, projectToScreen, type Box } from './locatorModel'
 export const stillChoosing = (view: RenderView, local: ReadonlySet<number>): Entity[] => {
   const me = view.self
   if (!me?.playerCtl || me.dead || me.playerCtl.downed || me.playerCtl.draft || view.gameOver) return []
-  return view.entities.filter(({ playerCtl: p, dead }) => p?.draft && !p.downed && !dead && !local.has(p.playerId))
+  return view.entities.filter(
+    ({ playerCtl: p, dead }) => p?.draft && !p.downed && !dead && !local.has(p.playerId) && !view.gone?.includes(p.playerId),
+  )
 }
 
 export const choosingText = (slots: readonly number[]): string => {

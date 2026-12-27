@@ -21,6 +21,8 @@
 // item, and it is still armed for every id in the loot tables today. The guards
 // below are kept and re-aimed at the survivors, plus a pin that the nine culled
 // ids stay out of the loot tables.
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ITEM_ALIAS } from './art'
 import { ITEM_IDS } from './theme'
@@ -121,5 +123,27 @@ describe('item / pickup art resolution', () => {
     for (const id of Object.keys(WEAPONS)) {
       expect(REACHABLE, `${id} is a weapon and must not be lootable`).not.toContain(id)
     }
+  })
+})
+
+// The SHOOT ring and the gun's own card show it as it lies on the deck until some pack
+// draws it in a hand (portrait.ts weaponPicture). For nine guns of ten that ring was an
+// empty white disc.
+describe('every gun has a picture to put on a button', () => {
+  const PACKS = join(__dirname, '../../public/themes')
+  const picture = (pack: string, id: string): string | undefined => {
+    const { sprites } = JSON.parse(readFileSync(join(PACKS, pack, 'manifest.json'), 'utf8')) as { sprites: Record<string, string> }
+    const path = sprites[`item.${id}`]
+    return path && existsSync(join(PACKS, pack, path)) ? path : undefined
+  }
+  const all = Object.values(WEAPONS)
+
+  it.each(['swampspace', 'swampspace-hires'])('%s: each its own, and nobody grew one', (pack) => {
+    const carried = all.filter((w) => !w.natural).map((w) => picture(pack, w.id))
+    expect(carried.length).toBeGreaterThanOrEqual(10)
+    expect(carried).not.toContain(undefined)
+    expect(new Set(carried).size).toBe(carried.length)
+    expect(carried).not.toContain(picture(pack, 'medkit'))
+    for (const { id } of all.filter((w) => w.natural)) expect(DECLARED, id).not.toContain(id)
   })
 })

@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Capacitor } from '@capacitor/core'
 import { Assets, Texture, type Renderer } from 'pixi.js'
 import { BASE_THEME_ID, DEFAULT_THEME_ID, emptyManifest, validateManifest, type LoadedTheme, type ThemeChain } from './theme'
-import { artSource } from './lightArt'
+import { artSource, packFor } from './lightArt'
 import { ART_FILES_AT_ONCE, LIGHT_PICTURES_AT_ONCE, loadSpriteTextures } from './themeLoader'
 
 vi.mock('./lightArt', { spy: true })
@@ -163,22 +163,33 @@ describe('how many files load at once', () => {
     expect(seen.at(-1)).toEqual([total, total])
   })
 
-  it('the light pack is for the default theme on the web, and nothing else', async () => {
-    const asksForIt = async (chain: ThemeChain): Promise<boolean> => {
+  it('which pack to try is the theme’s business, except in the phone app, which has the files on the phone', async () => {
+    const asksForIt = async (chain: ThemeChain): Promise<string | undefined> => {
       vi.mocked(artSource).mockClear()
       const done = loadSpriteTextures(renderer, chain)
       await drain()
       await done
       return vi.mocked(artSource).mock.calls[0][1]
     }
-    const [hires, base] = SHIPPED.map((t) => ({ ...t, manifest: emptyManifest() }))
-    const mine = { ...hires, id: 'mine', dir: 'themes/mine/' }
-    expect(await asksForIt([hires, base])).toBe(true)
-    expect(await asksForIt([mine, hires, base]), 'a few sprites of your own on top of it').toBe(true)
-    expect(await asksForIt([mine, base])).toBe(false)
-    expect(await asksForIt([base])).toBe(false)
+    const empty: ThemeChain = SHIPPED.map((t) => ({ ...t, manifest: emptyManifest() }))
+    vi.mocked(packFor).mockImplementation((chain) => chain[0] && `the pack of ${chain[0].id}`)
+    expect(await asksForIt(empty)).toBe(`the pack of ${DEFAULT_THEME_ID}`)
+    expect(await asksForIt(empty.slice(1))).toBe(`the pack of ${BASE_THEME_ID}`)
     vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true)
-    expect(await asksForIt([hires, base]), 'the phone app has the files on the phone').toBe(false)
+    expect(await asksForIt(empty)).toBeUndefined()
+  })
+
+  it('a pack is mended when the last picture is in, not while the page still needs the line', async () => {
+    const mend = vi.fn(() => Promise.resolve(true))
+    vi.mocked(artSource).mockReturnValueOnce({ load: (path) => Assets.load<Texture>(path), mend })
+    const done = loadSpriteTextures(renderer, SHIPPED)
+    await turn()
+    pending.shift()!.ok()
+    await turn()
+    expect(mend).not.toHaveBeenCalled()
+    await drain()
+    await done
+    expect(mend).toHaveBeenCalledTimes(1)
   })
 
   it('does not hand files to pixi\'s worker pool, which loads one per CPU core', async () => {

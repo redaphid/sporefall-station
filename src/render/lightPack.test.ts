@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { defaultArt, pixels, provePack } from '../../scripts/light-art'
+import { packedThemes, pixels, provePack, themeArt } from '../../scripts/light-art'
 import { readLightPack, withoutPaperwork, writeLightPack } from './lightPack'
 
 const enc = new TextEncoder()
@@ -226,23 +226,29 @@ describe('the proof the build runs', () => {
 })
 
 describe('the art this repo ships', () => {
-  const art = defaultArt('public')
+  it('a pack for each theme the Settings offer', () => expect(packedThemes('public')).toEqual(['swampspace', 'swampspace-hires']))
 
-  it('every picture the default theme names is in it, and it is the same picture', async () => {
-    expect(art.length).toBeGreaterThan(1000)
+  // What it is for: a phone's first minute. The recipes stay in the files.
+  it.each([
+    ['swampspace-hires', 1000, 3_500_000, 600],
+    ['swampspace', 850, 1_500_000, 600],
+  ])('%s: every picture it names is in its pack, and is the same picture', async (theme, pictures, bytes, withRecipe) => {
+    const art = themeArt('public', theme)
+    expect(art.length).toBeGreaterThan(pictures)
     expect(new Set(art).size).toBe(art.length)
-    const files = new Map(art.map((p) => [p, readFileSync(join('public', p))]))
+    // The offline copy has the pack and no PNG: anything else a theme names must be
+    // of a kind the service worker keeps (src/app/swConfig.ts).
+    expect(art.filter((p) => !/\.(png|webp)$/.test(p))).toEqual([])
+    const files = new Map(art.filter((p) => p.endsWith('.png')).map((p) => [p, readFileSync(join('public', p))]))
     const pack = writeLightPack(new Map([...files].map(([p, f]) => [p, withoutPaperwork(f)])))
     await provePack(pack, files)
-    // What it is for: a phone's first minute. The recipes stay in the files.
-    expect(pack.length).toBeLessThan(3_500_000)
-    const recipes = [...files.values()].filter((f) => f.includes('workflow')).length
-    expect(recipes).toBeGreaterThan(600)
+    expect(pack.length).toBeLessThan(bytes)
+    expect([...files.values()].filter((f) => f.includes('workflow')).length).toBeGreaterThan(withRecipe)
   })
 
   let dir = ''
   afterEach(() => rmSync(dir, { recursive: true, force: true }))
-  it('follows the manifests: the default pack first, the base pack for what it lacks', () => {
+  it('follows the manifests: its own first, the base theme for what it lacks', () => {
     dir = mkdtempSync(join(tmpdir(), 'light-'))
     const theme = (id: string, sprites: Record<string, unknown>): void => {
       mkdirSync(join(dir, 'themes', id), { recursive: true })
@@ -250,12 +256,13 @@ describe('the art this repo ships', () => {
     }
     theme('swampspace-hires', { 'unit.player': 'p.png', 'prop.barrel': null, 'fx.hit': ['h0.png', 'h1.png'] })
     theme('swampspace', { 'unit.player': 'old.png', 'prop.barrel': 'b.png', 'item.default': 'i.png', 'fx.blood': ['x.webp'] })
-    const got = defaultArt(dir)
+    const got = themeArt(dir, 'swampspace-hires')
     expect(got).toContain('themes/swampspace-hires/p.png')
     expect(got).toContain('themes/swampspace-hires/h1.png')
     expect(got).toContain('themes/swampspace/i.png')
     expect(got, 'overridden').not.toContain('themes/swampspace/old.png')
     expect(got, 'taken out on purpose').not.toContain('themes/swampspace/b.png')
-    expect(got, 'not a PNG: the file itself will do').not.toContain('themes/swampspace/x.webp')
+    expect(got).toContain('themes/swampspace/x.webp')
+    expect(themeArt(dir, 'swampspace'), 'the base theme leans on nobody').toEqual(['old.png', 'b.png', 'i.png', 'x.webp'].map((f) => `themes/swampspace/${f}`))
   })
 })

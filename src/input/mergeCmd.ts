@@ -23,7 +23,8 @@ const clampAim = (x: number, y: number): { x: number; y: number } => {
  * selectAim): a deflected stick is its aim; a CENTRED stick is (0,0), which the
  * sim reads as "hold the last facing" (movement.ts gates on |aim| > 0.01). So
  * releasing the stick HOLDS the last aim instead of snapping to the stale cursor.
- * The keyboard/mouse aim (`a`) is dropped entirely here.
+ * The keyboard/mouse aim (`a`) is dropped entirely here, and mouse.ts knows it: no
+ * ring and no trigger for whoever has joined with a pad.
  *
  * Why: the desktop mouse-aim provider (keyboard.ts + main.ts) emits a CONSTANT
  * unit vector toward wherever the cursor last sat — magnitude ~1 forever, even

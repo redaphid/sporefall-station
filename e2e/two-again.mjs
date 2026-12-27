@@ -37,7 +37,7 @@ const shot = (label) => page.screenshot({ path: join(OUT, `${++n}-${label}.png`)
 const running = () => page.waitForFunction(() => window.world?.tick > 25, null, { timeout: 90000 })
 const press = async (pad, button = 0) => {
   for (const on of [true, false]) {
-    await page.evaluate(([pad, button, on]) => window.press(pad, button, on), [pad, button, on])
+    await page.evaluate(([pad, button, on]) => window.__pads[pad] && window.press(pad, button, on), [pad, button, on])
     await wait(200)
   }
 }

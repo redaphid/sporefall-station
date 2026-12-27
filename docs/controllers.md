@@ -82,7 +82,9 @@ card comes. `e2e/run-sofa-fall.sh` films it.
 Everybody else on this screen has a plate (`src/ui/plates.ts`, `src/ui/plateModel.ts`):
 name in their colour, health, gun, scrip, mods, what they can throw, or what became of
 them, in the words of player one's corner. A plate takes the first corner that has
-nothing in it and stays there; whoever walks behind it shines through. `e2e/run-sofa-plates.sh` films two, three and four.
+nothing in it and stays there; whoever walks behind it shines through. What they walk
+over is named there too, for two seconds, in place of the gun. `e2e/run-sofa-plates.sh`
+films two, three and four.
 
 With two or more on one screen "you" is any of you, so nobody's ring is white
 (`src/render/playerMarkers.ts`): each has a full one in their own colour, the same as

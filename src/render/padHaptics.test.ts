@@ -62,7 +62,7 @@ describe('whose hit was that', () => {
     ['a foe who falls', { type: 'death', x: 10, y: 5, entityId: 500, force: 100 }],
     ['a foe in an electric puddle', { type: 'shock', x: 10, y: 5, targetId: 500, amount: 9 }],
     ['somebody else’s pickup', { type: 'pickup', entityId: 3, byId: HOB.id, itemId: 'medkit' }],
-    ['somebody else’s mod', { type: 'modPickup', entityId: 3, byId: HOB.id, modId: 'heavy', weapon: 'pistol', maxed: false }],
+    ['somebody else’s mod', { type: 'modPickup', entityId: 3, byId: HOB.id, modId: 'heavy', weapon: 'rivetDriver', maxed: false }],
     ['somebody else’s roll', { type: 'roll', x: 10, y: 5, entityId: HOB.id }],
     ['a tap that did nothing', hit(ODILE.id, 0)],
     ['a door', { type: 'doorToggle', entityId: 3, open: true }],
@@ -77,7 +77,7 @@ describe('whose hit was that', () => {
   it.each<[string, SimEvent]>([
     ['a fall', { type: 'death', x: 10, y: 5, entityId: ODILE.id }],
     ['an electric puddle', { type: 'shock', x: 10, y: 5, targetId: ODILE.id, amount: 3 }],
-    ['a mod', { type: 'modPickup', entityId: 3, byId: ODILE.id, modId: 'heavy', weapon: 'pistol', maxed: false }],
+    ['a mod', { type: 'modPickup', entityId: 3, byId: ODILE.id, modId: 'heavy', weapon: 'rivetDriver', maxed: false }],
     ['a medkit', { type: 'pickup', entityId: 3, byId: ODILE.id, itemId: 'medkit' }],
     ['a fire rolled out', { type: 'burnDoused', x: 10, y: 5, entityId: ODILE.id, remainingTicks: 0 }],
   ])('%s of their own is', (_, ev) => {

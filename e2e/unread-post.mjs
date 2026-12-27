@@ -2,7 +2,7 @@
 // does what thumbs do: it keeps rolling. Until today that was enough to make the phone
 // deaf: the browser put the next picture before everything Odile had to say, press
 // after press, and after five seconds the phone told Bram that Odile was gone. Odile
-// was standing next to him.
+// was standing next to them.
 //
 // Twelve seconds of it, by tap and by key, on the friend's phone and on the host's.
 // Nobody may go unheard for longer than half a second, and nobody may be called gone.

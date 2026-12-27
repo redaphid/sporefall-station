@@ -114,6 +114,17 @@ describe('a message at the foot of the screen', () => {
     expect(standsAt(mount, 'toast')).toEqual(words())
   })
 
+  it('the edge of a hint: a step aside, as low and as wide as ever', () => {
+    found()
+    const [was, hint] = [words(), box(words().right - 30, 200, 556, 308)]
+    plate(hint)
+    found()
+    expect(words().right).toBe(hint.left - 6)
+    expect({ ...place(), left: '50%' }).toEqual(NATURAL)
+    expect(words().right - words().left).toBe(was.right - was.left)
+    expect(standsAt(mount, 'toast')).toEqual(words())
+  })
+
   it('a high plate: beside it, whole, and off the feet of whoever plays', () => {
     const p2 = box(300, 190, 556, 308)
     plate(p2)
@@ -122,7 +133,7 @@ describe('a message at the foot of the screen', () => {
     expect(meets(at, p2)).toBe(false)
     expect(at.left).toBeGreaterThanOrEqual(12)
     expect(at.right).toBeLessThanOrEqual(p2.left - 6)
-    expect(at.top).toBeGreaterThanOrEqual(H / 2 + 16)
+    expect(at.top).toBeGreaterThanOrEqual(H / 2 + 28)
     expect(place().up).toBe('0px')
     expect(standsAt(mount, 'toast')).toEqual(at)
   })

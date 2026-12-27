@@ -1,7 +1,8 @@
 // Where a message at the foot of the screen stands, when somebody's health is there first.
 //
 // It belongs in the middle, low, under whoever plays. With one player nothing else ever
-// stood there. On one TV, or worse, one small phone, player two's plate does.
+// stood there but the edge of a hint. On one TV, or worse, one small phone, player two's
+// plate does.
 //
 // Pure: boxes in, a place out (stage px). screens.ts puts the words there.
 
@@ -13,6 +14,8 @@ export const APART = 6
 export const MARGIN = 12
 /** Narrower than this a sentence becomes a column, and nobody reads a column in a fight. */
 export const NARROWEST = 220
+/** As far as words may step aside and still be read as the ones in the middle. */
+export const STEP = 48
 
 /** How far up `words` go to stand clear of everything in `taken`, but never over `ceiling`:
  * above that are the feet of whoever plays. Undefined: there is no room up there. */
@@ -48,3 +51,13 @@ export const gapIn = (width: number, top: number, bottom: number, taken: readonl
 /** The middle of a line `wide` px long in `gap`: as near to the middle of the glass as it gets. */
 export const middleIn = (gap: { left: number; right: number }, wide: number, width: number): number =>
   Math.min(Math.max(width / 2, gap.left + wide / 2), gap.right - wide / 2)
+
+/** How far aside `words` go (left is less than 0) to stand clear of everything in `taken`,
+ * no higher and no narrower than they are. Undefined: it takes more than a step. */
+export const aStepAside = (words: Box, width: number, taken: readonly Box[]): number | undefined => {
+  const gap = gapIn(width, words.top, words.bottom, taken)
+  const wide = words.right - words.left
+  if (!gap || gap.right - gap.left < wide) return undefined
+  const by = middleIn(gap, wide, width) - (words.left + words.right) / 2
+  return Math.abs(by) <= STEP ? by : undefined
+}

@@ -2,7 +2,7 @@
 // P2 wanted to know how much of it there was.
 import { describe, expect, it } from 'vitest'
 import { meets, type Box } from './locatorModel'
-import { APART, gapIn, MARGIN, middleIn, NARROWEST, upBy } from './toastSpot'
+import { APART, aStepAside, gapIn, MARGIN, middleIn, NARROWEST, STEP, upBy } from './toastSpot'
 
 const box = (left: number, top: number, right: number, bottom: number): Box => ({ left, top, right, bottom })
 /** The smallest phone, and the plates as they were measured on it. */
@@ -80,5 +80,38 @@ describe('beside it', () => {
     expect(middleIn(gap, 350, W)).toBe(382 - 175)
     expect(middleIn(gap, 100, W)).toBe(W / 2)
     expect(middleIn({ left: 186, right: 556 }, 350, W)).toBe(186 + 175)
+  })
+})
+
+describe('a step aside', () => {
+  // As measured: 844x390 with a notch, and the ring that shows a new player how to shoot.
+  const [WIDE, SAID, SHOOT, WALK] = [844, box(270, 283, 574, 304), box(541, 245, 651, 355), box(75, 245, 185, 355)]
+  const gone = (by: number): Box => box(SAID.left + by, SAID.top, SAID.right + by, SAID.bottom)
+
+  it('clear of the ring, and no further', () => {
+    const by = aStepAside(SAID, WIDE, [WALK, SHOOT])!
+    expect(gone(by).right).toBe(SHOOT.left - APART)
+    expect([WALK, SHOOT].filter((t) => meets(t, gone(by)))).toEqual([])
+    expect(aStepAside(SAID, WIDE, [SHOOT, WALK]), 'whoever is named first').toBe(by)
+  })
+
+  it('to the other side as well', () => {
+    const left = box(200, 245, 300, 355)
+    expect(gone(aStepAside(SAID, WIDE, [left])!).left).toBe(left.right + APART)
+  })
+
+  it('one step, to the last px, and not two', () => {
+    const at = (by: number): Box => box(SAID.right - by + APART, 245, 800, 355)
+    expect(aStepAside(SAID, WIDE, [at(STEP)])).toBe(-STEP)
+    expect(aStepAside(SAID, WIDE, [at(STEP + 1)])).toBeUndefined()
+  })
+
+  it('no room for the whole of it: not at all', () => {
+    expect(aStepAside(SAID, WIDE, [SHOOT, box(0, 245, 235, 355)])).toBeUndefined()
+    expect(aStepAside(SAID, WIDE, [box(0, 0, WIDE, 390)])).toBeUndefined()
+  })
+
+  it('what stands over or under the words is not in the way', () => {
+    expect(aStepAside(SAID, WIDE, [box(0, 0, WIDE, 283), box(0, 304, WIDE, 390)])).toBe(0)
   })
 })

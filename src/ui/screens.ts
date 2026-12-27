@@ -15,7 +15,7 @@ import { CARD_WIDTH, createLoadoutPanel, type WeaponThumb } from './loadoutPanel
 import { buildLoadout, selfModVerdict } from './loadoutModel'
 import { installGamepadMenuNav, MENU_CONFIRM_BUTTONS, PAD_A } from './gamepadMenu'
 import { onStage } from './orientation'
-import { gapIn, middleIn, upBy } from './toastSpot'
+import { aStepAside, gapIn, middleIn, upBy } from './toastSpot'
 import { NEWS_BOTTOM, NEWS_LINE, NEWS_SIZE, NEWS_WIDTH } from './bigNews'
 import { createReviveDial } from './reviveDial'
 import { createStartOverAsk } from './startOver'
@@ -62,7 +62,7 @@ export const restartAffordance = (view: RenderView): RestartAffordance => {
  * question they may ask. */
 const TOAST_BOTTOM = 'min(150px, calc(max(50% - 130px, 44px) + var(--sf-safe-bottom, 0px)))'
 /** From the middle of the screen, where the camera keeps you, to clear of your feet. */
-const UNDERFOOT = 16
+const UNDERFOOT = 28
 const TOAST_BOTTOM_RUN_OVER = 'calc(var(--sf-safe-bottom, 0px) + 8px)'
 const TOAST_BOTTOM_SEATED = `max(${TOAST_BOTTOM}, calc(var(--sf-safe-bottom, 0px) + 84px))`
 
@@ -276,8 +276,8 @@ export const createScreens = (
     // A long line folds in two on a phone; nowrap ran it off both edges.
     'width:max-content;max-width:calc(100% - 24px);text-wrap:balance'
   mount.appendChild(toast)
-  /** Low and in the middle; where somebody's plate is there already, over it, or, with
-   * no room under the player's feet, beside it. Looked up once for each message. */
+  /** Low and in the middle; where something is there already, a step aside, or over it,
+   * or, with no room under the player's feet, beside it. Looked up once for each message. */
   const placeToast = (): void => {
     const put = (up: number, left = '50%', widest = 'calc(100% - 24px)'): void => {
       toast.style.setProperty('--sf-toast-up', `${up}px`)
@@ -293,6 +293,12 @@ export const createScreens = (
     const feet = h / 2 + UNDERFOOT
     const up = upBy(words, taken, feet)
     if (up === 0) return
+    const aside = aStepAside(words, w, taken)
+    if (aside !== undefined) {
+      put(0, `${w / 2 + aside}px`)
+      standNews(toast, 'toast', 0)
+      return
+    }
     const gap = up === undefined ? gapIn(w, feet, words.bottom, taken) : undefined
     if (up !== undefined) put(up)
     else if (gap) {

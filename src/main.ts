@@ -53,6 +53,7 @@ import { createPersister, readSave, type KeyValueStore, type Persister } from '.
 import { loadSettings } from './app/settings'
 import { createModSwapQueue, withModSwaps, type ModSwapQueue } from './input/modSwapQueue'
 import { createPauseOverlay } from './ui/pauseOverlay'
+import { createPlates } from './ui/plates'
 import { createQuitToMenu } from './app/quitToMenu'
 import {
   canRequestFullscreen,
@@ -117,7 +118,7 @@ import { TEST_SCENARIOS_HASH } from './ui/testScenarios'
 import { createLids } from './ui/seatBar'
 import { createScreens, restartAffordance } from './ui/screens'
 import { createOverlay } from './ui/overlay'
-import { installStage, lockLandscape } from './ui/orientation'
+import { currentScale, installStage, lockLandscape } from './ui/orientation'
 import { createMissionPanel } from './ui/missionPanel'
 import { resolveLink } from './ui/missionModel'
 import { focusCameraTarget, focusPanRate, startFocus, tickFocus, type FocusState } from './ui/focusModel'
@@ -182,7 +183,7 @@ const boot = async (): Promise<void> => {
   const renderer = await createRenderer(mount, uiMount, loading.files)
   // A portrait↔landscape flip changes the stage box; pixi's own resize observer
   // would catch it a frame later, so nudge it in the same turn as the transform.
-  stage.onChange = (): void => renderer.app.resize()
+  stage.onChange = (): void => renderer.resize()
 
   const params = new URLSearchParams(location.search)
   const link = readDeepLink(params)
@@ -581,8 +582,8 @@ const boot = async (): Promise<void> => {
       }
       // Project a world tile to a screen pixel via the LIVE camera, so an e2e can
       // click exactly on an entity (mirrors the overlay's own projection).
-      ;(window as unknown as { __project: (wx: number, wy: number) => { x: number; y: number } }).__project = (wx, wy) =>
-        projectToScreen(wx, wy, {
+      ;(window as unknown as { __project: (wx: number, wy: number) => { x: number; y: number } }).__project = (wx, wy) => {
+        const at = projectToScreen(wx, wy, {
           x: renderer.camera.x,
           y: renderer.camera.y,
           zoom: renderer.camera.zoom,
@@ -590,6 +591,9 @@ const boot = async (): Promise<void> => {
           screenH: renderer.app.screen.height,
           ...cameraRect(hostWorld.level, hostWorld.entities.find((e) => e.playerCtl)?.pos.x ?? renderer.camera.x),
         })
+        // Where a click lands: on the glass, not on the page that is drawn larger on it.
+        return { x: at.x * currentScale(), y: at.y * currentScale() }
+      }
       // GROUND TRUTH projection: where the world container ACTUALLY drew a
       // world point this frame (post edge-clamp + shake). e2es assert the DOM
       // overlays (mission 🎯, locator) against THIS, so any drift between the
@@ -1173,6 +1177,7 @@ const runLoop = (
   const lessons = createLessons(loadDone())
   const firstSteps = createFirstSteps(uiMount, lessons.done)
   const hud = createHud(uiMount, modSwaps ? (a, b) => modSwaps.push(a, b) : undefined)
+  const plates = createPlates(uiMount)
   // A net client hears its hand closed only on the next 2 Hz state message, so
   // after a tap the local seat is hidden until then (createAnsweredHand).
   const answered = createAnsweredHand()
@@ -1503,7 +1508,14 @@ const runLoop = (
         session.watch?.(seat.asks)
         // Knocked down, with somebody beside them who is not: the picture is that one's.
         const standIn = standInFor(drawn, padIds)
-        const view: RenderView = { ...drawn, eventLog: eventLog.entries, ...(watching && { watching }), ...(standIn && { standIn }) }
+        const sofa = [...padIds].filter((slot) => slot !== drawn.self?.playerCtl?.playerId)
+        const view: RenderView = {
+          ...drawn,
+          eventLog: eventLog.entries,
+          ...(watching && { watching }),
+          ...(standIn && { standIn }),
+          ...(sofa.length > 0 && { sofa }),
+        }
         menuGate.seated = !!watching || !!standIn
         inspect.frame(view) // cache the view for sporefall reads (+ client event harvest)
         if (view.level !== currentLevel) {
@@ -1515,8 +1527,9 @@ const runLoop = (
         if (view.self) {
           const { lead, others, here } = crowd(view.entities, localIds, view.self, watching, standIn)
           const at = ({ id, pos, prevPos }: Seen): Spot => ({ id, x: prevPos.x + (pos.x - prevPos.x) * alpha, y: prevPos.y + (pos.y - prevPos.y) * alpha })
-          const { width: w, height: h } = renderer.app.screen
-          const { x: px, y: py, zoom } = couch.look(at(lead), others.map(at), { w, h, zoom: renderer.camera.zoomTarget }, dt)
+          const { unit, zoomTarget } = renderer.camera
+          const glass = { w: renderer.app.screen.width / unit, h: renderer.app.screen.height / unit, zoom: zoomTarget }
+          const { x: px, y: py, zoom } = couch.look(at(lead), others.map(at), glass, dt)
           renderer.camera.stepBack(zoom)
           lids.show(here ? 0 : seat.dark)
           if (seat.cut && !here) renderer.camera.snapTo(px, py)
@@ -1537,6 +1550,7 @@ const runLoop = (
         // centre-anchored). Before draw so this frame's camera already eases
         // toward the new target.
         padZoom?.update(dt)
+        plates.update(view, cameraSource()) // before anybody writes: it has to look at the page
         const use = useHint.update(view, menuOpen() || renderer.settingsUi.isOpen())
         renderer.setUseTag(use.tag, useKey(vis, caps, pads, view.self?.playerCtl?.playerId))
         renderer.draw(view, alpha, dt)

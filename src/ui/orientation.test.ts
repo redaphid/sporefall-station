@@ -74,6 +74,12 @@ describe('stage geometry', () => {
     expect(stageSize(400, 800, 0)).toEqual({ w: 400, h: 800 })
   })
 
+  it('drawn larger, the page covers the glass, and is not a whole px wider for a hair of rounding', () => {
+    expect(stageSize(1366, 768, 0, 768 / 540)).toEqual({ w: 961, h: 540 })
+    expect(965 / (965 / 960)).toBeGreaterThan(960) // the hair
+    expect(stageSize(965, 600, 0, 965 / 960)).toEqual({ w: 960, h: 597 })
+  })
+
   it('translates the rotated box back over the viewport', () => {
     // rotate(90deg) maps local (x,y) → (-y,x), putting the box off-screen left;
     // the translate by vw brings it back.

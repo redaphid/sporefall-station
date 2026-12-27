@@ -48,6 +48,15 @@
  * default `landscape` (Surface.ROTATION_90), so the browser fallback and the
  * installed app ask the player to hold the phone the same way. If we ever want
  * the other handedness, it is the one `ROTATION` constant plus its table row.
+ *
+ * ── BIG SCREENS ─────────────────────────────────────────────────────────────
+ *
+ * Every size here was chosen on a phone. Laid out the same on a television, the
+ * words are 14 px of 1080 and nobody on the sofa can read them. So on a big
+ * screen that nobody touches, the stage is laid out for a page of
+ * {@link DRAWN_FOR} and drawn larger, words, cards, menus and all. The same
+ * `toStage` that turns a pointer on a phone shrinks it there. The world does not
+ * come closer with it: the camera takes the factor out again (render/bigScreen.ts).
  */
 
 /**
@@ -95,30 +104,44 @@ export interface RotationGate {
  */
 export const pickRotation = (g: RotationGate): StageRotation => (g.coarsePrimary && g.vh > g.vw ? ROTATION : 0)
 
+/** The smallest page that is a big screen: from here up, bigger means larger
+ * print, not more room. */
+export const DRAWN_FOR = { w: 960, h: 540 } as const
+
+/** How much larger than it is laid out the stage is drawn: never smaller, and
+ * exactly 1 on anything held in a hand. */
+export const pickScale = ({ vw, vh, coarsePrimary }: RotationGate): number =>
+  coarsePrimary ? 1 : Math.max(1, Math.min(vw / DRAWN_FOR.w, vh / DRAWN_FOR.h) || 1)
+
+/** Up to the next whole px, so that no edge of the glass is left bare. */
+const whole = (px: number): number => Math.ceil(px - 1e-6)
+
 /** Stage box in stage-local CSS px — the swapped dimensions when rotated. */
-export const stageSize = (vw: number, vh: number, rot: StageRotation): { w: number; h: number } =>
-  rot === 90 ? { w: vh, h: vw } : { w: vw, h: vh }
+export const stageSize = (vw: number, vh: number, rot: StageRotation, scale = 1): { w: number; h: number } =>
+  rot === 90 ? { w: vh, h: vw } : { w: whole(vw / scale), h: whole(vh / scale) }
 
 /**
  * The CSS transform placing the stage over the viewport, for `transform-origin:
  * 0 0`. A 90° clockwise rotation maps local (x,y) → (-y, x), which lands the box
  * off-screen to the left, so it is translated right by the viewport width.
  */
-export const stageTransform = (vw: number, rot: StageRotation): string =>
-  rot === 90 ? `translate(${vw}px, 0px) rotate(90deg)` : 'none'
+export const stageTransform = (vw: number, rot: StageRotation, scale = 1): string =>
+  rot === 90 ? `translate(${vw}px, 0px) rotate(90deg)` : scale === 1 ? 'none' : `scale(${scale})`
 
 /**
  * Viewport (clientX/clientY) → stage coordinates. THE conversion the whole
  * input layer funnels through; the identity when unrotated.
  *
  * Inverse of the transform above: client = (vw - y, x), so stage = (cy, vw - cx).
+ * Turned and enlarged never meet: one is for hands, the other for sofas.
  */
 export const clientToStage = (
   cx: number,
   cy: number,
   vw: number,
   rot: StageRotation,
-): { x: number; y: number } => (rot === 90 ? { x: cy, y: vw - cx } : { x: cx, y: cy })
+  scale = 1,
+): { x: number; y: number } => (rot === 90 ? { x: cy, y: vw - cx } : { x: cx / scale, y: cy / scale })
 
 /** The four box edges, as CSS names them. */
 export type Edge = 'top' | 'right' | 'bottom' | 'left'
@@ -152,6 +175,13 @@ export const safeAreaVars = (rot: StageRotation): Record<string, string> =>
     EDGES.map((e) => [safeAreaVar(e), `env(safe-area-inset-${EDGE_SOURCE[rot][e]}, 0px)`]),
   )
 
+/**
+ * A CSS length in vw, vh, vmin or vmax, in stage px. The browser measures those on
+ * the glass, before the stage is drawn larger, so on a big screen a bare `52vh`
+ * is most of the way off the bottom.
+ */
+export const onStage = (length: `${number}v${'w' | 'h' | 'min' | 'max'}`): string => `calc(${length} / var(--sf-scale, 1))`
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Ambient stage state.
 //
@@ -164,9 +194,13 @@ export const safeAreaVars = (rot: StageRotation): Record<string, string> =>
 
 let activeVw = 0
 let activeRot: StageRotation = 0
+let activeScale = 1
 
 /** The rotation currently applied to the stage (0 when not rotated). */
 export const currentRotation = (): StageRotation => activeRot
+
+/** How much larger than it is laid out the stage is drawn (1 on a phone). */
+export const currentScale = (): number => activeScale
 
 /**
  * Convert a viewport point (a pointer event's clientX/clientY) into stage
@@ -174,7 +208,7 @@ export const currentRotation = (): StageRotation => activeRot
  * arithmetic with the coordinates — see the header.
  */
 export const toStage = (cx: number, cy: number): { x: number; y: number } =>
-  clientToStage(cx, cy, activeVw, activeRot)
+  clientToStage(cx, cy, activeVw, activeRot, activeScale)
 
 // ─────────────────────────────────────────────────────────────────────────────
 // DOM glue — thin, injectable, and the only part that is not unit-tested.
@@ -210,13 +244,16 @@ export const installStage = (el: HTMLElement, gate: { coarsePrimary: boolean }, 
       const vw = win.innerWidth
       const vh = win.innerHeight
       const rot = pickRotation({ vw, vh, coarsePrimary: gate.coarsePrimary })
-      const size = stageSize(vw, vh, rot)
-      const changed = rot !== activeRot || vw !== activeVw
+      const scale = pickScale({ vw, vh, coarsePrimary: gate.coarsePrimary })
+      const size = stageSize(vw, vh, rot, scale)
+      const changed = rot !== activeRot || vw !== activeVw || scale !== activeScale
       activeRot = rot
       activeVw = vw
+      activeScale = scale
       el.style.width = `${size.w}px`
       el.style.height = `${size.h}px`
-      el.style.transform = stageTransform(vw, rot)
+      el.style.transform = stageTransform(vw, rot, scale)
+      el.style.setProperty('--sf-scale', `${scale}`)
       for (const [k, v] of Object.entries(safeAreaVars(rot))) el.style.setProperty(k, v)
       if (changed) stage.onChange?.()
     },

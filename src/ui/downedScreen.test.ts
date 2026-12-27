@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RenderView } from '../app/session'
 import { makeEntity, type Entity } from '../game/entity'
 import type { SimEvent } from '../game/types'
+import { CARD_WIDTH } from './loadoutPanel'
 import { createMissionPanel } from './missionPanel'
 import { createScreens } from './screens'
 
@@ -93,6 +94,12 @@ describe('the run-over screen keeps out of the HUD above and the toast below', (
     createScreens(mount)
     expect(toast().style.whiteSpace).not.toBe('nowrap')
     expect(toast().style.maxWidth).toBe('calc(100% - 24px)')
+  })
+
+  it('leaves the gun card its two columns on a big screen, between the two sides', () => {
+    createScreens(mount)
+    const row = mount.querySelector('#loadoutHost')!.getAttribute('style')!
+    expect(row).toContain(`minmax(130px,1fr) minmax(0,${CARD_WIDTH}) minmax(130px,1fr)`)
   })
 
   it.each(DOWN)('%s: a toast drops to the bottom edge, below the buttons, and goes back when play resumes', (state) => {

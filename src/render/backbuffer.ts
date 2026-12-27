@@ -274,6 +274,8 @@ export class BackbufferPipeline {
   private broken = false
   private mode: ShaderFxMode
   private readonly scale: number
+  /** Pixels on the glass for one of the page's, beyond what `scale` counts on. */
+  private density = 1
   private w = 0
   private h = 0
   private flip = false
@@ -389,6 +391,13 @@ export class BackbufferPipeline {
     this.piped = wantPiped
   }
 
+  /** The page is drawn this much larger than it is laid out (ui/orientation.ts). */
+  setDensity(density: number): void {
+    if (density === this.density) return
+    this.density = density
+    this.w = this.h = 0 // same page, more pixels: measure again
+  }
+
   /** Grow/shrink the render targets to the live screen size (allocation only
    * happens on an actual resize — never steady-state per frame). */
   private fit(): void {
@@ -397,9 +406,10 @@ export class BackbufferPipeline {
     if (width <= 0 || height <= 0 || !this.rig) return
     this.w = width
     this.h = height
-    this.rig.scene.resize(width, height, this.scale)
-    this.rig.ping.resize(width, height, this.scale)
-    this.rig.pong.resize(width, height, this.scale)
+    const scale = this.scale * this.density
+    this.rig.scene.resize(width, height, scale)
+    this.rig.ping.resize(width, height, scale)
+    this.rig.pong.resize(width, height, scale)
     this.rig.mesh.scale.set(width, height)
     this.rig.out.width = width
     this.rig.out.height = height

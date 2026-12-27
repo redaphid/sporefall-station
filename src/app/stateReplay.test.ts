@@ -273,7 +273,7 @@ describe('the banner is a caption anyone can read', () => {
     }
     for (const el of [bannerIn(runReplay(red).mount)!, landed('log\n'.repeat(500)).el]) {
       const words = el.lastElementChild!
-      expect(css(el, 1)).toContain('+ 1 * (57.2px + 1.2 * clamp(24px, 25vmin - 56px, 34px)));')
+      expect(css(el, 1)).toContain('+ 1 * (57.2px + 1.2 * clamp(24px, calc(25vmin / var(--sf-scale, 1)) - 56px, 34px)));')
       expect(css(el, 1)).toContain('+ 1 * (var(--sf-safe-top, 0px) + 10px))')
       // The headline and these, at 15px a row, with the padding.
       const headline = el.textContent!.startsWith('▶') ? 1 : 2
@@ -292,6 +292,8 @@ describe('the banner is a caption anyone can read', () => {
         .replaceAll(/var\(--sf-safe-\w+, 0px\)/g, '0')
         .replaceAll(/([\d.]+)%/g, (_, n) => String((n / 100) * h))
         .replaceAll(/([\d.]+)vmin/g, (_, n) => String((n / 100) * h))
+        .replaceAll('var(--sf-scale, 1)', '1') // told at the size it is drawn for
+        .replaceAll('calc(', '(')
         .replaceAll('px', '')
       return Function('min', 'max', 'clamp', `return ${sum}`)(Math.min, Math.max, (lo: number, x: number, hi: number) => Math.max(lo, Math.min(x, hi)))
     }

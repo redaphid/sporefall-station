@@ -1,5 +1,6 @@
 import type { CoopDebugPad } from './gamepadCoop'
 import type { PadState } from './readPad'
+import { onStage } from '../ui/orientation'
 
 /**
  * On-screen controllers debug overlay: which pads are connected, which player
@@ -61,7 +62,7 @@ export const createControllersOverlay = (mount: HTMLElement) => {
   box.style.cssText =
     'position:absolute;top:8px;left:8px;z-index:50;font:600 12px ui-monospace,monospace;' +
     'color:#eaeaea;background:#000000b0;border:1px solid #ffffff30;border-radius:8px;' +
-    'padding:8px 10px;pointer-events:none;white-space:pre;line-height:1.5;max-width:60vw'
+    `padding:8px 10px;pointer-events:none;white-space:pre;line-height:1.5;max-width:${onStage('60vw')}`
   let visible = new URLSearchParams(location.search).get('pads') === '1'
   box.style.display = visible ? 'block' : 'none'
   mount.appendChild(box)

@@ -11,9 +11,10 @@ import { arrowAnchor, boxAround, locatorMarkers, meets, ownBody, playerLabel, st
 import { markUiChrome } from './chrome'
 import { createSeatBar } from './seatBar'
 import { hudBoxes, markGlassEdges, markHudBox, markLooseBox, NEWS, RUN_OVER_TEXT, RUN_OVER_TITLE, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
-import { createLoadoutPanel, type WeaponThumb } from './loadoutPanel'
+import { CARD_WIDTH, createLoadoutPanel, type WeaponThumb } from './loadoutPanel'
 import { buildLoadout, selfModVerdict } from './loadoutModel'
 import { installGamepadMenuNav, MENU_CONFIRM_BUTTONS, PAD_A } from './gamepadMenu'
+import { onStage } from './orientation'
 import { NEWS_BOTTOM, NEWS_LINE, NEWS_SIZE, NEWS_WIDTH } from './bigNews'
 import { createReviveDial } from './reviveDial'
 import { createStartOverAsk } from './startOver'
@@ -131,7 +132,7 @@ export const createScreens = (
   overlay.innerHTML = `
     <div id="headline" style="flex:none;font:800 ${RUN_OVER_TITLE} system-ui;color:#e0483f">YOU GOT ROLLED</div>
     <div id="stats" style="flex:none;font-size:${RUN_OVER_TEXT}"></div>
-    <div id="loadoutHost" style="display:grid;grid-template:minmax(0,1fr) / minmax(130px,1fr) minmax(0,340px) minmax(130px,1fr);
+    <div id="loadoutHost" style="display:grid;grid-template:minmax(0,1fr) / minmax(130px,1fr) minmax(0,${CARD_WIDTH}) minmax(130px,1fr);
       column-gap:16px;width:100%;min-height:0"></div>
     <div id="btnRow" style="flex:none;display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
       <button id="restart" style="font:600 16px system-ui;padding:10px 26px;border-radius:8px;border:0;
@@ -395,7 +396,8 @@ export const createScreens = (
     // Below the mission chip, which a boss's bar has pushed down: a small phone has
     // no third of the screen to spare above him.
     'position:absolute;top:max(30%, calc(var(--sf-safe-top, 0px) + 112px));left:50%;transform:translate(-50%,-50%) scale(.85);color:#c98ae8;' +
-    'font:900 min(34px,8vmin) system-ui;letter-spacing:.04em;text-shadow:0 0 18px #a05ae0,0 3px 8px #000;pointer-events:none;' +
+    `font:900 min(34px,${onStage('8vmin')}) system-ui;` +
+    'letter-spacing:.04em;text-shadow:0 0 18px #a05ae0,0 3px 8px #000;pointer-events:none;' +
     'opacity:0;transition:opacity .35s,transform .35s;text-align:center;white-space:nowrap;z-index:70'
   mount.appendChild(bossCard)
   let bossCardTimer: ReturnType<typeof setTimeout> | undefined
@@ -433,7 +435,8 @@ export const createScreens = (
     // --sf-safe-top: stage-space safe area (ui/orientation.ts) — follows the
     // rotation when the landscape-always fallback turns the stage.
     'position:absolute;top:calc(var(--sf-safe-top, 0px) + 10px);left:50%;transform:translateX(-50%);' +
-    'width:min(60vw,340px);display:none;flex-direction:column;align-items:center;gap:2px;pointer-events:none;z-index:66'
+    `width:min(${onStage('60vw')},340px);` +
+    'display:none;flex-direction:column;align-items:center;gap:2px;pointer-events:none;z-index:66'
   bossHud.innerHTML = `
     <div id="bossName" style="font:800 13px system-ui;letter-spacing:.14em;color:#e8d5f5;text-shadow:0 1px 3px #000"></div>
     <div style="width:100%;height:9px;background:#1a0f22cc;border:1px solid #000;border-radius:4px;overflow:hidden">

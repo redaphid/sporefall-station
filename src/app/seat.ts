@@ -87,6 +87,13 @@ export const createSeat = (): Seat => {
     return slotOf(friends.find((e) => slotOf(e) > slot!) ?? friends[0])
   }
 
+  /** The name on the button, and whom it goes to. Once pressed it keeps the name until
+   * we are there, so it never offers the friend we are still looking at. */
+  const offered = (): number | undefined => {
+    const to = after()
+    return to !== undefined && lids === 'closing' && shown?.slot !== slot ? slot : to
+  }
+
   /** Their body as it is, or with none, the last we saw of whoever it was. */
   const see = (e: Entity | undefined): void => {
     if (e) shown = { slot: slotOf(e), pos: e.pos, prevPos: e.prevPos }
@@ -131,7 +138,7 @@ export const createSeat = (): Seat => {
       lids = 'opening'
       see(on(slot))
     } else if (shown) see(on(shown.slot))
-    return shown && { ...shown, other: after(), beside: !!onThisScreen?.has(shown.slot) }
+    return shown && { ...shown, other: offered(), beside: !!onThisScreen?.has(shown.slot) }
   }
 
   return {
@@ -142,7 +149,7 @@ export const createSeat = (): Seat => {
       return now
     },
     next() {
-      const to = after()
+      const to = offered()
       if (to !== undefined && shown) turnTo(to)
     },
     get asks() {

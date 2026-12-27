@@ -1,6 +1,7 @@
 // Three phones over the real relay: Odile hosts (P1), Bram (P2) and Cleo (P3) are
 // in it. Somebody dies for good, and looks over the shoulder of a friend who has
-// not. Host dead, guest dead, two dead, on seven sizes of screen.
+// not. Host dead, guest dead, two dead, on seven sizes of screen; the dark between
+// two bodies on a clock forty times slower; and one sofa with two controllers.
 //
 //   E2E_CHROMIUM=... [BASE_URL=https://.../betas/<name>] [ONLY=guest] node e2e/best-seat.mjs
 //
@@ -10,7 +11,7 @@
 
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { check, OUT, playAll, room } from './crew.mjs'
+import { BASE, check, OUT, phone, playAll, room } from './crew.mjs'
 
 /** As in hud-room.mjs. */
 const SCREENS = [
@@ -141,6 +142,12 @@ const sizes = async (page, name, want) => {
       for (const k of ['left', 'right', 'bottom', 'top']) safe?.[k] ? stage.style.setProperty(`--sf-safe-${k}`, `${safe[k]}px`) : stage.style.removeProperty(`--sf-safe-${k}`)
     }, safe)
     await sleep(500)
+    // With a line of news up, as when a squad breaks.
+    await page.evaluate(() => {
+      const toast = document.querySelector('[data-role=toast]')
+      Object.assign(toast.style, { opacity: 1, display: 'block' })
+      toast.textContent = '🏳️ The Mireclaws are running'
+    })
     await page.screenshot({ path: join(OUT, `seat-${name}-${size}.png`) })
     const bad = await page.evaluate(
       ([want, safe]) => {
@@ -161,6 +168,10 @@ const sizes = async (page, name, want) => {
         const hits = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5
         for (const [i, p] of parts.entries()) for (const o of parts.slice(i + 1)) if (hits(box(p), box(o))) out.push(`"${p.textContent}" on "${o.textContent}"`)
         for (const el of document.querySelectorAll('[data-hud-box]')) if (up(el) && !bar.contains(el)) for (const p of parts) if (hits(box(p), box(el))) out.push(`"${p.textContent}" on ${el.dataset.role ?? el.id ?? el.className} "${el.textContent.slice(0, 20)}"`)
+        const toast = document.querySelector('[data-role=toast]')
+        for (const p of parts) if (hits(box(p), box(toast))) out.push(`"${p.textContent}" on the news`)
+        const [m, t] = [{ x: innerWidth / 2, y: innerHeight / 2 }, box(toast)]
+        if (!turned && t.top < m.y + 14) out.push('the news on the friend')
         const el = document.elementFromPoint((box(parts[0]).left + box(parts[0]).right) / 2, (box(parts.at(-1)).top + box(parts.at(-1)).bottom) / 2)
         const lastBox = box(parts.at(-1))
         const top = document.elementFromPoint((lastBox.left + lastBox.right) / 2, (lastBox.top + lastBox.bottom) / 2)
@@ -299,6 +310,100 @@ await playAll({
     await host.screenshot({ path: join(OUT, 'seat-question.png') })
     await host.getByRole('button', { name: 'Keep playing' }).tap()
     check(!!(await until(host, 'the seat', (g) => g.who)).who, 'answered, and then the seat')
+  },
+
+  // From the last of the card to the friend in full light, a frame at a time.
+  slow: async () => {
+    const { host } = await start()
+    const slowly = (by) =>
+      host.evaluate((by) => {
+        const now = (window.trueNow ??= performance.now.bind(performance))
+        const raf = (window.trueRaf ??= requestAnimationFrame.bind(window))
+        const [t0, s0] = [now(), performance.now()]
+        const at = (t) => s0 + (t - t0) / by
+        performance.now = () => at(now())
+        window.requestAnimationFrame = (f) => raf((t) => f(at(t)))
+      }, by)
+    const film = async (name, real) => {
+      const seen = []
+      for (const t0 = Date.now(); Date.now() - t0 < real; ) {
+        const { who, card, dark } = await glass(host)
+        seen.push({ who, card, dark })
+        await host.screenshot({ path: join(OUT, `slow-${name}-${String(seen.length).padStart(3, '0')}-${dark.toFixed(2)}.png`) })
+      }
+      return seen
+    }
+    await dies(host, 0)
+    await until(host, 'the card', (g) => g.card)
+    await sleep(2300)
+    await slowly(40)
+    const down = await film('sit', 45000)
+    console.log(`    ${down.map((f) => `${f.card ? 'card' : f.who.slice(-2)} ${f.dark.toFixed(2)}`).join(', ')}`)
+    const peak = down.findIndex((f) => f.dark === Math.max(...down.map((d) => d.dark)))
+    const steps = (part, up) => part.every((f, i) => !i || (up ? f.dark >= part[i - 1].dark : f.dark <= part[i - 1].dark))
+    check(peak > 2 && steps(down.slice(0, peak + 1), true) && steps(down.slice(peak), false), 'once dark, once light, no flicker')
+    check(down.every((f) => (f.card ? !f.who : !!f.who)), 'at every moment the card or the bar, never both and never neither')
+    const turned = down.findIndex((f) => !f.card)
+    check(down[turned].dark > 0.9, 'and they change places in the dark', down[turned].dark)
+    await slowly(1)
+    await until(host, 'the light', (g) => g.dark === 0)
+    await slowly(40)
+    await host.locator('[data-role=seat-next]').tap()
+    const over = await film('next', 30000)
+    console.log(`    ${over.map((f) => `${f.who.slice(-2)} ${f.dark.toFixed(2)}`).join(', ')}`)
+    check(over.every((f, i) => !i || f.who === over[i - 1].who || f.dark > 0.9), 'the name changes in the dark too')
+  },
+
+  // One screen, two controllers. P1 is dead, and P2 is in the middle of something.
+  sofa: async () => {
+    const page = await (await phone('Odile')).ctx.newPage()
+    await page.addInitScript(() => {
+      const held = [new Set(), new Set()]
+      window.hold = (i, b, down) => held[i][down ? 'add' : 'delete'](b)
+      const pad = (index) => ({ id: `Couch pad ${index} (STANDARD GAMEPAD Vendor: 045e Product: 028e)`, index, connected: true, mapping: 'standard', timestamp: performance.now(), axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, b) => ({ pressed: held[index].has(b), touched: held[index].has(b), value: held[index].has(b) ? 1 : 0 })) })
+      Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [pad(0), pad(1), null, null] })
+    })
+    const press = async (i, b) => {
+      await page.evaluate(([i, b]) => window.hold(i, b, true), [i, b])
+      await sleep(300)
+      await page.evaluate(([i, b]) => window.hold(i, b, false), [i, b])
+      await sleep(300)
+    }
+    const [A, START] = [0, 9]
+    await page.goto(`${BASE}/?mode=solo&seed=3&draft=off&debug`)
+    await page.waitForFunction(() => window.world?.tick > 30, null, { timeout: 60000 })
+    await press(0, A)
+    await press(1, A)
+    await page.waitForFunction(() => world.entities.filter((e) => e.playerCtl).length === 2, null, { timeout: 20000 })
+    await page.evaluate(() => {
+      for (const e of world.entities) if (e.ai) e.dead = true
+      setInterval(() => {
+        for (const e of world.entities) if (e.playerCtl && e.health) e.health.hp = e.health.max
+      }, 100)
+      const [p1, p2] = world.entities.filter((e) => e.playerCtl)
+      // They were never going to split up. They did.
+      p1.pos = { x: p2.pos.x + 9, y: p2.pos.y }
+      world.revivesLeft = 0
+      window.p2 = p2.id
+      p1.dead = true
+    })
+    const g = await until(page, 'the seat', (g) => g.who && g.dark === 0)
+    await page.screenshot({ path: join(OUT, 'seat-sofa.png') })
+    check(g.who === 'Watching P2' && !g.next, 'P1 looks at P2, whose screen this is as well', JSON.stringify(g))
+    for (let i = 0; i < 6; i++) await press(i % 2, A)
+    const after = await glass(page)
+    check(after.who === 'Watching P2' && !after.line && (await page.evaluate(() => world.entities.some((e) => e.id === window.p2))), 'neither controller presses anything on the bar while P2 fights', JSON.stringify(after))
+    await press(1, START)
+    check(await page.evaluate(() => document.querySelector('[data-role=pause-title]')?.getClientRects().length > 0), 'P2’s Start opens the menu')
+    await page.screenshot({ path: join(OUT, 'seat-sofa-menu.png') })
+    await press(1, START)
+    check(!!(await until(page, 'the seat', (g) => g.who)).who, 'and shuts it')
+    await page.evaluate(() => (world.entities.find((e) => e.id === window.p2).dead = true))
+    const end = await until(page, 'the end', (g) => g.card)
+    check(!end.who && end.dark === 0, 'P2 falls as well: the end screen', JSON.stringify(end))
+    await sleep(600)
+    await press(0, A)
+    check(!!(await until(page, 'the new run', (g) => !g.card && !g.who && g.hud)), 'and now A runs it back')
   },
 
   // Bram and Odile are both dead, and Cleo takes the stairs.

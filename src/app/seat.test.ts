@@ -213,6 +213,16 @@ describe('the button', () => {
     expect(seat.dark).toBe(0)
   })
 
+  it('goes where it says and never offers the friend on the screen, however it is pressed', () => {
+    const v = view([body(0, 3), body(2, 9)])
+    const seat = seated(v)
+    for (let i = 0; i < 200; i++) {
+      const seen = seat.look(v, DT)!
+      expect(seen.other).toBe(seen.slot === 0 ? 2 : 0)
+      if (i % 7 < 3) seat.next()
+    }
+  })
+
   it('pressed on somebody who falls in that very blink: not the card, but the next one up', () => {
     const v = view([body(0, 3), body(2, 9), body(3, 12)])
     const seat = seated(v)

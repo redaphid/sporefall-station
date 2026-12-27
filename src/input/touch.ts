@@ -7,7 +7,7 @@ import type { InputSource } from './input'
 import { createPinchTracker } from './pinch'
 import { createPressTracker, LONG_PRESS_MS } from '../ui/pressModel'
 import { isUiChrome } from '../ui/chrome'
-import { markHudBox } from '../ui/hudRoom'
+import { markHudBox, markVeiled } from '../ui/hudRoom'
 import { toStage } from '../ui/orientation'
 import type { UseIntent } from '../ui/useHintModel'
 import { computeTouchLabels } from './touchLabels'
@@ -269,6 +269,7 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
   safe.style.cssText =
     'position:absolute;pointer-events:none;touch-action:none;' +
     'inset:var(--sf-safe-top, 0px) var(--sf-safe-right, 0px) var(--sf-safe-bottom, 0px) var(--sf-safe-left, 0px)'
+  markVeiled(safe)
   controls.appendChild(safe)
 
   // --- action buttons: a compact 2×2 cluster tucked into the bottom-right,

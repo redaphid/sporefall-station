@@ -10,7 +10,7 @@ import { BOSS_CARD_MS, bossBar, bossRevealName, latchBossId, playerOutOfFight } 
 import { arrowAnchor, boxAround, locatorMarkers, meets, playerLabel, projectToScreen, stepAside, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
 import { markUiChrome } from './chrome'
 import { createSeatBar } from './seatBar'
-import { hudBoxes, markHudBox, markLooseBox, NEWS, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
+import { hudBoxes, markHudBox, markLooseBox, NEWS, RUN_OVER_TEXT, RUN_OVER_TITLE, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
 import { createLoadoutPanel, type WeaponThumb } from './loadoutPanel'
 import { buildLoadout, selfModVerdict } from './loadoutModel'
 import { installGamepadMenuNav } from './gamepadMenu'
@@ -55,9 +55,11 @@ export const restartAffordance = (view: RenderView): RestartAffordance => {
 }
 
 /** Where a toast sits: in play, below the player and above the touch hotbar on a
- * phone; on the run-over screen, below its buttons. */
+ * phone; on the run-over screen, below its buttons; in the seat, above them and the
+ * question they may ask. */
 const TOAST_BOTTOM = 'min(150px, calc(max(50% - 130px, 44px) + var(--sf-safe-bottom, 0px)))'
 const TOAST_BOTTOM_RUN_OVER = 'calc(var(--sf-safe-bottom, 0px) + 8px)'
+const TOAST_BOTTOM_SEATED = `max(${TOAST_BOTTOM}, calc(var(--sf-safe-bottom, 0px) + 84px))`
 
 /** Where the run-over screen starts: just below the one-line mission chip. */
 const RUN_OVER_TOP = 'calc(var(--sf-safe-top, 0px) + 62px)'
@@ -125,8 +127,8 @@ export const createScreens = (
     'justify-content:center;color:#eee;font:16px system-ui;pointer-events:auto;text-align:center;gap:clamp(6px, 2%, 12px);' +
     `--sf-run-over-top:${RUN_OVER_TOP};padding:var(--sf-run-over-top) 8px calc(var(--sf-safe-bottom, 0px) + 36px)`
   overlay.innerHTML = `
-    <div id="headline" style="flex:none;font:800 34px system-ui;color:#e0483f">YOU GOT ROLLED</div>
-    <div id="stats" style="flex:none"></div>
+    <div id="headline" style="flex:none;font:800 ${RUN_OVER_TITLE} system-ui;color:#e0483f">YOU GOT ROLLED</div>
+    <div id="stats" style="flex:none;font-size:${RUN_OVER_TEXT}"></div>
     <div id="loadoutHost" style="display:grid;grid-template:minmax(0,1fr) / minmax(130px,1fr) minmax(0,340px) minmax(130px,1fr);
       column-gap:16px;width:100%;min-height:0"></div>
     <div id="btnRow" style="flex:none;display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
@@ -503,21 +505,25 @@ export const createScreens = (
     
     // Cheap change-detection (like the HUD): skip DOM writes when nothing moved.
     const boxes = markers.length ? hudBoxes(mount) : []
+    // On the smallest phone the run-over screen leaves no other room than what it greys out.
+    const lit = markers.length && shownReason ? hudBoxes(mount, undefined, true) : boxes
     const print = markers.length ? ['goal', 'choosing'].flatMap((who) => standsAt(mount, who) ?? []) : []
     const news = markers.length ? NEWS.flatMap((who) => standsAt(mount, who) ?? []) : []
     const key = markers
       .map((m) => `${m.playerId}:${m.label}:${m.choosing}:${m.onScreen ? 'o' : 'e'}${Math.round(m.sx)},${Math.round(m.sy)}:${m.angle.toFixed(2)}:${m.dist}:${m.color}`)
       .concat([...boxes, ...news, ...print].map((b) => `${b.left},${b.top},${b.right},${b.bottom}`))
+      .concat(shownReason ?? '')
       .join('|')
     if (key === lastLocator) return
     lastLocator = key
     // An arrow that steps aside does not step onto the player it belongs to.
     const me = projectToScreen(eyes.pos.x, eyes.pos.y, { ...cam, ...cameraRect(view.level, eyes.pos.x) })
     const body = { left: me.x - 20, top: me.y - 44, right: me.x + 20, bottom: me.y + 16 }
-    positionMarkers(locator, locatorEls, markers, cam, { hud: boxes, print, body, hidden: (b) => underNews(mount, b) })
+    positionMarkers(locator, locatorEls, markers, cam, { hud: boxes, lit, print, body, hidden: (b) => underNews(mount, b) })
   }
 
   let shownReason: RestartReason | null = null
+  let toastBottom = TOAST_BOTTOM
   let lastEventTick = -1
   const readEvents = createEventReader()
   return {
@@ -583,11 +589,13 @@ export const createScreens = (
           return mate && playerLabel(mate.playerId)
         },
       })
+      const bottom = affordance.reason ? TOAST_BOTTOM_RUN_OVER : view.watching ? TOAST_BOTTOM_SEATED : TOAST_BOTTOM
+      if (bottom !== toastBottom) toast.style.setProperty('--sf-toast-bottom', (toastBottom = bottom))
       if (affordance.reason !== shownReason) {
         shownReason = affordance.reason
-        toast.style.setProperty('--sf-toast-bottom', affordance.reason ? TOAST_BOTTOM_RUN_OVER : TOAST_BOTTOM)
         // For what else moves out of this screen's way (app/stateReplay.ts).
         mount.style.setProperty('--sf-run-over', affordance.reason ? '1' : '0')
+        mount.toggleAttribute('data-run-over', !!affordance.reason)
         if (affordance.reason) {
           headline.textContent = RESTART_HEADLINE[affordance.reason]
           // Freeze the fallen player's gun + mods into the panel as it opens.
@@ -632,6 +640,8 @@ interface LocatorEl {
 /** What the teammates' arrows have to find room around. */
 interface Around {
   hud: readonly Box[]
+  /** Those of `hud` that must be kept clear whatever happens. */
+  lit: readonly Box[]
   /** The goal's arrow, and the words over a friend who is choosing. */
   print: readonly Box[]
   body: Box
@@ -666,7 +676,7 @@ const positionMarkers = (
   pool: Map<number, LocatorEl>,
   markers: readonly LocatorMarker[],
   screen: { screenW: number; screenH: number },
-  { hud, print, body, hidden }: Around,
+  { hud, lit, print, body, hidden }: Around,
 ): void => {
   const live = new Set<number>()
   const taken: Box[] = [...print]
@@ -687,8 +697,11 @@ const positionMarkers = (
     say(el.tag, `${m.label}${m.downed ? ' DOWN' : m.choosing ? ' CHOOSING' : ''} · ${m.dist}m`)
     // Placed last: the tag sets the size, and the size decides where it fits.
     const half = { w: el.root.offsetWidth / 2, h: el.root.offsetHeight / 2 }
-    const own = m.onScreen ? { x: m.sx, y: m.sy } : arrowAnchor(m.angle, screen.screenW, screen.screenH, half, hud)
-    const at = m.onScreen ? own : stepAside(own, m.angle, screen.screenW, screen.screenH, half, taken, [...hud, body], el.step)
+    const edge = (clear: readonly Box[]): { x: number; y: number } => arrowAnchor(m.angle, screen.screenW, screen.screenH, half, clear)
+    let clear = hud
+    let own = m.onScreen ? { x: m.sx, y: m.sy } : edge(hud)
+    if (!m.onScreen && lit !== hud && hud.some((b) => meets(b, boxAround(own, half)))) own = edge((clear = lit))
+    const at = m.onScreen ? own : stepAside(own, m.angle, screen.screenW, screen.screenH, half, taken, [...clear, body], el.step)
     el.step = at === own ? undefined : { x: at.x - own.x, y: at.y - own.y }
     const box = boxAround(at, half)
     taken.push(box)

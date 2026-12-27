@@ -17,15 +17,13 @@ export interface SeatBar {
 
 const STYLE = `
 [data-role=seat-bar]{position:absolute;left:0;right:0;bottom:calc(var(--sf-safe-bottom, 0px) + 6px);z-index:67;width:fit-content;
-  max-width:calc(100% - 12px - 2*max(var(--sf-safe-left, 0px), var(--sf-safe-right, 0px)));margin:0 auto;display:flex;flex-wrap:wrap;
-  align-items:center;justify-content:center;gap:6px 10px;pointer-events:none;color:#eee;font:600 14px system-ui;text-shadow:0 1px 2px #000}
+  max-width:calc(100% - 12px - 2*max(var(--sf-safe-left, 0px), var(--sf-safe-right, 0px)));margin:0 auto;display:flex;flex-direction:column;
+  align-items:center;gap:6px;pointer-events:none;color:#eee;font:600 14px system-ui;text-shadow:0 1px 2px #000}
+[data-role=seat-row]{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 10px}
 [data-role=seat-bar] button{pointer-events:auto;font:600 14px system-ui!important;padding:7px 12px!important;border-radius:8px;white-space:nowrap;touch-action:manipulation}
 [data-role=seat-bar] button:disabled{display:none!important}
 [data-role=seat-who],[data-role=seat-line]{padding:6px 11px;border-radius:8px;background:#10141ce6;white-space:nowrap}
-[data-role=seat-who]{border:1px solid}
-/* The question has the row above the buttons to itself. */
-[data-role=seat-bar]>i{flex:0 0 100%;height:0;order:1}
-[data-role=seat-bar]>#btnRow{order:2}`
+[data-role=seat-who]{border:1px solid}`
 
 /** `buttons` is the run-over card's row. While the bar is up, it is in here. */
 export const createSeatBar = (mount: HTMLElement, buttons: HTMLElement, onNext: () => void): SeatBar => {
@@ -49,7 +47,10 @@ export const createSeatBar = (mount: HTMLElement, buttons: HTMLElement, onNext: 
   next.append(to)
   widenTap(next, [10, 5, 6, 5])
   next.addEventListener('click', onNext)
-  bar.append(style, line, who, next)
+  const row = document.createElement('div')
+  row.dataset.role = 'seat-row'
+  row.append(who, next)
+  bar.append(style, line, row)
   mount.appendChild(bar)
   for (const el of [line, who, next]) markHudBox(el, 'seat')
 
@@ -60,7 +61,7 @@ export const createSeatBar = (mount: HTMLElement, buttons: HTMLElement, onNext: 
       if (up !== !!watching) {
         up = !!watching
         bar.style.display = up ? '' : 'none'
-        ;(up ? bar : home).appendChild(buttons)
+        ;(up ? row : home).appendChild(buttons)
       }
       if (!watching) return
       say(name, playerLabel(watching.slot))

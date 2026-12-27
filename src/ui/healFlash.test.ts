@@ -67,7 +67,7 @@ describe('the hp bar when lifesteal pays', () => {
     settle(h)
     expect(h.sliver()).toBe(0)
     expect(h.light()).toBe('')
-    expect(h.fill.style.width).toBe('50%')
+    expect(h.fill.style.transform).toBe('scaleX(0.5000)')
   })
 
   it('a heal in an earlier tick of a slow frame still lights it', () => {

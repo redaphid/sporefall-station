@@ -153,6 +153,24 @@ describe('whom they watch', () => {
     expect(sit(seat, view([body(0, 12)], { floor: 3 }), 5)).toEqual([0])
   })
 
+  it('who died while the phone was asleep, some floors up, has no body here to stay by either', () => {
+    const seat = createSeat()
+    const crew = [body(0, 70)]
+    expect(sit(seat, view(crew, { self: body(1, 0) }), 5)).toEqual([undefined])
+    // The new floor is up before the word that they are dead.
+    expect(sit(seat, view(crew, { floor: 3, self: undefined }), 0.1)).toEqual([undefined])
+    expect(sit(seat, view(crew, { floor: 3 }), 0.5)).toEqual([undefined, 0])
+  })
+
+  it('but one who came down those stairs alive and died here has', () => {
+    const seat = createSeat()
+    const crew = [body(0, 70)]
+    sit(seat, view(crew, { self: body(1, 0) }), 5)
+    sit(seat, view(crew, { floor: 3, self: undefined }), 0.1)
+    sit(seat, view(crew, { floor: 3, self: body(1, 40) }), DT)
+    expect(sit(seat, view(crew, { floor: 3 }), OWN_BODY_S - 0.1)).toEqual([undefined])
+  })
+
   it('somebody alive on this very screen has it to themselves', () => {
     const v = view([body(0, 1), body(2, 50), body(3, 60)])
     const seat = createSeat()

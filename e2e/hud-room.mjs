@@ -64,7 +64,7 @@ const PIECES = () => {
     range.selectNodeContents(el)
     return range.getBoundingClientRect()
   }
-  const hud = document.querySelector('#hp').parentElement.parentElement
+  const hud = document.querySelector('#kit').parentElement
   put('hud:hp', document.querySelector('#hp').parentElement.getBoundingClientRect())
   put('hud:line', textRect(hud.querySelector('#info')))
   put('hud:revives', textRect(hud.querySelector('#revives')))

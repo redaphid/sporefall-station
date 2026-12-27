@@ -631,7 +631,7 @@ export class NetHostSession implements Session {
   }
 
   /** Give `p` the body its ticket names, or say why not. */
-  private comeBack(p: PeerState, { slot, token }: NonNullable<HelloMsg['rejoin']>): string | undefined {
+  private comeBack(p: PeerState, { slot, token, orNew }: NonNullable<HelloMsg['rejoin']>): string | undefined {
     // The line they left by can look open for a while after the phone has gone.
     // While it still talks, whoever is on it keeps the place.
     const before = this.peersBySlot.get(slot)
@@ -643,21 +643,19 @@ export class NetHostSession implements Session {
     const ghost = this.ghosts.get(slot)
     if (!ghost || ghost.token !== token) return 'Away too long. Join again to start fresh'
     this.ghosts.delete(slot)
-    // The parked avatar is STUNNED, not invulnerable, so a patrol can finish
-    // it off while its owner is off the air. Handing the seat back anyway
-    // would reply Go with an entityId that no longer exists: the client
-    // enters `playing`, never sees itself in a snapshot, and sits there
-    // forever with no avatar, no movement and nothing on screen to explain
-    // it. Retire the dead ghost and say so — a plain Hello then late-joins
-    // with a working body, the same deal any other newcomer gets.
+    // They may have no body to come back to: they were dead for good before the
+    // line dropped, or a patrol found it parked here (stunned, not invulnerable).
+    // The seat is theirs all the same. Their phone finds itself missing from the
+    // next snapshot, says so, and lets them watch the others. An app that was
+    // closed in between has nothing to say it with, and starts as somebody new.
     const parked = this.world.byId.get(ghost.entityId)
-    if (!parked || parked.dead) return 'You died while away. Join again to start fresh'
+    if (orNew && (!parked || parked.dead)) return 'You died while away. Join again to start fresh'
     p.slot = slot
     p.name = ghost.name
     p.token = token
     p.entityId = ghost.entityId
     this.peersBySlot.set(slot, p)
-    if (parked.status) parked.status.stun = 0
+    if (parked?.status) parked.status.stun = 0
     p.queue.queueReliable(encodeJson(MsgType.Welcome, { slot, token }))
     this.letIn(p, ghost.entityId)
     this.onLobbyChange?.(this.lobbyPlayers())

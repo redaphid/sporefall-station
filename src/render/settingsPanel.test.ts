@@ -79,9 +79,12 @@ describe('settings gear — press-exempt chrome', () => {
 
   it('the panel ends above the bottom of the screen, its padding counted, and rows grow for a finger only', () => {
     createSettingsPanel(root, false, () => {}, THEMES)
-    const { boxSizing, maxHeight, top } = panelOf(root).style
+    const { boxSizing, maxHeight } = panelOf(root).style
     expect(boxSizing).toBe('border-box')
-    expect(Number(maxHeight.match(/100% - (\d+)px/)![1])).toBeGreaterThan(parseFloat(top))
+    // It hangs 52 px down (e2e/notch.mjs measures it, every way round), and a notch
+    // above or a bar below takes from its height.
+    expect(Number(maxHeight.match(/100% - (\d+)px/)![1])).toBeGreaterThan(52)
+    for (const edge of ['top', 'bottom']) expect(maxHeight).toContain(`- var(--sf-safe-${edge}, 0px)`)
     const css = document.getElementById('sf-settings-style')!.textContent!
     expect(css.trim()).toMatch(/^@media \(pointer:coarse\)\{/)
     expect(css).toContain('min-height:44px')

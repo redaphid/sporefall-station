@@ -242,8 +242,8 @@ for (const { label, safe, ...ctxOpts } of SCREENS) {
   }
   const goal = []
   await page.waitForTimeout(1000)
-  const [p, px, py] = [await markAt(0, -2), await markAt(1, -2), await markAt(0, -3)]
-  if (![p, px, py].every((m) => m.there)) goal.push('no mark over it to begin with')
+  const [p, px, py] = [await markAt(0, 1), await markAt(1, 1), await markAt(0, 0)]
+  if (![p, px, py].every((m) => m.there)) goal.push(`no mark over it to begin with: ${JSON.stringify([p, px, py])}`)
   await page.evaluate(() => floorSays({ type: 'missionComplete' }))
   await page.waitForTimeout(500)
   const said = (await page.evaluate(WORDS)).find((x) => x.name === 'big words')
@@ -252,7 +252,7 @@ for (const { label, safe, ...ctxOpts } of SCREENS) {
     const [ax, ay, bx, by] = [px.x - p.x, px.y - p.y, py.x - p.x, py.y - p.y]
     const [cx, cy] = [(said.l + said.r) / 2 - p.x, (said.t + said.b) / 2 - p.y]
     const det = ax * by - bx * ay
-    const spot = [(cx * by - bx * cy) / det, -2 - (ax * cy - cx * ay) / det]
+    const spot = [(cx * by - bx * cy) / det, 1 - (ax * cy - cx * ay) / det]
     const m = await markAt(...spot)
     if (!over({ l: m.x - 9, r: m.x + 9, t: m.y - 9, b: m.y + 9 }, said)) goal.push(`the mark is not where the words are: ${JSON.stringify([m, said])}`)
     await shot('news-over-the-goal')

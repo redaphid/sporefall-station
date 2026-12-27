@@ -164,12 +164,15 @@ The behaviour below is measured by `e2e/ws-online-reliability.mjs`, which puts
   code. It is of no use once the page has closed.) A host dials its own room again by
   itself, for as long as it hosts: after 0.25, 0.5, 1 and 2 s, then every 5 s. Once
   the code has opened nothing for two seconds, the lobby and the menu say so.
-- **The murmur.** Something along the way takes down a line on which the relay says
-  nothing: seen on the live site after 300 s, four times out of four, from behind our
-  own proxy. How often a phone's road does it we do not know. A game on direct links
-  has nothing to say to the relay, nor has a host alone in a lobby. So both ends send
-  `ping` every 25 s, and the Durable Object's auto-response answers `pong` without
-  waking up. Being answered is what keeps the line; speaking alone does not. It is
+- **Lines fall.** Measured on the live site on 2026-12-27, from behind our own proxy,
+  so we do not know how often a phone's road does it. A line on which nobody speaks
+  went after 300 s, ten times out of ten. Lines in full use went too: two rooms with
+  traffic every second lost theirs after 43 and 45 minutes, with no update near. So
+  the way back is the cure, and the murmur only makes the need for it rarer.
+- **The murmur.** A game on direct links has nothing to say to the relay, nor has a
+  host alone in a lobby. So both ends send `ping` every 25 s, and the Durable Object's
+  auto-response answers `pong` without waking up. It is the answer that counts: a line
+  that only spoke and was never spoken to fell like the silent ones, only later. It is
   also how a dead line is found out: three murmurs unanswered, on a relay that has
   answered before and with the page awake all the while, and the line is left for a
   new one (close code 4005, which says that it is no goodbye).

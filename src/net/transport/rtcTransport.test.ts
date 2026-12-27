@@ -462,6 +462,43 @@ describe('the relay goes away and the direct link does not', () => {
     await t.stop()
   })
 
+  it.each(['host', 'client'] as const)("the %s's line breaks while the talk is moving over to the direct link: that link starts over", async (whose) => {
+    // The marker that lets the stream through on the direct link is crossing the relay.
+    // It will never land. Whoever went on waiting for it would hear nothing more, ever.
+    const t = await setup({ relayMs: 30, host: { iceTimeoutMs: 400, retryDelaysMs: [200] }, client: { iceTimeoutMs: 400 } })
+    await wait(300)
+    t.net.kill()
+    await wait(100)
+    expect(t.host.pathOf(t.guest())).toBe('relay')
+    let moved = false
+    t.host.on((e) => {
+      if (e.type !== 'pathChanged' || e.path !== 'p2p' || moved) return
+      moved = true
+      setTimeout(() => t.hub.breakLines(whose), 10)
+    })
+    await wait(8_000)
+    if (whose === 'client') await t.client.reconnect()
+    await wait(2_000)
+    expect(moved).toBe(true)
+    expect(t.host.pathOf(t.guest())).toBe('p2p')
+    const [h, c] = [dataOf(t.hostEvents).length, dataOf(t.clientEvents).length]
+    await t.client.sendPacket('host', new Uint8Array([5]))
+    await t.host.sendPacket(t.guest(), new Uint8Array([6]))
+    await wait(50)
+    expect(dataOf(t.hostEvents).slice(h)).toEqual([{ bytes: [5], datagram: false }])
+    expect(dataOf(t.clientEvents).slice(c)).toEqual([{ bytes: [6], datagram: false }])
+    await t.stop()
+  })
+
+  it('a refused guest whose line breaks before the relay can hang up is refused all the same', async () => {
+    const t = await paired()
+    void t.host.drop(t.guest)
+    t.hub.breakLines('client')
+    await wait(50)
+    expect(ups(t.hostEvents)).toEqual(['peerConnected', 'gone: error'])
+    await t.stop()
+  })
+
   it('a line that breaks again and again has one keeper, not one for every break', async () => {
     const t = await paired()
     for (let i = 0; i < 30; i++) {

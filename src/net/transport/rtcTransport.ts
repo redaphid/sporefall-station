@@ -407,7 +407,9 @@ export class RtcTransport implements Transport {
   /** The peer has met us anew, and what we have of it is from before that. */
   private meetAnew(peer: PeerId): void {
     this.log(`${peer} starts over`)
-    this.onPeerGone(peer, 'error')
+    const link = this.links.get(peer)
+    if (link?.announced) this.onPeerGone(peer, 'error')
+    else if (link) this.forget(link)
     this.meet(peer)
   }
 

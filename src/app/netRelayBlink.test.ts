@@ -231,6 +231,44 @@ describe('the host is not coming back', () => {
     expect(linkChip(tam.me.linkStatus()).text).toMatch(/Relay|P2P/)
   })
 
+  it('is met at the door: nobody hangs up on them to dial again', async () => {
+    // At every moment of the guest's own round of asking.
+    for (let after = 0; after < 3_200; after += 400) {
+      const f = await crossing({ direct: false })
+      const [tam] = f.crew
+      f.hub.down = 'host'
+      f.hub.breakLines('host')
+      await f.sail(2_100 + after)
+      const dials = f.hub.dials.filter((d) => d.includes('role=client')).length
+      f.hub.down = false
+      let back = 0
+      while (tam.me.phase !== 'playing' && back < 20_000) {
+        await f.sail(100)
+        back += 100
+      }
+      expect(back, `${after}`).toBeLessThan(5_000 + 3_000 + 500) // the host's next dial, a try at a direct link, the Hello
+      expect(f.hub.dials.filter((d) => d.includes('role=client')), `${after}`).toHaveLength(dials)
+    }
+  })
+
+  it('the next silence is a new one, and nobody blames the host for it', async () => {
+    const f = await crossing({ direct: false })
+    const [tam] = f.crew
+    f.hub.down = 'host'
+    f.hub.breakLines('host')
+    await f.sail(3_000)
+    expect(tam.me.renderView().missionText).toBe(HOST_OUT)
+    f.hub.down = false
+    await f.sail(8_000)
+    expect(tam.me.phase).toBe('playing')
+    f.hub.deaf = true
+    let first: string | undefined
+    await f.sail(6_000, () => {
+      if (tam.me.phase === 'reconnecting') first ??= tam.me.renderView().missionText
+    })
+    expect(first).toBe(LINK_COPY.online.reconnecting)
+  })
+
   it('and one who is back after twenty seconds finds everybody where they were', async () => {
     const f = await crossing({ direct: false })
     const [tam] = f.crew

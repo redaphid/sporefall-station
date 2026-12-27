@@ -482,6 +482,11 @@ export class NetClientSession implements Session {
     for (let attempt = 0; attempt < RECONNECT_ATTEMPTS && looking(); attempt++) {
       await new Promise((r) => setTimeout(r, RECONNECT_SPACING_MS))
       if (!looking()) return
+      // The host had dropped out, and is at the door again: peerConnected follows.
+      if (this.hostOut && this.transport.peers().length > 0) {
+        this.trying = false
+        return
+      }
       try {
         await this.transport.reconnect!()
         // Some transports resolve before the link is confirmed — give the

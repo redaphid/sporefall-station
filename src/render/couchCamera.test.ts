@@ -38,6 +38,10 @@ describe('one player on a screen', () => {
       expect(cam.look(spot(1, x, x / 7), [], TV, FRAME)).toEqual({ x, y: x / 7 })
     }
   })
+
+  it('and on a glass too small to keep anything free round them', () => {
+    expect(hold(createCouchCamera(), [spot(1, 3, 4)], 2, { w: 100, h: 90, zoom: 1 })).toEqual({ x: 3, y: 4 })
+  })
 })
 
 describe('two on one screen', () => {
@@ -77,7 +81,9 @@ describe('two on one screen', () => {
 
   it('past that it goes back to the first, at the size they chose, and gently', () => {
     const cam = createCouchCamera()
+    hold(cam, [spot(1, 10), spot(2, 50)], 3)
     let look = hold(cam, [spot(1, 10), spot(2, 60)], 3)
+    expect(look.x).toBe(35)
     let widest = 0
     for (let i = 0; i < 60 * 6; i++) {
       const next = cam.look(spot(1, 10), [spot(2, 90)], TV, FRAME)
@@ -159,6 +165,12 @@ describe('who is left out', () => {
     expect(look).toEqual({ x: 15, y: 20 })
   })
 
+  it('of two who will not both fit, the nearer one is held, in whatever order they come', () => {
+    const [a, b] = [spot(2, 10), spot(3, 80)] // forty tiles one way, thirty the other
+    expect(hold(createCouchCamera(), [spot(1, 50), a, b], 4).x).toBe(65)
+    expect(hold(createCouchCamera(), [spot(1, 50), b, a], 4).x).toBe(65)
+  })
+
   it('four in a crowd are all held', () => {
     const four: [Spot, ...Spot[]] = [spot(1, 10, 10), spot(2, 40, 12), spot(3, 25, 22), spot(4, 12, 20)]
     const look = hold(createCouchCamera(), four, 4)
@@ -205,6 +217,7 @@ describe('how far back', () => {
     expect(at(1920, 1)).toBe(1) // sixty tiles across already
     expect(at(2560, 1)).toBe(1)
     expect(at(1920, 2)).toBeCloseTo(4 / 3)
+    expect(at(568, 0.6)).toBe(0.5) // no farther than the zoom buttons go
   })
 
   it('a zoom changed while it has stepped back is obeyed', () => {

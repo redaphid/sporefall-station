@@ -231,3 +231,30 @@ describe('follow smoothness — no pixel-snap jitter (rotoscope regression)', ()
     expect(Number.isInteger(w.pos.x)).toBe(false)
   })
 })
+
+describe('stepping back to hold a crowd', () => {
+  const settle = (c: Camera): number => {
+    const world = fakeWorld()
+    for (let i = 0; i < 300; i++) frame(c, world)
+    return world.scale.x
+  }
+
+  it('is no closer than it is told, and as close as they chose once it is told nothing', () => {
+    const c = new Camera()
+    c.stepBack(0.7)
+    expect(settle(c)).toBe(0.7)
+    expect(c.zoomTarget).toBe(1) // what they chose is kept, and is what gets saved
+    c.stepBack()
+    expect(settle(c)).toBe(1)
+  })
+
+  it('never comes closer than they chose', () => {
+    const c = new Camera()
+    c.setZoom(0.6)
+    c.stepBack(0.9)
+    expect(settle(c)).toBe(0.6)
+    c.setZoom(ZOOM_MAX)
+    c.stepBack()
+    expect(settle(c)).toBe(ZOOM_MAX)
+  })
+})

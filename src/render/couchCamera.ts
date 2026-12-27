@@ -56,8 +56,6 @@ const [PAN, IN] = [3, 1.2]
 /** The most it steps back in a second, as a part of the size they chose. Two people
  * running apart need a third of this, so they are never ahead of it. */
 const OUT = 0.9
-/** Nobody walks this far in a frame: they were put there. */
-const JUMP = 4
 
 const ease = (from: number, to: number, rate: number, dt: number): number => {
   const next = from + (to - from) * (1 - Math.exp(-rate * dt))
@@ -73,7 +71,7 @@ const box = (spots: readonly Spot[]) => {
 /** The closest zoom at which all of these are in the picture. */
 const fitting = (spots: readonly Spot[], { w, h }: Glass): number => {
   const b = box(spots)
-  const across = (tiles: number, px: number): number => (tiles > 0 ? Math.max(0, px) / (tiles * TILE_PX) : Infinity)
+  const across = (tiles: number, px: number): number => (tiles > 0 ? px / (tiles * TILE_PX) : Infinity)
   return Math.min(across(b.w, w - 2 * EDGE.x), across(b.h, h - 2 * EDGE.y))
 }
 
@@ -104,9 +102,7 @@ export const createCouchCamera = (): CouchCamera => {
       const now = new Set(group.slice(1).map((s) => s.id))
       const mid = box(group)
       const goal = { x: mid.x - lead.x, y: mid.y - lead.y }
-      const other = last && last.id !== lead.id
-      if (!last || (!other && Math.hypot(lead.x - last.x, lead.y - last.y) > JUMP)) rest = { x: 0, y: 0 }
-      else if (other) rest = { x: last.x + middle.x + rest.x - mid.x, y: last.y + middle.y + rest.y - mid.y }
+      if (last && last.id !== lead.id) rest = { x: last.x + middle.x + rest.x - mid.x, y: last.y + middle.y + rest.y - mid.y }
       else if (now.size !== held.size || [...now].some((id) => !held.has(id)))
         rest = { x: middle.x + rest.x - goal.x, y: middle.y + rest.y - goal.y }
       rest = { x: ease(rest.x, 0, PAN, step), y: ease(rest.y, 0, PAN, step) }
@@ -116,10 +112,8 @@ export const createCouchCamera = (): CouchCamera => {
       const from = near ?? glass.zoom
       const out = Math.max(limit, Math.min(glass.zoom, fit))
       const back = Math.max(limit, Math.min(glass.zoom, fit / SLACK))
-      if (out < from) {
-        near = Math.max(out, from - OUT * glass.zoom * step)
-        calm = 0
-      } else if (near !== undefined) {
+      if (out < from) near = Math.max(out, from - OUT * glass.zoom * step)
+      else if (near !== undefined) {
         calm = back > near ? calm + step : 0
         if (calm >= CALM) near = ease(near, back, IN, step)
         if (near >= glass.zoom) near = undefined

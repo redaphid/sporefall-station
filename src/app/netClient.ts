@@ -1486,6 +1486,7 @@ export class NetClientSession implements Session {
       snapshot: { tick: this.lastSnapTick, at: this.atSnap },
       ...(this.state.modifier ? { modifier: modifierView(this.state.modifier, this.hostTickEstimate()) } : {}),
       self: this.self,
+      fallLeft: this.self?.playerCtl?.downed && typeof hud?.fallEnds === 'number' ? hud.fallEnds - this.hostTickEstimate() : undefined,
     }
   }
 }

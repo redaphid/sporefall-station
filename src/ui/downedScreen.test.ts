@@ -70,8 +70,12 @@ describe('the line under the heading', () => {
     expect(line()).toContain('in 10s')
   })
 
-  it("a friend's phone gives no number", () => {
+  it("a friend's phone gives the number it was told, not the one on its own copy of the body", () => {
     const screens = createScreens(mount)
+    screens.update({ ...lying(900), fallLeft: 340 })
+    expect(line()).toBe("You'll get up on your own in 12s, minus guns and scrip")
+    screens.update({ ...lying(900), fallLeft: -4 })
+    expect(line()).toBe("You'll get up on your own soon, minus guns and scrip")
     screens.update(lying(900))
     expect(line()).toBe("You'll get up on your own, minus guns and scrip")
   })

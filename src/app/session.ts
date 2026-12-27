@@ -73,6 +73,9 @@ export interface RenderView {
   runEpoch: number
   /** The entity this device's player controls (camera target, HUD). */
   self?: Entity
+  /** Guests only: `self` is down, and has this many ticks left of it. A host reads
+   * that off the body. Absent while a friend is at it, or when nobody has said. */
+  fallLeft?: number
   /** Why the world stands still, on a guest whose host has stopped sending it.
    * Absent while it moves. */
   waiting?: string

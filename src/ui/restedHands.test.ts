@@ -567,6 +567,20 @@ describe('the other doors that open by themselves', () => {
     expect(out.dataset.armed).toBe('')
   })
 
+  it('nor at the front door does one that was still on its way out', () => {
+    const picked: string[] = []
+    at('pointerdown', mount, 540, 291)
+    void pickMode(mount, (m) => void picked.push(m))
+    layOut()
+    const solo = [...document.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Solo run'))!
+    at('pointerup', solo, 540, 291)
+    at('click', solo, 540, 291, 1)
+    expect(picked).toEqual([])
+    frame()
+    pointer(solo, 540, 291)
+    expect(picked, 'a tap of its own').toEqual(['solo'])
+  })
+
   it('back at the front door: that starts no other run, until the hands have rested', () => {
     const picked: string[] = []
     void pickMode(mount, (m) => void picked.push(m))

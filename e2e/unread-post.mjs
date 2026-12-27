@@ -20,8 +20,19 @@ const HEARD = 500
 const growOld = (ms) => {
   const s = window.__sporefall
   const look = s.renderView.bind(s)
-  const lastHeard = () => s.lastHeardAt ?? [...s.peersBySlot.values()][0].lastHeardAt
-  window.silences = []
+  // Every word from the other side, in the moment the page gets round to it. Asking once
+  // a picture is not enough: that is just after the post was read.
+  const ear = 'lastHeardAt' in s ? s : [...s.peersBySlot.values()][0]
+  let last = ear.lastHeardAt
+  window.pictures = 0
+  window.heard = [performance.now()]
+  Object.defineProperty(ear, 'lastHeardAt', {
+    get: () => last,
+    set: (at) => {
+      last = at
+      window.heard.push(performance.now())
+    },
+  })
   window.phases = []
   const said = s.onPhaseChange
   s.onPhaseChange = (p) => {
@@ -30,7 +41,7 @@ const growOld = (ms) => {
   }
   s.renderView = () => {
     const from = performance.now()
-    window.silences.push(s.now() - lastHeard())
+    window.pictures++
     while (performance.now() - from < ms);
     return look()
   }
@@ -59,9 +70,14 @@ for (const who of ['friend', 'host'])
       }, 120)
       await sleep(HAMMERED)
       clearInterval(beat)
-      const { silences, phases, gone } = await page.evaluate(() => ({ silences: window.silences, phases: window.phases, gone: document.body.innerText.includes('reconnecting') }))
-      const longest = Math.round(Math.max(...silences))
-      const pace = (silences.length / (HAMMERED / 1000)).toFixed(1)
+      const { heard, pictures, phases, gone } = await page.evaluate(() => ({
+        heard: [...window.heard, performance.now()],
+        pictures: window.pictures,
+        phases: window.phases,
+        gone: document.body.innerText.includes('reconnecting'),
+      }))
+      const longest = Math.round(Math.max(...heard.slice(1).map((at, i) => at - heard[i])))
+      const pace = (pictures / (HAMMERED / 1000)).toFixed(1)
       check(longest <= HEARD, `${name}: never deaf for more than ${HEARD} ms (${longest} ms, at ${pace} pictures a second)`, 'deaf')
       check(phases.length === 0 && !gone, `${name}: nobody is called gone`, phases)
     }

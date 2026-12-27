@@ -10,6 +10,8 @@
 //   • an announcement over an arrow: the arrow gives way, then comes back
 //   • everything the floor has to announce: over your head, never on you, the chip,
 //     the strip, your corner or the buttons, a boss's bar up or not
+//   • the goal in plain view with the news right over it: its mark gives way, then
+//     comes back
 //
 // Run: ./e2e/run-words-apart.sh   Pictures land in $E2E_OUT/words-apart/.
 // The same film on an older build shows what it was like (it fails there).
@@ -64,6 +66,7 @@ const WORDS = () => {
   put('boss name', one('[data-role="boss-card"]'))
   put('toast', one('[data-role="toast"]'))
   putArrow('goal arrow', one('[data-mission-marker="edge"]'))
+  put('goal mark', one('[data-mission-marker="target"]'))
   put('chip', one('[data-mission-chip]'))
   put('floor strip', one('[data-role="floor-modifier"]'))
   for (const d of document.querySelectorAll('#ui div'))
@@ -222,6 +225,42 @@ for (const { label, safe, ...ctxOpts } of SCREENS) {
   }
   await page.evaluate(() => document.querySelector('#ui').style.setProperty('--sf-boss-drop', '0px'))
   report('the news stands over your head: not on you, the readouts or the buttons', covered)
+
+  // ── the goal in view, and the news over it ────────────────────────────────
+  // Three places say how far a step in the world goes on this screen, turned or not.
+  const markAt = async (dx, dy) => {
+    await page.evaluate(([dx, dy]) => {
+      const me = world.entities.find((e) => e.playerCtl)
+      world.level.exit = { x: me.pos.x + dx, y: me.pos.y + dy }
+    }, [dx, dy])
+    await page.waitForTimeout(300) // it fades in and out
+    return page.evaluate(() => {
+      const el = document.querySelector('[data-mission-marker="target"]')
+      const r = el.getBoundingClientRect()
+      return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2, there: getComputedStyle(el).display !== 'none' && +getComputedStyle(el).opacity > 0.9 }
+    })
+  }
+  const goal = []
+  await page.waitForTimeout(1000)
+  const [p, px, py] = [await markAt(0, -2), await markAt(1, -2), await markAt(0, -3)]
+  if (![p, px, py].every((m) => m.there)) goal.push('no mark over it to begin with')
+  await page.evaluate(() => floorSays({ type: 'missionComplete' }))
+  await page.waitForTimeout(500)
+  const said = (await page.evaluate(WORDS)).find((x) => x.name === 'big words')
+  if (!said) goal.push('nothing was said')
+  else {
+    const [ax, ay, bx, by] = [px.x - p.x, px.y - p.y, py.x - p.x, py.y - p.y]
+    const [cx, cy] = [(said.l + said.r) / 2 - p.x, (said.t + said.b) / 2 - p.y]
+    const det = ax * by - bx * ay
+    const spot = [(cx * by - bx * cy) / det, -2 - (ax * cy - cx * ay) / det]
+    const m = await markAt(...spot)
+    if (!over({ l: m.x - 9, r: m.x + 9, t: m.y - 9, b: m.y + 9 }, said)) goal.push(`the mark is not where the words are: ${JSON.stringify([m, said])}`)
+    await shot('news-over-the-goal')
+    goal.push(...clashes(await page.evaluate(WORDS)))
+    await page.waitForTimeout(3000)
+    if (!(await markAt(...spot)).there) goal.push('it has not come back')
+  }
+  report('the goal in view, and an announcement right over it: the words can be read, and the mark comes back', goal)
 
   // ── the boss and his door ─────────────────────────────────────────────────
   await page.evaluate(() => {

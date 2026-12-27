@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RenderView } from '../app/session'
 import { makeEntity, type Entity } from '../game/entity'
-import { hudBoxes, markHudBox, standsAt } from './hudRoom'
+import { hudBoxes, markHudBox, NEWS, stand, standsAt } from './hudRoom'
 import { arrowAnchor, boxAround, meets, underHud, type Box } from './locatorModel'
 import { createMissionPanel } from './missionPanel'
 
@@ -242,6 +242,47 @@ describe('the goal on the screen', () => {
     s.show(130, 110, { bloom: { secondsLeft: 9 } } as Partial<RenderView>)
     expect(s.up()).toEqual(['edge'])
     expect(s.mark('edge').textContent).toContain('9s')
+  })
+
+  it('an announcement over it: the mark gives way, and comes back when it has been read', () => {
+    const s = rig([])
+    const seen = (x: number, y: number, over?: Partial<RenderView>): boolean => {
+      s.show(x, y, over)
+      expect(s.up(), 'and no arrow takes its place').toEqual(['target'])
+      return s.mark('target').style.opacity !== '0'
+    }
+    expect(seen(300, 150)).toBe(true)
+    for (const who of NEWS) {
+      stand(mount, who, box(100, 110, 460, 135))
+      expect(seen(300, 150), who).toBe(false)
+      expect(seen(500, 150), `${who}, beside it`).toBe(true)
+      expect(seen(300, 220), `${who}, below it`).toBe(true)
+      // Its foot stands over what it marks, so it is the mark that counts and not the goal.
+      expect(seen(300, 125), `${who}, a goal behind the words with its mark above them`).toBe(true)
+      expect(seen(300, 150)).toBe(false)
+      stand(mount, who)
+      expect(seen(300, 150), `${who} is gone`).toBe(true)
+    }
+  })
+
+  it('the bob counts: at the top of it the mark touches the words from below', () => {
+    const s = rig([])
+    stand(mount, 'banner', box(100, 100, 460, 120))
+    const first = 120 + LIFT + 2 * CARET.h + BOB
+    s.show(300, first)
+    expect(s.mark('target').style.opacity).toBe('1')
+    s.show(300, first - 1)
+    expect(s.mark('target').style.opacity).toBe('0')
+  })
+
+  it('a wide one, with the clock on it, gives way as a whole', () => {
+    const s = rig([])
+    stand(mount, 'toast', box(330, 100, 460, 160))
+    s.show(300, 150)
+    expect(s.mark('target').style.opacity).toBe('1')
+    wide = 70
+    s.show(300, 150, { bloom: { secondsLeft: 9 } } as Partial<RenderView>)
+    expect(s.mark('target').style.opacity).toBe('0')
   })
 
   it('a readout comes up over it while nobody moves, and goes again', () => {

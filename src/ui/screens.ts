@@ -224,6 +224,8 @@ export const createScreens = (
     get confirmButtons() {
       return seated ? [PAD_A] : MENU_CONFIRM_BUTTONS
     },
+    uninvited: () => true,
+    shy: (b) => b === mainMenuBtn,
   })
   // Each on its own, not as one group: on a small phone the room that is left for
   // a teammate's arrow is beside the buttons, under the ends of the long line.

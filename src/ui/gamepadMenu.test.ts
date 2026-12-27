@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
   emptyNavMemory,
   FOCUS_SHADOW,
@@ -235,6 +235,88 @@ describe('installGamepadMenuNav (DOM driver)', () => {
       ;(navigator as unknown as { getGamepads?: typeof orig }).getGamepads = orig
     }
     expect(a.style.boxShadow).toBe(glow)
+  })
+
+  // Cleo is dead and watching. The stairs load, for a moment there is no other friend
+  // to watch, and the one button left on the bar is the way out. She presses A.
+  describe('a button that goes away for a moment', () => {
+    const bar = () => {
+      const { a, b } = setup()
+      const c = document.createElement('button')
+      document.body.appendChild(c)
+      Object.defineProperty(c, 'offsetParent', { value: document.body, configurable: true })
+      const clock = makeClock()
+      const pads: (PadLike | null)[] = [null]
+      vi.stubGlobal('navigator', { getGamepads: () => pads })
+      let live = [a, b, c]
+      const stop = installGamepadMenuNav(() => live, { schedule: clock.schedule, cancel: clock.cancel })
+      /** What is on the bar, and what is held, for three frames. */
+      const go = (now: HTMLButtonElement[], down: number[] | null = null): HTMLButtonElement | undefined => {
+        // A browser takes real focus off what it no longer shows.
+        if (!now.includes(document.activeElement as HTMLButtonElement)) (document.activeElement as HTMLElement).blur()
+        live = now
+        pads[0] = down && pad(down)
+        for (let i = 0; i < 3; i++) clock.tick()
+        return [a, b, c].find((el) => el.style.boxShadow !== '')
+      }
+      onTestFinished(() => {
+        stop()
+        vi.unstubAllGlobals()
+      })
+      return { a, b, c, go }
+    }
+
+    it.each([['a controller in hand', []], ['only thumbs', null]] as const)('takes the ring with it when it comes back: %s', (_, idle) => {
+      const { a, b, c, go } = bar()
+      const held = idle && [...idle]
+      expect(go([a, b, c], held)).toBe(a)
+      expect(go([b, c], held)).toBe(b)
+      expect(go([a, b, c], held)).toBe(a)
+      expect(document.activeElement).toBe(a)
+      expect(go([c], held)).toBe(c)
+      expect(go([b, c], held), 'b is not where the ring was left').toBe(c)
+      expect(go([a, b, c], held)).toBe(a)
+    })
+
+    it('but not from a player who has moved it, pressed there or tapped elsewhere since', () => {
+      const moved = bar()
+      moved.go([moved.a, moved.b, moved.c], [])
+      moved.go([moved.b, moved.c], [])
+      expect(moved.go([moved.b, moved.c], [15])).toBe(moved.c)
+      expect(moved.go([moved.a, moved.b, moved.c], [])).toBe(moved.c)
+
+      const pressed = bar()
+      pressed.go([pressed.a, pressed.b], [])
+      pressed.go([pressed.b], [])
+      pressed.go([pressed.b], [0])
+      expect(pressed.go([pressed.a, pressed.b], [])).toBe(pressed.b)
+
+      const tapped = bar()
+      tapped.go([tapped.a, tapped.b, tapped.c])
+      tapped.go([tapped.b, tapped.c])
+      tapped.c.focus()
+      expect(tapped.go([tapped.b, tapped.c])).toBe(tapped.c)
+      expect(tapped.go([tapped.a, tapped.b, tapped.c])).toBe(tapped.c)
+    })
+
+    it('ADVERSARIAL: the press that was down while it was away does not press it on its return, and a menu closed meanwhile starts afresh', () => {
+      const { a, b, go } = bar()
+      const clicks: string[] = []
+      a.addEventListener('click', () => clicks.push('a'))
+      b.addEventListener('click', () => clicks.push('b'))
+      go([a, b], [])
+      go([b], [])
+      go([b], [0])
+      go([a, b], [0])
+      expect(clicks).toEqual(['b'])
+
+      go([a, b], [])
+      expect(go([a, b], [14])).toBe(a)
+      go([b], [])
+      expect(go([], [])).toBeUndefined()
+      b.focus()
+      expect(go([a, b], []), 'the page was put up anew: real focus says where').toBe(b)
+    })
   })
 
   // The night the crew could host online and never join: one press of A chose

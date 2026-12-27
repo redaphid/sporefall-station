@@ -183,6 +183,28 @@ describe('the aim', () => {
     expect([mouse.at(), mouse.sight(), mouse.stirred(), mouse.trigger()]).toEqual([{ x: 70, y: 120 }, { x: 70, y: 120 }, true, true])
   })
 
+  it('shows the browser’s arrow for a moment when it is moved, while their controller has the gun and only then', () => {
+    vi.useFakeTimers()
+    const mouse = playing()
+    move()
+    expect(mouse.arrow()).toBe(false) // it has its ring
+    mouse.frame(true, true)
+    vi.advanceTimersByTime(5000)
+    expect(mouse.arrow()).toBe(false)
+    move()
+    expect(mouse.arrow()).toBe(true)
+    vi.advanceTimersByTime(1900)
+    expect(mouse.arrow()).toBe(true)
+    vi.advanceTimersByTime(200)
+    expect(mouse.arrow()).toBe(false)
+    move()
+    hear('pointerdown', { pointerType: 'touch', pointerId: 2 })
+    expect(mouse.arrow()).toBe(true) // a finger is no reason
+    mouse.frame(true, false)
+    expect(mouse.arrow()).toBe(false)
+    vi.useRealTimers()
+  })
+
   it('a trigger held while the controller joins is let go, and has to be pulled again when it has gone', () => {
     const mouse = playing()
     down()

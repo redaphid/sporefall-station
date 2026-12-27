@@ -219,7 +219,7 @@ await scene(
 await scene(
   'hands',
   { ...desk, hasTouch: true },
-  async ({ page, ring, move, shot, shots }) => {
+  async ({ page, ring, move, shot, shots, pointer }) => {
     const sticks = () => page.evaluate(() => document.querySelector('[data-stick-zone="left"]').getClientRects().length > 0 && getComputedStyle(document.querySelector('[data-stick-zone="left"]')).visibility !== 'hidden')
     await move(400, 200)
     check('a laptop with a touch screen: the mouse has the aim', await ring(), [400, 200])
@@ -239,6 +239,9 @@ await scene(
     await shots()
     await move(430, 230)
     check('and a nudge does not take it back: no ring where no shot would go', await ring(), null)
+    check('but the browser’s arrow, to ask who somebody is with', await pointer(), (c) => c !== 'none')
+    await page.waitForTimeout(2500)
+    check('which is gone again when the mouse rests', await pointer(), 'none')
     await page.mouse.down()
     await page.waitForTimeout(700)
     await page.mouse.up()

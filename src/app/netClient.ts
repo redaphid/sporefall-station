@@ -317,6 +317,7 @@ export class NetClientSession implements Session {
   private helloBytes: Uint8Array | null = null
   private helloAttempts = 0
   private helloTimer: ReturnType<typeof setTimeout> | null = null
+  private lastLook?: ReturnType<typeof setTimeout>
   /**
    * A snapshot has landed on this link. It is the only proof a lobby-phase
    * client gets that the host has ALREADY STARTED — i.e. that our GameStart/Go
@@ -516,15 +517,19 @@ export class NetClientSession implements Session {
     if (this.transport.medium !== 'online' || this.phase !== 'playing') return
     // Just woken: the silence was ours. What the host said meanwhile is on its way.
     if (sinceTick >= STALLED_AFTER_MS) this.lastHeardAt = Math.max(this.lastHeardAt, t - STALLED_AFTER_MS + WAKING_MS)
-    const silent = t - this.lastHeardAt
     if (this.queue && t - this.lastPingAt >= PING_INTERVAL_MS) {
       this.lastPingAt = t
       const ping: PingMsg = this.rttMs === null ? { t } : { t, rtt: Math.round(this.rttMs) }
       this.queue.queueProbe(encodeJson(MsgType.Ping, ping))
     }
-    if (linkHealth(silent) === 'stalled' && this.rejoinToken && this.transport.reconnect) {
-      this.lookForHost()
-    }
+    // On a busy phone their words may lie unread behind our own pictures. So the box is
+    // emptied once more before anyone is called gone.
+    const gone = (): boolean => this.phase === 'playing' && !this.departure && linkHealth(this.now() - this.lastHeardAt) === 'stalled'
+    if (!gone() || !this.rejoinToken || !this.transport.reconnect) return
+    this.lastLook ??= setTimeout(() => {
+      this.lastLook = undefined
+      if (gone()) this.lookForHost()
+    })
   }
 
   /** What the HUD's link chip shows. Health only means something mid-run. */

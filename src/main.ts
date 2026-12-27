@@ -1,5 +1,6 @@
 import { HostSession } from './app/hostSession'
 import { cameraRect } from './game/stairs'
+import { createMailFirst } from './app/mailFirst'
 import { createEventLog } from './app/eventLog'
 import { createInspect, installInspect, type Inspect } from './app/inspect'
 import { lostRunMenu } from './app/lostRunMenu'
@@ -1445,6 +1446,10 @@ const runLoop = (
 
   let acc = 0
   let last = performance.now()
+  // One loop from here on. Pixi's own would ask for pictures in between, and the post
+  // would have nowhere to go but behind them.
+  renderer.app.ticker.stop()
+  const nextFrame = createMailFirst()
   const showFrameError = createFrameErrorBanner(uiMount)
   let frameErrors = initialFrameErrors()
   const frame = (now: number): void => {
@@ -1531,6 +1536,7 @@ const runLoop = (
         const use = useHint.update(view, menuOpen() || renderer.settingsUi.isOpen())
         renderer.setUseTag(use.tag, useKey(vis, caps, pads, view.self?.playerCtl?.playerId))
         renderer.draw(view, alpha, dt)
+        renderer.app.render()
         hud.update(view)
         vis = stepVisibility(vis, {
           padJoined: anyPadActive(pads),
@@ -1649,7 +1655,7 @@ const runLoop = (
         // real. Losing the skipped time is the cheaper failure.
         acc = 0
       },
-      () => requestAnimationFrame(frame),
+      () => nextFrame(frame),
     )
   }
   requestAnimationFrame(frame)

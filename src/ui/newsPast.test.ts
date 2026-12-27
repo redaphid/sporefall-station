@@ -1,0 +1,193 @@
+// @vitest-environment happy-dom
+//
+// "GET TO THE LAUNCH BAY", in letters as tall as Bram, and Bram behind them, asking the
+// sofa where they had gone.
+//
+// happy-dom lays nothing out: here a page of paper does. e2e/news-past-the-sofa.mjs looks
+// at the same thing in a real browser.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { RenderView } from '../app/session'
+import { makeEntity, type Entity } from '../game/entity'
+import type { SimEvent } from '../game/types'
+import { pastThem } from './bigNews'
+import { markHudBox, standsAt } from './hudRoom'
+import { meets, ownBody, type Box } from './locatorModel'
+import { createScreens } from './screens'
+
+const box = (left: number, top: number, right: number, bottom: number): Box => ({ left, top, right, bottom })
+const down = (b: Box, by: number): Box => ({ ...b, top: b.top + by, bottom: b.bottom + by })
+/** Somebody whose middle is here. */
+const at = (x: number, y: number): Box => box(x - 20, y - 44, x + 20, y + 16)
+
+describe('past them', () => {
+  const words = box(170, 188, 790, 222)
+  const H = 540
+
+  it('nobody there: it stays, whatever else it lies on', () => {
+    expect(pastThem(words, [], [box(0, 0, 960, 540)], H)).toBe(0)
+    expect(pastThem(words, [at(100, 200), at(480, 300)], [], H)).toBe(0)
+  })
+
+  it('the shortest way, up before down', () => {
+    expect(pastThem(words, [at(480, 230)], [], H)).toBe(186 - 6 - 222)
+    expect(pastThem(words, [at(480, 190)], [], H)).toBe(206 + 6 - 188)
+    // 60 high, the words 34, and both ways as far.
+    expect(pastThem(words, [box(460, 175, 500, 235)], [], H)).toBe(175 - 6 - 222)
+  })
+
+  it('from one to the next: past both, and not onto the other', () => {
+    const [a, b] = [at(400, 230), at(560, 175)]
+    const by = pastThem(words, [a, b], [], H)
+    expect([a, b].some((p) => meets(p, down(words, by)))).toBe(false)
+    expect(by).toBe(246 + 6 - 188) // over both it is farther
+  })
+
+  it('not onto a readout, nor off the glass: then the other way', () => {
+    const p = at(480, 230)
+    expect(pastThem(words, [p], [box(0, 0, 230, 150)], H)).toBe(246 + 6 - 188)
+    expect(pastThem(box(170, 10, 790, 44), [at(480, 40)], [], H)).toBe(56 + 6 - 10)
+    expect(pastThem(box(170, 500, 790, 534), [at(480, 530)], [], H)).toBe(486 - 6 - 534)
+  })
+
+  it('no room anywhere: it is said all the same, where it always was', () => {
+    expect(pastThem(words, [at(480, 210)], [box(0, 0, 960, 540)], H)).toBe(0)
+    expect(pastThem(words, [at(480, 210)], [], 120)).toBe(0)
+  })
+
+  it('wherever four of them stand, never on one of them, and never off the glass', () => {
+    let seed = 7
+    const roll = (n: number): number => ((seed = (seed * 48271) % 2147483647), seed % n)
+    let moved = 0
+    for (let i = 0; i < 2000; i++) {
+      const crew = Array.from({ length: 1 + roll(4) }, () => at(roll(960), roll(540)))
+      const hud = [box(16, 13, 230, 98), box(316, 34, 643, 57), box(780, 450, 950, 530)]
+      const by = pastThem(words, crew, hud, H)
+      const now = down(words, by)
+      expect([...crew, ...(by ? hud : [])].filter((b) => meets(b, now)), JSON.stringify(crew)).toEqual([])
+      expect(now.top >= 0 && now.bottom <= H).toBe(true)
+      if (by) moved++
+    }
+    expect(moved).toBeGreaterThan(300)
+  })
+})
+
+describe('on the screen', () => {
+  const [W, H] = [960, 540]
+  const [LETTER, LINE, TOAST_LOW] = [16, 34, 150]
+  /** Where the style sheet puts the news on this glass: 65% up, less .6 of a letter. */
+  const NEWS_AT = 206
+  let mount: HTMLElement
+  let screens: ReturnType<typeof createScreens>
+  let tick: number
+  let cam: { x: number; y: number }
+
+  const el = (role: string): HTMLElement => mount.querySelector<HTMLElement>(`[data-role=${role}]`)!
+  const lay = (role: string, bottom: () => number): void => {
+    const wide = (): number => el(role).textContent!.length * LETTER
+    Object.defineProperties(el(role), {
+      offsetWidth: { get: wide },
+      offsetHeight: { get: () => LINE },
+      offsetLeft: { get: () => W / 2 },
+      offsetTop: { get: () => bottom() - LINE },
+    })
+  }
+  const num = (role: string, name: string): number => parseFloat(el(role).style.getPropertyValue(name) || '0')
+  const player = (slot: number, x: number, y: number, over: Partial<Entity> = {}): Entity => {
+    const e = makeEntity('player', 'player', x, y) as Entity
+    Object.assign(e, { id: slot + 1, health: { hp: 100, max: 100, iframes: 0 }, playerCtl: { playerId: slot } })
+    return Object.assign(e, over)
+  }
+  const show = (crew: Entity[], events: unknown[] = [], over: Partial<RenderView> = {}): void =>
+    screens.update({
+      entities: crew, events: events as SimEvent[], tick: ++tick, runEpoch: 1, level: { w: 200, h: 200, exit: { x: 100, y: 20 } },
+      floor: 3, missionText: 'Hold on', missionComplete: false, gameOver: false, self: crew[0],
+      ...(crew.length > 1 && { sofa: crew.slice(1).map((e) => e.playerCtl!.playerId) }), ...over,
+    } as unknown as RenderView)
+  const ALERT = { type: 'stationAlert', doorsOpened: 9, hunters: 3 }
+  const FOUND = { type: 'modPickup', byId: 1, modId: 'frost', stacks: 5, maxed: true }
+  const bodies = (crew: Entity[]): Box[] => crew.map((e) => ownBody(e.pos, { ...cam, zoom: 1, screenW: W, screenH: H, levelW: 200, levelH: 200 }))
+  const hides = (role: string, crew: Entity[]): boolean => bodies(crew).some((b) => meets(b, standsAt(mount, role)!))
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    tick = 0
+    cam = { x: 100, y: 100 }
+    document.body.innerHTML = ''
+    mount = document.body.appendChild(document.createElement('div'))
+    Object.defineProperties(mount, { offsetWidth: { get: () => W }, offsetHeight: { get: () => H } })
+    screens = createScreens(mount, undefined, () => ({ ...cam, zoom: 1, screenW: W, screenH: H, levelW: 200, levelH: 200 }))
+    lay('banner', () => NEWS_AT + num('banner', '--sf-news-down'))
+    lay('toast', () => H - TOAST_LOW - num('toast', '--sf-toast-up'))
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    document.body.innerHTML = ''
+  })
+
+  it('player one a little above the middle: the news goes past them', () => {
+    const crew = [player(0, 98, 97.5), player(1, 102, 102.5)]
+    show(crew, [ALERT])
+    expect(num('banner', '--sf-news-down')).not.toBe(0)
+    expect(hides('banner', crew)).toBe(false)
+  })
+
+  it('player two counts as much as the one the screen belongs to', () => {
+    const crew = [player(0, 102, 102.5), player(1, 98, 97.5)]
+    show(crew, [ALERT])
+    expect(hides('banner', crew)).toBe(false)
+  })
+
+  it('one alone in the middle: it stands where it always did', () => {
+    show([player(0, 100, 100)], [ALERT])
+    expect(num('banner', '--sf-news-down')).toBe(0)
+  })
+
+  it('one alone where the deck ends, and the camera has stopped', () => {
+    const me = [player(0, 100, 97.5)]
+    show(me, [ALERT])
+    expect(num('banner', '--sf-news-down')).not.toBe(0)
+    expect(hides('banner', me)).toBe(false)
+  })
+
+  it('it stands still once it is up, and the next one looks again', () => {
+    const crew = [player(0, 98, 97.5), player(1, 102, 102.5)]
+    show(crew, [ALERT])
+    const first = num('banner', '--sf-news-down')
+    crew[0].pos.y = 99.9
+    show(crew)
+    expect(num('banner', '--sf-news-down')).toBe(first)
+    vi.advanceTimersByTime(3000)
+    show(crew, [ALERT])
+    expect(num('banner', '--sf-news-down')).toBe(0)
+  })
+
+  it('somebody dead for good, on another storey, or on a phone of their own is in nobody’s way', () => {
+    const there = (over: Partial<Entity>, view: Partial<RenderView> = {}): number => {
+      vi.advanceTimersByTime(3000)
+      show([player(0, 100, 100), player(1, 98, 97.5, over)], [ALERT], view)
+      return num('banner', '--sf-news-down')
+    }
+    expect(there({})).not.toBe(0)
+    expect(there({ dead: true })).toBe(0)
+    expect(there({}, { sofa: undefined })).toBe(0)
+  })
+
+  it('a message at the foot goes past them too, and neither lies on the other', () => {
+    const crew = [player(0, 99, 95.5), player(1, 101, 103.6)]
+    show(crew, [ALERT])
+    show(crew, [FOUND])
+    expect(el('toast').style.opacity).toBe('1')
+    expect(hides('toast', crew)).toBe(false)
+    expect(meets(standsAt(mount, 'toast')!, standsAt(mount, 'banner')!)).toBe(false)
+  })
+
+  it('a health bar in the way up sends it down', () => {
+    const plate = mount.appendChild(document.createElement('div'))
+    markHudBox(plate)
+    plate.getBoundingClientRect = () => ({ left: 0, top: 0, right: 330, bottom: 165, width: 330, height: 165, x: 0, y: 0 }) as DOMRect
+    const crew = [player(0, 98, 97.8), player(1, 102, 106)]
+    show(crew, [ALERT])
+    expect(num('banner', '--sf-news-down')).toBeGreaterThan(0)
+    expect(hides('banner', crew)).toBe(false)
+  })
+})

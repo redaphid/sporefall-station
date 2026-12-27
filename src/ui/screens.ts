@@ -1,7 +1,7 @@
 import { createEventReader } from '../app/eventLog'
 import { eyesOf, type RenderView, type Watched } from '../app/session'
-import { forWhom } from '../app/sofa'
-import { cameraRect, onViewerStorey } from '../game/stairs'
+import { forWhom, seatsHere } from '../app/sofa'
+import { cameraRect, onViewerStorey, sameStorey } from '../game/stairs'
 import { routToast } from '../render/groupBeatsModel'
 import { themeDisplayName } from '../render/themeState'
 import { downedText } from './downedModel'
@@ -15,7 +15,7 @@ import { buildLoadout, foundWords } from './loadoutModel'
 import { installGamepadMenuNav, MENU_CONFIRM_BUTTONS, PAD_A } from './gamepadMenu'
 import { onStage } from './orientation'
 import { aStepAside, gapIn, middleIn, upBy } from './toastSpot'
-import { NEWS_BOTTOM, NEWS_LINE, NEWS_SIZE, NEWS_WIDTH } from './bigNews'
+import { NEWS_BOTTOM, NEWS_LINE, NEWS_SIZE, NEWS_WIDTH, pastThem } from './bigNews'
 import { createReviveDial } from './reviveDial'
 import { createStartOverAsk } from './startOver'
 import { createTwoPressGroup, MAIN_MENU_ARMED_LABEL, MAIN_MENU_LABEL } from './twoPress'
@@ -116,7 +116,7 @@ export const createScreens = (
   const banner = document.createElement('div')
   banner.dataset.role = 'banner'
   banner.style.cssText =
-    `position:absolute;bottom:${NEWS_BOTTOM};left:50%;transform:translateX(-50%);width:max-content;max-width:${NEWS_WIDTH};` +
+    `position:absolute;bottom:calc(${NEWS_BOTTOM} - var(--sf-news-down, 0px));left:50%;transform:translateX(-50%);width:max-content;max-width:${NEWS_WIDTH};` +
     `color:#ffd76a;font:800 ${NEWS_SIZE}/${NEWS_LINE} system-ui;` +
     'text-shadow:0 2px 6px #000;pointer-events:none;opacity:0;text-align:center;text-wrap:balance'
   mount.appendChild(banner)
@@ -255,6 +255,35 @@ export const createScreens = (
     stand(mount, who, w && h ? boxAround({ x: el.offsetLeft, y: el.offsetTop + h * (0.5 - up) }, { w: w / 2, h: h / 2 }) : undefined)
   }
 
+  const printed = (who: (typeof NEWS)[number]): Box[] => {
+    const words = standsAt(mount, who)
+    return words ? [words] : []
+  }
+  /** Everybody who plays on this screen, where they are in the picture. The words have
+   * their places round the middle of it; two of you are never both there, and one alone
+   * is not when the deck ends and the camera stops. */
+  let seen: RenderView | undefined
+  const peopleHere = (): Box[] => {
+    const cam = cameraSource?.()
+    const eyes = seen && eyesOf(seen)
+    if (!cam || !seen || !eyes) return []
+    const at = { ...cam, ...cameraRect(seen.level, eyes.pos.x) }
+    return seatsHere(seen).filter((e) => !e.dead && sameStorey(e.pos.x, eyes.pos.x)).map((e) => ownBody(e.pos, at))
+  }
+  /** Over the middle, or past whoever of you stands there. Looked up once for each
+   * message: words that run from people are harder to read than words in their way. */
+  const placeBanner = (): void => {
+    banner.style.setProperty('--sf-news-down', '0px')
+    standNews(banner, 'banner', 0)
+    const words = standsAt(mount, 'banner')
+    const people = peopleHere()
+    if (!words || people.length === 0) return
+    const down = pastThem(words, people, [...hudBoxes(mount), ...printed('toast')], mount.offsetHeight)
+    if (down === 0) return
+    banner.style.setProperty('--sf-news-down', `${down}px`)
+    standNews(banner, 'banner', 0)
+  }
+
   let bannerTimer: ReturnType<typeof setTimeout> | undefined
   const hideBanner = (): void => {
     clearTimeout(bannerTimer)
@@ -265,7 +294,7 @@ export const createScreens = (
     banner.textContent = text
     banner.style.transition = 'opacity .4s'
     banner.style.opacity = '1'
-    standNews(banner, 'banner', 0)
+    placeBanner()
     clearTimeout(bannerTimer)
     if (ms < Infinity) bannerTimer = setTimeout(hideBanner, ms)
   }
@@ -308,7 +337,7 @@ export const createScreens = (
     standNews(toast, 'toast', 0)
     const words = standsAt(mount, 'toast')
     if (!words || toastBottom === TOAST_BOTTOM_RUN_OVER) return
-    const taken = hudBoxes(mount)
+    const taken = [...hudBoxes(mount), ...peopleHere(), ...printed('banner')]
     const [w, h] = [mount.offsetWidth, mount.offsetHeight]
     const feet = h / 2 + UNDERFOOT
     const up = upBy(words, taken, feet)
@@ -417,7 +446,7 @@ export const createScreens = (
     const key = `${window.innerWidth}x${window.innerHeight}`
     if (key === screenKey) return
     screenKey = key
-    if (banner.style.opacity === '1') standNews(banner, 'banner', 0)
+    if (banner.style.opacity === '1') placeBanner()
     if (toast.style.opacity === '1') placeToast()
     if (bossCard.style.opacity === '1') standNews(bossCard, 'boss-card')
   }
@@ -622,6 +651,7 @@ export const createScreens = (
     },
     update(drawn: RenderView, covered = false, cards = false): void {
       const view: RenderView = { ...drawn, events: readEvents(drawn) }
+      seen = view
       depth?.see(view)
       if (view.runEpoch !== floorRun) floorToSay = undefined
       floorRun = view.runEpoch

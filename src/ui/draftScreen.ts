@@ -28,11 +28,15 @@ const RARITY_COLOR: Record<DraftCard['rarity'], string> = {
 
 /** Alone at the screen, the card you point at is framed like anything a menu points at. */
 const POINTING = '#ffd76a'
+/** How much of a ring there is before the button counts, as the end of a hex colour. */
+const FAINT = '48'
 
 /** One local player still choosing: whose cursor sits on which card. */
 export interface DraftSeat {
   playerId: number
   cursor: number
+  /** Their button takes nothing yet: it was going when the cards came up. */
+  restless?: boolean
   /** What they would build on. */
   gun?: DraftLoadout
 }
@@ -100,6 +104,7 @@ export const localDraft = (
   localIds: ReadonlySet<number>,
   self: Entity | undefined,
   answeredUntil: number,
+  restless: readonly number[] = [],
 ): LocalDraft => {
   const out: LocalDraft = { offer: null, seats: [], until: 0, inPlay: false, opening: false }
   for (const e of entities) {
@@ -114,7 +119,7 @@ export const localDraft = (
     out.offer ??= hand.offer
     if (hand.opening) out.opening = true
     out.until = Math.max(out.until, hand.until)
-    out.seats.push({ playerId: ctl.playerId, cursor: hand.cursor, gun: draftLoadout(e) })
+    out.seats.push({ playerId: ctl.playerId, cursor: hand.cursor, gun: draftLoadout(e), restless: restless.includes(ctl.playerId) })
   }
   return out
 }
@@ -279,7 +284,7 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
         `border-radius:14px;border:2px solid ${RARITY_COLOR[c.rarity]};` +
         'background:linear-gradient(#1a1f2e,#0c0f18);color:#eee;display:flex;flex-direction:column;' +
         'align-items:center;cursor:pointer;box-shadow:0 6px 20px #000a;pointer-events:auto;' +
-        'touch-action:manipulation;transition:transform .08s'
+        'touch-action:manipulation;transition:transform .08s,outline-color .1s'
 
       const chips = document.createElement('div')
       chips.style.cssText = 'display:flex;gap:6px;min-height:22px'
@@ -422,10 +427,14 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
       if (hintEl && hintEl.textContent !== hint) hintEl.textContent = hint
       cardEls.forEach((card, i) => {
         const here = seats.filter((s) => s.cursor === i)
-        const lead = here[0]
-        card.style.outline = lead ? `3px solid ${seats.length > 1 ? playerColor(lead.playerId) : POINTING}` : 'none'
+        // The ring is what a button takes, so it is faint until a button takes it. The
+        // card itself stays as bright as ever: a finger on it counts at any time.
+        const lead = here.find((s) => !s.restless) ?? here[0]
+        const ready = !!lead && !lead.restless
+        card.style.outline = lead ? `3px solid ${seats.length > 1 ? playerColor(lead.playerId) : POINTING}${ready ? '' : FAINT}` : 'none'
         card.style.outlineOffset = '3px'
-        card.style.transform = lead ? 'translateY(-6px)' : 'none'
+        // On a short stage the title is close above, and its letters have tails.
+        card.style.transform = ready ? `translateY(${compact ? -2 : -6}px)` : 'none'
         const chips = chipRows[i]
         const want = here.map((s) => playerLabel(s.playerId)).join(',')
         if (chips.dataset.seats === want) return

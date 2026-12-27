@@ -37,7 +37,8 @@ export interface Look {
 }
 
 export interface CouchCamera {
-  look(lead: Spot, others: readonly Spot[], glass: Glass, dt: number): Look
+  /** `steady`: it cuts from one group of people to another. */
+  look(lead: Spot, others: readonly Spot[], glass: Glass, dt: number, steady?: boolean): Look
 }
 
 /** Screen px kept free round them: a body is 48 high, and the HUD lies along the top. */
@@ -93,7 +94,7 @@ export const createCouchCamera = (): CouchCamera => {
   let calm = 0
 
   return {
-    look(lead, others, glass, dt) {
+    look(lead, others, glass, dt, steady = false) {
       const step = Number.isFinite(dt) && dt > 0 ? dt : 0
       const limit = farthest(glass)
       const far = (s: Spot): number => Math.hypot(s.x - lead.x, s.y - lead.y)
@@ -107,7 +108,7 @@ export const createCouchCamera = (): CouchCamera => {
       else if (last && last.id !== lead.id) rest = { x: last.x + middle.x + rest.x - mid.x, y: last.y + middle.y + rest.y - mid.y }
       else if (now.size !== held.size || [...now].some((id) => !held.has(id)))
         rest = { x: middle.x + rest.x - goal.x, y: middle.y + rest.y - goal.y }
-      rest = { x: ease(rest.x, 0, PAN, step), y: ease(rest.y, 0, PAN, step) }
+      rest = steady ? { x: 0, y: 0 } : { x: ease(rest.x, 0, PAN, step), y: ease(rest.y, 0, PAN, step) }
       ;[held, middle, last] = [now, goal, { ...lead }]
 
       const fit = fitting(group, glass)

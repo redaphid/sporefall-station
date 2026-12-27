@@ -14,6 +14,7 @@ import type { SealKeys } from '../../game/sealKeys'
 import { onDeathGrid } from '../../game/systems/deathBlow'
 import { INTERACT_RANGE } from '../../game/systems/interaction'
 import { objectInteract } from '../../game/systems/objects'
+import type { Went } from '../../game/went'
 import { isFoeRound } from '../../game/whoseShot'
 import type { EntityId, InputCmd, SimEvent, Vec2 } from '../../game/types'
 import { emptyInput } from '../../game/types'
@@ -929,6 +930,9 @@ export interface StateMsg {
   /** Who said goodbye and still has a body here (see RenderView.gone). Optional for
    * back-compat. */
   gone?: number[]
+  /** Who fell in this run (see RenderView.went), once it is over. Optional for
+   * back-compat. */
+  went?: Went
   /** Per-slot HUD extras for each player's own display.
    *
    * `bandages` is a MISNOMER kept for wire compatibility: netHost.ts fills it

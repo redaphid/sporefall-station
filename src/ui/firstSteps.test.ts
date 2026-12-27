@@ -456,6 +456,12 @@ describe('on the screen', () => {
     expect(shown()).toEqual([])
   })
 
+  it('for a steady picture the thumb stands where it is to go, by the same word as everything else', () => {
+    const css = [...document.head.querySelectorAll('style')].map((e) => e.textContent).join('')
+    expect(css).toContain('[data-steady] [data-first-step] [data-nub]{animation:none;transform:translateX(27px)}')
+    expect(css, 'they may have chosen against their phone').not.toContain('prefers-reduced-motion')
+  })
+
   it('his face on one, the gun in his hand on the other, and a bare nub where there is no picture', () => {
     const done = nothingDone()
     const steps = createFirstSteps(mount, done)

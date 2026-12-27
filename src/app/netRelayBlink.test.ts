@@ -242,10 +242,13 @@ describe('the host is not coming back', () => {
       const dials = f.hub.dials.filter((d) => d.includes('role=client')).length
       f.hub.down = false
       let back = 0
+      const read = new Set<string | undefined>()
       while (tam.me.phase !== 'playing' && back < 20_000) {
-        await f.sail(100)
-        back += 100
+        read.add(tam.me.renderView().missionText)
+        await f.sail(10)
+        back += 10
       }
+      expect([...read], `${after}: one line until it is over, not another one on the doorstep`).toEqual([HOST_OUT])
       expect(back, `${after}`).toBeLessThan(5_000 + 3_000 + 500) // the host's next dial, a try at a direct link, the Hello
       expect(f.hub.dials.filter((d) => d.includes('role=client')), `${after}`).toHaveLength(dials)
     }

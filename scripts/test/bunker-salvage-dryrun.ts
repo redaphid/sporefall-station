@@ -31,5 +31,5 @@ console.log('END:', {
   exitUnlocked: w.mission.exitUnlocked,
   hp: p.health!.hp,
   downed: !!p.playerCtl!.downed,
-  canister: p.playerCtl!.inventory.some((s) => s.itemId === 'canister'),
+  canister: p.loadout!.inventory.some((s) => s.itemId === 'canister'),
 })

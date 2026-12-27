@@ -12,6 +12,7 @@ import { choosingText, stillChoosing } from '../ui/choosingTag'
 import { createHandTitle, FLOOR_TITLE, handSecondsLeft } from '../ui/draftScreen'
 import { decodeInput, encodeInput } from '../net/protocol/messages'
 import { MsgType, type PeerId, type Transport, type TransportEvent } from '../net/types'
+import { REST_TICKS } from './handRest'
 import { NetClientSession } from './netClient'
 import { NetHostSession } from './netHost'
 
@@ -135,6 +136,21 @@ describe('floor draft over co-op', () => {
     expect(bob.session.renderView().self!.playerCtl!.draft).toBeUndefined()
   })
 
+  it("a friend who is still hammering when the host takes the stairs takes no card by it, but does by a tap", async () => {
+    let t = 0
+    const thumb: InputSource = { sample: () => ({ ...emptyInput(), attack: t++ % 4 < 2 }) }
+    const picks = withDraftPicks(thumb)
+    const { host, bob, avatar } = await startPair(picks)
+    await step(host, bob, 6)
+    descend(host)
+    await step(host, bob, 60)
+    expect(avatar.playerCtl!.draft?.offer).toEqual(floorDraftOffer(SEED, 1))
+    expect(weaponStack(avatar)!.mods ?? []).toEqual([])
+    picks.pick(1)
+    await step(host, bob, 4)
+    expect(weaponStack(avatar)!.mods).toEqual([{ id: floorDraftOffer(SEED, 1)[1], stacks: 1 }])
+  })
+
   it('a drafting client does not predict a walk the host will not make', async () => {
     const input = makeInput()
     const { host, bob, avatar } = await startPair(input.source)
@@ -176,6 +192,7 @@ describe('choosing a card by stick, over the link', () => {
     descend(host)
     await step(host, bob, 4) // the stairs, and a snapshot to have a body again
     expect(shownTo(bob)).toBe(0)
+    await step(host, bob, REST_TICKS) // time to read them (handRest.ts)
     input.set({ attack: true })
     await step(host, bob, 4)
     expect(shownTo(bob)).toBeUndefined()

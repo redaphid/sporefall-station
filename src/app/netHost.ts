@@ -42,6 +42,7 @@ import {
   type Transport,
 } from '../net/types'
 import { createRosterDesk } from '../net/protocol/roster'
+import { createHandRest } from './handRest'
 import { hostKnows } from './hostKnows'
 import { bloomView, missionText } from './missionText'
 import type { RenderView, Session } from './session'
@@ -139,6 +140,7 @@ export class NetHostSession implements Session {
   private ghosts = new Map<number, Ghost>()
   private readonly crewWatch = createCrewWatch()
   private inputs = new Map<number, InputCmd>()
+  private readonly hands = createHandRest()
   started = false
   private runEpoch = 0
   /** Every body's `combat.cooldown` as of the last tick. By body, not by id:
@@ -328,6 +330,7 @@ export class NetHostSession implements Session {
     this.inputs.clear()
     this.inputs.set(0, this.localInput.sample())
     for (const p of this.peers.values()) this.inputs.set(p.slot, takeTickInput(p))
+    this.hands.calm(this.world, this.inputs)
     this.onTickInputs?.(this.inputs)
     tickWorld(this.world, this.inputs)
     this.expireGhosts()

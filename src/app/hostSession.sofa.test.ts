@@ -132,13 +132,111 @@ describe('a run picked up again after the page was closed', () => {
     const saved = deserializeWorld(serializeWorld(before.s.world))
 
     const { s, join, slots } = table()
-    s.world = saved
-    s.self = saved.entities.find((e) => e.playerCtl)!
+    s.resume(saved)
     s.tick()
     expect(slots()).toEqual([0, 1])
     join(0)
     join(1)
     expect(slots()).toEqual([0, 1])
     expect(s.world.entities.find((e) => e.playerCtl?.playerId === 1)!.playerCtl!.cash).toBe(77)
+  })
+
+  /** Four sat down; those in `gone` were out for good when the page was closed. Each has
+   * as much scrip as the place they sat in, to know them by. */
+  const left = (...gone: number[]) => {
+    const { s, join } = table()
+    for (const i of [0, 1, 2, 3]) join(i)
+    for (const e of s.world.entities.filter((o) => o.playerCtl)) {
+      e.playerCtl!.cash = e.playerCtl!.playerId + 1
+      if (gone.includes(e.playerCtl!.playerId)) e.dead = true
+    }
+    s.tick()
+    return deserializeWorld(serializeWorld(s.world))
+  }
+  const crew = (s: HostSession): number[][] =>
+    s.world.entities.filter((e) => e.playerCtl).map((e) => [e.playerCtl!.playerId, e.playerCtl!.cash!]).sort(([a], [b]) => a - b)
+  /** Does the controller in place `i` steer the body with `cash` scrip? */
+  const moves = ({ s, axes }: ReturnType<typeof table>, i: number, cash: number): void => {
+    const all = s.world.entities.filter((e) => e.playerCtl)
+    const from = all.map((e) => ({ ...e.pos }))
+    for (const [x, y] of [[1, 0], [0, 1], [-1, 0]]) {
+      ;[axes(i)[0], axes(i)[1]] = [x, y]
+      for (let k = 0; k < 12; k++) s.tick()
+    }
+    ;[axes(i)[0], axes(i)[1]] = [0, 0]
+    // They stand shoulder to shoulder, and whoever walks shoves a little.
+    const went = all.map((e, k) => ({ cash: e.playerCtl!.cash, far: Math.hypot(e.pos.x - from[k].x, e.pos.y - from[k].y) })).sort((a, b) => b.far - a.far)
+    expect(went[0].cash).toBe(cash)
+    expect(went[0].far).toBeGreaterThan(1)
+  }
+
+  it('only player two is left in it: whoever opens it alone is player two', () => {
+    const t = table()
+    t.s.resume(left(0, 2, 3))
+    expect(crew(t.s)).toEqual([[0, 2]])
+    expect(t.s.self.playerCtl!.cash).toBe(2)
+    expect(t.s.renderView().self).toBe(t.s.self)
+    t.s.tick()
+    t.join(0)
+    expect(crew(t.s)).toEqual([[0, 2]])
+    moves(t, 0, 2)
+  })
+
+  it('and on the keys, with no controller at all', () => {
+    const s = new HostSession(7, { sample: () => ({ ...emptyInput(), moveX: 1 }) }, createGamepadCoop(() => []), 'normal')
+    s.resume(left(0, 1, 2))
+    const from = { ...s.self.pos }
+    for (let k = 0; k < 20; k++) s.tick()
+    expect(s.self.playerCtl!.cash).toBe(4)
+    expect(Math.hypot(s.self.pos.x - from.x, s.self.pos.y - from.y)).toBeGreaterThan(0.3)
+  })
+
+  it.each([
+    ['one and two gone', [0, 1], [[0, 3], [1, 4]]],
+    ['two gone', [1], [[0, 1], [1, 3], [2, 4]]],
+    ['two and three gone', [1, 2], [[0, 1], [1, 4]]],
+    ['one and three gone', [0, 2], [[0, 2], [1, 4]]],
+    ['nobody gone', [], [[0, 1], [1, 2], [2, 3], [3, 4]]],
+  ])('%s: the rest move up, in the order they sat in', (_, gone, now) => {
+    const t = table()
+    t.s.resume(left(...gone))
+    expect(crew(t.s)).toEqual(now)
+    expect(t.s.self.playerCtl!.playerId).toBe(0)
+  })
+
+  it('two left, two controllers: one each, and nobody new', () => {
+    const t = table()
+    t.s.resume(left(0, 2))
+    t.s.tick()
+    t.join(0)
+    t.join(1)
+    expect(crew(t.s)).toEqual([[0, 2], [1, 4]])
+    moves(t, 0, 2)
+    moves(t, 1, 4)
+  })
+
+  it('nothing else in the save is touched, and with nobody gone nothing at all', () => {
+    const everybody = left()
+    const s = table().s
+    const as = JSON.stringify(serializeWorld(everybody))
+    s.resume(everybody)
+    expect(JSON.stringify(serializeWorld(s.world))).toBe(as)
+
+    const one = left(0)
+    const was = serializeWorld(one)
+    s.resume(one)
+    const is = serializeWorld(s.world)
+    const seatless = (w: typeof was) => JSON.stringify(w, (k, v: unknown) => (k === 'playerId' ? undefined : v))
+    expect(seatless(is)).toBe(seatless(was))
+    expect(JSON.stringify(is)).not.toBe(JSON.stringify(was))
+  })
+
+  it('the seats are counted, not the order the save lists them in', () => {
+    const world = left(0)
+    world.entities.reverse()
+    const { s } = table()
+    s.resume(world)
+    expect(crew(s)).toEqual([[0, 2], [1, 3], [2, 4]])
+    expect(s.self.playerCtl!.cash).toBe(2)
   })
 })

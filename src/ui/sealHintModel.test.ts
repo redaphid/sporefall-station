@@ -282,3 +282,63 @@ describe('sealKeys: the list the host sends round', () => {
     expect(sealKeys(entities)).toEqual(keys)
   })
 })
+
+describe('two at one hatch, on one screen', () => {
+  const evening = (seal: Seal) => {
+    const c = corridor(seal)
+    const mate = spawnPlayer(c.w, 1, 3.5, 1.5)
+    const hint = createSealHint(nameOf)
+    const both = (cmds: Record<number, Partial<InputCmd>> = {}): string | undefined => {
+      runTicks(c.w, new Map(Object.entries(cmds).map(([slot, cmd]) => [Number(slot), cmd])), 1)
+      return hint.update({ tick: c.w.tick, events: c.w.events, self: c.p, sofa: [1], entities: c.w.entities, sealKeys: sealKeys(c.w.entities) })
+    }
+    return { ...c, mate, both }
+  }
+  const go = (e: Entity, x: number): void => void (e.pos.x = e.prevPos.x = x)
+
+  it('says whose press it was', () => {
+    const { p, mate, both } = evening({ sealKind: 'keycard' })
+    go(p, 2.5)
+    go(mate, 5.5)
+    expect(both({ 1: { interact: true } })).toMatch(/^P2 · Sealed\. Find the .*keycard/)
+    for (let t = 0; t < SEAL_HINT_COOLDOWN_TICKS; t++) expect(both()).toBeUndefined()
+    go(mate, 2.5)
+    go(p, 5.5)
+    expect(both({ 0: { interact: true } })).toMatch(/^P1 · Sealed/)
+  })
+
+  const overgrown = (w: World): void => {
+    const other = makeEntity('door', 'door', 2.5, 1.5, 0.5)
+    other.door = { open: false, locked: true, lockLevel: 2, overgrown: true }
+    other.interact = { verb: 'open', range: 1.3 }
+    addEntity(w, other)
+  }
+
+  it('what one has just been told the other has read', () => {
+    const { p, mate, both } = evening({ sealKind: 'power' })
+    go(p, 5.5)
+    expect(both({ 0: { interact: true } })).toMatch(/^P1 · Sealed\. Hack/)
+    go(p, 4.5)
+    go(mate, 5.5)
+    for (let t = 0; t < 10; t++) expect(both({ 1: { interact: true } })).toBeUndefined()
+  })
+
+  it('another hatch wants something else, and that is said at once', () => {
+    const { w, p, mate, both } = evening({ sealKind: 'power' })
+    overgrown(w)
+    go(p, 5.5)
+    expect(both({ 0: { interact: true } })).toMatch(/^P1 · Sealed\. Hack/)
+    go(mate, 3.6)
+    expect(both({ 1: { interact: true } })).toMatch(/^P2 · Overgrown/)
+  })
+
+  it('and once that has been long enough ago it is said again', () => {
+    const { p, mate, both } = evening({ sealKind: 'power' })
+    go(p, 5.5)
+    expect(both({ 0: { interact: true } })).toMatch(/^P1/)
+    go(p, 3)
+    go(mate, 5.3)
+    for (let t = 0; t < SEAL_HINT_COOLDOWN_TICKS - 1; t++) expect(both()).toBeUndefined()
+    expect(both({ 1: { interact: true } })).toMatch(/^P2/)
+  })
+})

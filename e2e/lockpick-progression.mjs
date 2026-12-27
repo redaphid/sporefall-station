@@ -3,7 +3,7 @@
 // Fixture `bunker-salvage` (seed 7 floor 3): steal-the-canister with the target
 // in a bunker core behind THREE locked L2 doors — the exact layout players
 // could never finish. One deterministic run proves the whole unlock path:
-//   1. lock prompt shows at the outer airlock door ("Lock II · Use to pick"),
+//   1. lock prompt shows at the outer airlock door ("Pick lock"),
 //   2. pick channel #1 with the on-door progress ring (3.5s, deterministic),
 //   3. pick channel #2 through the vestibule,
 //   4. grenade BREACH of the core door (the loud alternative — costs hp+noise),

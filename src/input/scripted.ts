@@ -356,7 +356,7 @@ export const SCRIPTS: Record<string, ScriptStep[]> = {
   'bunker-salvage': [
     { ticks: 30 }, // settle on the approach
     { ticks: 14, x: -1 }, // west up to the OUTER airlock door
-    { ticks: 90 }, // stand — the "Lock II · Use to pick (3.5s)" prompt shows
+    { ticks: 90 }, // stand — the "Pick lock · 3.5s" prompt shows
     { ticks: 1, interact: true }, // pick #1 starts (L2 = 105 ticks)
     { ticks: 112 }, // hold still, ring fills, door pops
     { ticks: 15, x: -1 }, // through the vestibule to the INNER door

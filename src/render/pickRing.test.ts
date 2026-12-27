@@ -1,7 +1,7 @@
 import { Graphics, Polygon } from 'pixi.js'
 import { describe, expect, it } from 'vitest'
 import { TILE_PX } from './art'
-import { drawPickRing } from './pickRing'
+import { drawPickRings } from './pickRing'
 
 // From the lock on Deck Nine to the corner where the station's plans begin is a
 // long way, and for five months every picked lock drew it.
@@ -19,7 +19,7 @@ const arcPoints = (g: Graphics): [number, number][] => {
 }
 const drawn = (x: number, y: number, progress: number): Graphics => {
   const g = new Graphics()
-  drawPickRing(g, { doorId: 1, x, y, progress })
+  drawPickRings(g, [{ doorId: 1, x, y, progress }])
   return g
 }
 
@@ -47,9 +47,21 @@ describe('the ring round a lock being picked', () => {
   it('holds good drawn again and again on the same sheet, as the game does it', () => {
     const g = new Graphics()
     for (let t = 0; t <= 105; t++) {
-      g.clear()
-      drawPickRing(g, { doorId: 1, x: 60.5, y: 47.5, progress: t / 105 })
+      drawPickRings(g, [{ doorId: 1, x: 60.5, y: 47.5, progress: t / 105 }])
       for (const [px, py] of arcPoints(g)) expect(Math.hypot(px - 60.5 * TILE_PX, py - 47.5 * TILE_PX)).toBeCloseTo(R, 3)
     }
+  })
+
+  it('one to each lock at work, and gone when the work is', () => {
+    const g = new Graphics()
+    const two = [{ doorId: 1, x: 5.5, y: 4.5, progress: 0.5 }, { doorId: 2, x: 15.5, y: 4.5, progress: 0.1 }]
+    const strokes = (): number => g.context.instructions.filter((i) => i.action === 'stroke').length
+    drawPickRings(g, two)
+    expect(strokes()).toBe(4)
+    expect([g.context.bounds.minX < 5 * TILE_PX, g.context.bounds.maxX > 16 * TILE_PX]).toEqual([true, true])
+    drawPickRings(g, two.slice(1))
+    expect([strokes(), g.context.bounds.minX > 14 * TILE_PX]).toEqual([2, true])
+    drawPickRings(g, [])
+    expect(strokes()).toBe(0)
   })
 })

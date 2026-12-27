@@ -134,7 +134,9 @@ const readToTheEnd = async (page, touch) => {
     page.evaluate(() => {
       const card = document.querySelector('.sf-pause__card') ?? document.querySelector('[data-role="pause-title"]').parentElement.children[1]
       const c = card.getBoundingClientRect()
-      const l = card.lastElementChild.lastElementChild.getBoundingClientRect()
+      let end = card
+      while (end.lastElementChild) end = end.lastElementChild
+      const l = end.getBoundingClientRect()
       const turned = innerHeight > innerWidth
       return {
         x: (c.left + c.right) / 2, y: (c.top + c.bottom) / 2, turned,

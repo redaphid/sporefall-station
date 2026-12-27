@@ -4,16 +4,16 @@
 // (locatorModel.ts arrowAnchor).
 
 import { meets, type Box } from './locatorModel'
-import { toStage } from './orientation'
+import { onStage, toStage } from './orientation'
 
 /** Widest the top-centre column gets (mission chip, modifier strip; the boss bar
  * is never wider). The player HUD wraps before it. */
-export const TOP_COLUMN_WIDTH = 'min(78vw, 340px)'
+export const TOP_COLUMN_WIDTH = `min(${onStage('78vw')}, 340px)`
 
 /** The title of the run-over screen. The stage is as high as the window's short side,
  * turned or not: under 360 px of it the words give way, so the loadout keeps its room. */
-export const RUN_OVER_TITLE = 'clamp(24px, 25vmin - 56px, 34px)'
-export const RUN_OVER_TEXT = 'clamp(14px, 5vmin - 2px, 16px)'
+export const RUN_OVER_TITLE = `clamp(24px, ${onStage('25vmin')} - 56px, 34px)`
+export const RUN_OVER_TEXT = `clamp(14px, ${onStage('5vmin')} - 2px, 16px)`
 /** Is this the smallest kind of phone, where words have to be left out? */
 export const shortStage = (): boolean => Math.min(window.innerWidth, window.innerHeight) < 360
 /** The same question for a style sheet. */

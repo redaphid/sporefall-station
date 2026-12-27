@@ -10,11 +10,14 @@ import { makeEntity, type Entity } from '../game/entity'
 import type { SimEvent } from '../game/types'
 import { NEWS_BOTTOM, NEWS_LINE, NEWS_SIZE, NEWS_WIDTH } from './bigNews'
 import { hudBoxes, standsAt } from './hudRoom'
+import { pickScale, stageSize } from './orientation'
 import { createScreens } from './screens'
 
-/** What a length in CSS comes to. `whole` is what a percentage is of. */
-const px = (css: string, on: { w: number; h: number; whole: number; em?: number }): number => {
+/** What a length in CSS comes to, on a glass of `w` by `h`. `whole` is what a percentage
+ * is of, `scale` how much larger than it is laid out the page is drawn. */
+const px = (css: string, on: { w: number; h: number; whole: number; em?: number; scale?: number }): number => {
   const sum = css
+    .replace(/var\(--sf-scale, 1\)/g, String(on.scale ?? 1))
     .replace(/calc/g, '')
     .replace(/(-?[\d.]+)(px|vmin|em|%)/g, (_, n: string, unit: string) =>
       String(Number(n) * { px: 1, vmin: Math.min(on.w, on.h) / 100, em: on.em ?? NaN, '%': on.whole / 100 }[unit as 'px']),
@@ -72,12 +75,18 @@ describe('where the big news stands', () => {
     expect(px(NEWS_WIDTH, { w: 360, h: 740, whole: 740 })).toBe(news(740, 360).room)
   })
 
-  it('a desk has the room: one line, full size, about a third of the way down', () => {
-    for (const [w, h] of [[1280, 720], [1366, 768], [1920, 1080]] as const) {
-      const n = news(w, h)
-      expect([n.size, n.lines]).toEqual([28, 1])
-      expect((n.top + n.bottom) / 2 / h).toBeGreaterThan(0.33)
-      expect((n.top + n.bottom) / 2 / h).toBeLessThan(0.37)
+  it('a desk and a television have the room: one line, full size, about a third of the way down', () => {
+    // Laid out for the smallest big page, and drawn larger from there.
+    for (const [w, h] of [[960, 540], [1280, 720], [1366, 768], [1920, 1080], [3840, 2160]] as const) {
+      const scale = pickScale({ vw: w, vh: h, coarsePrimary: false })
+      const stage = stageSize(w, h, 0, scale)
+      const glass = { w, h, scale }
+      const size = px(NEWS_SIZE, { ...glass, whole: NaN })
+      const bottom = stage.h - px(NEWS_BOTTOM, { ...glass, whole: stage.h, em: size })
+      const lines = Math.ceil((LONGEST * size) / px(NEWS_WIDTH, { ...glass, whole: stage.w }))
+      expect([w, size, lines]).toEqual([w, 28, 1])
+      expect((bottom - size) / stage.h).toBeGreaterThan(0.28)
+      expect(bottom / stage.h).toBeLessThan(0.42)
     }
   })
 

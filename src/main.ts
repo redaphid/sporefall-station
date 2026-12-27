@@ -117,7 +117,7 @@ import { TEST_SCENARIOS_HASH } from './ui/testScenarios'
 import { createLids } from './ui/seatBar'
 import { createScreens, restartAffordance } from './ui/screens'
 import { createOverlay } from './ui/overlay'
-import { installStage, lockLandscape } from './ui/orientation'
+import { currentScale, installStage, lockLandscape } from './ui/orientation'
 import { createMissionPanel } from './ui/missionPanel'
 import { resolveLink } from './ui/missionModel'
 import { focusCameraTarget, focusPanRate, startFocus, tickFocus, type FocusState } from './ui/focusModel'
@@ -182,7 +182,7 @@ const boot = async (): Promise<void> => {
   const renderer = await createRenderer(mount, uiMount, loading.files)
   // A portrait↔landscape flip changes the stage box; pixi's own resize observer
   // would catch it a frame later, so nudge it in the same turn as the transform.
-  stage.onChange = (): void => renderer.app.resize()
+  stage.onChange = (): void => renderer.resize()
 
   const params = new URLSearchParams(location.search)
   const link = readDeepLink(params)
@@ -581,8 +581,8 @@ const boot = async (): Promise<void> => {
       }
       // Project a world tile to a screen pixel via the LIVE camera, so an e2e can
       // click exactly on an entity (mirrors the overlay's own projection).
-      ;(window as unknown as { __project: (wx: number, wy: number) => { x: number; y: number } }).__project = (wx, wy) =>
-        projectToScreen(wx, wy, {
+      ;(window as unknown as { __project: (wx: number, wy: number) => { x: number; y: number } }).__project = (wx, wy) => {
+        const at = projectToScreen(wx, wy, {
           x: renderer.camera.x,
           y: renderer.camera.y,
           zoom: renderer.camera.zoom,
@@ -590,6 +590,9 @@ const boot = async (): Promise<void> => {
           screenH: renderer.app.screen.height,
           ...cameraRect(hostWorld.level, hostWorld.entities.find((e) => e.playerCtl)?.pos.x ?? renderer.camera.x),
         })
+        // Where a click lands: on the glass, not on the page that is drawn larger on it.
+        return { x: at.x * currentScale(), y: at.y * currentScale() }
+      }
       // GROUND TRUTH projection: where the world container ACTUALLY drew a
       // world point this frame (post edge-clamp + shake). e2es assert the DOM
       // overlays (mission 🎯, locator) against THIS, so any drift between the
@@ -1518,8 +1521,9 @@ const runLoop = (
         if (view.self) {
           const { lead, others, here } = crowd(view.entities, localIds, view.self, watching, standIn)
           const at = ({ id, pos, prevPos }: Seen): Spot => ({ id, x: prevPos.x + (pos.x - prevPos.x) * alpha, y: prevPos.y + (pos.y - prevPos.y) * alpha })
-          const { width: w, height: h } = renderer.app.screen
-          const { x: px, y: py, zoom } = couch.look(at(lead), others.map(at), { w, h, zoom: renderer.camera.zoomTarget }, dt)
+          const { unit, zoomTarget } = renderer.camera
+          const glass = { w: renderer.app.screen.width / unit, h: renderer.app.screen.height / unit, zoom: zoomTarget }
+          const { x: px, y: py, zoom } = couch.look(at(lead), others.map(at), glass, dt)
           renderer.camera.stepBack(zoom)
           lids.show(here ? 0 : seat.dark)
           if (seat.cut && !here) renderer.camera.snapTo(px, py)

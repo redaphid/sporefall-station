@@ -123,6 +123,19 @@ describe('a player who asked for calm gets the gold and not the light', () => {
     calmly()
   })
 
+  it('a steady picture, chosen by hand', () => {
+    saveSettings({ ...defaultSettings(), steady: true })
+    calmly()
+  })
+
+  it('and one who wants it to move, whatever their phone says, gets the light', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    saveSettings({ ...defaultSettings(), steady: false })
+    const h = mountHud()
+    h.frame([drank(16)], [], [])
+    expect(h.light()).toContain('rgba')
+  })
+
   it('changing the setting takes hold at the next flash', () => {
     const h = mountHud()
     h.frame([drank(16)])

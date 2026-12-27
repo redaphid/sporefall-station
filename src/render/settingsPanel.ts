@@ -16,6 +16,7 @@
 
 import { FEATURE_FLAGS } from '../app/featureFlags'
 import { loadSettings, saveSettings, type EffectsQuality, type GameSettings, type ShaderFxMode } from '../app/settings'
+import { deviceMotion, isSteady } from '../app/steady'
 import { createButtonCapture, type ButtonCapture } from '../input/padCapture'
 import { buttonPressed } from '../input/readPad'
 import {
@@ -80,6 +81,7 @@ export const createSettingsPanel = (
   navOptions: GamepadMenuNavOptions = {},
 ): SettingsPanel => {
   let current = loadSettings()
+  const device = deviceMotion()
 
   // The gear + panel are UI CHROME (chrome.ts): they must mount on the UI
   // layer ABOVE the touch controls' full-screen stick zones (renderer.ts passes
@@ -122,6 +124,10 @@ export const createSettingsPanel = (
         <option value="reduced">Reduced</option>
         <option value="off">Off</option>
       </select>
+    </label>
+    <label style="display:flex;align-items:flex-start;gap:8px;margin-bottom:10px">
+      <input type="checkbox" id="steady">
+      <span>Steady picture<br><span style="opacity:.6;font-size:.85em">No shaking, no ripples</span></span>
     </label>`
   // Theme picker only when more than one theme is installed. Selection is
   // presentation-only (persisted locally; never crosses the wire).
@@ -333,6 +339,15 @@ export const createSettingsPanel = (
   q.value = current.effectsQuality
   const fx = panel.querySelector<HTMLSelectElement>('#fx')!
   fx.value = current.shaderFx
+  const steady = panel.querySelector<HTMLInputElement>('#steady')!
+  /** As it is now: until they touch it, their phone may still change its mind. The
+   * ripples are not theirs to choose while the picture stands. */
+  const showSteady = (): void => {
+    steady.checked = fx.disabled = isSteady(current, device)
+    fx.style.opacity = fx.disabled ? '.5' : ''
+  }
+  showSteady()
+  device.addEventListener?.('change', showSteady)
   const th = panel.querySelector<HTMLSelectElement>('#th')
   if (th && themes.some((t) => t.id === current.theme)) th.value = current.theme
   const fs = panel.querySelector<HTMLInputElement>('#fs') // null on native
@@ -402,6 +417,10 @@ export const createSettingsPanel = (
     },
   })
   q.addEventListener('change', () => apply({ effectsQuality: q.value as EffectsQuality }))
+  steady.addEventListener('change', () => {
+    apply({ steady: steady.checked })
+    showSteady()
+  })
   fx.addEventListener('change', () => apply({ shaderFx: fx.value as ShaderFxMode }))
   th?.addEventListener('change', () => apply({ theme: th.value }))
   // The checkbox change IS the user gesture, so enter/exit fullscreen directly

@@ -305,6 +305,11 @@ describe('a player who asked for calm gets the lamp and no movement', () => {
     calmly()
   })
 
+  it('a steady picture, chosen by hand', () => {
+    saveSettings({ ...defaultSettings(), steady: true })
+    calmly()
+  })
+
   it('takes hold at the next level, with no reload', () => {
     show(1)
     vi.advanceTimersByTime(10_000)

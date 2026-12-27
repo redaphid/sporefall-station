@@ -117,7 +117,7 @@ import { TEST_SCENARIOS_HASH } from './ui/testScenarios'
 import { createLids } from './ui/seatBar'
 import { createScreens, restartAffordance } from './ui/screens'
 import { createOverlay } from './ui/overlay'
-import { installStage, lockLandscape } from './ui/orientation'
+import { currentScale, installStage, lockLandscape } from './ui/orientation'
 import { createMissionPanel } from './ui/missionPanel'
 import { resolveLink } from './ui/missionModel'
 import { focusCameraTarget, focusPanRate, startFocus, tickFocus, type FocusState } from './ui/focusModel'
@@ -581,8 +581,8 @@ const boot = async (): Promise<void> => {
       }
       // Project a world tile to a screen pixel via the LIVE camera, so an e2e can
       // click exactly on an entity (mirrors the overlay's own projection).
-      ;(window as unknown as { __project: (wx: number, wy: number) => { x: number; y: number } }).__project = (wx, wy) =>
-        projectToScreen(wx, wy, {
+      ;(window as unknown as { __project: (wx: number, wy: number) => { x: number; y: number } }).__project = (wx, wy) => {
+        const at = projectToScreen(wx, wy, {
           x: renderer.camera.x,
           y: renderer.camera.y,
           zoom: renderer.camera.zoom,
@@ -590,6 +590,9 @@ const boot = async (): Promise<void> => {
           screenH: renderer.app.screen.height,
           ...cameraRect(hostWorld.level, hostWorld.entities.find((e) => e.playerCtl)?.pos.x ?? renderer.camera.x),
         })
+        // Where a click lands: on the glass, not on the page that is drawn larger on it.
+        return { x: at.x * currentScale(), y: at.y * currentScale() }
+      }
       // GROUND TRUTH projection: where the world container ACTUALLY drew a
       // world point this frame (post edge-clamp + shake). e2es assert the DOM
       // overlays (mission 🎯, locator) against THIS, so any drift between the

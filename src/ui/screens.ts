@@ -23,14 +23,19 @@ import { ANNOUNCE_MS, modifierKey, modifierStripText, modifierToast } from './mo
 import { createKeycardNews } from './keycardNews'
 import { createSealHint } from './sealHintModel'
 import { createWorldHint } from './worldHintModel'
+import type { DepthLog } from './deepest'
 import { createFallReader } from './whatGotYou'
 import { createWhatGotYouPanel } from './whatGotYouPanel'
 import { unsealedText } from './missionModel'
 import { say } from './say'
 
+/** Five seconds after the cards are down, everybody has seen where they are. */
+const STALE_FLOOR_TICKS = 150
+
 export interface Screens {
-  /** `covered`: a menu is open over it all. */
-  update(view: RenderView, covered?: boolean): void
+  /** `covered`: a menu is open over it all. `cards`: a hand lies over it all, and
+   * nobody at this screen is back in the fight yet. */
+  update(view: RenderView, covered?: boolean, cards?: boolean): void
   /** Something on the run-over card has been asked and not answered. */
   readonly asking: boolean
 }
@@ -103,6 +108,8 @@ export const createScreens = (
   entityThumb?: (artKey: string) => string | undefined,
   /** Dead for good and watching: on to the next friend. */
   onNextFriend: () => void = () => {},
+  /** How deep this phone has been. Absent in a run that a link made up. */
+  depth?: DepthLog,
 ): Screens => {
   markGlassEdges(mount)
   const banner = document.createElement('div')
@@ -370,6 +377,29 @@ export const createScreens = (
     crewSign = { el, words: crewToSay }
     crewToSay = undefined
   }
+  // The name of the floor. A crew that takes the stairs is dealt its cards in the
+  // same breath, and "FLOOR 4" was said and gone underneath them. It is said to
+  // whoever has put their cards down, and waits for news that is up already.
+  let floorToSay: { floor: number; words?: string; until?: number } | undefined
+  let floorSign: { floor: number; words: string } | undefined
+  let floorRun: number | undefined
+  const updateFloor = ({ tick }: RenderView, cards: boolean, covered: boolean): void => {
+    if (floorSign && (banner.style.opacity !== '1' || banner.textContent !== floorSign.words)) floorSign = undefined
+    if (cards && floorSign) {
+      hideBanner()
+      floorToSay ??= floorSign
+      floorSign = undefined
+    }
+    if (!floorToSay || cards || covered) return
+    floorToSay.until ??= tick + STALE_FLOOR_TICKS
+    if (tick > floorToSay.until) floorToSay = undefined
+    else if (bossCard.style.opacity !== '1' && (banner.style.opacity !== '1' || waitSign?.words === banner.textContent)) sayFloor(floorToSay)
+  }
+  const sayFloor = ({ floor, words = depth?.nameOf(floor) ?? `FLOOR ${floor}` }: { floor: number; words?: string }): void => {
+    showBanner(words)
+    floorSign = { floor, words }
+    floorToSay = undefined
+  }
   /** A turned phone or a resized window lays the words out anew. */
   let screenKey = ''
   const restandNews = (): void => {
@@ -583,8 +613,11 @@ export const createScreens = (
     get asking() {
       return startOver.line !== undefined || mainMenuBtn.dataset.armed !== undefined
     },
-    update(drawn: RenderView, covered = false): void {
+    update(drawn: RenderView, covered = false, cards = false): void {
       const view: RenderView = { ...drawn, events: readEvents(drawn) }
+      depth?.see(view)
+      if (view.runEpoch !== floorRun) floorToSay = undefined
+      floorRun = view.runEpoch
       restandNews()
       if (!view.waiting) updateWaiting(undefined, false) // before the news, which may want its place
       if (view.tick !== lastEventTick) {
@@ -603,7 +636,10 @@ export const createScreens = (
           if (ev.type === 'missionComplete' || ev.type === 'stationAlert' || ev.type === 'floorChange') hideBossCard()
           if (ev.type === 'missionComplete') showBanner('MISSION COMPLETE')
           else if (ev.type === 'stationAlert') showBanner('STATION ALERT — GET TO THE LAUNCH BAY')
-          else if (ev.type === 'floorChange') showBanner(`FLOOR ${ev.floor}`)
+          else if (ev.type === 'floorChange') {
+            floorToSay = { floor: ev.floor }
+            if (!cards) sayFloor(floorToSay) // over whatever the last floor was saying
+          }
           else if (ev.type === 'alarmRaised')
             tellFloor(`ALARM ${ev.level}/3 — ${ev.cause === 'gunfire' ? 'THE CREW HEARD GUNFIRE' : 'THE CREW SAW THE ATTACK'}`)
           else if (ev.type === 'doorsReleased') tellFloor(unsealedText(ev.count))
@@ -620,6 +656,7 @@ export const createScreens = (
           if (raidToast) showToast(raidToast, 2400)
         }
       }
+      updateFloor(view, cards, covered)
       const worldToast = worldHint.update(view)
       if (worldToast) showToast(worldToast, 3000)
       const sealToast = sealHint.update(view)
@@ -671,7 +708,7 @@ export const createScreens = (
         // Every frame: the clock runs, and teammates come, go down and get up.
         // Only a host or a solo player (who can restart) has the seconds.
         const next = view.gameOver ? undefined : downedText(view, !!onRestart)
-        const line = startOver.line ?? next ?? `Made it to floor ${view.floor} · ${view.self?.playerCtl?.cash ?? 0} scrip collected`
+        const line = startOver.line ?? next ?? [`Made it to floor ${view.floor}`, `${view.self?.playerCtl?.cash ?? 0} scrip collected`, depth?.epitaph(view.floor) ?? []].flat().join(' · ')
         if (stats.textContent !== line) stats.textContent = line
         // The strip may wrap, so it is measured.
         const strip = modStrip.offsetHeight

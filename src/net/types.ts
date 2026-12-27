@@ -150,7 +150,7 @@ export const isKnownMsgType = (t: number): boolean => KNOWN_MSG_TYPES.has(t)
 export type LinkMedium = 'bluetooth' | 'online' | 'local'
 
 /** `left`: the peer is gone for good, as the relay reports when the host's
- * socket closes. Nothing will answer a reconnect. */
+ * socket closes, and a host's tab when it does. Nothing will answer a reconnect. */
 export type DropReason = 'remote' | 'local' | 'error' | 'left'
 
 /** What carries an online peer right now: a direct WebRTC link, or the relay. */

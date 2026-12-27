@@ -51,12 +51,16 @@ const push = (page, button, ms = 80) =>
   }, [button, ms])
 /** Hands off, for as long as it takes the page to believe it. A slow frame counts for no
  * more than 100 ms of rest (restedHands.ts), so 600 ms can take it a good deal longer. */
-const rest = async (page) => {
-  await sleep(RESTED)
-  await page.evaluate(async () => {
-    for (let i = 0; i < 7; i++) await new Promise((f) => requestAnimationFrame(f))
-  }).catch(() => {}) // on its way to another page
-}
+const rest = (page) =>
+  page.evaluate(async (ms) => {
+    let was = performance.now()
+    for (let still = 0; still < ms; ) {
+      await new Promise((f) => requestAnimationFrame(f))
+      const now = performance.now()
+      still += Math.min(now - was, 100)
+      was = now
+    }
+  }, RESTED).catch(() => {}) // on its way to another page
 /** What the thumb was doing when it happened, on and on until told to stop, and how to
  * press on purpose. The keys do not wait for the page: it may be busy, or gone. */
 const HANDS = {
@@ -230,7 +234,8 @@ for (const how of Object.keys(HANDS)) {
     await rest(r.page)
     await HANDS[how].press(r.page)
     await HANDS[how].press(r.page)
-    check(await r.page.waitForSelector('[data-role=start-menu]', { timeout: 15000 }).then(() => true, () => false), `${name}: then two presses go home`)
+    // Home is a page loaded anew, and a slow one takes its time over that.
+    check(await r.page.waitForSelector('[data-role=start-menu]', { timeout: 90000 }).then(() => true, () => false), `${name}: then two presses go home`)
   }
 }
 

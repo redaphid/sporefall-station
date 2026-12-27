@@ -1,6 +1,6 @@
 import { createEventReader } from '../app/eventLog'
 import type { CrewLineNews } from '../app/crewWatch'
-import { eyesOf, type RenderView } from '../app/session'
+import { eyesOf, type RenderView, type Watched } from '../app/session'
 import { cameraRect, onViewerStorey } from '../game/stairs'
 import { MODS } from '../game/data/mods'
 import { routToast } from '../render/groupBeatsModel'
@@ -13,7 +13,7 @@ import { createSeatBar } from './seatBar'
 import { hudBoxes, markHudBox, markLooseBox, NEWS, RUN_OVER_TEXT, RUN_OVER_TITLE, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
 import { createLoadoutPanel, type WeaponThumb } from './loadoutPanel'
 import { buildLoadout, selfModVerdict } from './loadoutModel'
-import { installGamepadMenuNav } from './gamepadMenu'
+import { installGamepadMenuNav, MENU_CONFIRM_BUTTONS, PAD_A } from './gamepadMenu'
 import { NEWS_BOTTOM, NEWS_LINE, NEWS_SIZE, NEWS_WIDTH } from './bigNews'
 import { createReviveDial } from './reviveDial'
 import { createStartOverAsk } from './startOver'
@@ -216,8 +216,14 @@ export const createScreens = (
     btnRow.appendChild(mainMenuBtn)
   }
   const seat = createSeatBar(mount, btnRow, onNextFriend)
-  let beside = false
-  installGamepadMenuNav(() => beside ? [] : [seat.next, restartBtn, newseedBtn, mainMenuBtn, ...startOver.answers])
+  /** The seat, while its bar is up. A friend on this very screen is playing with the
+   * controller; and Start opens the menu from there, so it must not press as well. */
+  let seated: Watched | undefined
+  installGamepadMenuNav(() => seated?.beside ? [] : [seat.next, restartBtn, newseedBtn, mainMenuBtn, ...startOver.answers], {
+    get confirmButtons() {
+      return seated ? [PAD_A] : MENU_CONFIRM_BUTTONS
+    },
+  })
   // Each on its own, not as one group: on a small phone the room that is left for
   // a teammate's arrow is beside the buttons, under the ends of the long line.
   for (const el of [headline, stats, loadout.el, btnRow]) markHudBox(el)
@@ -608,8 +614,7 @@ export const createScreens = (
         }
       }
       if (view.waiting) updateWaiting(view.waiting, affordance.visible)
-      const seated = view.gameOver || covered ? undefined : view.watching
-      beside = !!seated?.beside
+      seated = view.gameOver || covered ? undefined : view.watching
       seat.update(seated, seated?.other, startOver.line)
       startOver.update(view, affordance.visible || !!seated)
       updateCrew(view.crewNews, affordance.visible)

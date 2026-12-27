@@ -9,7 +9,7 @@ import { markUiChrome } from './chrome'
 import { createLoadoutPanel, type WeaponThumb } from './loadoutPanel'
 import { buildLoadout } from './loadoutModel'
 import { buildSequence } from './sequenceModel'
-import { installGamepadMenuNav } from './gamepadMenu'
+import { installGamepadMenuNav, PAD_A } from './gamepadMenu'
 import { FINGER_SCROLL } from './orientation'
 import { createStartOverAsk } from './startOver'
 import { createTwoPressGroup, MAIN_MENU_ARMED_LABEL, MAIN_MENU_LABEL } from './twoPress'
@@ -27,8 +27,7 @@ import {
   type ShareState,
 } from './shareModel'
 
-/** Standard-mapping face buttons: A is the bottom one, B the right one. */
-const PAD_A = 0
+/** Standard-mapping face buttons: A is the bottom one (gamepadMenu.ts), B the right one. */
 const PAD_B = 1
 
 /**

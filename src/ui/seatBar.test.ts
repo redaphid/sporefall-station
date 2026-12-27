@@ -214,8 +214,8 @@ describe('the news', () => {
 })
 
 describe('a controller', () => {
-  const press = (): void => {
-    const pad = (down: boolean) => ({ index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down && i === 0, value: down && i === 0 ? 1 : 0 })) })
+  const press = (button = 0): void => {
+    const pad = (down: boolean) => ({ index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down && i === button, value: down && i === button ? 1 : 0 })) })
     for (const down of [false, true, false]) {
       vi.stubGlobal('navigator', { getGamepads: () => [pad(down)] })
       pads()
@@ -232,6 +232,23 @@ describe('a controller', () => {
     layOut()
     press()
     expect(s.did).toEqual(['next'])
+  })
+
+  it('and Start opens the menu there: it presses nothing on the bar as well', () => {
+    const s = glass(false)
+    s.update(view())
+    layOut()
+    press(9)
+    expect(s.asking).toBe(true) // on the card there is no menu to open, and Start confirms, as ever
+    mount.replaceChildren()
+    const g = glass(false)
+    g.update(view({ watching: by(odile) }))
+    layOut()
+    for (let i = 0; i < 4; i++) press(9)
+    expect(g.asking).toBe(false)
+    expect(g.did).toEqual([])
+    press(0)
+    expect(g.asking).toBe(true)
   })
 
   it('but belongs to the friend on the same sofa while they are still in the fight', () => {

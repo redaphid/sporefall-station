@@ -1,5 +1,6 @@
-import { type Conn, planClose, planFrame, planOpen } from '../../worker/roomRelay'
+import { admit, CLOSE_REPLACED, type Conn, planClose, planFrame, planOpen } from '../../worker/roomRelay'
 import type { WsLike } from './wsTransport'
+import { CALLER_RE, CLOSE_BACK_SOON, MURMUR, MURMUR_BACK } from './wsWire'
 
 // In-memory relay harness: fake sockets wired through the SAME pure planner the
 // Durable Object uses (roomRelay.ts). This exercises the full WsTransport <-> relay
@@ -26,32 +27,97 @@ export class FakeSocket implements WsLike {
   close(code?: number, reason?: string): void {
     if (this.readyState === CLOSED) return
     this.readyState = CLOSED
-    this.hub.onClose(this)
+    this.hub.onClose(this, code)
     this.onclose?.({ code, reason })
+  }
+  /** Gone, with the relay none the wiser. */
+  fall(code = 1006): void {
+    if (this.readyState === CLOSED) return
+    this.readyState = CLOSED
+    this.onclose?.({ code })
   }
 }
 
 export class Hub {
   private conns = new Map<FakeSocket, Conn>()
   private seq = 0
+  private hostLeft = false
+  /** Callers by name, in the order they first dialled. The real relay takes a digest,
+   * which outlives it just the same. */
+  private callers: string[] = []
+  /** Nobody gets through at the moment, or nobody in that role. */
+  down: boolean | 'host' | 'client' = false
+  /** Lines stay open and carry nothing, in either direction. */
+  deaf = false
+  /** Every dial so far, for tests that count them. */
+  dials: string[] = []
 
   /** One-way delay of every relayed frame, in ms. 0 delivers on a microtask.
-   * Frames stay in order, as on one TCP connection. */
-  constructor(readonly latencyMs = 0) {}
+   * Frames stay in order, as on one TCP connection.
+   * `old`: a relay from before callers had names. */
+  constructor(
+    readonly latencyMs = 0,
+    readonly old = false,
+  ) {}
 
   /** The makeSocket factory handed to each transport. Parses ?role, registers the
    * connection, then (async, like a real upgrade) opens it and fans out planOpen. */
   connect = (url: string): WsLike => {
     const sock = new FakeSocket(url, this)
-    const role = new URL(url).searchParams.get('role') === 'host' ? 'host' : 'client'
-    const conn: Conn = { conn: `k${++this.seq}`, role, clientId: role === 'client' ? `c-${this.seq}` : undefined }
-    this.conns.set(sock, conn)
+    this.dials.push(url)
+    const query = new URL(url).searchParams
+    const role = query.get('role') === 'host' ? 'host' : 'client'
+    const said = query.get('caller') ?? ''
+    const caller = !this.old && CALLER_RE.test(said) ? said : undefined
+    const conn: Conn = { conn: `k${++this.seq}`, role, clientId: role === 'client' ? this.peerIdOf(caller) : undefined, caller }
     queueMicrotask(() => {
+      if (sock.readyState === CLOSED) return
+      const admission = this.down === true || this.down === role ? { ok: false as const } : admit(this.state(), role, caller)
+      if (!admission.ok) {
+        sock.fall()
+        return
+      }
+      if (admission.instead) {
+        const before = this.find(admission.instead)!
+        this.conns.delete(before)
+        queueMicrotask(() => before.fall(CLOSE_REPLACED))
+      }
+      this.conns.set(sock, conn)
       sock.readyState = OPEN
       sock.onopen?.({})
-      this.dispatch(planOpen(this.state(), conn.conn))
+      if (role === 'host') this.hostLeft = false
+      this.dispatch(planOpen(this.state(), conn.conn, { instead: !!admission.instead, hostLeft: this.hostLeft && !this.old }))
     })
     return sock
+  }
+
+  private peerIdOf(caller?: string): string {
+    if (caller === undefined) return `c-${this.seq}`
+    if (!this.callers.includes(caller)) this.callers.push(caller)
+    return `c-n${this.callers.indexOf(caller) + 1}`
+  }
+
+  /** Break every line of that role, with no close frame: a phone that lost its
+   * network. The relay notices, unless it is to go on counting them (`unseen`). */
+  breakLines(role: 'host' | 'client', { unseen = false } = {}): void {
+    for (const [sock, conn] of [...this.conns]) {
+      if (conn.role !== role) continue
+      if (!unseen) this.onClose(sock, 1006)
+      sock.fall()
+    }
+  }
+
+  /** The relay itself goes down, with every line on it and all it knew. */
+  restart(): void {
+    const lost = [...this.conns.keys()]
+    this.conns.clear()
+    this.hostLeft = false
+    for (const sock of lost) sock.fall()
+  }
+
+  /** Lines the relay counts, by role. */
+  count(role: 'host' | 'client'): number {
+    return this.state().filter((c) => c.role === role).length
   }
 
   private state(): Conn[] {
@@ -65,7 +131,11 @@ export class Hub {
 
   onSend(sock: FakeSocket, data: ArrayBufferView | ArrayBuffer | string): void {
     const conn = this.conns.get(sock)
-    if (!conn) return
+    if (!conn || this.deaf) return
+    if (data === MURMUR) {
+      if (!this.old) this.deliver(sock, MURMUR_BACK)
+      return
+    }
     const frame =
       typeof data === 'string'
         ? data
@@ -75,10 +145,12 @@ export class Hub {
     this.dispatch(planFrame(this.state(), conn.conn, frame))
   }
 
-  onClose(sock: FakeSocket): void {
+  onClose(sock: FakeSocket, code?: number): void {
     const conn = this.conns.get(sock)
-    if (!conn) return
-    const actions = planClose(this.state(), conn.conn)
+    if (!conn || this.deaf) return
+    const reason = code === 1006 || code === CLOSE_BACK_SOON ? 'error' : 'remote'
+    if (conn.role === 'host') this.hostLeft = reason === 'remote'
+    const actions = planClose(this.state(), conn.conn, reason)
     this.conns.delete(sock)
     this.dispatch(actions)
   }
@@ -90,12 +162,17 @@ export class Hub {
         queueMicrotask(() => target?.close(a.code, a.reason))
         continue
       }
-      if (!target || target.readyState !== OPEN) continue
-      const data = a.data instanceof Uint8Array ? bufferOf(a.data) : JSON.stringify(a.data)
-      const deliver = (): void => target.onmessage?.({ data })
-      if (this.latencyMs > 0) setTimeout(deliver, this.latencyMs)
-      else queueMicrotask(deliver)
+      if (!target || target.readyState !== OPEN || this.deaf) continue
+      this.deliver(target, a.data instanceof Uint8Array ? bufferOf(a.data) : JSON.stringify(a.data))
     }
+  }
+
+  private deliver(target: FakeSocket, data: ArrayBuffer | string): void {
+    const deliver = (): void => {
+      if (target.readyState === OPEN) target.onmessage?.({ data })
+    }
+    if (this.latencyMs > 0) setTimeout(deliver, this.latencyMs)
+    else queueMicrotask(deliver)
   }
 }
 

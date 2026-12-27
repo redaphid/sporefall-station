@@ -39,7 +39,7 @@ import {
   type WireSnapshot,
 } from '../net/protocol/messages'
 import { isKnownMsgType, MsgType, PROTOCOL_VERSION, type DropReason, type LinkPath, type Transport } from '../net/types'
-import { HOST_AWAY, LINK_COPY, linkHealth, PING_INTERVAL_MS, STALLED_AFTER_MS, WAITING_AFTER_TICKS, type LinkStatus } from './linkHealth'
+import { HOST_AWAY, HOST_OUT, LINK_COPY, linkHealth, PING_INTERVAL_MS, STALLED_AFTER_MS, WAITING_AFTER_TICKS, type LinkStatus } from './linkHealth'
 import { crewNewsLine, NEWS_TICKS, type CrewLineNews } from './crewWatch'
 import { createElbows, type Seen } from './elbows'
 import type { KeptPlace } from './keptPlace'
@@ -401,6 +401,8 @@ export class NetClientSession implements Session {
   /** Clock reading of the newest byte from the host (online link health). */
   private lastHeardAt: number
   private lastTickAt: number
+  /** The last we heard of a lost host: it is their line that broke, not ours. */
+  private hostOut = false
   /** This search for a lost host: which one it is, and how long it has gone on. */
   private search = 0
   private trying = false
@@ -448,6 +450,7 @@ export class NetClientSession implements Session {
   private onDisconnected(reason: DropReason = 'error'): void {
     this.reader.reset() // a fresh link starts a fresh byte stream
     if (this.departure || this.phase === 'rejected') return // the end was announced; this drop is its echo
+    this.hostOut = reason === 'away'
     // The host is gone for good (the relay saw its socket close without a Bye).
     if (reason === 'left') {
       this.departure = 'host-left'
@@ -546,6 +549,7 @@ export class NetClientSession implements Session {
       rttMs: this.rttMs,
       path: this.transport.pathOf?.('host'),
       session: this.phase === 'reconnecting' ? 'reconnecting' : this.over ? 'ended' : 'live',
+      ...(this.hostOut ? { hostOut: true } : {}),
     }
   }
 
@@ -660,6 +664,7 @@ export class NetClientSession implements Session {
   }
 
   private onConnected(): void {
+    this.hostOut = false
     this.queue = new SendQueue(this.transport, 'host', () => this.onDisconnected())
     // The host keeps a fresh input state per link, so records repeated from the
     // old link would fire their taps a second time.
@@ -690,7 +695,7 @@ export class NetClientSession implements Session {
     }
     this.queue.stop()
     this.reader.reset()
-    void this.transport.reconnect?.().catch(() => this.setPhase('ended'))
+    void this.transport.reconnect?.(true).catch(() => this.setPhase('ended'))
   }
 
   private onMessage(msg: Uint8Array): void {
@@ -1391,7 +1396,9 @@ export class NetClientSession implements Session {
     }
     const missionText =
       this.phase === 'reconnecting'
-        ? LINK_COPY[this.transport.medium].reconnecting
+        ? this.hostOut
+          ? HOST_OUT
+          : LINK_COPY[this.transport.medium].reconnecting
         : this.phase === 'ended' && this.departure === 'host-left'
           ? 'The host left the game'
           : this.phase === 'rejected'

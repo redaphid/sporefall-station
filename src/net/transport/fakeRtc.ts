@@ -37,8 +37,9 @@ export class FakeChannel {
     })
   }
 
+  /** The far end hears of it, unless nothing gets through. */
   close(): void {
-    for (const ch of [this, this.peer]) {
+    for (const ch of [this, this.net.silent ? null : this.peer]) {
       if (!ch || ch.readyState === 'closed') continue
       ch.readyState = 'closed'
       const fire = ch.onclose

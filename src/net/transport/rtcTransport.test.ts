@@ -14,8 +14,8 @@ const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 
 const FAST: RtcOptions = { iceTimeoutMs: 60, silenceMs: 120, heartbeatMs: 20 }
 
-const setup = async (opts: { net?: FakeRtcNet; host?: RtcOptions; client?: RtcOptions; relayMs?: number } = {}) => {
-  const hub = new Hub(opts.relayMs)
+const setup = async (opts: { net?: FakeRtcNet; host?: RtcOptions; client?: RtcOptions; relayMs?: number; oldRelay?: boolean } = {}) => {
+  const hub = new Hub(opts.relayMs, opts.oldRelay)
   const net = opts.net ?? new FakeRtcNet()
   const relayFrames = { count: 0 }
   const make = (role: 'host' | 'client', o: RtcOptions = {}) => {
@@ -44,7 +44,7 @@ const setup = async (opts: { net?: FakeRtcNet; host?: RtcOptions; client?: RtcOp
     await client.stop()
     await host.stop()
   }
-  return { net, host, client, hostEvents, clientEvents, guest, relayFrames, stop }
+  return { hub, net, host, client, hostEvents, clientEvents, guest, relayFrames, stop }
 }
 
 const dataOf = (events: TransportEvent[]) =>
@@ -297,3 +297,277 @@ describe('RtcTransport', () => {
   })
 })
 
+describe('the relay goes away and the direct link does not', () => {
+  // The switchboard on the mainland burns a fuse. Two phones on one ferry deck go on talking.
+  const ups = (events: TransportEvent[]) => events.filter((e) => e.type !== 'data' && e.type !== 'room').map((e) => (e.type === 'peerDisconnected' ? `gone: ${e.reason}` : e.type))
+  const paired = async (opts: Parameters<typeof setup>[0] = {}) => {
+    const t = await setup(opts)
+    await wait(opts.relayMs ? 400 : 20)
+    const guest = t.guest()
+    let n = 0
+    /** One word each way on both lanes; true if all four landed. */
+    const talk = async (): Promise<boolean> => {
+      n++
+      const before = [dataOf(t.hostEvents).length, dataOf(t.clientEvents).length]
+      await t.host.sendPacket(guest, new Uint8Array([1, n])).catch(() => {})
+      await t.client.sendPacket('host', new Uint8Array([2, n])).catch(() => {})
+      const direct = t.host.sendDatagram(guest, new Uint8Array([3, n])) && t.client.sendDatagram('host', new Uint8Array([4, n]))
+      await wait(5)
+      return direct && dataOf(t.hostEvents).length === before[0] + 2 && dataOf(t.clientEvents).length === before[1] + 2
+    }
+    return { ...t, guest, talk }
+  }
+  type Pair = Awaited<ReturnType<typeof paired>>
+
+  const outages: [string, (t: Pair) => void][] = [
+    ["the host's line breaks", (t) => t.hub.breakLines('host')],
+    ["the guest's line breaks", (t) => t.hub.breakLines('client')],
+    ["the host's line breaks and the relay does not notice", (t) => t.hub.breakLines('host', { unseen: true })],
+    ["the guest's line breaks and the relay does not notice", (t) => t.hub.breakLines('client', { unseen: true })],
+    ['the relay starts again', (t) => t.hub.restart()],
+  ]
+  it.each(outages)('%s: neither session hears of it, and the relay is there again when it is needed', async (_, happen) => {
+    const t = await paired()
+    happen(t)
+    for (let i = 0; i < 40; i++) {
+      expect(await t.talk(), `word ${i}`).toBe(true)
+      await wait(100)
+    }
+    expect(ups(t.hostEvents)).toEqual(['peerConnected'])
+    expect(ups(t.clientEvents)).toEqual(['peerConnected'])
+    // Now the direct link dies. What is left is the relay, with both of them on it.
+    t.net.kill()
+    t.net.blocked = true
+    await wait(20)
+    expect(ups(t.hostEvents)).toEqual(['peerConnected', 'pathChanged'])
+    expect(ups(t.clientEvents)).toEqual(['peerConnected', 'pathChanged'])
+    const heard = dataOf(t.hostEvents).length
+    await t.client.sendPacket('host', new Uint8Array([7, 7]))
+    await wait(5)
+    expect(dataOf(t.hostEvents).slice(heard)).toEqual([{ bytes: [7, 7], datagram: false }])
+    await t.stop()
+  })
+
+  it.each(outages)('%s, for a minute and a half: the talk goes on all the while', async (_, happen) => {
+    const t = await paired()
+    t.hub.down = true
+    happen(t)
+    for (let i = 0; i < 90; i++) {
+      expect(await t.talk(), `second ${i}`).toBe(true)
+      await wait(1000)
+    }
+    t.hub.down = false
+    await wait(12_000)
+    expect(ups(t.hostEvents)).toEqual(['peerConnected'])
+    expect(ups(t.clientEvents)).toEqual(['peerConnected'])
+    expect([t.hub.count('host'), t.hub.count('client')]).toEqual([1, 1])
+    await t.stop()
+  })
+
+  it('over a relay half a second away, too', async () => {
+    const t = await paired({ relayMs: 500, host: { iceTimeoutMs: 5_000 }, client: { iceTimeoutMs: 5_000 } }).catch(() => null)
+    expect(t).toBeNull() // the far relay needs longer to introduce them
+    const far = await setup({ relayMs: 500, host: { iceTimeoutMs: 5_000 }, client: { iceTimeoutMs: 5_000 } })
+    await wait(4_000)
+    expect(far.host.pathOf(far.guest())).toBe('p2p')
+    for (let i = 0; i < 4; i++) {
+      far.hub.breakLines(i % 2 ? 'client' : 'host')
+      await wait(8_000)
+    }
+    expect(ups(far.hostEvents)).toEqual(['peerConnected'])
+    expect(ups(far.clientEvents)).toEqual(['peerConnected'])
+    await far.stop()
+  })
+
+  it('both ways go at once: each side is told, with what the relay knew', async () => {
+    const t = await paired()
+    t.hub.down = true
+    t.hub.breakLines('host')
+    await wait(50)
+    expect(ups(t.clientEvents)).toEqual(['peerConnected'])
+    t.net.silent = true
+    await wait(FAST.silenceMs! + 60)
+    expect(ups(t.hostEvents)).toEqual(['peerConnected', 'gone: error'])
+    expect(ups(t.clientEvents)).toEqual(['peerConnected', 'gone: away'])
+    // The network is back, and the relay introduces them as it did the first time.
+    t.hub.down = t.net.silent = false
+    await wait(6_000)
+    expect(ups(t.hostEvents)).toEqual(['peerConnected', 'gone: error', 'peerConnected'])
+    expect(ups(t.clientEvents)).toEqual(['peerConnected', 'gone: away', 'peerConnected'])
+    await t.stop()
+  })
+
+  it('a host who closes the door has left, whatever still hangs between them', async () => {
+    const t = await paired()
+    t.net.silent = true // not even the direct link's own goodbye gets across
+    await t.host.stop()
+    await wait(5)
+    expect(ups(t.clientEvents)).toEqual(['peerConnected', 'gone: left'])
+    await t.client.stop()
+  })
+
+  it('a host who left while the guest was out: the guest hears it on its first try', async () => {
+    const t = await paired()
+    t.hub.breakLines('client')
+    t.net.silent = true
+    await t.host.stop()
+    await wait(FAST.silenceMs! + 60)
+    expect(ups(t.clientEvents)).toEqual(['peerConnected', 'gone: error'])
+    await t.client.reconnect()
+    await wait(5)
+    expect(ups(t.clientEvents)).toEqual(['peerConnected', 'gone: error', 'gone: left'])
+    // Somebody else opens a room under that code. They are not who we were waiting for.
+    const other = new RtcTransport(new WsTransport('host', 'room', 'ws://x/ws', t.hub.connect), { ...FAST, makePeerConnection: t.net.makePeerConnection })
+    await other.start()
+    await wait(200)
+    expect(ups(t.clientEvents)).toEqual(['peerConnected', 'gone: error', 'gone: left'])
+    await other.stop()
+    await t.client.stop()
+  })
+
+  it('a guest who has lost its end says so, and the host lets go of the other', async () => {
+    const t = await paired()
+    // The guest gives up while the host's half still looks well. Its close does not get across.
+    t.net.silent = true
+    t.hub.breakLines('client')
+    await t.client.reconnect()
+    t.net.silent = false
+    await wait(60)
+    expect(ups(t.hostEvents)).toEqual(['peerConnected', 'gone: error', 'peerConnected'])
+    expect(ups(t.clientEvents)).toEqual(['peerConnected', 'peerConnected'])
+    expect(await t.talk()).toBe(true)
+    await t.stop()
+  })
+
+  it('a refused guest goes when the relay hangs up on them, direct link or not', async () => {
+    const t = await paired()
+    await t.host.drop(t.guest)
+    await wait(50)
+    expect(ups(t.hostEvents)).toEqual(['peerConnected', 'gone: remote'])
+    expect(ups(t.clientEvents)).toEqual(['peerConnected', 'gone: remote'])
+    await wait(20_000)
+    expect(t.hub.count('client')).toBe(0)
+    await t.stop()
+  })
+
+  it('and when there is no relay to do it, the host hangs up itself', async () => {
+    const t = await paired()
+    t.hub.down = true
+    t.hub.breakLines('host')
+    await wait(50)
+    await t.host.drop(t.guest)
+    await wait(50)
+    expect(ups(t.hostEvents)).toEqual(['peerConnected', 'gone: error'])
+    expect(ups(t.clientEvents)).toEqual(['peerConnected', 'gone: away'])
+    await t.stop()
+  })
+
+  it('a line that breaks again and again has one keeper, not one for every break', async () => {
+    const t = await paired()
+    for (let i = 0; i < 30; i++) {
+      t.hub.breakLines('client')
+      await wait(100)
+    }
+    await wait(10_000)
+    const before = t.hub.dials.length
+    await wait(60_000)
+    expect(t.hub.dials).toHaveLength(before)
+    expect(ups(t.clientEvents)).toEqual(['peerConnected'])
+    expect(t.hub.count('client')).toBe(1)
+    await t.stop()
+  })
+
+  it('an older relay gives the guest a new name each time, and then it is as it was: gone, and back', async () => {
+    const t = await paired({ oldRelay: true })
+    t.hub.breakLines('client')
+    await wait(3_000)
+    expect(ups(t.clientEvents)).toEqual(['peerConnected', 'gone: error', 'peerConnected'])
+    t.hub.breakLines('host')
+    await wait(3_000)
+    // The guest's own line held, and so did its name.
+    expect(ups(t.clientEvents)).toEqual(['peerConnected', 'gone: error', 'peerConnected'])
+    await t.stop()
+  })
+
+  it('whatever breaks in whatever order, they find each other, and neither is told a lie', async () => {
+    for (let luck = 1; luck <= 30; luck++) {
+      let r = luck * 0x9e3779b9
+      const roll = (n: number): number => {
+        r = Math.imul(r ^ (r >>> 15), 0x2c1b3c6d) + 0x6d2b79f5
+        return ((r ^ (r >>> 13)) >>> 0) % n
+      }
+      const t = await setup({ relayMs: roll(3) * 15, host: { iceTimeoutMs: 250, retryDelaysMs: [200, 600] }, client: { iceTimeoutMs: 250 } })
+      // What a guest's session does when it is told that the host is gone: ask, every so often.
+      let there = false
+      let asked = false
+      t.client.on((e) => {
+        if (e.type === 'peerConnected') there = true
+        if (e.type === 'peerDisconnected') there = false
+        if (e.type === 'peerDisconnected' && !asked) {
+          asked = true
+          void (async () => {
+            while (!there) {
+              await new Promise((done) => setTimeout(done, 2_000))
+              if (!there) await t.client.reconnect().catch(() => {})
+              await new Promise((done) => setTimeout(done, 1_000))
+              if (t.client.peers().length > 0) await new Promise((done) => setTimeout(done, 500))
+            }
+            asked = false
+          })()
+        }
+      })
+      // Both talk all the while, and count their words.
+      let word = 0
+      const chatter = setInterval(() => {
+        word++
+        const say = new Uint8Array([word & 255, word >> 8])
+        for (const p of t.host.peers()) t.host.sendPacket(p, say).catch(() => {})
+        t.client.sendPacket('host', say).catch(() => {})
+      }, 20)
+      await wait(200)
+      const story: string[] = []
+      for (let i = 0; i < 12; i++) {
+        const what = roll(9)
+        story.push(String(what))
+        if (what === 0) t.hub.breakLines('host')
+        else if (what === 1) t.hub.breakLines('client')
+        else if (what === 2) t.hub.restart()
+        else if (what === 3) t.net.kill()
+        else if (what === 4) t.net.silent = !t.net.silent
+        else if (what === 5) t.net.blocked = !t.net.blocked
+        else if (what === 6) t.hub.down = !t.hub.down
+        else if (what === 7) t.hub.breakLines('host', { unseen: true })
+        else t.hub.breakLines('client', { unseen: true })
+        await wait([1, 30, 140, 400, 2_300][roll(5)])
+      }
+      t.net.silent = t.net.blocked = t.hub.down = false
+      await wait(25_000)
+      const tale = `luck ${luck}: ${story.join(' ')}`
+      expect(there, tale).toBe(true)
+      expect(ups(t.clientEvents), tale).not.toContain('gone: left')
+      // Comings and goings alternate, on both sides: nobody comes twice, or goes for good.
+      // (Of one who is gone the guest may hear more: whose line it was, and is now.)
+      for (const events of [t.hostEvents, t.clientEvents]) {
+        const doors = ups(events).filter((e, i, all) => e !== 'pathChanged' && !(e.startsWith('gone') && all[i - 1]?.startsWith('gone')))
+        doors.forEach((e, i) => expect(e.startsWith('gone'), `${tale}: ${doors.join(', ')}`).toBe(i % 2 === 1))
+      }
+      clearInterval(chatter)
+      await wait(100)
+      // Words are lost when a link dies. They never come twice, nor in the wrong order.
+      for (const events of [t.hostEvents, t.clientEvents]) {
+        const words = dataOf(events).map((d) => d.bytes[0] | (d.bytes[1] << 8))
+        const wrong = words.findIndex((w, i) => i > 0 && w <= words[i - 1])
+        expect(wrong, `${tale}: ${words.slice(Math.max(0, wrong - 3), wrong + 3).join(' ')}`).toBe(-1)
+        expect(words.at(-1), tale).toBe(word)
+      }
+      const [guest] = t.host.peers()
+      expect(t.host.peers(), tale).toHaveLength(1)
+      expect([t.host.pathOf(guest), t.client.pathOf('host')], tale).toEqual(['p2p', 'p2p'])
+      const heard = dataOf(t.hostEvents).length
+      await t.client.sendPacket('host', new Uint8Array([9, 9]))
+      await wait(40)
+      expect(dataOf(t.hostEvents).slice(heard), tale).toEqual([{ bytes: [9, 9], datagram: false }])
+      await t.stop()
+    }
+  }, 60_000)
+})

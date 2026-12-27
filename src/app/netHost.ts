@@ -147,6 +147,10 @@ export class NetHostSession implements Session {
   /** Bodies that struck or fired since the last snapshots were made. */
   private readonly strikers = new Set<Entity>()
   onLobbyChange?: (players: LobbyPlayer[]) => void
+  /** Our line to the relay is down: whoever is here plays on over direct links, but the
+   * code lets nobody in until it is back. */
+  roomShut = false
+  onRoomShut?: (shut: boolean) => void
   /** Fires just before each tick with the slot → command map it will run,
    * remote players included, so a state-share ring can record it. */
   onTickInputs?: (inputs: Map<number, InputCmd>) => void
@@ -175,6 +179,7 @@ export class NetHostSession implements Session {
       else if (ev.type === 'peerDisconnected') this.onPeerLost(ev.peer)
       else if (ev.type === 'data') this.onData(ev.peer, ev.bytes, ev.datagram === true)
       else if (ev.type === 'pathChanged') this.onPathChanged(ev.peer, ev.path)
+      else if (ev.type === 'room') this.onRoomShut?.((this.roomShut = !ev.open))
     })
   }
 

@@ -165,6 +165,14 @@ describe('whom they watch', () => {
   })
 })
 
+describe('a body', () => {
+  it('that is dead and not yet swept from the floor is nobody to watch', () => {
+    const v = view([body(0, 1, 0, { dead: true }), body(2, 50)])
+    const seat = seated(v)
+    expect(seat.look(v, DT)).toMatchObject({ slot: 2, other: undefined })
+  })
+})
+
 describe('the button', () => {
   it('goes round all of them by number, and says beforehand whom it goes to', () => {
     const v = view([body(3, 9), body(0, 3), body(2, 1)])

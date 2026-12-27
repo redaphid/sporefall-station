@@ -182,6 +182,27 @@ describe('what the dead are shown', () => {
     expect(sees(bram)).toEqual([])
   })
 
+  it('but not that place on the next floor, where it is a hole in some other wall', async () => {
+    const { host, body, bram, foe, run, sees, w } = await hall(undefined, { seeded: true })
+    await run(12)
+    body(1).dead = true
+    await run(12, () => bram.watch(2))
+    const at = { ...body(2).pos }
+    body(2).dead = true
+    await run(6, () => bram.watch(2))
+    w.mission.exitUnlocked = true
+    const e = body(0)
+    e.pos = { x: w.level.exit.x + 0.5, y: w.level.exit.y + 0.5 }
+    e.prevPos = { ...e.pos }
+    // Nobody has told this phone's player whom to look at next.
+    await run(1)
+    expect(host.world.floor).toBe(2)
+    for (const o of w.entities) if (!o.playerCtl) o.dead = true
+    foe(at.x + 1, at.y)
+    await run(30)
+    expect(sees(bram)).toEqual([])
+  })
+
   it('a new floor, with the friend who took the stairs, and nothing of the old one', async () => {
     const { host, w, body, bram, foe, run, sees } = await hall(undefined, { seeded: true })
     await run(12)
@@ -335,6 +356,17 @@ describe('one radio for everybody', () => {
     const { bram, cleo } = await rates(140)
     expect(cleo).toBeGreaterThan(bram * 2)
     expect(bram).toBeGreaterThan(1)
+  })
+
+  it('on a line that is always full, the watcher has one turn in five', async () => {
+    const h = await three(() => 30)
+    for (let i = 0; i < 30; i++) h.foe(EAST - 9 + (i % 18), 2 + (i % 8))
+    h.body(1).dead = true
+    await h.run(60, () => h.bram.watch(2))
+    for (const sent of Object.values(h.posted)) sent.length = 0
+    await h.run(20 * 30, () => h.bram.watch(2))
+    expect(h.posted['2'].length).toBeGreaterThan(190)
+    expect(h.posted['1'].length / h.posted['2'].length).toBeCloseTo(1 / 5, 1)
   })
 
   it('a watcher who stood aside is still told of every blow', async () => {

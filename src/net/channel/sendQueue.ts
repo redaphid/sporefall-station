@@ -187,7 +187,7 @@ export class SendQueue {
         }
       }
     } finally {
-      this.inflight = this.snapshotInflight = false
+      this.inflight = false
       this.settleFlushed()
     }
     // A message may have arrived while we were finishing the last packet.

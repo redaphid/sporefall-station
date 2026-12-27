@@ -713,8 +713,7 @@ export class NetHostSession implements Session {
       return
     }
     if (type === MsgType.Watch) {
-      const { slot } = decodeJson<WatchMsg>(msg)
-      if (Number.isInteger(slot) && slot >= 0 && slot <= MAX_SLOT && slot !== p.slot) p.watching = slot
+      p.watching = decodeJson<WatchMsg>(msg).slot // nobody's slot shows them nobody (eyesOf)
       return
     }
     if (type === MsgType.Input) {

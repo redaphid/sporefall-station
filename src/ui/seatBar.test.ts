@@ -196,6 +196,23 @@ describe('the glass of somebody who is dead for good', () => {
   })
 })
 
+describe('the news', () => {
+  it('stands above the bar and its question, and where it always stood for everybody else', () => {
+    const s = glass(false)
+    const bottom = (): string => q('[data-role=toast]').style.getPropertyValue('--sf-toast-bottom')
+    const alive = bottom()
+    s.update(view())
+    const card = bottom()
+    s.update(view({ watching: by(odile) }))
+    expect(bottom()).toContain(alive)
+    expect(bottom()).toMatch(/^max\(.* \+ 84px\)\)$/)
+    s.update(view({ watching: by(odile), gameOver: true }))
+    expect(bottom()).toBe(card)
+    s.update(view({ self: player(1, 10) }))
+    expect(bottom()).toBe(alive)
+  })
+})
+
 describe('a controller', () => {
   const press = (): void => {
     const pad = (down: boolean) => ({ index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down && i === 0, value: down && i === 0 ? 1 : 0 })) })
@@ -243,6 +260,10 @@ describe('whose is what', () => {
     expect(shown(block)).toBe(true)
     hud.update(view({ watching: by(odile) }))
     expect(shown(block)).toBe(false)
+    // Behind the end screen it is their own again, and in the next run in any case.
+    hud.update(view({ watching: by(odile), gameOver: true }))
+    expect(shown(block)).toBe(true)
+    hud.update(view({ watching: by(odile) }))
     hud.update(view({ self: player(1, 10) }))
     expect(shown(block)).toBe(true)
   })
@@ -256,15 +277,17 @@ describe('whose is what', () => {
   })
 
   it('the goal is marked for the lookout, as it is for the friend', () => {
-    const goal = makeEntity('pickup', 'pickup.keycard', 64, 20)
+    const goal = makeEntity('pickup', 'pickup.keycard', 100, 20)
     goal.id = 900
     const panel = createMissionPanel(mount, { cameraSource: () => ({ camX: 60, camY: 20, zoom: 1, screenW: 740, screenH: 360 }) as never })
     const v = view({ entities: [odile, cleo, goal], missionText: 'Hack the terminal', missionTargetId: 900 })
-    const marks = (): number => [...mount.querySelectorAll<HTMLElement>('div')].filter((el) => shown(el) && el.childElementCount === 0 && /🎯/.test(el.textContent)).length
+    const marks = (): string[] => [...mount.querySelectorAll<HTMLElement>('div,span')].filter((el) => shown(el) && el.childElementCount === 0 && /\d+m$/.test(el.textContent)).map((el) => el.textContent)
     panel.update(v)
-    const down = marks()
+    expect(marks()).toEqual([])
     panel.update({ ...v, watching: by(odile) })
-    expect(marks()).toBeGreaterThan(down)
+    expect(marks()).toEqual(['🎯 40m'])
+    panel.update({ ...v, watching: by(cleo) })
+    expect(marks()).toEqual(['🎯 25m'])
   })
 
   it('the menu opens from the seat, and not over the card', () => {

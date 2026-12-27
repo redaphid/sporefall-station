@@ -126,6 +126,34 @@ describe('a menu and everybody who holds a controller', () => {
     expect(clicked).toEqual(['one', 'two'])
   })
 
+  it('and not either when another menu had been open meanwhile', () => {
+    let suppressed = false
+    open({ suppress: () => suppressed })
+    hold(1, [A])
+    pads[1] = null
+    suppressed = true
+    frame()
+    suppressed = false
+    frame()
+    hold(1, [A])
+    expect(clicked).toEqual(['one'])
+  })
+
+  it('nobody has one: when the button under the ring goes, the keyboard is left where it is', () => {
+    open()
+    tap(0, RIGHT)
+    tap(0, RIGHT)
+    expect(document.activeElement).toBe(row[2])
+    pads = []
+    row.pop()!.remove()
+    frame()
+    frame()
+    expect(document.activeElement).toBe(document.body)
+    hold(0, [])
+    frame()
+    expect(document.activeElement).toBe(row[1])
+  })
+
   it('back is for everybody too', () => {
     const run = vi.fn()
     open({ back: { buttons: [B], run }, confirmButtons: [A] })
@@ -137,9 +165,10 @@ describe('a menu and everybody who holds a controller', () => {
 
 describe('the card that came by itself', () => {
   let up: boolean
-  const come = (): void => {
+  const come = (after = 0): void => {
     up = false
     open({ uninvited: () => up })
+    rest(after)
     up = true
     frame()
   }
@@ -170,7 +199,7 @@ describe('the card that came by itself', () => {
 
   it('a controller nobody had seen yet has to wait like the others, from when the card came', () => {
     pads.length = 1
-    come()
+    come(3 * REST_MS)
     rest(REST_MS / 2)
     tap(1, A)
     expect(clicked).toEqual([])

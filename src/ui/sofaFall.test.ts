@@ -148,6 +148,8 @@ describe('what he needs in the fight is his now', () => {
     const panel = createMissionPanel(mount, { cameraSource: () => camera })
     const v = view({ downed: true }, {}, { level: { ...level, exit: { x: 100, y: 20 } } as RenderView['level'] })
     expect(eyesOf(v)).toBe(v.standIn)
+    const watching = { slot: 3, pos: { x: 1, y: 1 } } as unknown as NonNullable<RenderView['watching']>
+    expect(eyesOf({ ...v, watching })).toBe(watching) // they chose somebody else to look at
     panel.update(v)
     const edge = get('[data-mission-marker="edge"]')
     expect([edge.style.display, edge.textContent]).toEqual(['flex', '➤LAUNCH BAY · 61m'])

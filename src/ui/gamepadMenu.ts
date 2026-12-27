@@ -223,7 +223,8 @@ export const installGamepadMenuNav = (
   let handle = 0
   let focus: NavFocus = { row: 0, col: 0 }
   /** What each controller held at its last look. One with a stick that never quite comes
-   * home must not hold that direction down for the others. */
+   * home must not hold that direction down for the others. One that is gone has let go
+   * of nothing: a button held all the while is no press when it comes back. */
   const mem = new Map<number, NavMemory>()
   let painted: MenuNavControl | null = null
   /** Nothing live but what the cursor does not land on by itself. */
@@ -330,15 +331,14 @@ export const installGamepadMenuNav = (
         }
         focus = stepMenuNav(emptyNavMemory(), emptyNavMemory(), focus, counts).focus
         shyAway(rows)
-        mem.clear()
         for (const [who, gp] of pads) {
           mem.set(who, read(gp))
           doorman?.pad(allHeld(gp), isFinger, who)
         }
         paint(rows, reopened) // show the cursor at once; presses act from the next frame
       } else if (pads.length === 0) {
-        // No pad is not a release: keep the memory, so a button held through a
-        // disconnect cannot edge-fire when the pad comes back.
+        // Nobody walks the ring here, so when its control goes the focus is not pulled
+        // on to the next one: it is the keyboard's, or a finger's.
         const back = stand(rows)
         paint(rows, back)
       } else {

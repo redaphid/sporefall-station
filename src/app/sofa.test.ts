@@ -56,6 +56,13 @@ describe('whose picture it is', () => {
     expect([people[0].dead, w.gameOver, who()]).toEqual([true, false, 1])
   })
 
+  it('over is over, though somebody still stands: the host says when', () => {
+    const { w, people, who } = sofa(2)
+    kill(w, people[0])
+    w.gameOver = true
+    expect(who()).toBeUndefined()
+  })
+
   it('the run is over: nobody has anything', () => {
     const { w, people, who } = sofa(2, 0)
     kill(w, people[0])

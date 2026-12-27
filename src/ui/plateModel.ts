@@ -17,12 +17,15 @@ export const MOST_THINGS = 2
 /** This much of the bar left, or less, is little: the same as in player one's corner. */
 export const LITTLE = 0.35
 
-export interface Plate {
-  slot: number
+export interface Life {
   /** Health in whole points, never 0 for somebody on their feet; and as a share of the bar. */
   hp: number
   share: number
   little: boolean
+}
+
+export interface Plate extends Life {
+  slot: number
   gun: string
   purse: string
   mods: { icon: string; stacks: number }[]
@@ -38,6 +41,10 @@ export interface Plate {
 /** Health as it is written: nobody stands about with 0. */
 export const points = (e: Entity): number => (e.health && e.health.hp > 0 ? Math.max(1, Math.round(e.health.hp)) : 0)
 export const shareLeft = (e: Entity): number => (e.health && e.health.max > 0 ? Math.min(1, Math.max(0, e.health.hp) / e.health.max) : 0)
+export const lifeOf = (e: Entity): Life => {
+  const share = shareLeft(e)
+  return { hp: points(e), share, little: share <= LITTLE }
+}
 
 const modsOf = (e: Entity): Plate['mods'] => {
   const weapon = e.combat?.weapon
@@ -56,13 +63,10 @@ const thingsOf = (e: Entity): Pick<Plate, 'things' | 'more'> => {
 
 const plateOf = (view: RenderView, e: Entity): Plate => {
   const { playerId: slot, cash = 0, abilityCooldown: wait = 0 } = e.playerCtl!
-  const share = shareLeft(e)
   const fall = fallOf(view, e)
   return {
     slot,
-    hp: points(e),
-    share,
-    little: share <= LITTLE,
+    ...lifeOf(e),
     gun: WEAPONS[e.combat?.weapon ?? 'fists']?.name ?? '—',
     purse: `${cash}\u00a0scrip\u00a0· ${SPECIAL_NAME}\u00a0${wait > 0 ? `${Math.ceil(wait / SIM_RATE)}s` : '✓'}`,
     mods: modsOf(e),

@@ -15,19 +15,16 @@ import { cameraRect } from '../game/stairs'
 import { TILE_PX } from '../render/art'
 import { playerColor, playerLabel } from '../render/playerIdentity'
 import { hudBoxes, markHudBox, markVeiled, stageBox } from './hudRoom'
+import { createLifeBar, LIFE_BAR_STYLE } from './lifeBar'
 import { meets, projectToScreen, type Box, type CameraState } from './locatorModel'
 import { createPlateReader, type Plate } from './plateModel'
 import { say } from './say'
 
-const STYLE = `
+const STYLE = `${LIFE_BAR_STYLE}
 [data-role=plate]{position:absolute;width:168px;color:#eee;font:13px system-ui;text-shadow:0 1px 2px #000;pointer-events:none;transition:opacity .15s}
 .sf-life{display:flex;gap:2px;height:16px;font:800 12px/16px system-ui}
 .sf-who{padding:0 5px;border-radius:3px;color:#14161c;text-shadow:none}
-.sf-bar{position:relative;flex:1;contain:strict;box-sizing:border-box;border:1px solid #000;background:#1c1f26cc;border-radius:3px;overflow:hidden}
-.sf-bar>i{position:absolute;inset:0;transform-origin:0 0}
-.sf-bar>i:first-child{background:#ffd9a0;transition:transform .5s .25s}
-.sf-better>i:first-child{transition:none}
-.sf-bar>b{position:absolute;right:5px;line-height:14px;color:#fff;text-shadow:0 1px 2px #000,0 0 3px #000}
+.sf-life>.sf-bar{flex:1}
 [data-role=plate]>div{margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 [data-role=plate]>.sf-mods{white-space:normal}
 [data-role=plate]>.sf-fell{white-space:normal;text-wrap:balance}
@@ -36,9 +33,6 @@ const STYLE = `
 .sf-things{display:flex;gap:4px;font-size:11px}
 .sf-things>span{padding:1px 6px;border:1px solid #ffffff1f;border-radius:4px;background:#00000073;color:#c9c9c9}
 .sf-things>.sf-hand{border-color:#d4af3799;background:#151009c0;color:#e8c96a}`
-
-const GREEN = 'linear-gradient(#7fd17f,#4a9a4a)'
-const RED = 'linear-gradient(#d17f7f,#9a4a4a)'
 
 /** Icons in a plate's row before the rest is a number. */
 export const MOST_MODS = 8
@@ -116,10 +110,10 @@ const draw = (slot: number): Drawn => {
   const el = document.createElement('div')
   el.dataset.role = 'plate'
   el.dataset.slot = String(slot)
-  el.innerHTML = `<div class="sf-life"><b class="sf-who"></b><div class="sf-bar"><i></i><i></i><b></b></div></div><div></div><div></div><div class="sf-mods"></div><div class="sf-things"></div><div class="sf-fell"><b></b><span></span></div>`
-  const [life, gun, purse, mods, things, fell] = [...el.children] as HTMLElement[]
-  const [name, bar] = [...life.children] as HTMLElement[]
-  const [lost, left, hp] = [...bar.children] as HTMLElement[]
+  el.innerHTML = `<div class="sf-life"><b class="sf-who"></b><div></div></div><div></div><div></div><div class="sf-mods"></div><div class="sf-things"></div><div class="sf-fell"><b></b><span></span></div>`
+  const [row, gun, purse, mods, things, fell] = [...el.children] as HTMLElement[]
+  const [name, bar] = [...row.children] as HTMLElement[]
+  const life = createLifeBar(bar)
   const [head, tail] = [...fell.children] as HTMLElement[]
   name.style.background = playerColor(slot)
   say(name, playerLabel(slot))
@@ -128,23 +122,12 @@ const draw = (slot: number): Drawn => {
     if (part.style.display !== display) part.style.display = display
   }
   // What it said and where it stood last. Asking the page costs more than remembering.
-  let had = -1
-  let count: string | undefined
   let said: string | undefined
   let stood: string | undefined
   return {
     el,
     update(p, tight) {
-      if (p.share !== had) {
-        // What was just lost stays pale for a moment. What comes back leaves nothing behind.
-        bar.classList.toggle('sf-better', p.share > had)
-        lost.style.transform = left.style.transform = `scaleX(${p.share.toFixed(3)})`
-        had = p.share
-      }
-      const color = p.little ? RED : GREEN
-      if (left.dataset.color !== color) left.style.background = left.dataset.color = color
-      const points = p.fall ? '' : String(p.hp)
-      if (points !== count) say(hp, (count = points))
+      life.show(p)
       const rest = JSON.stringify([tight, p.gun, p.purse, p.mods, p.things, p.more, p.fall])
       if (rest === said) return
       said = rest

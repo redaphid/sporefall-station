@@ -114,6 +114,8 @@ const BRIEF_STYLE_ID = 'sf-gun-brief-style'
 const BRIEF_CSS =
   '.sf-gun-key{display:none}' +
   '.sf-gun-brief[data-tight] :is(.sf-gun-mod,.mod-verdict){display:none}' +
+  // Up on a television, one line more: what a gun does on a hit is the last thing on its card.
+  `@container ${RUN_OVER_BOX} (min-width:${WIDE_PAGE_PX}px) and (min-height:${SHORT_ROOM_PX + 1}px){.sf-gun-brief{max-height:${onStage('58vh')}!important}}` +
   `@container ${RUN_OVER_BOX} (max-height:${SHORT_ROOM_PX}px){` +
   '.sf-gun-brief{padding:8px 10px!important}' +
   '.sf-gun-brief .sf-gun{display:block}' +

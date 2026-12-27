@@ -31,11 +31,10 @@ const goBack = async (page) => {
 const log = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('sporefall.hosting') ?? 'null'))
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 /** The log as somebody would find it who comes later, or with another game. */
-const rewrite = (page, change) =>
-  page.evaluate((change) => {
-    const j = JSON.parse(localStorage.getItem('sporefall.hosting'))
-    localStorage.setItem('sporefall.hosting', JSON.stringify({ ...j, ...change(j) }))
-  }, change)
+const rewrite = async (page, change) => {
+  const j = await log(page)
+  await page.evaluate((j) => localStorage.setItem('sporefall.hosting', JSON.stringify(j)), { ...j, ...change(j) })
+}
 const phases = (page) =>
   page.evaluate(() => {
     const s = window.__sporefall
@@ -79,7 +78,8 @@ const cases = {
     await sleep(11_000) // the log is written now and then; this page is out of luck
     const tick = await r.host.evaluate(() => world.tick)
     const written = (await log(r.host)).world.tick
-    check(tick - written < 11 * 30 && tick - written >= 0, `${name}: the log was ${((tick - written) / 30).toFixed(1)} s old`)
+    // Ten seconds, and up to two until there is time between two pictures.
+    check(tick - written < 13 * 30 && tick - written >= 0, `${name}: the log was ${((tick - written) / 30).toFixed(1)} s old`)
     const ctx = r.host.context()
     const url = r.host.url()
     const cdp = await ctx.newCDPSession(r.host)
@@ -99,8 +99,8 @@ const cases = {
     const ms = await until(async () => /HOST LEFT/.test(await words(r.page)), 80_000)
     check(ms > 50_000, `${name}: Bram waits ${Math.round(ms / 1000)} s, and then is told`, String(ms))
     await goBack(r.host)
-    await r.page.getByRole('button', { name: 'Main menu' }).tap()
-    await r.page.getByRole('button', { name: /Play online/ }).waitFor({ timeout: 20_000 })
+    for (let press = 0; press < 2; press++) await r.page.locator('[data-role="pause-main-menu"]').tap()
+    await first(r.page)
     await r.bram.online(r.page)
     await dial(r.page, r.code)
     const now = await settled(r.page)
@@ -192,9 +192,12 @@ const cases = {
   'the captain walks out': async (name) => {
     const r = await room()
     await sleep(1000)
-    await r.host.getByRole('button', { name: '☰' }).tap()
-    await r.host.getByRole('button', { name: 'Main menu' }).tap()
-    await r.host.getByRole('button', { name: /Leave|Main menu|Yes/ }).last().tap({ timeout: 3000 }).catch(() => {})
+    await r.host.locator('[data-role="pause-button"]').tap()
+    await sleep(400)
+    for (const answer of ['Main menu', 'Quit']) {
+      await r.host.locator('.sf-pause__row').getByRole('button', { name: answer, exact: true }).tap()
+      await sleep(200)
+    }
     const ms = await until(async () => /HOST LEFT/.test(await words(r.page)), 10_000)
     check(ms !== null && ms < 4_000, `${name}: Bram knows at once (${ms} ms)`, (await words(r.page)).slice(0, 160))
     check(/^Solo run/.test(await first(r.host)), 'and the menu offers no way back', await first(r.host))

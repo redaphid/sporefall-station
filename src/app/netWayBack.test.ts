@@ -116,10 +116,13 @@ const crossing = async ({ direct = true, guests = 1, makeWorld }: { direct?: boo
       atTheWheel = false
       deps.died()
     },
-    /** The page dies on the spot. */
-    die: ({ unseen = false } = {}) => {
-      hub.breakLines('host', { unseen })
+    /** The page dies on the spot. The browser hangs up for it, and nobody says anything
+     * on the direct links: they go dead. */
+    die: (how: { unseen?: boolean; code?: number } = { code: 1001 }) => {
+      hub.breakLines('host', how)
+      net.silent = true
       line.stepOut()
+      net.silent = false
       atTheWheel = false
       deps.died()
     },
@@ -180,8 +183,11 @@ describe('the host loads the page again', () => {
     expect(f.hub.count('host')).toBe(1)
   })
 
-  it('the page died without a word, and the log is ten seconds old: they are back in that moment, all of them', async () => {
-    const f = await crossing({ guests: 2 })
+  it.each([
+    ['over direct links', true],
+    ['over the relay', false],
+  ])('the page died without a word, %s, and the log is ten seconds old: they are back in that moment, all of them', async (_, direct) => {
+    const f = await crossing({ guests: 2, direct })
     f.write()
     const then = f.host.world.tick
     await f.sail(10_000)

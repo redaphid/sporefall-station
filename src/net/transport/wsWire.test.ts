@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decodeAddressed, encodeAddressed, MAX_PEER_ID_LEN, parseControl } from './wsWire'
+import { CLOSE_BACK_SOON, CLOSE_REJECTED, decodeAddressed, encodeAddressed, goodbyeOrBroken, MAX_PEER_ID_LEN, parseControl } from './wsWire'
 
 describe('addressed frame codec', () => {
   it('round-trips id + payload', () => {
@@ -41,6 +41,18 @@ describe('addressed frame codec', () => {
     const maxId = 'x'.repeat(MAX_PEER_ID_LEN)
     expect(decodeAddressed(encodeAddressed(maxId, new Uint8Array([1]))).id).toBe(maxId)
   })
+})
+
+describe('how a line ended', () => {
+  it.each([
+    ['our own goodbye', 1000, true, 'remote'],
+    ['a goodbye of an older page, which gave no code', 1005, true, 'remote'],
+    ['turned away, and hung up', CLOSE_REJECTED, true, 'remote'],
+    ['back in a moment', CLOSE_BACK_SOON, true, 'error'],
+    ['the browser, for a page that crashed', 1001, true, 'error'],
+    ['nothing: the line just broke', 1006, false, 'error'],
+    ['a goodbye that never got through whole', 1000, false, 'error'],
+  ] as const)('%s (%i)', (_, code, clean, ended) => expect(goodbyeOrBroken(code, clean)).toBe(ended))
 })
 
 describe('control frame parsing', () => {

@@ -149,9 +149,10 @@ export const isKnownMsgType = (t: number): boolean => KNOWN_MSG_TYPES.has(t)
  * and whether silence on it is treated as a dead connection (online only). */
 export type LinkMedium = 'bluetooth' | 'online' | 'local'
 
-/** `left`: the peer is gone for good, as the relay reports when the host's
- * socket closes, and a host's tab when it does. Nothing will answer a reconnect. */
-export type DropReason = 'remote' | 'local' | 'error' | 'left'
+/** `left`: the peer is gone for good, as the relay reports when the host closes the
+ * door, and a host's tab when it does. Nothing will answer a reconnect.
+ * `away`: our own line to the relay is fine, the host's broke off. They may be back. */
+export type DropReason = 'remote' | 'local' | 'error' | 'left' | 'away'
 
 /** What carries an online peer right now: a direct WebRTC link, or the relay. */
 export type LinkPath = 'p2p' | 'relay'
@@ -165,6 +166,9 @@ export type TransportEvent =
   /** The peer moved to another path mid-session. Reliable messages in flight on
    * the old path may be lost. */
   | { type: 'pathChanged'; peer: PeerId; path: LinkPath }
+  /** On a host whose friends come in by a code: whether the code works just now. Said
+   * when it has not for a while, and again when it does. */
+  | { type: 'room'; open: boolean }
 
 export interface Transport {
   readonly role: 'host' | 'client'
@@ -172,7 +176,8 @@ export interface Transport {
   /** Max bytes per sendPacket call (BLE: MTU-3 clamped to 244; dev: 4096). */
   readonly maxPacket: number
   start(): Promise<void>
-  stop(): Promise<void>
+  /** Hang up. `now`: the page is going away and has no time to wait for anybody. */
+  stop(now?: boolean): Promise<void>
   /**
    * Ordered, reliable-while-connected delivery of one packet.
    * Resolves when the underlying stack accepts it — this paces the send queue.
@@ -188,8 +193,9 @@ export interface Transport {
   sendDatagram?(peer: PeerId, msg: Uint8Array): boolean
   /** Which path carries `peer`, for transports that have more than one. */
   pathOf?(peer: PeerId): LinkPath | undefined
-  /** Client transports: re-establish the link to the same host after a drop. */
-  reconnect?(): Promise<void>
+  /** Client transports: re-establish the link to the same host after a drop.
+   * `asNew`: the host has just turned us away and is hanging up on whoever we were. */
+  reconnect?(asNew?: boolean): Promise<void>
   /** Host transports that can: hang up on one peer the host refused, so it
    * stops holding a seat. Called after the Reject has gone out. */
   drop?(peer: PeerId): Promise<void>

@@ -338,6 +338,8 @@ export interface LobbyUi {
   setStatus(text: string): void
   /** An online room's code, under the title and big enough to read out. */
   setRoomCode(code: string): void
+  /** The code opens nothing just now: this phone has no connection. */
+  setRoomShut(shut: boolean): void
   /** Host mode: reveal Start and resolve when it is pressed. Start stays hidden
    * until the host is really on the air, so a failed host never offers it. */
   waitForStart(): Promise<void>
@@ -353,6 +355,10 @@ const STOP_HOSTING_LABEL = 'Stop hosting? Press again'
 
 /** What a host reads once there is nobody left to wait for. */
 export const FULL_HOUSE = "Everyone's here. The room is full"
+
+/** What a host reads while the code under the title lets nobody in. No longer than the
+ * words it stands in for: a second line would push Start away from under a thumb. */
+export const ROOM_SHUT = 'No connection: the code is off for now'
 
 /** A hand on the list, by number and in the colour the station will know them by. */
 const lobbyRow = ({ slot, name }: { slot: number; name: string }): HTMLElement => {
@@ -419,8 +425,9 @@ export const createLobbyUi = (mount: HTMLElement, isHost: boolean, onLeave?: () 
 
   let status = ''
   let full = false
+  let shut = false
   const showStatus = (): void => {
-    statusEl.textContent = full ? FULL_HOUSE : status
+    statusEl.textContent = shut ? ROOM_SHUT : full ? FULL_HOUSE : status
   }
   /** Trouble is told whoever is here. */
   const tellTrouble = (message: string): void => {
@@ -444,6 +451,11 @@ export const createLobbyUi = (mount: HTMLElement, isHost: boolean, onLeave?: () 
     setRoomCode(code): void {
       codeEl.textContent = code
       codeEl.style.display = 'block'
+    },
+    setRoomShut(now): void {
+      shut = now
+      codeEl.style.opacity = shut ? '.35' : ''
+      showStatus()
     },
     waitForStart: () =>
       new Promise((resolve) => {

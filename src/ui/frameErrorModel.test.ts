@@ -107,6 +107,44 @@ describe('guardFrame keeps the loop alive', () => {
     expect(onError, 'the failure must be surfaced, not swallowed').toHaveBeenCalledWith(boom)
   })
 
+  const failing = (body?: string, draw?: string) => {
+    const day: string[] = []
+    const step = (name: string, why?: string) => () => {
+      day.push(name)
+      if (why) throw new Error(why)
+    }
+    const whole = guardFrame(step('body', body), (err) => day.push(`says ${(err as Error).message}`), step('rearm'), step('draw', draw))
+    return { day, whole }
+  }
+
+  it('draws after a clean frame, and says it was one', () => {
+    expect(failing()).toEqual({ day: ['body', 'draw', 'rearm'], whole: true })
+  })
+
+  it('draws all the same after a frame that threw', () => {
+    expect(failing('the lamp fell')).toEqual({ day: ['body', 'says the lamp fell', 'draw', 'rearm'], whole: false })
+  })
+
+  it('a picture that fails too does not talk over what came first', () => {
+    expect(failing('the lamp fell', 'no glass')).toEqual({ day: ['body', 'says the lamp fell', 'draw', 'rearm'], whole: false })
+  })
+
+  it('a picture that fails on its own is reported like anything else', () => {
+    expect(failing(undefined, 'no glass')).toEqual({ day: ['body', 'draw', 'says no glass', 'rearm'], whole: false })
+  })
+
+  it('draws and re-arms also when the reporter is the next to go', () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const draw = vi.fn()
+    const rearm = vi.fn()
+    const boom = () => {
+      throw new Error('again')
+    }
+    expect(guardFrame(boom, boom, rearm, draw)).toBe(false)
+    expect([draw.mock.calls.length, rearm.mock.calls.length, quiet.mock.calls.length]).toEqual([1, 1, 1])
+    quiet.mockRestore()
+  })
+
   it('survives a fault that throws on EVERY frame, and recovers when it clears', () => {
     // 600 frames (~10 s) of a persistent throw, then the state heals.
     let rearms = 0

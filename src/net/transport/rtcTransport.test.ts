@@ -132,6 +132,31 @@ describe('RtcTransport', () => {
     await t.stop()
   })
 
+  it('a page too busy to listen reads what lay there before it calls the peer silent', async () => {
+    // The guest's phone has been drawing for half a second, and its watch on the line
+    // is the first thing to get a turn. What the host said is right behind it.
+    let busy = 0
+    const t = await setup({ client: { now: () => performance.now() + busy } })
+    await wait(30)
+    const watch = (t.client as unknown as { beat: () => void }).beat.bind(t.client)
+    for (let i = 0; i < 5; i++) {
+      busy += 500
+      setTimeout(() => t.host.sendDatagram(t.guest(), new Uint8Array([7, i])))
+      watch()
+      watch()
+      await wait(60)
+      expect([t.client.pathOf('host'), t.host.pathOf(t.guest())]).toEqual(['p2p', 'p2p'])
+    }
+    expect(dataOf(t.clientEvents)).toHaveLength(5)
+    // And with nothing behind it, the line is given up in that same moment.
+    t.net.silent = true
+    busy += 500
+    watch()
+    await wait(1)
+    expect(t.client.pathOf('host')).toBe('relay')
+    await t.stop()
+  })
+
   it('keeps an idle link alive with heartbeats the session never sees', async () => {
     const t = await setup()
     await wait(300)

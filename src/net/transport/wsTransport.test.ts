@@ -516,6 +516,8 @@ describe('a line that breaks', () => {
     expect(odile.peers()).toEqual([id])
     await tam.reconnect(true)
     await wait(1)
+    // Whoever Tam was is gone for good, and nobody keeps a direct link warm for them.
+    expect(lost(odile)).toEqual(['error', 'remote'])
     expect(odile.peers()).toHaveLength(1)
     expect(odile.peers()).not.toEqual([id])
   })

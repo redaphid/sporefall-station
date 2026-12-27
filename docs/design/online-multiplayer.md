@@ -253,6 +253,14 @@ fallback (`src/net/transport/rtcTransport.ts`, #155).
   the link it had. Only if the direct link dies as well is the peer gone. One end may
   have lost the link while the other still holds it, so whoever meets a peer anew says
   `new` first, and the other lets go of what it had.
+- **The last word.** A goodbye goes over the direct link, and "they are gone" over the
+  relay, and either may be there first. So who leaves waits until the goodbye is off
+  the phone (half a second at most, and not at all when the page is going)
+  before hanging up on the relay, and who is told by the relay that a peer is gone
+  gives the direct link a quarter of a second to say why. A line that is only being
+  dialled again hangs up with 4005, which is no goodbye. A relay that is slow to
+  answer is waited for longer each time (2 s, 4 s, up to 32 s), or a road that takes
+  three seconds would be hung up on for ever.
 - **Back to P2P.** A peer on the relay does not stay there. The host retries a
   direct link after 5 s, 15 s, then every 60 s, and the peer moves back the
   moment one opens, so a wifi blip or a locked phone costs seconds of relay

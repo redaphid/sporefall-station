@@ -156,6 +156,7 @@ export class HostSession implements Session {
       mode: this.world.mode,
       revivesLeft: this.world.revivesLeft,
       ...(this.world.modifier ? { modifier: modifierView(this.world.modifier, this.world.tick) } : {}),
+      restless: this.hands.restless(),
       self: this.self,
       annotations: this.world.annotations,
     }

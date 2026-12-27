@@ -210,6 +210,19 @@ describe('one row of cards, two guns', () => {
     expect(notes(frame(w, [0, 1, 2]).cards[0])).toEqual(['NO EFFECT FOR P2, P3'])
   })
 
+  it('in the strip there is a fight behind them: no names, and no taller for it', () => {
+    const w = table(['pierce', 'choke', 'overload'], 3)
+    arm(player(w, 2), 'rivetDriver')
+    step(w, {})
+    step(w, { 0: { draftPick: 2 } })
+    const { screen, cards } = frame(w, [0, 1, 2])
+    expect(screen.layout).toBe('strip')
+    const shown = (card: HTMLElement) => [...card.querySelectorAll<HTMLElement>('.draft-verdict')].filter((n) => n.style.display !== 'none').map((n) => n.textContent)
+    // Pierce is a dud for the ram alone; a choke for both, and that is still said.
+    expect(cards.map(shown)).toEqual([[], ['NO EFFECT'], []])
+    expect(cards.map(greyed)).toEqual([false, true, false])
+  })
+
   it('stowed for one and maxed for the other: two short lines, each with its name', () => {
     const w = table(['pierce', 'choke', 'overload'])
     const full = ['bounce', 'split', 'frost', 'homing'].map((id) => ({ id, stacks: 1 }))

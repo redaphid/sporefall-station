@@ -39,8 +39,8 @@ export interface DraftSeat {
 
 /** A card as this screen shows it, to everybody here who is still choosing. */
 interface HandCard extends DraftCard {
-  /** What it would not do, one line for each answer. */
-  notes: { text: string; worse: boolean }[]
+  /** What it would not do, one line for each answer. `named`: not true of all of them. */
+  notes: { text: string; worse: boolean; named: boolean }[]
   /** It would do nothing for any of them. */
   idle: boolean
 }
@@ -68,7 +68,11 @@ const handCards = (offer: readonly string[], seats: readonly DraftSeat[]): HandC
     return {
       ...card,
       warn: each.map((cards) => cards[i].warn).find(Boolean),
-      notes: [...notes].map(([short, { worse, who, reasons }]) => ({ text: inWords(short, who, reasons).toUpperCase(), worse })),
+      notes: [...notes].map(([short, { worse, who, reasons }]) => ({
+        text: inWords(short, who, reasons).toUpperCase(),
+        worse,
+        named: who.length < seats.length,
+      })),
       idle: each.every((cards) => cards[i].verdict?.kind === 'inert'),
     }
   })
@@ -309,10 +313,11 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
       }
       // The blurb says what the mod is for; this says what it would do on YOUR
       // weapon, so a dead pick is visible before you take it.
-      for (const { text, worse } of c.notes) {
+      for (const { text, worse, named } of c.notes) {
         const verdict = document.createElement('div')
         verdict.className = 'draft-verdict'
         verdict.textContent = text
+        if (named) verdict.dataset.named = '1'
         verdict.style.cssText =
           `font:800 11px system-ui;letter-spacing:1px;padding:3px 8px;border-radius:6px;` +
           `color:${worse ? '#ffb39e' : '#c8c8d2'};background:${worse ? '#e0704f33' : '#ffffff14'}`
@@ -370,9 +375,11 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
       const blurb = card.querySelector<HTMLElement>('.draft-blurb')
       if (blurb) blurb.style.display = strip ? 'none' : ''
       // The strip has a fight behind it. The name keeps to one line, and a warning
-      // takes the place of the rarity, which the frame's colour tells as well.
+      // takes the place of the rarity, which the frame's colour tells as well. Who gets
+      // nothing out of which card they have read while nobody was fighting yet.
       const name = card.querySelector<HTMLElement>('.draft-name')
       if (name) name.style.fontSize = strip ? '14px' : '19px'
+      for (const note of card.querySelectorAll<HTMLElement>('.draft-verdict[data-named]')) note.style.display = strip ? 'none' : ''
       const rarity = card.querySelector<HTMLElement>('.draft-rarity')
       if (rarity) rarity.style.display = strip && card.querySelector('.draft-warn') ? 'none' : ''
     }

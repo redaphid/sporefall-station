@@ -138,6 +138,18 @@ describe('the panel', () => {
     expect(rows(panel.el)).toHaveLength(3)
   })
 
+  it('the next run on the same phone is measured for itself', () => {
+    const panel = createWentBeforePanel()
+    inBox(panel.el, 97)
+    panel.update({ robot: 1 }, name)
+    panel.fit(320)
+    expect(rows(panel.el)).toHaveLength(1)
+    panel.update(MANY, name)
+    panel.fit(320)
+    expect(rows(panel.el)).toEqual(['👾 SPORELING ×14'])
+    expect(more(panel.el)).toBe('and 9 more')
+  })
+
   it('the host says it again and again; the page is written once', () => {
     const panel = createWentBeforePanel()
     panel.update({ ...MANY }, name)
@@ -178,6 +190,18 @@ describe('on the last screen', () => {
     expect(rows(panel())).toHaveLength(3)
     screens.update(view('up', { runEpoch: 2 }))
     expect(panel().style.display).toBe('none')
+  })
+
+  it('has their faces, and only the rows this glass has room for', () => {
+    const asked: string[] = []
+    const face = (key: string): string => (asked.push(key), 'data:face')
+    const screens = createScreens(mount, undefined, undefined, undefined, undefined, undefined, face)
+    inBox(panel(), 97)
+    screens.update(view('dead', { gameOver: true, went: MANY }))
+    screens.update(view('dead', { gameOver: true, went: MANY }))
+    expect(asked).toContain('sporeling')
+    expect(panel().querySelectorAll('img')).toHaveLength(1)
+    expect(more(panel())).toBe('and 9 more')
   })
 
   it('a run nobody counted has its last screen as it was', () => {

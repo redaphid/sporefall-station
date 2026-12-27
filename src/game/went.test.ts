@@ -7,6 +7,7 @@ import { spawnNpc } from './populate'
 import { spawnPlayer } from './player'
 import { deserializeWorld, serializeWorld, type WorldJson } from './serialize'
 import { applyDamage, kill } from './systems/combat'
+import { shock } from './systems/interactions'
 import { nextFloor } from './systems/missions'
 import { destroyObject, spawnObject } from './systems/objects'
 import { applyStatus } from './systems/statusFx'
@@ -79,6 +80,17 @@ describe('who went', () => {
     expect(w.went).toEqual({})
   })
 
+  it('not even a crate that a puddle takes, the way it takes the ones standing in it', () => {
+    const w = room()
+    const crate = spawnObject(w, 'crate', 8, 5)
+    const frog = spawnNpc(w, 'shopkeeper', 9, 5)
+    frog.health!.hp = 1
+    for (const e of [crate, frog]) applyStatus(w, e, 'wet', 300)
+    shock(w, frog)
+    expect([crate.dead, frog.dead]).toEqual([true, true])
+    expect(w.went).toEqual({ shopkeeper: 1 })
+  })
+
   it('whoever falls when the run is over did not go before you', () => {
     const w = room()
     kill(w, spawnNpc(w, 'shopkeeper', 8, 5))
@@ -132,6 +144,17 @@ describe('the list goes where the run goes', () => {
     kill(back, spawnNpc(back, 'shopkeeper', 8, 5))
     expect(back.went).toEqual({ gloamhound: 1, shopkeeper: 2 })
     expect(w.went).toEqual({ gloamhound: 1, shopkeeper: 1 }) // two worlds, two lists
+  })
+
+  it('a moment kept for the rewind stays as it was', () => {
+    const w = room()
+    kill(w, spawnNpc(w, 'shopkeeper', 8, 5))
+    const kept = serializeWorld(w)
+    const again = deserializeWorld(kept)
+    kill(w, spawnNpc(w, 'shopkeeper', 8, 5))
+    kill(again, spawnNpc(again, 'robot', 8, 5))
+    expect(kept.went).toEqual({ shopkeeper: 1 })
+    expect(again.went).toEqual({ shopkeeper: 1, robot: 1 })
   })
 
   it('a run nobody has fallen in yet is saved as one, and still counts afterwards', () => {

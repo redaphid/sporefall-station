@@ -181,7 +181,7 @@ describe('who is left out', () => {
 describe('jumps and odd frames', () => {
   it('the next floor: it is with them at once, not on its way', () => {
     const cam = createCouchCamera()
-    hold(cam, [spot(1, 10), spot(2, 30)], 3)
+    hold(cam, [spot(1, 10), spot(2, 30)], 4)
     expect(cam.look(spot(1, 70), [spot(2, 74)], TV, FRAME).x).toBe(72)
   })
 

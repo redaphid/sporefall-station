@@ -1399,7 +1399,7 @@ const runLoop = (
   markUiChrome(pauseBtn)
   markHudBox(pauseBtn, 'corner')
   pauseBtn.style.cssText =
-    'position:absolute;right:52px;top:10px;z-index:74;width:34px;height:34px;border-radius:8px;' +
+    'position:absolute;right:calc(var(--sf-safe-right, 0px) + 52px);top:calc(var(--sf-safe-top, 0px) + 10px);z-index:74;width:34px;height:34px;border-radius:8px;' +
     'border:1px solid #0008;background:#222c;color:#eee;font-size:16px;cursor:pointer;pointer-events:auto;' +
     'touch-action:manipulation'
   widenTap(pauseBtn, CORNER_REACH.pause)

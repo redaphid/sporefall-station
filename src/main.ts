@@ -1562,11 +1562,11 @@ const runLoop = (
           handTitle(view, localIds, draft.opening),
           cardHint(cardHands(draft.seats, me?.playerCtl?.playerId, padIds, hands), takeButton()),
         )
-        // Their hand is on a mouse only while nothing covers the fight and no stick of
-        // their own has it: then its button is a trigger, and a ring marks its aim.
+        // Their hand is on a mouse only while nothing covers the fight and they have not
+        // joined with a controller: then its button is a trigger, and a ring marks its aim.
         const playing = upright && !me.playerCtl?.draft
         const mySlot = me?.playerCtl?.playerId
-        own?.mouse?.frame(playing, mySlot !== undefined && anyPadProducing(pads.filter((p) => p.slot === mySlot)))
+        own?.mouse?.frame(playing, mySlot !== undefined && pads.some((p) => p.slot === mySlot))
         aimRing.update(playing ? own?.mouse?.sight() : undefined)
         choosingTag.update(view, localIds, menuOpen() || renderer.settingsUi.isOpen() ? undefined : cameraSource())
         // Twin-stick aim reticles: one per joined pad with a deflected right stick,

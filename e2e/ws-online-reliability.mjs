@@ -127,7 +127,7 @@ const main = async () => {
     await host.getByRole('button', { name: 'Start game' }).click()
     check((await until(guest, () => globalThis.__sporefall?.phase === 'playing', undefined, 30000)) !== null, 'guest is playing')
     proxy.delay(60, 20)
-    const rttShown = await until(guest, () => /^\d+ ms$/.test(document.querySelector('[data-role="link-chip"]')?.textContent ?? ''), undefined, 8000)
+    const rttShown = await until(guest, () => /^Relay \d+ ms$/.test(document.querySelector('[data-role="link-chip"]')?.textContent ?? ''), undefined, 8000)
     check(rttShown !== null, `guest chip shows its round trip ("${await chip(guest)}")`)
     check((await until(host, () => /\d+ ms$/.test(document.querySelector('[data-role="link-chip"]')?.textContent ?? ''), undefined, 8000)) !== null, `host chip shows its worst player's round trip ("${await chip(host)}")`)
     await shot(guest, '03-guest-chip-rtt')
@@ -184,7 +184,7 @@ const main = async () => {
     await sleep(1500)
     const playersAfter = await host.evaluate(() => globalThis.world.entities.filter((e) => e.playerCtl).map((e) => e.id).join(','))
     check(playersBefore === playersAfter, `the guest reclaimed the same avatar (${playersBefore} -> ${playersAfter})`)
-    check(/^\d+ ms$/.test((await chip(guest)) ?? ''), `chip is back to a round trip ("${await chip(guest)}")`)
+    check(/^Relay \d+ ms$/.test((await chip(guest)) ?? ''), `chip is back to a round trip ("${await chip(guest)}")`)
     await shot(guest, '06-guest-recovered')
 
     // 5. The host's network vanishes: no Bye, no close frame. The run is lost

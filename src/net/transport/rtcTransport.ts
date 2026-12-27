@@ -82,8 +82,11 @@ type Signal =
    * receiver heard from it earlier, or still holds, belongs to a link that is no more. */
   | { t: 'new' }
 
-/** After a dial that came through, the relay gets this long to say who is there. */
+/** After a dial that came through, the relay gets this long to say who is there, and
+ * twice as long after every one on which it did not: on a slow road the word is on its
+ * way, and hanging up throws it out. */
 const SETTLE_MS = 2000
+const SETTLE_MOST_MS = 32_000
 
 export interface RtcOptions {
   /** False plays every peer over the relay (`?p2p=0`). */
@@ -441,7 +444,7 @@ export class RtcTransport implements Transport {
       if (!needed()) return
       try {
         await this.relay.reconnect?.()
-        await new Promise((r) => setTimeout(r, SETTLE_MS))
+        await new Promise((r) => setTimeout(r, Math.min(SETTLE_MS * 2 ** i, SETTLE_MOST_MS)))
       } catch {
         // no network yet: try again
       }

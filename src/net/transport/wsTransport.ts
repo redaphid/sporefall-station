@@ -301,9 +301,12 @@ export class WsTransport implements Transport {
     if (asNew) this.caller = newCaller()
     // Our line is fine, it is the host who is missing. They will be announced on it.
     if (this.hostAwayTimer !== undefined && this.socket?.readyState === OPEN) return
-    // A fresh socket is a fresh relay connection; the host sees us go and come.
+    // A fresh socket is a fresh relay connection; the host sees us go and come. Go to
+    // come back, that is: a plain close is a goodbye, and the host would let go of a
+    // direct link that has nothing wrong with it. Under a new name, that is what it is.
     try {
-      this.socket?.close()
+      if (asNew) this.socket?.close()
+      else this.socket?.close(CLOSE_BACK_SOON)
     } catch {
       /* already closing */
     }

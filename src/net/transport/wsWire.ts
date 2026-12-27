@@ -79,8 +79,8 @@ const dec = new TextDecoder()
 
 /** WS close code for a client the host refused (it sent a `drop`). */
 export const CLOSE_REJECTED = 4003
-/** WS close code from a caller who hangs up only because the line has gone dead, and
- * is already dialling again. Any other close frame is a goodbye. */
+/** WS close code from a caller who hangs up only to dial again: the line is dead, or
+ * has nothing to say. Any other close frame is a goodbye. */
 export const CLOSE_BACK_SOON = 4005
 
 /** Longest peer id the 1-byte length header can carry. */

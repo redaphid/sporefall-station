@@ -49,6 +49,8 @@ export class Hub {
   down: boolean | 'host' | 'client' = false
   /** Lines stay open and carry nothing, in either direction. */
   deaf = false
+  /** A bad road for guests: how long a dial takes, and every word to them after it. */
+  slow = { dialMs: 0, wordMs: 0 }
   /** Every dial so far, for tests that count them. */
   dials: string[] = []
 
@@ -70,7 +72,8 @@ export class Hub {
     const said = query.get('caller') ?? ''
     const caller = !this.old && CALLER_RE.test(said) ? said : undefined
     const conn: Conn = { conn: `k${++this.seq}`, role, clientId: role === 'client' ? this.peerIdOf(caller) : undefined, caller }
-    queueMicrotask(() => {
+    const later = (then: () => void, ms: number): void => void (role === 'client' && ms > 0 ? setTimeout(then, ms) : queueMicrotask(then))
+    later(() => {
       if (sock.readyState === CLOSED) return
       const admission = this.down === true || this.down === role ? { ok: false as const } : admit(this.state(), role, caller)
       if (!admission.ok) {
@@ -87,7 +90,7 @@ export class Hub {
       sock.onopen?.({})
       if (role === 'host') this.hostLeft = false
       this.dispatch(planOpen(this.state(), conn.conn, { instead: !!admission.instead, hostLeft: this.hostLeft && !this.old }))
-    })
+    }, this.slow.dialMs)
     return sock
   }
 
@@ -171,7 +174,8 @@ export class Hub {
     const deliver = (): void => {
       if (target.readyState === OPEN) target.onmessage?.({ data })
     }
-    if (this.latencyMs > 0) setTimeout(deliver, this.latencyMs)
+    const ms = this.latencyMs + (this.conns.get(target)?.role === 'client' ? this.slow.wordMs : 0)
+    if (ms > 0) setTimeout(deliver, ms)
     else queueMicrotask(deliver)
   }
 }

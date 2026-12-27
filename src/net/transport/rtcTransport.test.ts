@@ -379,6 +379,26 @@ describe('the relay goes away and the direct link does not', () => {
     await far.stop()
   })
 
+  // The mainland answers the bell at once, and then takes its time to find the captain.
+  // To hang up and ring again in the meantime is no goodbye.
+  it.each([1_500, 3_000, 9_000, 20_000])("a relay whose first word takes %i ms: the host never thinks that the guest has left", async (wordMs) => {
+    const t = await paired()
+    Object.assign(t.hub.slow, { dialMs: 400, wordMs })
+    t.hub.breakLines('client')
+    for (let i = 0; i < 90; i++) {
+      expect(await t.talk(), `second ${i}`).toBe(true)
+      await wait(1000)
+    }
+    expect(ups(t.hostEvents)).toEqual(['peerConnected'])
+    expect(ups(t.clientEvents)).toEqual(['peerConnected'])
+    // And it is waited for, or there would be no relay to fall back on.
+    const dials = t.hub.dials.length
+    await wait(60_000)
+    expect(t.hub.dials.length).toBe(dials)
+    expect(t.hub.count('client')).toBe(1)
+    await t.stop()
+  })
+
   it('both ways go at once: each side is told, with what the relay knew', async () => {
     const t = await paired()
     t.hub.down = true

@@ -17,7 +17,9 @@ import { emptyInput, type SimEvent } from '../game/types'
 import type { World } from '../game/world'
 import type { Container, Sprite } from 'pixi.js'
 import { hapticForEvent, type HapticCmd } from './haptics'
+import type { Heard } from './hearing'
 import { hitstopForEvent, shakeForEvent, tintForEvent } from './juice'
+import { Sound } from './sound'
 import { EntityViews } from './sprites'
 
 const glass = vi.hoisted((): { stage?: unknown; pulses: unknown[]; clock: number } => ({ pulses: [], clock: 0 }))
@@ -170,5 +172,24 @@ describe('off it', () => {
     const blast: SimEvent = { type: 'explosion', x: STOREY_STRIDE - 2, y: 30, radius: 2 }
     expect((await deck(edge)).feel(blast).jolt).toBeGreaterThan(0.2)
     expect((await deck(edge, twoUp)).feel(blast)).toEqual(NOTHING)
+  })
+})
+
+describe('and to the ear', () => {
+  it('the synth hears where each thing was, seen from this picture', async () => {
+    const { feel, half, s } = await deck()
+    const at = (x: number, y = ME.y, targetId = SHELL) => {
+      const ev: SimEvent = { type: 'hit', x, y, targetId, amount: 5 }
+      const heard: unknown[] = []
+      vi.spyOn(Sound.prototype, 'handle').mockImplementation((events, hear) => void heard.push(...events.map(hear!)))
+      feel(ev)
+      expect(heard).toHaveLength(1)
+      return heard[0] as Heard
+    }
+    expect(at(ME.x)).toEqual({ vol: 1, pan: 0, cut: Infinity })
+    expect(at(ME.x - half.w + 1).pan).toBeLessThan(-0.3)
+    expect(at(ME.x + half.w - 1).pan).toBeGreaterThan(0.3)
+    expect(at(5).vol).toBe(0)
+    expect(at(5, 5, s.self.id)).toEqual({ vol: 1, pan: 0, cut: Infinity })
   })
 })

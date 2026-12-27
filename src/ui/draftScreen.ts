@@ -13,7 +13,7 @@
 
 import { createEventReader } from '../app/eventLog'
 import type { RenderView } from '../app/session'
-import { draftCards, type DraftCard, type DraftLoadout } from '../game/systems/draft'
+import { draftCards, draftLoadout, type DraftCard, type DraftLoadout } from '../game/systems/draft'
 import type { Entity } from '../game/entity'
 import { SIM_RATE } from '../game/types'
 import { playerColor, playerLabel } from '../render/playerIdentity'
@@ -33,6 +33,49 @@ const POINTING = '#ffd76a'
 export interface DraftSeat {
   playerId: number
   cursor: number
+  /** What they would build on. */
+  gun?: DraftLoadout
+}
+
+/** A card as this screen shows it, to everybody here who is still choosing. */
+interface HandCard extends DraftCard {
+  /** What it would not do, one line for each answer. `named`: not true of all of them. */
+  notes: { text: string; worse: boolean; named: boolean }[]
+  /** It would do nothing for any of them. */
+  idle: boolean
+}
+
+/** A reason in as few words as fit beside somebody's name. */
+const inShort = (reason: string): string => reason.replace(/( on (this weapon|melee)|: .*)$/, '')
+
+/** One row of cards, and everybody at this screen has a gun of their own: where
+ * they would not all get the same out of a card, it says who would not. */
+const handCards = (offer: readonly string[], seats: readonly DraftSeat[]): HandCard[] => {
+  const each = seats.map((s) => draftCards(offer, s.gun))
+  return each[0].map((card, i) => {
+    const notes = new Map<string, { worse: boolean; who: string[]; reasons: Set<string> }>()
+    each.forEach((cards, k) => {
+      const v = cards[i].verdict
+      if (!v || v.kind === 'live') return
+      const short = inShort(v.reason)
+      const note = notes.get(short) ?? { worse: v.kind === 'penalty', who: [], reasons: new Set<string>() }
+      notes.set(short, note)
+      note.who.push(playerLabel(seats[k].playerId))
+      note.reasons.add(v.reason)
+    })
+    const inWords = (short: string, who: string[], reasons: Set<string>): string =>
+      who.length < seats.length ? `${short} for ${who.join(', ')}` : reasons.size > 1 ? short : [...reasons][0]
+    return {
+      ...card,
+      warn: each.map((cards) => cards[i].warn).find(Boolean),
+      notes: [...notes].map(([short, { worse, who, reasons }]) => ({
+        text: inWords(short, who, reasons).toUpperCase(),
+        worse,
+        named: who.length < seats.length,
+      })),
+      idle: each.every((cards) => cards[i].verdict?.kind === 'inert'),
+    }
+  })
 }
 
 /** What the local screen should draw for the floor draft this frame. */
@@ -71,7 +114,7 @@ export const localDraft = (
     out.offer ??= hand.offer
     if (hand.opening) out.opening = true
     out.until = Math.max(out.until, hand.until)
-    out.seats.push({ playerId: ctl.playerId, cursor: hand.cursor })
+    out.seats.push({ playerId: ctl.playerId, cursor: hand.cursor, gun: draftLoadout(e) })
   }
   return out
 }
@@ -161,15 +204,13 @@ export const cardHint = (hands: CardHands, take: string): string =>
 export type DraftLayout = 'full' | 'strip'
 
 export interface DraftScreen {
-  /** Show `offer` with each seat's cursor, or hide when `offer` is null. `loadout`
-   * (the local player's gun) marks cards that would do nothing on it. `hint` says
-   * how to take one (cardHint). */
+  /** Show `offer` with each seat's cursor, or hide when `offer` is null. A card that
+   * would do nothing on a seat's gun says so. `hint` says how to take one (cardHint). */
   update(
     offer: readonly string[] | null,
     seats: readonly DraftSeat[],
     secondsLeft: number,
     layout?: DraftLayout,
-    loadout?: DraftLoadout,
     title?: string,
     hint?: string,
   ): void
@@ -214,7 +255,7 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
   let timer: HTMLDivElement | null = null
   let foot: HTMLDivElement | null = null
 
-  const build = (cards: readonly DraftCard[], heading: string): void => {
+  const build = (cards: readonly HandCard[], heading: string): void => {
     root.replaceChildren()
     const panel = document.createElement('div')
     panelEl = panel
@@ -272,17 +313,17 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
       }
       // The blurb says what the mod is for; this says what it would do on YOUR
       // weapon, so a dead pick is visible before you take it.
-      if (c.verdict && c.verdict.kind !== 'live') {
-        const inert = c.verdict.kind === 'inert'
+      for (const { text, worse, named } of c.notes) {
         const verdict = document.createElement('div')
         verdict.className = 'draft-verdict'
-        verdict.textContent = c.verdict.reason.toUpperCase()
+        verdict.textContent = text
+        if (named) verdict.dataset.named = '1'
         verdict.style.cssText =
           `font:800 11px system-ui;letter-spacing:1px;padding:3px 8px;border-radius:6px;` +
-          `color:${inert ? '#c8c8d2' : '#ffb39e'};background:${inert ? '#ffffff14' : '#e0704f33'}`
+          `color:${worse ? '#ffb39e' : '#c8c8d2'};background:${worse ? '#e0704f33' : '#ffffff14'}`
         card.appendChild(verdict)
-        if (inert) card.dataset.inert = '1'
       }
+      if (c.idle) card.dataset.inert = '1'
       card.appendChild(rar)
       card.onclick = () => onPick(i)
       row.appendChild(card)
@@ -334,9 +375,11 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
       const blurb = card.querySelector<HTMLElement>('.draft-blurb')
       if (blurb) blurb.style.display = strip ? 'none' : ''
       // The strip has a fight behind it. The name keeps to one line, and a warning
-      // takes the place of the rarity, which the frame's colour tells as well.
+      // takes the place of the rarity, which the frame's colour tells as well. Who gets
+      // nothing out of which card they have read while nobody was fighting yet.
       const name = card.querySelector<HTMLElement>('.draft-name')
       if (name) name.style.fontSize = strip ? '14px' : '19px'
+      for (const note of card.querySelectorAll<HTMLElement>('.draft-verdict[data-named]')) note.style.display = strip ? 'none' : ''
       const rarity = card.querySelector<HTMLElement>('.draft-rarity')
       if (rarity) rarity.style.display = strip && card.querySelector('.draft-warn') ? 'none' : ''
     }
@@ -358,7 +401,7 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
     get layout() {
       return layout
     },
-    update(offer, seats, secondsLeft, next = 'full', loadout, title = FLOOR_TITLE, hint = cardHint('couch', 'A')) {
+    update(offer, seats, secondsLeft, next = 'full', title = FLOOR_TITLE, hint = cardHint('couch', 'A')) {
       if (!offer || offer.length === 0 || seats.length === 0) {
         if (shownKey) {
           root.style.display = 'none'
@@ -367,9 +410,9 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
         }
         return
       }
-      const cards = draftCards(offer, loadout)
+      const cards = handCards(offer, seats)
       if (titleEl && titleEl.textContent !== title) titleEl.textContent = title
-      const key = cards.map((c) => `${c.id}:${c.verdict?.kind ?? 'live'}:${c.warn ?? ''}`).join(',')
+      const key = cards.map((c) => `${c.id}:${c.notes.map((n) => n.text).join('/')}:${c.warn ?? ''}`).join(',')
       if (key !== shownKey) {
         build(cards, title)
         shownKey = key

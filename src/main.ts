@@ -35,6 +35,7 @@ import {
   DEEP_LINK_FRESHEN_MS,
   DEEP_LINK_RELOAD_GRACE_MS,
   opensOnDraft,
+  ownRun,
   persistsRun,
   readDeepLink,
   resumesSave,
@@ -102,6 +103,7 @@ import { bootProgress } from './ui/bootProgress'
 import { createHud } from './ui/hud'
 import { createUseSigns } from './ui/useSigns'
 import { createFirstSteps } from './ui/firstSteps'
+import { createDepthLog, loadDeepest, saveDeepest } from './ui/deepest'
 import { createHands, createLessons, loadDone, saveDone, type Step } from './ui/firstStepsModel'
 import { markHudBox } from './ui/hudRoom'
 import { createDebugLog } from './ui/debugLog'
@@ -125,10 +127,7 @@ import { focusCameraTarget, focusPanRate, startFocus, tickFocus, type FocusState
 import { projectToScreen } from './ui/locatorModel'
 import { createChoosingTag } from './ui/choosingTag'
 import { cardHands, cardHint, createAnsweredHand, createDraftScreen, createHandTitle, handSecondsLeft, localDraft } from './ui/draftScreen'
-import type { DraftLoadout } from './game/systems/draft'
 import { withDraftPicks, type DraftPickSource } from './input/draftPick'
-import { weaponStack } from './game/systems/inventory'
-import { WEAPONS } from './game/data/items'
 
 /** What the local player's own hands are asking for, as last sampled. */
 interface OwnHands {
@@ -829,14 +828,6 @@ const stopTransportOnPagehide = (transport: Transport, goodbye?: () => void): vo
   window.addEventListener('pagehide', leave, { once: true })
 }
 
-/** The local player's gun as the draft cards judge it, so a pick that would do
- * nothing on it reads as dead before it is taken. */
-const draftLoadout = (view: RenderView): DraftLoadout | undefined => {
-  const weapon = view.self?.combat && WEAPONS[view.self.combat.weapon]
-  if (!weapon || !view.self) return undefined
-  return { weapon, mods: weaponStack(view.self)?.mods ?? [] }
-}
-
 /** The online transport of this page's session, for `sporefall.session().pairs`:
  * the ICE candidate pair under each direct link ("host" to "host" on one wifi). */
 let onlineLink: RtcTransport | null = null
@@ -1299,7 +1290,7 @@ const runLoop = (
   /** Whose shoulder a player who is dead for good looks over. */
   const seat = createSeat()
   const lids = createLids(uiMount)
-  const screens = createScreens(uiMount, onRestart, cameraSource, onNewSeed, renderer.weaponThumb, onMainMenu, renderer.entityThumb, seat.next)
+  const screens = createScreens(uiMount, onRestart, cameraSource, onNewSeed, renderer.weaponThumb, onMainMenu, renderer.entityThumb, seat.next, ownRun(new URLSearchParams(location.search)) ? createDepthLog(loadDeepest(), saveDeepest) : undefined)
   // Mission panel + objective hyperlinks: tapping a linked objective row starts a
   // VIEW-ONLY camera focus (focusModel.ts) — an animated glide to the target and
   // back. Nothing here writes sim state; determinism is untouched.
@@ -1601,7 +1592,6 @@ const runLoop = (
           draft.seats,
           handSecondsLeft(draft.until, view),
           draft.inPlay ? 'strip' : 'full',
-          draftLoadout(view),
           handTitle(view, localIds, draft.opening),
           cardHint(cardHands(draft.seats, me?.playerCtl?.playerId, padIds, hands), takeButton()),
         )
@@ -1643,7 +1633,7 @@ const runLoop = (
           firstSteps.update({ hands, playing, held, picture, at: me.pos, cam: { ...cameraSource(), ...cameraRect(view.level, x) } })
         }
         coop.update(view) // cache inventory so the pad can resolve weapon-cycle presses
-        screens.update(view, menuOpen())
+        screens.update(view, menuOpen(), !view.gameOver && !!draft.offer && !draft.inPlay)
         missionPanel.update(view)
         commOverlay.update(view)
         overlay.update(pads)

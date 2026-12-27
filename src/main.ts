@@ -1401,7 +1401,7 @@ const runLoop = (
   markUiChrome(pauseBtn)
   markHudBox(pauseBtn, 'corner')
   pauseBtn.style.cssText =
-    'position:absolute;right:52px;top:10px;z-index:74;width:34px;height:34px;border-radius:8px;' +
+    'position:absolute;right:calc(var(--sf-safe-right, 0px) + 52px);top:calc(var(--sf-safe-top, 0px) + 10px);z-index:74;width:34px;height:34px;border-radius:8px;' +
     'border:1px solid #0008;background:#222c;color:#eee;font-size:16px;cursor:pointer;pointer-events:auto;' +
     'touch-action:manipulation'
   widenTap(pauseBtn, CORNER_REACH.pause)
@@ -1563,11 +1563,11 @@ const runLoop = (
           handTitle(view, localIds, draft.opening),
           cardHint(cardHands(draft.seats, me?.playerCtl?.playerId, padIds, hands), takeButton()),
         )
-        // Their hand is on a mouse only while nothing covers the fight and no stick of
-        // their own has it: then its button is a trigger, and a ring marks its aim.
+        // Their hand is on a mouse only while nothing covers the fight and they have not
+        // joined with a controller: then its button is a trigger, and a ring marks its aim.
         const playing = upright && !me.playerCtl?.draft
         const mySlot = me?.playerCtl?.playerId
-        own?.mouse?.frame(playing, mySlot !== undefined && anyPadProducing(pads.filter((p) => p.slot === mySlot)))
+        own?.mouse?.frame(playing, mySlot !== undefined && pads.some((p) => p.slot === mySlot))
         aimRing.update(playing ? own?.mouse?.sight() : undefined)
         choosingTag.update(view, localIds, menuOpen() || renderer.settingsUi.isOpen() ? undefined : cameraSource())
         // Twin-stick aim reticles: one per joined pad with a deflected right stick,
@@ -1631,9 +1631,10 @@ const runLoop = (
           }),
           networked ? Math.max(0, anchors.length - 1) : 0,
         )
-        if (playing !== cursorHidden) {
-          appMount.style.cursor = playing ? 'none' : ''
-          cursorHidden = playing
+        const hide = playing && !own?.mouse?.arrow()
+        if (hide !== cursorHidden) {
+          appMount.style.cursor = hide ? 'none' : ''
+          cursorHidden = hide
         }
         frameErrors = noteFrameOk(frameErrors)
       },

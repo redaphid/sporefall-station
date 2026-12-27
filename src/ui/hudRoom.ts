@@ -25,6 +25,23 @@ export const markHudBox = (el: HTMLElement, group = ''): void => {
   el.dataset.hudBox = group
 }
 
+/** What the phone keeps for itself, a camera at one edge, a bar to swipe at another, is
+ * no place for a mark either. Nothing shows; it only counts among the {@link hudBoxes}. */
+export const markGlassEdges = (mount: HTMLElement): void => {
+  for (const [edge, along] of [
+    ['top', 'left:0;right:0;height'],
+    ['right', 'top:0;bottom:0;width'],
+    ['bottom', 'left:0;right:0;height'],
+    ['left', 'top:0;bottom:0;width'],
+  ] as const) {
+    const strip = document.createElement('div')
+    strip.dataset.glassEdge = edge
+    strip.style.cssText = `position:absolute;${edge}:0;${along}:var(--sf-safe-${edge}, 0px);visibility:hidden;pointer-events:none`
+    markHudBox(strip)
+    mount.appendChild(strip)
+  }
+}
+
 /** `el` and all in it lie under the veil of the run-over screen: greyed out, and dead. */
 export const markVeiled = (el: HTMLElement): void => {
   el.dataset.hudVeiled = ''

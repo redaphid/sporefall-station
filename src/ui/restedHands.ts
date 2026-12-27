@@ -60,8 +60,8 @@ export interface Doorman {
 }
 
 /** Stands at every menu that opens by itself, and turns away the presses that were
- * on their way to somebody else. */
-export const createDoorman = (now: () => number): Doorman => {
+ * on their way to somebody else. `look`: what is up at this very moment. */
+export const createDoorman = (now: () => number, look: () => readonly HTMLElement[] = () => []): Doorman => {
   const keys = createHands()
   const pads = new Map<number, { hands: Hands; was: readonly boolean[] }>()
   /** The time anybody was looking at the controller, and the last look. */
@@ -84,6 +84,15 @@ export const createDoorman = (now: () => number): Doorman => {
   const down = new Set<number>()
   /** The button a press began on. It must end there. */
   let begun: HTMLElement | null = null
+  const see = (controls: readonly HTMLElement[], t: number): void => {
+    if (up.length === 0 && controls.length > 0) {
+      since = seen
+      for (const { hands } of pads.values()) hands.opened(seen)
+      keys.opened(t)
+      begun = null
+    }
+    up = controls
+  }
   const on = (e: Event): HTMLElement | null => up.find((el) => el.contains(e.target as Node)) ?? null
   const onKey = (e: KeyboardEvent): void => {
     if (up.length === 0) return
@@ -105,6 +114,9 @@ export const createDoorman = (now: () => number): Doorman => {
     if (button) begun = fighting ? null : button
   }
   const onClick = (e: MouseEvent): void => {
+    // The card is drawn after this frame's look around the room. A thumb that lifts
+    // before the next one is quicker than we are.
+    if (up.length === 0) see(look(), e.timeStamp)
     const button = on(e)
     // The ring's own click, and a key's, have no pointer behind them.
     if (!button || button === begun || e.detail === 0) return
@@ -125,13 +137,7 @@ export const createDoorman = (now: () => number): Doorman => {
       const t = now()
       seen += Math.min(t - looked, SEEN_MS)
       looked = t
-      if (up.length === 0 && controls.length > 0) {
-        since = seen
-        for (const { hands } of pads.values()) hands.opened(seen)
-        keys.opened(t)
-        begun = null
-      }
-      up = controls
+      see(controls, t)
     },
     pad(held, fingers, who = 0) {
       const mine = holder(who)

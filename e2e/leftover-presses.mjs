@@ -220,9 +220,10 @@ for (const how of Object.keys(HANDS)) {
   }
 }
 
-/** On a phone "Main menu" comes up under the thumb that shoots. */
-for (const held of [true, false]) {
-  cases[held ? 'thumb held on the shooting stick' : 'thumb tapping the shooting stick'] = async (name) => {
+/** On a phone "Main menu" comes up under the thumb that shoots. The tap that lifts in the
+ * very frame the card is drawn in is the worst one, and five falls in twelve have it. */
+for (const [thumb, held] of [['held on', true], ['tapping', false], ['tapping (again)', false], ['still tapping', false]]) {
+  cases[`thumb ${thumb} the shooting stick`] = async (name) => {
     console.log(name, `(${Math.round(performance.now() / 1000)} s)`)
     const page = await alone()
     const cdp = await page.context().newCDPSession(page)
@@ -230,7 +231,7 @@ for (const held of [true, false]) {
     const touch = (type) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchStart' ? [at] : [] }).catch(() => {})
     const was = await look(page)
     let on = true
-    const thumb = (async () => {
+    const hand = (async () => {
       for (; on; await sleep(120)) {
         await touch('touchStart')
         await sleep(held ? 1500 : 80)
@@ -246,7 +247,7 @@ for (const held of [true, false]) {
     check(at.x > box.x && at.x < box.x + box.width && at.y > box.y && at.y < box.y + box.height, `${name}: "Main menu" is right under it`, JSON.stringify(box))
     await sleep(held ? 1500 : 5000)
     on = false
-    await thumb
+    await hand
     const s = await look(page)
     check(s.here && !s.armed && s.run === was.run && s.card !== '', `${name}: and it has pressed nothing`, JSON.stringify(s))
     await page.locator('#restart').tap()

@@ -197,6 +197,13 @@ describe('verifyPrecacheIntegrity — the SPA fallback cached under an asset URL
     expect(result).toMatchObject({ offenders: ['/assets/index-4b7e01.css'] })
   })
 
+  it('no art in one piece, and the site’s own page under its name: not that build', () => {
+    const art = (contentType: string | null) => verifyPrecacheIntegrity([...HEALTHY, { url: '/assets/art-0079d59e3ffe.bin', contentType }])
+    expect(art('text/html; charset=utf-8')).toEqual({ ok: false, why: 'wrong-content-type', offenders: ['/assets/art-0079d59e3ffe.bin'] })
+    // A host may call it what it likes, or nothing: one odd name must not hold up updates for good.
+    for (const type of ['application/octet-stream', 'application/macbinary', null]) expect(art(type)).toEqual({ ok: true })
+  })
+
   it('counts a missing content-type against the entry rather than waving it through', () => {
     const nulled: PrecacheEntry[] = [
       ...HEALTHY.filter((e) => !e.url.endsWith('.js')),

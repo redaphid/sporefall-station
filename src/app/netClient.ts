@@ -443,7 +443,7 @@ export class NetClientSession implements Session {
       else if (ev.type === 'pathChanged') this.onPathChanged(ev.path)
       else if (ev.type === 'data') {
         this.lastHeardAt = this.now()
-        this.knockedMs &&= 0
+        if (!this.hostIsOut()) this.knockedMs &&= 0
         if (ev.datagram) this.onMessage(ev.bytes)
         else {
           let whole = false
@@ -492,7 +492,6 @@ export class NetClientSession implements Session {
     this.leftAlive ||= !!this.self && !this.self.dead
     this.setPhase('reconnecting')
     this.lookedMs = 0
-    this.knockedMs = undefined
     void this.reconnectLoop(++this.search)
   }
 
@@ -633,6 +632,12 @@ export class NetClientSession implements Session {
   }
 
   private setPhase(phase: ClientPhase): void {
+    // Whoever was out is said to be out until this is over one way or the other. At the
+    // door again is not yet in.
+    if (phase !== 'reconnecting') {
+      this.hostOut = false
+      this.knockedMs = undefined
+    }
     // Entering play starts the silence clock afresh; the handshake that got us
     // here is traffic.
     if (phase === 'playing') this.lastHeardAt = this.now()
@@ -704,7 +709,6 @@ export class NetClientSession implements Session {
   }
 
   private onConnected(): void {
-    this.hostOut = false
     this.queue = new SendQueue(this.transport, 'host', () => this.onDisconnected())
     // The host keeps a fresh input state per link, so records repeated from the
     // old link would fire their taps a second time.

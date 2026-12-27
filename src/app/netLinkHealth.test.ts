@@ -298,6 +298,21 @@ describe('online client: silence on an open socket', () => {
       }
     })
 
+    it('the lift opens: the line stands until the game goes on, whatever comes first', async () => {
+      const r = rig('online')
+      await admit(r)
+      await r.advance(STALLED_AFTER_MS + 5000)
+      const welcome = encodeJson(MsgType.Welcome, { slot: 1, token: 'tok', players: [] })
+      r.hostSays(welcome)
+      expect(reads(r)).toEqual(THEIRS)
+      await r.advance(700)
+      expect(reads(r)).toEqual(THEIRS)
+      answers(r)
+      await r.advance(100)
+      expect(r.client.phase).toBe('playing')
+      expect(r.client.linkStatus().hostOut).toBeUndefined()
+    })
+
     it('a host who answers slowly is not out', async () => {
       const r = rig('online')
       await admit(r)

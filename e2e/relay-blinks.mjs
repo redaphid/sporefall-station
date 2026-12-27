@@ -44,6 +44,12 @@ const watch = (page) =>
     }, 50)
   })
 const lived = (page) => page.evaluate(() => window.log)
+/** Once Bram knows that it is the host, no other story until the game goes on. */
+const oneStory = async (page) => {
+  const { chips } = await lived(page)
+  const after = chips.slice(chips.indexOf('Waiting for host…') + 1)
+  check(chips.includes('Waiting for host…') && !after.some((c) => /Reconnecting|Waiting/.test(c)), 'and told that once, up to the moment it goes on', JSON.stringify(chips))
+}
 const direct = (page) => page.waitForFunction(() => window.__sporefall.linkStatus().path === 'p2p', null, { timeout: 20_000 })
 const until = async (what, ms = 20_000) => {
   const t0 = Date.now()
@@ -143,6 +149,7 @@ const cases = {
     const now = await settled(r.page)
     check(ms !== null && JSON.stringify(now) === JSON.stringify(r.old), `back ${ms} ms after the host, same body, scrip and gun`, JSON.stringify([r.old, now]))
     check(!(await lived(r.page)).phases.includes('ended'), 'and never told that the host had left', (await lived(r.page)).phases)
+    await oneStory(r.page)
     await sleep(500)
     check(!/no connection/.test(await words(r.host)), 'the code is good again', (await words(r.host)).slice(0, 200))
   },
@@ -160,6 +167,7 @@ const cases = {
     const now = await settled(r.page)
     check(ms !== null && JSON.stringify(now) === JSON.stringify(r.old), `the doors open: back ${ms} ms later, same body, scrip and gun`, JSON.stringify([r.old, now]))
     check(!(await lived(r.page)).phases.includes('ended'), 'and never told that the host had left', (await lived(r.page)).phases)
+    await oneStory(r.page)
   },
   "the friend's line breaks and the host goes home": async (name) => {
     for (const query of ['', '&p2p=0']) {

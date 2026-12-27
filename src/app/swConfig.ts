@@ -14,9 +14,12 @@
 // values the build actually ships.
 
 /**
- * The app shell precache: HTML, hashed JS/CSS, icons and the DEFAULT theme
- * chain (swampspace-hires falls back to swampspace, so offline play needs
- * both). Deliberately EXCLUDES public/sprites/** — 7.1 MB used only by the
+ * The app shell precache: HTML, hashed JS/CSS, icons and the art of the two themes
+ * the Settings offer, as one light pack each (src/render/lightPack.ts). Not their
+ * thousand files each: those carry their recipes, 36 MB of somebody's phone plan on a
+ * first visit, and the pack holds every picture the game asks them for. The files
+ * still ship; a page fetches them when its pack fails, and mends the pack
+ * (src/render/lightMend.ts). Deliberately EXCLUDES public/sprites/** — 7.1 MB used only by the
  * legacy `settlement` theme and the dev asset-showcase page, picked up on demand by
  * the runtime rule below instead of bloating the install.
  *
@@ -31,16 +34,15 @@ export const SW_GLOB_PATTERNS: readonly string[] = [
   'scenes.html',
   'manifest.webmanifest',
   'assets/**/*.{js,css}',
-  // The default art without its recipes (src/render/lightPack.ts). The files below
-  // stay: they answer for whatever the pack cannot.
   'assets/art-*.bin',
   'icons/**/*.{png,svg,ico}',
   // The Test scenarios cards' pictures (src/playable): small, and the list
   // must look right offline too.
   'playable/*.webp',
   'themes/index.json',
-  'themes/swampspace-hires/**/*.{json,png,webp}',
-  'themes/swampspace/**/*.{json,png,webp}',
+  // What a theme has beside its PNGs, which are the pack's business.
+  'themes/swampspace-hires/**/*.{json,webp}',
+  'themes/swampspace/**/*.{json,webp}',
 ]
 
 /** The biggest file the worker will keep. Workbox stops at 2 MiB; the light art is
@@ -102,9 +104,13 @@ export interface UrlMatch {
 }
 
 /**
- * Non-default themes and the legacy sprite pack: cached the first time they are
+ * Themes without a pack and the legacy sprite pack: cached the first time they are
  * actually used, then available offline. Scoped to art paths ONLY — widening
  * this to the whole origin would swallow the version endpoint.
+ *
+ * A file of a theme WITH a pack is left out. It is asked for only when the pack is
+ * broken, and must then be this build's: kept here it would answer for a month,
+ * whatever has been published since.
  */
 export const SW_RUNTIME_CACHING = [
   {
@@ -114,7 +120,7 @@ export const SW_RUNTIME_CACHING = [
     // every push to the branch, so a cached copy pins the reviewer to an old
     // build of something that is supposed to be moving.
     urlPattern: ({ url, sameOrigin }: UrlMatch): boolean =>
-      sameOrigin && (url.pathname.startsWith('/sprites/') || url.pathname.startsWith('/themes/')),
+      sameOrigin && /^\/(sprites|themes(?!\/swampspace(-hires)?\/))\//.test(url.pathname),
     handler: 'CacheFirst' as const,
     options: {
       cacheName: 'sporefall-art-on-demand',

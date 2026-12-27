@@ -8,7 +8,7 @@
 
 import { Capacitor } from '@capacitor/core'
 import { Assets, Container, Sprite, Texture, type Renderer } from 'pixi.js'
-import { artSource, type ArtSource } from './lightArt'
+import { artSource, packFor, type ArtSource } from './lightArt'
 import {
   BASE_THEME_ID,
   CHAR_NAMES,
@@ -225,7 +225,7 @@ export const loadSpriteTextures = async (
   const artScale = chain[0]?.manifest.artScale ?? 1
   // The phone app has every file on the phone already: nothing to download, so the
   // pack stays out of its updates (deploy-web.yml, build-apk.sh).
-  const art = artSource(BASE, chain.some((t) => t.id === DEFAULT_THEME_ID) && !Capacitor.isNativePlatform())
+  const art = artSource(BASE, Capacitor.isNativePlatform() ? undefined : packFor(chain))
   const files = fileQueue(art, onProgress)
   // The pixel grid of the pack a path comes from (a base-pack frame in the
   // hi-res chain is 48px art even though it is baked at the chain's density).
@@ -402,6 +402,7 @@ export const loadSpriteTextures = async (
     flames, hit, explosion, pickup, blood,
     charSets, items, props, weapons,
   ] = await all
+  void art.mend?.()
 
   const chars: Record<string, CharSet> = {}
   CHAR_NAMES.forEach((n, i) => {

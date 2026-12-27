@@ -120,7 +120,7 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
   caret.textContent = '🎯'
   caret.style.cssText =
     'position:absolute;left:0;top:0;display:none;font:800 18px/1 system-ui;white-space:nowrap;text-shadow:0 1px 3px #000,0 0 2px #000;' +
-    'filter:drop-shadow(0 1px 2px #000);animation:sporefall-target-bob 1.6s ease-in-out infinite'
+    'filter:drop-shadow(0 1px 2px #000);animation:sporefall-target-bob 1.6s ease-in-out infinite;transition:opacity .2s'
   markers.appendChild(caret)
 
   const edge = document.createElement('div')
@@ -249,8 +249,11 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
       // In view, but behind the readouts: a mark there is print over print. The
       // arrow does it from beside them, pointing in.
       const roam = { w: caretHalf.w, h: caretHalf.h + BOB / 2 }
-      behind = underHud(boxAround({ x: m.sx, y: m.sy - LIFT - roam.h }, roam), hud, behind)
+      const at = boxAround({ x: m.sx, y: m.sy - LIFT - roam.h }, roam)
+      behind = underHud(at, hud, behind)
       if (behind) inView = false
+      // On the words of an announcement it waits, as the arrows do, until they have gone.
+      caret.style.opacity = underNews(mount, at) ? '0' : '1'
     } else behind = false
     if (!inView) caret.style.display = 'none'
     if (m && !inView) {

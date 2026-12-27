@@ -152,6 +152,23 @@ await scene('tv', TV, async ({ page, shot, join, stand, walk, arrows }) => {
   check('the first is dead for good: it goes to the one still playing', left.on.at(-1).x, (x) => near(x, TV.width / 2, 3))
 })
 
+const PHONE = { width: 740, height: 360 }
+await scene('phone', PHONE, async ({ page, shot, join, stand, walk, arrows }) => {
+  await join(2)
+  await stand(30, 34)
+  await walk([0, 0], 6000)
+  await shot('together')
+  const apart = await walk([-1, 1], 2300)
+  const held = apart.filter((s) => s.apart < 25)
+  check('two controllers on a phone: both stayed in the picture', [held.length > 5, held.filter((s) => !s.on.every(inside(PHONE))).length], [true, 0])
+  check('it stepped back, and no further than two thirds', Math.min(...sizes(apart)).toFixed(1), (z) => z < 28 && z >= 21.3)
+  await shot('apart')
+  await walk([-1, 1], 1200)
+  await walk([0, 0], 3000)
+  check('too far: an arrow points at the second', await arrows(), ['P2'])
+  await shot('too-far')
+})
+
 await browser.close()
 console.log(failures ? `\n${failures} FAILED` : '\nall ok')
 process.exit(failures ? 1 : 0)

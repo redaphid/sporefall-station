@@ -62,6 +62,18 @@ joins the pad cleanly and stays inert until released. While a pad is exposed
 but unjoined, the app shows a "Controller detected — press any button or move
 a stick to join" toast (`createPadHint` in `src/main.ts`).
 
+### One screen, several players
+
+The camera holds everybody who plays on this screen (`src/render/couchCamera.ts`,
+view only). It looks at the middle of them and steps back until they are all in
+the picture, down to two thirds of the size they chose and never more than sixty
+tiles across. Past that it stays with player one and the edge arrow points at the
+rest. Somebody who is down is still held; somebody dead for good is not. It steps
+back at once, comes closer only after a second with room to spare, and takes
+somebody back in only when they are well inside, so pacing over an edge does not
+make it pump. With one player on the screen it does nothing at all.
+`e2e/run-couch-camera.sh` films it with two fake pads.
+
 ### Feel
 
 - Sticks use a **radial deadzone with rescale** (`readPad.ts`): output

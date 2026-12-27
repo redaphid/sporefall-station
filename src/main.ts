@@ -125,10 +125,7 @@ import { focusCameraTarget, focusPanRate, startFocus, tickFocus, type FocusState
 import { projectToScreen } from './ui/locatorModel'
 import { createChoosingTag } from './ui/choosingTag'
 import { cardHands, cardHint, createAnsweredHand, createDraftScreen, createHandTitle, handSecondsLeft, localDraft } from './ui/draftScreen'
-import type { DraftLoadout } from './game/systems/draft'
 import { withDraftPicks, type DraftPickSource } from './input/draftPick'
-import { weaponStack } from './game/systems/inventory'
-import { WEAPONS } from './game/data/items'
 
 /** What the local player's own hands are asking for, as last sampled. */
 interface OwnHands {
@@ -827,14 +824,6 @@ const stopTransportOnPagehide = (transport: Transport, goodbye?: () => void): vo
     void transport.stop().catch(() => {})
   }
   window.addEventListener('pagehide', leave, { once: true })
-}
-
-/** The local player's gun as the draft cards judge it, so a pick that would do
- * nothing on it reads as dead before it is taken. */
-const draftLoadout = (view: RenderView): DraftLoadout | undefined => {
-  const weapon = view.self?.combat && WEAPONS[view.self.combat.weapon]
-  if (!weapon || !view.self) return undefined
-  return { weapon, mods: weaponStack(view.self)?.mods ?? [] }
 }
 
 /** The online transport of this page's session, for `sporefall.session().pairs`:
@@ -1589,7 +1578,6 @@ const runLoop = (
           draft.seats,
           handSecondsLeft(draft.until, view),
           draft.inPlay ? 'strip' : 'full',
-          draftLoadout(view),
           handTitle(view, localIds, draft.opening),
           cardHint(cardHands(draft.seats, me?.playerCtl?.playerId, padIds, hands), takeButton()),
         )

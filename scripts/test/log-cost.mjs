@@ -49,7 +49,8 @@ const measure = (kept) => {
   requestAnimationFrame(frame)
 }
 
-const median = (a) => a.toSorted((x, y) => x - y)[Math.floor(a.length / 2)]
+const part = (a, share) => a.toSorted((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * share))]
+const median = (a) => part(a, 0.5)
 const round = (n) => Math.round(n * 10) / 10
 
 const play = async (kept) => {
@@ -88,11 +89,14 @@ const play = async (kept) => {
   await sleep(minutes * 60_000)
   const { lines, gaps, entities } = await host.evaluate(() => ({ lines: window.lines, gaps: window.gaps, entities: world.entities.length }))
   const late = gaps.filter(([, ms]) => ms > 25).length
-  console.log(`${kept ? 'with the log' : 'without    '}: ${gaps.length} frames, ${late} late (${round((late / gaps.length) * 100)}%), median ${round(median(gaps.map((g) => g[1])))} ms, ${entities} things on floor ${floor}`)
+  console.log(`${kept ? 'with the log' : 'without    '}: ${gaps.length} frames, ${late} late (${round((late / gaps.length) * 100)}%), median ${round(median(gaps.map((g) => g[1])))} ms, one in a hundred over ${round(part(gaps.map((g) => g[1]), 0.99))} ms, longest ${round(Math.max(...gaps.map((g) => g[1])))} ms, ${entities} things on floor ${floor}`)
   if (!lines.length) return
-  const at = lines.map(({ at, ms }) => Math.max(...gaps.filter(([t, gap]) => t >= at && t - gap <= at + ms + 16).map((g) => g[1]), 0))
+  const around = (later) => lines.map(({ at, ms }) => Math.max(...gaps.filter(([t, gap]) => t >= at + later && t - gap <= at + later + ms + 16).map((g) => g[1]), 0))
+  const at = around(0)
+  // The same look at a moment when nothing is written: what this page does anyway.
+  const idle = [2000, 4000, 6000].flatMap(around).filter((ms) => ms > 0)
   console.log(`  ${lines.length} lines, ${round(median(lines.map((l) => l.kb)))} KB; busy ${round(median(lines.map((l) => l.ms)))} ms (${round(Math.max(...lines.map((l) => l.ms)))} at most); idle time left when it began: ${round(median(lines.map((l) => l.left)))} ms`)
-  console.log(`  the frame at each line: median ${round(median(at))} ms, longest ${round(Math.max(...at))} ms`)
+  console.log(`  the frame at each line: median ${round(median(at))} ms, longest ${round(Math.max(...at))} ms; at ${idle.length} moments with nothing to write: median ${round(median(idle))} ms, longest ${round(Math.max(...idle))} ms`)
 }
 
 await playAll({ with: () => play(true), without: () => play(false), 'with again': () => play(true), 'without again': () => play(false) })

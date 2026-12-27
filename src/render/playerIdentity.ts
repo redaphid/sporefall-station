@@ -18,7 +18,8 @@
  *
  *   - teammates  → slot colour + the numeral `P2`…`P8`   (the numeral alone is
  *                  sufficient; the colour is the fast path, not the only path)
- *   - you        → a white ring, a little bigger than anybody else's
+ *   - you        → a white ring, a little bigger than anybody else's; on a screen
+ *                  two or more share, your slot colour + as many gaps as your number
  *   - downed     → red + an X struck through the ring    (shape, not just hue)
  *
  * Derivation is from the player SLOT, which is already deterministic and

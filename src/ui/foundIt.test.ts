@@ -194,6 +194,38 @@ describe('what is said about it', () => {
   })
 })
 
+it('a plate that grows by a line stands clear of the edge on the same frame', () => {
+  const real = [HTMLElement.prototype.getBoundingClientRect, 'offsetHeight', 'offsetWidth'].map((k) => (typeof k === 'string' ? Object.getOwnPropertyDescriptor(HTMLElement.prototype, k)! : k))
+  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+    // Only the glass has a size. Nothing else of the HUD is in the way.
+    const [right, bottom] = this.dataset.role === 'plates' ? [740, 360] : [0, 0]
+    return { left: 0, top: 0, right, bottom, width: right, height: bottom, x: 0, y: 0, toJSON: () => ({}) }
+  }
+  const lines = (el: HTMLElement): number => [...el.children].filter((e) => (e as HTMLElement).style.display !== 'none').length
+  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: function (this: HTMLElement) { return lines(this) * 17 } })
+  Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 168 })
+  try {
+    const { w, people, step } = evening([1, 2])
+    const plate = mount.querySelector<HTMLElement>('[data-role=plate][data-slot="1"]')!
+    const foot = (): number => parseFloat(plate.style.top) + plate.offsetHeight
+    const low = foot()
+    expect(lines(plate)).toBe(1)
+    expect(low, 'close to the edge').toBeGreaterThan(330)
+    expect(low).toBeLessThan(360)
+    lay(w, 'frost', people[1])
+    step()
+    expect([lines(plate), foot()]).toEqual([2, low])
+    people[1].health!.hp = 0
+    people[1].playerCtl!.downed = { bleedTicks: 600, reviveProgress: 0 }
+    step()
+    expect(foot()).toBe(low)
+  } finally {
+    HTMLElement.prototype.getBoundingClientRect = real[0] as typeof HTMLElement.prototype.getBoundingClientRect
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', real[1] as PropertyDescriptor)
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', real[2] as PropertyDescriptor)
+  }
+})
+
 it('on a low glass with three or more, the find stands where the mods stand, and goes again', () => {
   const real = HTMLElement.prototype.getBoundingClientRect
   HTMLElement.prototype.getBoundingClientRect = function () {

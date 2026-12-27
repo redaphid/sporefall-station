@@ -95,7 +95,8 @@ const THIN = '0.3'
 
 interface Drawn {
   el: HTMLElement
-  update(p: Plate, tight: boolean): void
+  /** True if it says something else than before, and may be higher or lower for it. */
+  update(p: Plate, tight: boolean): boolean
   /** Where it stands, and how much of it is there. No box: nowhere. */
   stand(glass: Box, box: Box | undefined, thick: string): void
   spot?: number
@@ -148,7 +149,7 @@ const draw = (slot: number): Drawn => {
       const points = p.fall ? '' : String(p.hp)
       if (points !== count) say(hp, (count = points))
       const rest = JSON.stringify([tight, p.gun, p.purse, p.mods, p.things, p.more, p.fall, p.found])
-      if (rest === said) return
+      if (rest === said) return false
       said = rest
       // A find takes the place of what stood there, so that nothing else moves.
       show(gun, !p.fall && (!tight || !!p.found))
@@ -160,12 +161,13 @@ const draw = (slot: number): Drawn => {
       if (p.fall) {
         say(head, p.fall.head)
         say(tail, tight ? '' : p.fall.tail)
-        return
+        return true
       }
       say(gun, p.found?.what ?? p.gun)
       say(purse, p.found?.but ?? p.purse)
       fill(mods, modWords(p.mods, tight).map((m) => [m]))
       fill(things, [...p.things.map((t) => [`${t.name}\u00a0${t.qty}`, t.inHand ? 'sf-hand' : '']), ...(p.more ? [[`+${p.more}`]] : [])])
+      return true
     },
     stand(glass, box, thick) {
       const at = box ? `${box.left - glass.left} ${box.top - glass.top} ${thick}` : ''
@@ -216,12 +218,13 @@ export const createPlates = (mount: HTMLElement): { update(view: RenderView, scr
         }
         return { p, d }
       })
-      // As high as what they said a frame ago. Somebody new has said it already.
-      const sizes = all.map(({ d }) => ({ w: d.el.offsetWidth, h: d.el.offsetHeight }))
+      const sizeOf = ({ el }: Drawn): { w: number; h: number } => ({ w: el.offsetWidth, h: el.offsetHeight })
+      // Read before anybody writes. Whoever says something new is measured again.
+      const sizes = all.map(({ d }) => sizeOf(d))
       for (const [i, { p, d }] of all.entries()) {
-        d.update(p, tight)
+        const changed = d.update(p, tight)
         if (!glass) continue
-        const size = sizes[i]
+        const size = changed ? sizeOf(d) : sizes[i]
         d.spot = plateSpot(glass, size, taken, d.spot)
         const box = d.spot === undefined ? undefined : plateSpots(glass, size)[d.spot]
         if (box) taken.push(box)

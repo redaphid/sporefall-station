@@ -144,7 +144,8 @@ const evening = (count) => async ({ page, wait, shot, walk }) => {
   const finds = await page.evaluate(async (count) => {
     ;['pierce', 'frost', 'homing', 'lifesteal'].slice(0, count).forEach((id, i) => {
       const { x, y } = window.slot(i).pos
-      sporefall.verb(`spawn pickup mod.${id} ${x} ${y}`)
+      const lying = JSON.parse(sporefall.verb(`spawn pickup mod.${id} ${x} ${y}`))
+      world.entities.find((e) => e.id === lying.id).pickup = { itemId: id, qty: 1 }
     })
     const [start, seen] = [performance.now(), []]
     while (performance.now() - start < 1200) {
@@ -197,7 +198,7 @@ const evening = (count) => async ({ page, wait, shot, walk }) => {
   await wait(500)
   const two = await page.evaluate(() => window.plates().map((p) => p.text))
   check('two of four are down: each plate says who can still help', two.slice(0, 2).map((t) => t.replace(/\d+s/, 'Ns')), ['P2', 'P3'].map((p) => `${p} ${p} dies in Ns${tight ? '' : ' P1 or P4 must get to them'}`))
-  check('and the fourth has their things', two[2], (t) => (tight ? /^P4 \d+$/ : /^P4 .*scrip/).test(t))
+  check('and the fourth has their things', two[2], (t) => (tight ? /^P4 \d+ \S+$/ : /^P4 .*scrip/).test(t))
   await shot('two-of-four-down')
   await page.evaluate(() => sporefall.verb(`kill ${window.slot(0).id}`))
   await wait(500)

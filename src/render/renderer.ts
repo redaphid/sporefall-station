@@ -6,6 +6,7 @@ import { createEventReader } from '../app/eventLog'
 import { eyesOf, type RenderView } from '../app/session'
 import { flagOn } from '../app/featureFlags'
 import { loadSettings, type ShaderFxMode } from '../app/settings'
+import { createSteady } from '../app/steady'
 import { beltY } from './anim'
 import { createArt, TILE_PX, type ArtRegistry } from './art'
 import { portraitCrop, portraitTexture, weaponPicture } from './portrait'
@@ -496,7 +497,7 @@ export const createRenderer = async (
       else if (flagOn(s.flags, 'newEnemyArt') !== prevArt) void setTheme(chain[0].id)
       // A `?fx=` URL override pins the mode for the session; otherwise the
       // panel's Shader FX choice applies live (and persists via settings.ts).
-      pipeline.setMode(urlFx ?? s.shaderFx)
+      pipeline.setMode(shaderFx())
     },
     themeList,
     undefined,
@@ -506,6 +507,9 @@ export const createRenderer = async (
     },
   )
   let settings = settingsPanel.settings()
+  const steadily = createSteady()
+  /** The ripples are the picture moving: a steady one is drawn as it is. */
+  const shaderFx = (): ShaderFxMode => urlFx ?? (camera.steady ? 'off' : settings.shaderFx)
   const haptics = createHaptics(nativeHapticDriver(), () => settings)
   const padHaptics = createPadHaptics(() => settings)
 
@@ -602,6 +606,11 @@ export const createRenderer = async (
       const onStorey = (x: number): boolean => !multi || storeyOf(x) === slot
       const shown = multi ? view.entities.filter((e) => onStorey(e.pos.x)) : view.entities
       const bounds = currentLevel ? storeyBounds(currentLevel, eyes?.pos.x ?? camera.x) : undefined
+      if (camera.steady !== steadily(settings)) {
+        camera.steady = !camera.steady
+        entities.setSteady(camera.steady)
+        pipeline.setMode(shaderFx())
+      }
       const fx = settings.effectsQuality
       const juicing = fx !== 'off'
       /** This frame shows a hit heavy enough to stop on. */
@@ -664,7 +673,7 @@ export const createRenderer = async (
         camera.shake(burst(shakes, ticks))
         const stop = burst(stops, ticks)
         contact = Math.floor(stop) > 0
-        hitstop = addHitstop(hitstop, stop)
+        hitstop = camera.steady ? 0 : addHitstop(hitstop, stop)
         // `until` is the host's tick; a guest's own count runs on across runs.
         darkWing = updateDarkWing(darkWing, view.events, view.simTick ?? view.tick)
         darkLayer.clear()
@@ -706,7 +715,7 @@ export const createRenderer = async (
         steam.update(view.eventLog ?? [{ tick: view.tick, events: view.events }], view.entities, view.tick, onStorey)
       }
       // Outside the hitstop freeze: the tracker must see every tick's events.
-      groupFx.update(view, elapsed, minds)
+      groupFx.update(view, elapsed, minds, camera.steady)
       tells.update(view, alpha)
       activityFx.update(shown, view.tick)
       drawReticles()

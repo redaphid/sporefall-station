@@ -74,6 +74,8 @@ export const BLAST_REACH = 2.6
  * 6-tick blink when freshly planted, down to every tick at the end. */
 export const blinkHalfPeriod = (left: number, fuse: number): number =>
   Math.max(1, Math.round(1 + 5 * Math.min(1, Math.max(0, left / Math.max(1, fuse)))))
+/** For a steady picture it never gets faster than that. The number still runs down. */
+const SLOW_HALF = blinkHalfPeriod(1, 1)
 
 interface Charge {
   doorId: number
@@ -85,7 +87,7 @@ interface Charge {
 
 export interface GroupFxTracker {
   /** `view.events`: the ones no frame has shown yet. */
-  update(view: Pick<RenderView, 'tick' | 'events' | 'entities'>, minds: Pick<Minds, 'hurt' | 'medic'>): GroupFxUi
+  update(view: Pick<RenderView, 'tick' | 'events' | 'entities'>, minds: Pick<Minds, 'hurt' | 'medic'>, steady?: boolean): GroupFxUi
 }
 
 export const createGroupFxTracker = (): GroupFxTracker => {
@@ -95,7 +97,7 @@ export const createGroupFxTracker = (): GroupFxTracker => {
   let lastTick = -1
 
   return {
-    update(view, minds) {
+    update(view, minds, steady = false) {
       const tick = view.tick
       if (tick !== lastTick) {
         // A rewind (state restore, restart) invalidates everything in flight.
@@ -128,7 +130,7 @@ export const createGroupFxTracker = (): GroupFxTracker => {
       const ui: GroupFxUi = { charges: [], blasts: [], beams: [], retreaters: [], medics: [] }
       for (const c of charges) {
         const left = c.at + c.fuse - tick
-        const half = blinkHalfPeriod(left, c.fuse)
+        const half = steady ? SLOW_HALF : blinkHalfPeriod(left, c.fuse)
         ui.charges.push({
           doorId: c.doorId,
           x: c.x,

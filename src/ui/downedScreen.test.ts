@@ -102,6 +102,20 @@ describe('the run-over screen keeps out of the HUD above and the toast below', (
     expect(row).toContain(`minmax(130px,1fr) minmax(0,${CARD_WIDTH}) minmax(130px,1fr)`)
   })
 
+  it('the gun card is fitted to the room it is given, for as long as the screen is up', () => {
+    const screens = createScreens(mount)
+    const card = mount.querySelector<HTMLElement>('.sf-gun-brief')!
+    const tight = (): boolean => 'tight' in card.dataset
+    let room = 100
+    Object.defineProperty(card, 'clientHeight', { configurable: true, get: () => room })
+    Object.defineProperty(card, 'scrollHeight', { configurable: true, get: () => (tight() ? 60 : 100) })
+    screens.update(view('downed'))
+    expect(tight()).toBe(false)
+    room = 80
+    screens.update(view('downed'))
+    expect(tight()).toBe(true)
+  })
+
   it.each(DOWN)('%s: a toast drops to the bottom edge, below the buttons, and goes back when play resumes', (state) => {
     const screens = createScreens(mount)
     screens.update(view('up'))

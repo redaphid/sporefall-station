@@ -318,6 +318,18 @@ describe('the goal on the screen', () => {
     expect([Math.min(...ups), Math.max(...ups)]).toEqual([-BOB, 0])
   })
 
+  it('for a steady picture it stands, in the very place it bobs from, and so does the ring round it', () => {
+    rig()
+    const css = [...document.head.querySelectorAll('style')].map((s) => s.textContent).join('')
+    const marks = [...mount.querySelectorAll<HTMLElement>('[data-mission-marker]')]
+    const moving = marks.filter((m) => m.style.animation || m.style.cssText.includes('animation'))
+    expect(moving.map((m) => m.dataset.missionMarker)).toEqual(['target', 'ring'])
+    // A sheet loses to a style of the element's own unless it insists.
+    expect(css).toContain('[data-steady] [data-mission-marker]{animation:none!important}')
+    const rest = /@keyframes sporefall-target-bob\{0%\{(transform:translate\(-50%,-100%\)) translateY\(0\)/.exec(css)![1]
+    expect(css).toContain(`[data-steady] [data-mission-marker=target]{${rest}}`)
+  })
+
   it('measures its own size only when it says something new', () => {
     const s = rig()
     let looked = 0

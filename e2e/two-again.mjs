@@ -1,4 +1,5 @@
 // "Run it back?" Two controllers on one TV, a run that ends, and the next one: both land.
+// Three times over; then the second controller is unplugged and comes back.
 // Then the page is closed in the middle of it, and opened again: still two, not three.
 // The rules are in app/hostSession.sofa.test.ts; here the card is pressed for real.
 //
@@ -79,16 +80,46 @@ await answer()
 check('two sit down', await who(), [1, 2])
 await shot('two-of-them')
 
-await theEnd()
-await wait(1500)
-check('the run is over', await page.evaluate(() => world.gameOver), true)
-await shot('over')
-await page.getByRole('button', { name: 'Run it back' }).first().click()
-await wait(1500)
+const again = async () => {
+  await theEnd()
+  await wait(1500)
+  await page.getByRole('button', { name: 'Run it back' }).first().click()
+  await wait(1500)
+  await answer()
+}
+for (const nth of ['once', 'twice', 'three times']) {
+  await again()
+  check(`"Run it back" ${nth}: both land`, await who(), [1, 2])
+  check('and player two walks', await walk(), true)
+  await shot(`both-again-${nth.replace(' ', '-')}`)
+}
+
+// The second controller's battery goes, in the middle of it, and comes back.
+const plug = (on) =>
+  page.evaluate((on) => {
+    window.__two ??= window.__pads[1]
+    window.__pads = on ? [window.__pads[0], window.__two] : [window.__pads[0]]
+  }, on)
+await plug(false)
+await wait(1000)
+check('player two is unplugged: their body stays', await who(), [1, 2])
+await plug(true)
+await wait(300)
+await press(1)
+check('and plugged in again: the same one, not another', await who(), [1, 2])
+check('and it walks', await walk(), true)
+await plug(false)
+await wait(300)
+await again()
+check('unplugged when the next run starts: player one alone', await who(), [1])
+await plug(true)
+await wait(300)
+await press(1)
+await wait(800)
 await answer()
-check('"Run it back": both land', await who(), [1, 2])
-check('and player two walks', await walk(), true)
-await shot('both-again')
+check('and back with one press', await who(), [1, 2])
+check('and walks', await walk(), true)
+await shot('plugged-in-again')
 
 await theEnd()
 await wait(1500)

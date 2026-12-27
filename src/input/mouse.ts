@@ -1,8 +1,10 @@
 // The mouse: it aims where it points, and its left button is the trigger.
 //
-// It aims only while it was the last thing to move. A thumb on the glass or a
-// push on this player's own stick takes the aim away, and the next nudge of the
-// mouse takes it back. A pen is a thumb: it has no trigger to lean on.
+// It aims only while it was the last thing to move. A thumb on the glass takes the
+// aim away, and the next nudge of the mouse takes it back. A pen is a thumb: it has
+// no trigger to lean on. A controller is another matter: once this player has joined
+// with one, the gun listens to it alone (mergeCmd.ts), so until it is unplugged the
+// mouse has no aim, no trigger and no ring to promise a shot that would go elsewhere.
 //
 // A trigger is easy to leave pulled: the window goes to the back, a menu opens,
 // a hand of cards comes up under the pointer. Any of those lets go of it, and it
@@ -28,12 +30,17 @@ export interface Mouse {
   trigger(): boolean
   /** Moved or pressed since the last look? */
   stirred(): boolean
+  /** Moved a moment ago, while their controller has the gun. The browser's own arrow
+   * is all it has then, and the right button still asks who somebody is. */
+  arrow(): boolean
   /** Once a frame. `free`: its player can shoot now, with nothing over the fight.
-   * `stick`: that same player's controller is being used. */
-  frame(free: boolean, stick: boolean): void
+   * `pad`: that same player has joined with a controller. */
+  frame(free: boolean, pad: boolean): void
 }
 
 const LEFT = 1
+/** The arrow is gone again this many ms after the mouse was last moved. */
+const ARROW_MS = 2000
 
 /** On a Mac, Ctrl and a click is the right button. Elsewhere Ctrl is only a roll. */
 const isMac = (): boolean => /Mac/.test(navigator.platform)
@@ -47,6 +54,9 @@ export const createMouse = (mac = isMac()): Mouse => {
   /** Off the window. */
   let away = false
   let free = false
+  /** Their own controller has the gun. */
+  let pad = false
+  let shaken = -Infinity
   let stirred = false
   /** The left button, as last heard. While another button is down, a press of this
    * one comes as a move and not as a press. */
@@ -62,8 +72,9 @@ export const createMouse = (mac = isMac()): Mouse => {
       return letGo()
     }
     seen = { x: ev.clientX, y: ev.clientY }
+    shaken = performance.now()
     pos = toStage(seen.x, seen.y)
-    aims = stirred = true
+    if (!pad) aims = stirred = true
     covered = isUiChrome(ev.target)
     away = false
     const was = left
@@ -94,12 +105,15 @@ export const createMouse = (mac = isMac()): Mouse => {
       stirred = false
       return did
     },
-    frame(can, stick) {
+    arrow: () => pad && performance.now() - shaken < ARROW_MS,
+    frame(can, theirPad) {
+      const now = can && !theirPad
       // The card they clicked has gone from under a pointer that has not moved.
-      if (can && !free && !away) covered = isUiChrome(document.elementFromPoint(seen.x, seen.y))
-      free = can
-      if (!can) letGo()
-      if (stick) aims = false
+      if (now && !free && !away) covered = isUiChrome(document.elementFromPoint(seen.x, seen.y))
+      free = now
+      if (!free) letGo()
+      pad = theirPad
+      if (pad) aims = stirred = false
     },
   }
 }

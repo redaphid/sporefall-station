@@ -150,18 +150,73 @@ describe('the aim', () => {
     expect([mouse.stirred(), mouse.stirred()]).toEqual([true, false])
   })
 
-  it('goes to a finger, a pen or their own stick, and comes back with the next nudge', () => {
+  it('goes to a finger or a pen, and comes back with the next nudge', () => {
     const mouse = playing()
     for (const takeOver of [
       () => hear('pointerdown', { pointerType: 'touch', pointerId: 2 }),
       () => hear('pointerdown', { pointerType: 'pen', pointerId: 3 }),
-      () => mouse.frame(true, true),
     ]) {
       move()
       expect(mouse.at()).toEqual({ x: 300, y: 120 })
       takeOver()
       expect([mouse.at(), mouse.sight()]).toEqual([undefined, undefined])
     }
+  })
+
+  it('is their controller’s for as long as that is joined, however the mouse is shaken', () => {
+    const mouse = playing()
+    move()
+    mouse.frame(true, true)
+    for (let i = 0; i < 3; i++) {
+      expect([mouse.at(), mouse.sight(), mouse.stirred(), mouse.trigger()]).toEqual([undefined, undefined, false, false])
+      move({ clientX: 40 + i })
+      down()
+      expect([mouse.at(), mouse.sight(), mouse.stirred(), mouse.trigger()]).toEqual([undefined, undefined, false, false])
+      if (i) up() // the first press is still down for the next round
+      mouse.frame(true, true)
+    }
+    // Unplugged: nothing until a hand is on it again, then all of it.
+    mouse.frame(true, false)
+    expect([mouse.at(), mouse.sight(), mouse.stirred(), mouse.trigger()]).toEqual([undefined, undefined, false, false])
+    move({ clientX: 70 })
+    down({ clientX: 70 })
+    expect([mouse.at(), mouse.sight(), mouse.stirred(), mouse.trigger()]).toEqual([{ x: 70, y: 120 }, { x: 70, y: 120 }, true, true])
+  })
+
+  it('shows the browser’s arrow for a moment when it is moved, while their controller has the gun and only then', () => {
+    vi.useFakeTimers()
+    const mouse = playing()
+    move()
+    expect(mouse.arrow()).toBe(false) // it has its ring
+    mouse.frame(true, true)
+    vi.advanceTimersByTime(5000)
+    expect(mouse.arrow()).toBe(false)
+    move()
+    expect(mouse.arrow()).toBe(true)
+    vi.advanceTimersByTime(1900)
+    expect(mouse.arrow()).toBe(true)
+    vi.advanceTimersByTime(200)
+    expect(mouse.arrow()).toBe(false)
+    move()
+    hear('pointerdown', { pointerType: 'touch', pointerId: 2 })
+    expect(mouse.arrow()).toBe(true) // a finger is no reason
+    mouse.frame(true, false)
+    expect(mouse.arrow()).toBe(false)
+    vi.useRealTimers()
+  })
+
+  it('a trigger held while the controller joins is let go, and has to be pulled again when it has gone', () => {
+    const mouse = playing()
+    down()
+    expect(mouse.trigger()).toBe(true)
+    mouse.frame(true, true)
+    expect(mouse.trigger()).toBe(false)
+    mouse.frame(true, false)
+    move({ buttons: LEFT })
+    expect(mouse.trigger()).toBe(false)
+    up()
+    down()
+    expect(mouse.trigger()).toBe(true)
   })
 
   it('does not follow a pen or a finger about', () => {

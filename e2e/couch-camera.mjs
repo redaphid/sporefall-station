@@ -76,13 +76,13 @@ const scene = async (name, viewport, play) => {
     walk: (sticks, ms) =>
       page.evaluate(
         async ([sticks, ms]) => {
-          sticks.forEach((x, i) => (window.__pads[i].axes = [x, 0, 0, 0]))
+          sticks.forEach((x, i) => window.__pads[i] && (window.__pads[i].axes = [x, 0, 0, 0]))
           const [seen, start] = [[], performance.now()]
           while (performance.now() - start < ms) {
             await new Promise(requestAnimationFrame)
             seen.push({ on: window.players().map((p) => window.__project(p.pos.x, p.pos.y - 0.4)), apart: window.players().reduce((m, p) => Math.max(m, Math.abs(p.pos.x - window.players()[0].pos.x)), 0), size: Math.abs(window.__project(1, 0).x - window.__project(0, 0).x) })
           }
-          sticks.forEach((_, i) => (window.__pads[i].axes = [0, 0, 0, 0]))
+          sticks.forEach((_, i) => window.__pads[i] && (window.__pads[i].axes = [0, 0, 0, 0]))
           return seen
         },
         [sticks, ms],
@@ -168,8 +168,11 @@ await scene('tv', TV, async ({ page, shot, join, stand, walk, arrows }) => {
 })
 
 await scene('mouse', TV, async ({ page, shot, join, stand, walk }) => {
+  // The first controller is player one's own, and has the gun while it is joined
+  // (input/mouse.ts). Its owner puts it away and plays on with the mouse.
   await join(2)
-  await stand(30, 34)
+  await page.evaluate(() => (window.__pads = [null, window.__pads[1]]))
+  await stand(12, 16)
   await walk([0, 0], 6000)
   await page.mouse.move(300, 180)
   const at = [1010, 250]

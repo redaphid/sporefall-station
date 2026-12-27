@@ -31,8 +31,8 @@ export class GroupFxLayer {
   /** The current model output (also handy for inspection from the console). */
   last: GroupFxUi = { charges: [], blasts: [], beams: [], retreaters: [], medics: [] }
 
-  update(view: Pick<RenderView, 'tick' | 'events' | 'entities'>, elapsed: number, minds: Minds): void {
-    const ui = this.tracker.update(view, minds)
+  update(view: Pick<RenderView, 'tick' | 'events' | 'entities'>, elapsed: number, minds: Minds, steady = false): void {
+    const ui = this.tracker.update(view, minds, steady)
     this.last = ui
     const g = this.g
     g.clear()
@@ -53,7 +53,7 @@ export class GroupFxLayer {
       g.circle(b.x2 * T, y2, T * (0.3 + 0.35 * (1 - b.alpha))).stroke({ color: HEAL_GREEN, width: 3, alpha: b.alpha })
     }
     // A bobbing green cross over each raider running back to be patched.
-    const bob = Math.sin(elapsed * 6) * 2
+    const bob = steady ? 0 : Math.sin(elapsed * 6) * 2
     for (const r of ui.retreaters) {
       const cx = r.x * T
       const cy = (beltY(r.y) - 0.95) * T + bob

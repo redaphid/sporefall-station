@@ -5,13 +5,16 @@
 
 import type { RenderView } from '../app/session'
 import { loadSettings } from '../app/settings'
+import { isSteady } from '../app/steady'
 import { createHealFlash as createModel } from './healFlashModel'
 
-/** No pulsing light for a player who asked for none: the OS's reduced-motion
- * switch, or the game's own Effects: Off (which already mutes the damage wash).
+/** No pulsing light for a player who asked for none: a steady picture, or the
+ * game's own Effects: Off (which already mutes the damage wash).
  * They keep the sliver, which only says what the bar gained. */
-export const wantsCalm = (): boolean =>
-  loadSettings().effectsQuality === 'off' || matchMedia('(prefers-reduced-motion: reduce)').matches
+export const wantsCalm = (): boolean => {
+  const s = loadSettings()
+  return s.effectsQuality === 'off' || isSteady(s)
+}
 
 /** The light around the bar at strength `glow`: a tight gold ring that goes
  * white-hot on a big heal, and an ember halo that spreads. The ring is what makes

@@ -213,6 +213,11 @@ describe('on the glass', () => {
     }
   })
 
+  it('somebody first seen on the floor has an empty bar, not a full one', () => {
+    plates.update(view([player(0), player(1, { hp: 0, downed: true })], [1]))
+    expect([...all()[0].querySelectorAll<HTMLElement>('.sf-bar>i')].map((x) => x.style.transform)).toEqual(['scaleX(0.000)', 'scaleX(0.000)'])
+  })
+
   it('what was lost stays pale a moment; what comes back leaves nothing behind', () => {
     const at = (hp: number): boolean => {
       plates.update(view([player(0), player(1, { hp })], [1]))

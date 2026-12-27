@@ -100,11 +100,8 @@ interface Drawn {
   spot?: number
 }
 
-/** `el` holds these, each a word and its class. Written only when it changes. */
+/** `el` holds these, each a word and its class. */
 const fill = (el: HTMLElement, words: string[][]): void => {
-  const key = words.join('|')
-  if (el.dataset.key === key) return
-  el.dataset.key = key
   el.replaceChildren(
     ...words.map(([text, name = '']) => {
       const s = document.createElement('span')

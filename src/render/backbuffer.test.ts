@@ -121,7 +121,7 @@ describe('BackbufferPipeline — pass structure', () => {
         for (const { target: t } of r.calls)
           for (const [side, have, made] of [[w, t.width, t.source.pixelWidth], [h, t.height, t.source.pixelHeight]]) {
             expect(have).toBeGreaterThanOrEqual(side - 1e-3)
-            expect(have).toBeLessThan(side + px)
+            expect(have, 'not one px too many').toBeLessThan(side + px - 1e-3)
             expect(have / px, 'whole px').toBeCloseTo(made, 6)
           }
         const sheet = composite.container.children[0]

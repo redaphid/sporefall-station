@@ -405,6 +405,9 @@ export class NetClientSession implements Session {
   private search = 0
   private trying = false
   private lookedMs = 0
+  /** A run has begun with us in it. Until then a lost line costs us no body, only a
+   * chair by the airlock. */
+  private boarded = false
   private lastPingAt = Number.NEGATIVE_INFINITY
   private rttMs: number | null = null
 
@@ -454,9 +457,10 @@ export class NetClientSession implements Session {
       this.setPhase('ended')
       return
     }
-    // Mid-game drop with a rejoin token and a reconnect-capable transport:
-    // keep trying quietly; the host holds our avatar for 90s.
-    if (this.phase === 'playing' && this.rejoinToken && this.transport.reconnect) {
+    // Let in once, on a transport that can call again: keep trying quietly. The
+    // host holds our avatar for 90s, and in the lobby anyone's chair is as good.
+    const letIn = this.phase === 'playing' || this.phase === 'lobby' || this.phase === 'starting'
+    if (letIn && this.rejoinToken && this.transport.reconnect) {
       this.lookForHost()
       return
     }
@@ -474,7 +478,7 @@ export class NetClientSession implements Session {
   /** One search at a time. On a line that comes and goes the last one may still
    * be asleep between tries, and two would hang up on each other. */
   private async reconnectLoop(search: number): Promise<void> {
-    const looking = (): boolean => this.phase === 'reconnecting' && this.search === search
+    const looking = (): boolean => this.phase === 'reconnecting' && this.search === search && !this.departure
     this.trying = true
     for (let attempt = 0; attempt < RECONNECT_ATTEMPTS && looking(); attempt++) {
       await new Promise((r) => setTimeout(r, RECONNECT_SPACING_MS))
@@ -673,7 +677,7 @@ export class NetClientSession implements Session {
     this.helloBytes = encodeJson(MsgType.Hello, {
       v: PROTOCOL_VERSION,
       name: this.name,
-      ...(rejoining ? { rejoin: { slot: this.slot, token: this.rejoinToken } } : {}),
+      ...(rejoining ? { rejoin: { slot: this.slot, token: this.rejoinToken, ...(this.boarded ? {} : { orNew: true }) } } : {}),
       ...(kept ? { rejoin: { ...kept, orNew: true } } : {}),
     } satisfies HelloMsg)
     this.helloAttempts = 0
@@ -716,7 +720,8 @@ export class NetClientSession implements Session {
         this.rejoinToken = welcome.token
         this.place?.keep(welcome)
         this.claiming = false // answered: from here on a no is a no
-        // During a rejoin the host follows up with GameStart+Go; stay out of lobby.
+        // During a rejoin the host follows up with GameStart+Go; stay out of lobby,
+        // unless that is where we were.
         //
         // A Welcome can now arrive a SECOND time — the host re-answers a retried
         // Hello idempotently, and our retry can cross its reply in flight. It
@@ -725,7 +730,7 @@ export class NetClientSession implements Session {
         // put a live player back on "waiting for host to start" mid-run. Only
         // ever promote FORWARD out of `connecting`; the other exclusions keep
         // the pre-existing behaviour for every phase that already reached here.
-        if (this.phase !== 'reconnecting' && this.phase !== 'starting' && this.phase !== 'playing') this.setPhase('lobby')
+        if ((this.phase !== 'reconnecting' || !this.boarded) && this.phase !== 'starting' && this.phase !== 'playing') this.setPhase('lobby')
         break
       }
       case MsgType.Reject:
@@ -773,6 +778,7 @@ export class NetClientSession implements Session {
           this.changeFloor(start.floor ?? 1)
           break
         }
+        this.boarded = true
         this.runEpoch++
         if (!sameRun) this.startedOver = this.selfId >= 0 && !this.state.gameOver
         // A lobby start is always floor 1, but a LATE join drops us into a run

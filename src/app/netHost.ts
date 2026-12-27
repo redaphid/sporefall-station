@@ -824,6 +824,14 @@ export class NetHostSession implements Session {
         return
       }
 
+      // Back in the lobby on a new line, while the old one still looks open here. It
+      // is one friend, and gets one chair: two would be two bodies at the start.
+      const before = !this.started && hello.rejoin && this.peersBySlot.get(hello.rejoin.slot)
+      if (before && before.token === hello.rejoin!.token) {
+        this.refuse(before, ELSEWHERE)
+        this.park(before)
+      }
+
       // Lobby admission — pre-start, and also where a post-game-over joiner waits
       // for "play again". Ghosts count as taken: after a wipe the world can still
       // hold dropped players' reserved slots, and handing one out twice would put

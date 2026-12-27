@@ -1,7 +1,7 @@
 import { SITE_ORIGIN } from '../../app/version'
 import { workerOrigin } from '../../app/workerOrigin'
 import type { PeerId, Transport, TransportEvent } from '../types'
-import { decodeAddressed, encodeAddressed, parseControl, type WsHostCommand } from './wsWire'
+import { CLOSE_BACK_SOON, CLOSE_REJECTED, decodeAddressed, encodeAddressed, MURMUR, MURMUR_BACK, newCaller, parseControl, type WsHostCommand } from './wsWire'
 
 /** The slice of the browser WebSocket API this transport uses — narrowed so tests
  * can inject a fake socket without a DOM. The real `WebSocket` structurally
@@ -20,6 +20,26 @@ export interface WsLike {
 /** WebSocket.OPEN. */
 const OPEN = 1
 
+/** Waits before each new try at a line that broke. The last one repeats. */
+export const REDIAL_MS: readonly number[] = [250, 500, 1000, 2000, 5000]
+
+/** A dial that has not come through by now is hung up and tried again: a phone
+ * between two networks can wait minutes on a call that will never connect. */
+const DIAL_MS = 10_000
+
+/** A host whose line broke off gets this long to come back before its room is told
+ * they left: time to take a call. It dials again within seconds of having a network; a
+ * phone that was switched off never does, and nobody should sit and wait for that. */
+export const HOST_AWAY_MS = 60_000
+
+/** A host is told that the code opens nothing once it has not for this long. Most
+ * lines are back sooner. */
+export const ROOM_SHUT_MS = 2000
+
+/** How often each end murmurs on its line. Networks take down a silent one after
+ * some minutes, and a relay that stops murmuring back is not there any more. */
+export const MURMUR_MS = 25_000
+
 /**
  * WebSocket transport: dials the RoomDO relay (a Cloudflare Worker Durable
  * Object) and speaks the wire format in wsWire.ts. It mirrors
@@ -29,6 +49,11 @@ const OPEN = 1
  *
  * `baseUrl` is the relay origin+path WITHOUT the room, e.g. `wss://host/ws`; the
  * room and `?role` are appended on start(). `makeSocket` is injectable for tests.
+ *
+ * A host whose line breaks dials its own room again, by itself and for as long as it
+ * hosts: nobody can do that for it, and an empty lobby would never notice. A client
+ * comes back when somebody asks it to (`reconnect`), and gives a host who broke off
+ * `HOST_AWAY_MS` before it says that they left.
  */
 export class WsTransport implements Transport {
   // A real network link — no BLE MTU. Framing still chunks to this, so keep it
@@ -43,6 +68,18 @@ export class WsTransport implements Transport {
   /** This client has been in a room with its host before. The relay's 'nohost'
    * then means the host left, not that it has yet to arrive. */
   private metHost = false
+  /** Since when the relay has had no host for us, on the wall clock. A host who
+   * closed the door is not away, they left. */
+  private hostAwaySince: number | null = null
+  private hostAwayTimer: ReturnType<typeof setTimeout> | undefined
+  /** Host: when to say that the room is shut, and whether we have. */
+  private shutTimer: ReturnType<typeof setTimeout> | undefined
+  private shut = false
+  private caller = newCaller()
+  private murmur: ReturnType<typeof setInterval> | undefined
+  /** Murmurs of ours since the line last carried anything our way. Counted only on
+   * a relay that has answered one: an older one never does. */
+  private unanswered: number | null = null
 
   constructor(
     readonly role: 'host' | 'client',
@@ -53,7 +90,7 @@ export class WsTransport implements Transport {
 
   private url(): string {
     const base = this.baseUrl.replace(/\/$/, '')
-    return `${base}/${encodeURIComponent(this.room)}?role=${this.role}`
+    return `${base}/${encodeURIComponent(this.room)}?role=${this.role}&caller=${this.caller}`
   }
 
   async start(): Promise<void> {
@@ -63,14 +100,17 @@ export class WsTransport implements Transport {
 
   /** Open the socket and wait for the relay to accept the upgrade (onopen). Peer
    * connections are then announced asynchronously by control frames. */
-  private open(): Promise<void> {
+  private open(limitMs?: number): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       const sock = this.makeSocket(this.url())
       sock.binaryType = 'arraybuffer'
       this.socket = sock
       let opened = false
+      const limit = limitMs === undefined ? undefined : setTimeout(() => sock.close(), limitMs)
       sock.onopen = () => {
         opened = true
+        clearTimeout(limit)
+        if (this.socket === sock) this.startMurmur(sock)
         resolve()
       }
       // A socket replaced by reconnect() closes AFTER its successor opened.
@@ -80,9 +120,10 @@ export class WsTransport implements Transport {
         if (current()) this.onMessage(ev.data)
       }
       sock.onclose = (ev) => {
+        clearTimeout(limit)
         // A close before onopen means the upgrade itself failed.
         if (!opened) reject(new Error(`can't reach the online server (closed with code ${ev.code ?? '?'})`))
-        if (current()) this.onClose()
+        if (current()) this.onClose(opened, ev.code)
       }
       sock.onerror = () => {
         if (!opened) reject(new Error("can't reach the online server"))
@@ -91,6 +132,7 @@ export class WsTransport implements Transport {
   }
 
   private onMessage(data: unknown): void {
+    if (this.unanswered !== null) this.unanswered = 0
     if (typeof data === 'string') {
       this.onControl(data)
       return
@@ -107,28 +149,30 @@ export class WsTransport implements Transport {
   }
 
   private onControl(text: string): void {
+    if (text === MURMUR_BACK) {
+      this.unanswered = 0
+      return
+    }
     const msg = parseControl(text)
     if (!msg) return
     switch (msg.t) {
       case 'host+':
-        if (this.role === 'client') this.metHost = true
-        if (this.role === 'client' && !this.connected.has('host')) {
+        if (this.role !== 'client') break
+        this.metHost = true
+        this.hostAwaySince = null
+        this.stopWaiting()
+        if (!this.connected.has('host')) {
           this.connected.add('host')
           this.emit({ type: 'peerConnected', peer: 'host' })
         }
         break
       case 'host-':
-        // The relay saw the host's socket close. Host transports never
-        // reconnect, so whatever the cause, nobody will answer a rejoin.
-        if (this.role === 'client' && this.connected.delete('host')) {
-          this.emit({ type: 'peerDisconnected', peer: 'host', reason: 'left' })
-        }
+        // A door closed on purpose ('remote') is a goodbye. A line that broke off is not.
+        if (this.role === 'client' && this.connected.delete('host')) this.missHost(msg.reason === 'remote')
         break
       case 'nohost':
-        // Back in a room the host has left: the session must end, not wait.
-        if (this.role === 'client' && this.metHost) {
-          this.emit({ type: 'peerDisconnected', peer: 'host', reason: 'left' })
-        }
+        // Back in a room without its host. Before we ever met them, they have yet to come.
+        if (this.role === 'client' && this.metHost) this.missHost(msg.left === true)
         break
       case 'peer+':
         if (this.role === 'host' && !this.connected.has(msg.id)) {
@@ -144,13 +188,95 @@ export class WsTransport implements Transport {
     }
   }
 
+  /** The relay is there and the host is not. For good, or until their time is up. */
+  private missHost(forGood: boolean): void {
+    const since = (this.hostAwaySince ??= Date.now())
+    this.stopWaiting()
+    const left = HOST_AWAY_MS - (Date.now() - since)
+    if (forGood || left <= 0) {
+      this.emit({ type: 'peerDisconnected', peer: 'host', reason: 'left' })
+      return
+    }
+    this.hostAwayTimer = setTimeout(() => this.missHost(true), left)
+    this.emit({ type: 'peerDisconnected', peer: 'host', reason: 'away' })
+  }
+
+  private stopWaiting(): void {
+    clearTimeout(this.hostAwayTimer)
+    this.hostAwayTimer = undefined
+  }
+
   /** The relay socket dropped: every peer we were routing through it is gone. A
-   * caller-initiated stop() reports 'local'; anything else is an 'error' drop. */
-  private onClose(): void {
-    const reason = this.stopping ? 'local' : 'error'
-    for (const peer of this.connected) this.emit({ type: 'peerDisconnected', peer, reason })
-    this.connected.clear()
+   * caller-initiated stop() reports 'local', a host who turned us away 'remote';
+   * anything else is an 'error' drop. */
+  private onClose(opened: boolean, code?: number): void {
+    const reason = this.stopping ? 'local' : code === CLOSE_REJECTED ? 'remote' : 'error'
     this.socket = null
+    clearInterval(this.murmur)
+    const lost = [...this.connected]
+    this.connected.clear()
+    // We were told the host is away. Nobody can tell from here if that still holds: now
+    // it is our own line. The next one will.
+    if (this.hostAwayTimer !== undefined) lost.push('host')
+    this.stopWaiting()
+    for (const peer of lost) this.emit({ type: 'peerDisconnected', peer, reason })
+    if (this.role !== 'host' || !opened || this.stopping) return
+    this.shutTimer = setTimeout(() => this.setShut(true), ROOM_SHUT_MS)
+    void this.comeBack()
+  }
+
+  private setShut(shut: boolean): void {
+    clearTimeout(this.shutTimer)
+    if (this.shut === shut) return
+    this.shut = shut
+    this.emit({ type: 'room', open: !shut })
+  }
+
+  /** Dial the room we host until it answers. A relay that still counts our old line
+   * knows us by name and puts that one away. */
+  private async comeBack(): Promise<void> {
+    for (let i = 0; ; i++) {
+      await new Promise((r) => setTimeout(r, REDIAL_MS[Math.min(i, REDIAL_MS.length - 1)]))
+      if (this.stopping || this.socket) return
+      try {
+        await this.open(DIAL_MS)
+        this.setShut(false)
+        return
+      } catch {
+        // no network yet: try again
+      }
+    }
+  }
+
+  private startMurmur(sock: WsLike): void {
+    clearInterval(this.murmur)
+    this.unanswered = null
+    let last = Date.now()
+    this.murmur = setInterval(() => {
+      const now = Date.now()
+      // In a pocket we sleep, and the answer lies unread. That was not the relay's silence.
+      const slept = now - last > MURMUR_MS * 1.5
+      last = now
+      if (this.socket !== sock || sock.readyState !== OPEN) return
+      if (slept && this.unanswered !== null) this.unanswered = 0
+      // It used to answer. This line is dead, whatever the socket says: leave it.
+      if (this.unanswered !== null && ++this.unanswered > 2) {
+        this.leaveLine(sock)
+        return
+      }
+      sock.send(MURMUR)
+    }, MURMUR_MS)
+  }
+
+  /** Give up a line that no longer answers. Its own close may be minutes away, or
+   * never come, so it is not waited for. */
+  private leaveLine(sock: WsLike): void {
+    this.onClose(true)
+    try {
+      sock.close(CLOSE_BACK_SOON)
+    } catch {
+      /* already closing */
+    }
   }
 
   async sendPacket(peer: PeerId, bytes: Uint8Array): Promise<void> {
@@ -170,21 +296,32 @@ export class WsTransport implements Transport {
     sock.send(JSON.stringify({ t: 'drop', id: peer } satisfies WsHostCommand))
   }
 
-  async reconnect(): Promise<void> {
-    if (this.role !== 'client') throw new Error('host transports do not reconnect')
-    // A fresh socket is a fresh relay connection; the host sees a new peer join.
+  async reconnect(asNew = false): Promise<void> {
+    if (this.role !== 'client') throw new Error('host transports come back by themselves')
+    if (asNew) this.caller = newCaller()
+    // Our line is fine, it is the host who is missing. They will be announced on it.
+    if (this.hostAwayTimer !== undefined && this.socket?.readyState === OPEN) return
+    // A fresh socket is a fresh relay connection; the host sees us go and come. Go to
+    // come back, that is: a plain close is a goodbye, and the host would let go of a
+    // direct link that has nothing wrong with it. Under a new name, that is what it is.
     try {
-      this.socket?.close()
+      if (asNew) this.socket?.close()
+      else this.socket?.close(CLOSE_BACK_SOON)
     } catch {
       /* already closing */
     }
     this.connected.clear()
     this.socket = null
-    await this.open()
+    clearInterval(this.murmur)
+    this.stopWaiting()
+    await this.open(DIAL_MS)
   }
 
   async stop(): Promise<void> {
     this.stopping = true
+    clearInterval(this.murmur)
+    clearTimeout(this.shutTimer)
+    this.stopWaiting()
     try {
       this.socket?.close(1000, 'client stop')
     } catch {

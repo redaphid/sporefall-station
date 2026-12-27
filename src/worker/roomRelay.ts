@@ -13,6 +13,7 @@
 
 import { MAX_PLAYERS } from '../net/types'
 import {
+  CLOSE_REJECTED,
   decodeAddressed,
   encodeAddressed,
   MAX_PEER_ID_LEN,
@@ -29,6 +30,8 @@ export interface Conn {
   role: 'host' | 'client'
   /** Present iff role === 'client'. The host's view of this peer. */
   clientId?: string
+  /** What it called itself at the door (wsWire.ts), if it did. */
+  caller?: string
 }
 
 /** What the DO should do with a socket. `data` is a text control frame (object,
@@ -39,8 +42,8 @@ export type Action =
 
 /** WS close code for a second host trying to claim an occupied room. */
 export const CLOSE_HOST_TAKEN = 4001
-/** WS close code for a client the host refused (it sent a `drop`). */
-export const CLOSE_REJECTED = 4003
+/** WS close code for a line whose own caller has come in on a new one. */
+export const CLOSE_REPLACED = 4004
 /** RFC 6455 "message too big". */
 export const CLOSE_TOO_BIG = 1009
 
@@ -58,11 +61,18 @@ export const MAX_CONTROL_FRAME = 1024
  * else is a hand-made URL, refused before it can create a Durable Object. */
 export const ROOM_NAME_RE = /^([a-z0-9-]+~)?[A-Za-z0-9-]{1,64}$/
 
-export type Admission = { ok: true } | { ok: false; status: 409; reason: string }
+/** `instead`: the caller's own old line, to be put away first. */
+export type Admission = { ok: true; instead?: string } | { ok: false; status: 409; reason: string }
 
 /** Should the relay accept this upgrade? Decided before the socket exists, so a
- * refusal is a clean HTTP status rather than a close code lost mid-upgrade. */
-export const admit = (state: readonly Conn[], role: 'host' | 'client'): Admission => {
+ * refusal is a clean HTTP status rather than a close code lost mid-upgrade.
+ *
+ * A phone that changed networks leaves its old line behind, and it can take minutes
+ * until anybody notices that nobody is on it. Its own caller may have the place back
+ * at once. Nobody else can: they would have to know what it calls itself. */
+export const admit = (state: readonly Conn[], role: 'host' | 'client', caller?: string): Admission => {
+  const own = caller ? state.find((c) => c.role === role && c.caller === caller) : undefined
+  if (own) return { ok: true, instead: own.conn }
   if (role === 'host') {
     return state.some((c) => c.role === 'host') ? { ok: false, status: 409, reason: 'room already has a host' } : { ok: true }
   }
@@ -93,8 +103,13 @@ const host = (state: readonly Conn[]): Conn | undefined => state.find((c) => c.r
 /**
  * A connection just opened. `state` INCLUDES the joining connection. Returns the
  * membership notifications to fan out (and, for a duplicate host, a close).
+ *
+ * `instead`: it takes the place of the caller's own old line, already out of `state`.
+ * Whoever it talks to hears of the going before the coming: a stream begun on the
+ * old line does not go on in the middle of a word.
+ * `hostLeft`: the room's last host closed the door behind them.
  */
-export const planOpen = (state: readonly Conn[], joiningConn: string): Action[] => {
+export const planOpen = (state: readonly Conn[], joiningConn: string, { instead = false, hostLeft = false } = {}): Action[] => {
   const joining = state.find((c) => c.conn === joiningConn)
   if (!joining) return []
 
@@ -107,6 +122,7 @@ export const planOpen = (state: readonly Conn[], joiningConn: string): Action[] 
     // Host arrived after clients were already waiting: introduce them both ways.
     const out: Action[] = []
     for (const c of clients(state)) {
+      if (instead) out.push({ kind: 'send', conn: c.conn, data: { t: 'host-', reason: 'error' } })
       out.push({ kind: 'send', conn: joiningConn, data: { t: 'peer+', id: c.clientId! } })
       out.push({ kind: 'send', conn: c.conn, data: { t: 'host+' } })
     }
@@ -118,8 +134,10 @@ export const planOpen = (state: readonly Conn[], joiningConn: string): Action[] 
   // frame, not from a timeout a slow link can trip. A first-time joiner simply
   // keeps waiting, and gets 'host+' when the host connects.
   const h = host(state)
-  if (!h) return [{ kind: 'send', conn: joiningConn, data: { t: 'nohost' } }]
+  if (!h) return [{ kind: 'send', conn: joiningConn, data: hostLeft ? { t: 'nohost', left: true } : { t: 'nohost' } }]
+  const gone: Action[] = instead ? [{ kind: 'send', conn: h.conn, data: { t: 'peer-', id: joining.clientId!, reason: 'error' } }] : []
   return [
+    ...gone,
     { kind: 'send', conn: h.conn, data: { t: 'peer+', id: joining.clientId! } },
     { kind: 'send', conn: joiningConn, data: { t: 'host+' } },
   ]

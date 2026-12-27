@@ -47,16 +47,18 @@ const check = (cond, msg) => {
 }
 
 /** Open a peer socket and collect control (text) + data (binary) frames. */
-const openPeer = (role, room = ROOM) => {
-  const ws = new WebSocket(`${BASE}/ws/${room}?role=${role}`)
+const openPeer = (role, room = ROOM, caller) => {
+  const ws = new WebSocket(`${BASE}/ws/${room}?role=${role}${caller ? `&caller=${caller}` : ''}`)
   ws.binaryType = 'arraybuffer'
   const controls = []
   const data = []
+  const texts = []
   const waiters = []
   const notify = () => waiters.splice(0).forEach((w) => w())
   ws.on('message', (raw, isBinary) => {
     if (isBinary) data.push(new Uint8Array(raw))
     else {
+      texts.push(raw.toString())
       try {
         controls.push(JSON.parse(raw.toString()))
       } catch {
@@ -90,7 +92,7 @@ const openPeer = (role, room = ROOM) => {
     }
     return pred()
   }
-  return { ws, controls, data, closed, errored, open, until }
+  return { ws, controls, data, texts, closed, errored, open, until }
 }
 
 const main = async () => {
@@ -197,6 +199,75 @@ const main = async () => {
     await dropped.until(() => dropped.closed.code !== null, 15000)
     check(dropped.closed.code === 4003, `a client the host refused is closed by the relay (code ${dropped.closed.code})`)
     check(seated.slice(1).every((c) => c.closed.code === null), 'every other client stays connected')
+
+    // Lines that fall. A caller says a name of its own making on every dial, and with it
+    // gets back the seat the relay still counts as taken.
+    console.log('[ws-relay] coming back')
+    const name = (c) => c.repeat(32)
+    const night = `night-${process.pid}`
+    const odile = openPeer('host', night, name('a'))
+    await odile.open
+    const tam = openPeer('client', night, name('b'))
+    await tam.open
+    await odile.until(() => odile.controls.some((c) => c.t === 'peer+'))
+    const tamId = odile.controls.find((c) => c.t === 'peer+').id
+    check(!JSON.stringify([odile.texts, tam.texts]).includes(name('b')), `the name goes no further than the relay (the host reads ${tamId})`)
+
+    tam.ws.send('ping')
+    odile.ws.send('ping')
+    await tam.until(() => tam.texts.includes('pong'))
+    await odile.until(() => odile.texts.includes('pong'))
+    check(tam.texts.includes('pong') && odile.texts.includes('pong'), 'a murmur is murmured back to, on both sides')
+    check(odile.data.length === 0 && odile.controls.length === 1, 'and nobody else hears it')
+
+    for (const [who, caller] of [['nobody in particular', undefined], ['somebody else', name('c')], ['the guest', name('b')]]) {
+      const rival = openPeer('host', night, caller)
+      await rival.open.catch(() => {})
+      await rival.until(() => rival.errored.msg !== null)
+      check(/409/.test(rival.errored.msg ?? ''), `the room is taken for ${who} (${rival.errored.msg})`)
+    }
+    check(odile.closed.code === null, 'and its host has noticed nothing')
+
+    const odile2 = openPeer('host', night, name('a'))
+    await odile2.open
+    await tam.until(() => tam.controls.filter((c) => c.t === 'host+').length === 2)
+    check(JSON.stringify(tam.controls.map((c) => c.t + (c.reason ?? ''))) === '["host+","host-error","host+"]', `the host itself gets in while the old line still stands (${JSON.stringify(tam.controls)})`)
+    await odile2.until(() => odile2.controls.length > 0)
+    check(odile2.controls[0]?.id === tamId, 'and finds the guest there under the same id')
+    await odile.until(() => odile.closed.code !== null, 15000)
+    check(odile.closed.code === 4004, `the old line is put away (code ${odile.closed.code})`)
+    await sleep(300)
+    check(tam.controls.length === 3, 'and nobody mourns it')
+
+    const tam2 = openPeer('client', night, name('b'))
+    await tam2.open
+    await odile2.until(() => odile2.controls.length === 3)
+    check(JSON.stringify(odile2.controls.slice(1)) === JSON.stringify([{ t: 'peer-', id: tamId, reason: 'error' }, { t: 'peer+', id: tamId }]), `so does the guest (${JSON.stringify(odile2.controls)})`)
+
+    console.log('[ws-relay] broke off, or closed the door')
+    odile2.ws.terminate()
+    await tam2.until(() => tam2.controls.some((c) => c.t === 'host-'))
+    check(tam2.controls.at(-1)?.reason === 'error', `a host whose line breaks broke off (${JSON.stringify(tam2.controls.at(-1))})`)
+    const early = openPeer('client', night)
+    await early.open
+    await early.until(() => early.controls.length > 0)
+    check(JSON.stringify(early.controls[0]) === '{"t":"nohost"}', 'whoever asks next hears only that there is none')
+    const odile3 = openPeer('host', night, name('a'))
+    await odile3.open
+    await tam2.until(() => tam2.controls.at(-1)?.t === 'host+')
+    odile3.ws.close(4005)
+    await tam2.until(() => tam2.controls.at(-1)?.t === 'host-')
+    check(tam2.controls.at(-1)?.reason === 'error', 'one who hangs up on a dead line says so (4005)')
+    const odile4 = openPeer('host', night, name('a'))
+    await odile4.open
+    await tam2.until(() => tam2.controls.at(-1)?.t === 'host+')
+    odile4.ws.close(1000)
+    await tam2.until(() => tam2.controls.at(-1)?.t === 'host-')
+    check(tam2.controls.at(-1)?.reason === 'remote', 'one who closes the door has closed it')
+    const late = openPeer('client', night)
+    await late.open
+    await late.until(() => late.controls.length > 0)
+    check(JSON.stringify(late.controls[0]) === '{"t":"nohost","left":true}', 'and whoever asks next hears that')
 
     const bigSender = seated[1]
     bigSender.ws.send(new Uint8Array(65536 + 257))

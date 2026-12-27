@@ -1,8 +1,8 @@
 import { createEventReader } from '../app/eventLog'
 import type { CrewLineNews } from '../app/crewWatch'
 import { eyesOf, type RenderView, type Watched } from '../app/session'
+import { forWhom, seatsHere } from '../app/sofa'
 import { cameraRect, onViewerStorey } from '../game/stairs'
-import { MODS } from '../game/data/mods'
 import { routToast } from '../render/groupBeatsModel'
 import { themeDisplayName } from '../render/themeState'
 import { downedText } from './downedModel'
@@ -12,7 +12,7 @@ import { markUiChrome } from './chrome'
 import { createSeatBar } from './seatBar'
 import { hudBoxes, markGlassEdges, markHudBox, markLooseBox, NEWS, RUN_OVER_TEXT, RUN_OVER_TITLE, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
 import { CARD_WIDTH, createLoadoutPanel, type WeaponThumb } from './loadoutPanel'
-import { buildLoadout, selfModVerdict } from './loadoutModel'
+import { buildLoadout, foundText } from './loadoutModel'
 import { installGamepadMenuNav, MENU_CONFIRM_BUTTONS, PAD_A } from './gamepadMenu'
 import { onStage } from './orientation'
 import { NEWS_BOTTOM, NEWS_LINE, NEWS_SIZE, NEWS_WIDTH } from './bigNews'
@@ -568,11 +568,9 @@ export const createScreens = (
           else if (ev.type === 'doorsReleased') tellFloor(unsealedText(ev.count))
           else if (ev.type === 'lockdown') tellFloor('LOCKDOWN — THE LAUNCH BAY IS SEALED')
           else if (ev.type === 'lockdownLifted') tellFloor('LOCKDOWN LIFTED — LAUNCH BAY OPEN')
-          else if (ev.type === 'modPickup' && ev.byId === view.self?.id) {
-            const m = MODS[ev.modId]
-            const label = `${m?.icon ?? '🔧'} ${m?.name ?? ev.modId}`
-            const v = ev.maxed ? undefined : selfModVerdict(view.self, ev.modId)
-            showToast(ev.maxed ? `${label} — MAXED` : v && v.kind !== 'live' ? `Got ${label} — ${v.reason}` : `Got ${label}!`)
+          else if (ev.type === 'modPickup') {
+            const finder = seatsHere(view).find((e) => e.id === ev.byId)
+            if (finder) showToast(forWhom(view, finder, foundText(finder, ev.modId, ev.maxed)))
           }
           const modToast = modifierToast(ev)
           if (modToast) showToast(modToast)

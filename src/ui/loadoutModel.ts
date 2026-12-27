@@ -115,6 +115,15 @@ export const selfModVerdict = (self: Entity | undefined, modId: string): ModVerd
   return modVerdict(def, weaponStack(self!)?.mods ?? [], modId)
 }
 
+/** What walking over a mod got them. One that does nothing on their weapon says so. */
+export const foundText = (finder: Entity, modId: string, maxed: boolean): string => {
+  const mod = MODS[modId]
+  const name = `${mod?.icon ?? '🔧'} ${mod?.name ?? modId}`
+  if (maxed) return `${name} — MAXED`
+  const verdict = selfModVerdict(finder, modId)
+  return verdict && verdict.kind !== 'live' ? `Got ${name} — ${verdict.reason}` : `Got ${name}!`
+}
+
 /** A shard, shrapnel or blast badge names the status its element applies. */
 const carrying = (label: string, element: string | undefined): string => {
   const status = element ? MODS[element]?.onHit?.status : undefined

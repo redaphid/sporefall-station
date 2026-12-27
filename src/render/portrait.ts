@@ -26,6 +26,13 @@ export const portraitTexture = (art: Pick<ArtRegistry, 'characterSet' | 'entity'
   return art.entity(artKey)
 }
 
+/** A weapon's picture: as it is held, from the side, or, while no pack draws it in
+ * anybody's hands, as it lies on the deck. Undefined for fists and claws. */
+export const weaponPicture = (art: Pick<ArtRegistry, 'heldWeapon' | 'itemIcon'>, weaponId: string): Texture | undefined => {
+  const held = art.heldWeapon(weaponId)
+  return (held?.e ?? held?.se ?? held?.s)?.idle[0] ?? art.itemIcon(weaponId)
+}
+
 export interface Crop {
   x: number
   y: number

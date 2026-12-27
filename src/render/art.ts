@@ -117,6 +117,9 @@ export interface ArtRegistry {
    * loop + attack one-shot with its grip/muzzle pixels), or undefined when no
    * pack in the chain draws that weapon: then nothing is held. */
   heldWeapon(id: string): HeldWeaponArt | undefined
+  /** The pack's picture of an item as it lies on the deck, or undefined when no pack
+   * draws that one: never the stand-in a pickup gets, which is a medkit. */
+  itemIcon(id: string): Texture | undefined
   /** The wielder's fist in a character frame, measured off the art
    * (handAnchors.ts), or undefined for frames nobody measured. */
   fistOf(frame: Texture): FistBox | undefined
@@ -1395,6 +1398,7 @@ export const createArt = (
   // Pack art only (themeLoader loads `weapon.<id>.<view>-<state>-<n>` unscaled);
   // there is no procedural weapon. A weapon no pack draws is not held.
   const heldWeapon = (id: string): HeldWeaponArt | undefined => sprites.weapons?.[id]
+  const itemIcon = (id: string): Texture | undefined => sprites.items?.[id]
 
   const fistOf = (frame: Texture): FistBox | undefined => sprites.fists?.get(frame)
   const capCache = new WeakMap<Texture, Texture>()
@@ -1483,6 +1487,7 @@ export const createArt = (
     themedBullet: () => sprites.projectile,
     animTpf,
     heldWeapon,
+    itemIcon,
     fistOf,
     bodyHull: (frame) => sprites.bodyHull?.(frame),
     fistCap,

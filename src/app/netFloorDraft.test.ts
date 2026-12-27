@@ -12,6 +12,7 @@ import { choosingText, stillChoosing } from '../ui/choosingTag'
 import { createHandTitle, FLOOR_TITLE, handSecondsLeft } from '../ui/draftScreen'
 import { decodeInput, encodeInput } from '../net/protocol/messages'
 import { MsgType, type PeerId, type Transport, type TransportEvent } from '../net/types'
+import { REST_TICKS } from './handRest'
 import { NetClientSession } from './netClient'
 import { NetHostSession } from './netHost'
 
@@ -191,6 +192,7 @@ describe('choosing a card by stick, over the link', () => {
     descend(host)
     await step(host, bob, 4) // the stairs, and a snapshot to have a body again
     expect(shownTo(bob)).toBe(0)
+    await step(host, bob, REST_TICKS) // time to read them (handRest.ts)
     input.set({ attack: true })
     await step(host, bob, 4)
     expect(shownTo(bob)).toBeUndefined()

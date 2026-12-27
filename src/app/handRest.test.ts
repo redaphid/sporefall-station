@@ -53,7 +53,7 @@ describe('a hand of cards comes up over the fight', () => {
     ['the use button', ((t) => ({ interact: t % 4 < 2 })) as Hands],
     ['both in turn', ((t) => ({ attack: t % 6 < 2, interact: t % 6 > 2 && t % 6 < 5 })) as Hands],
     ['a slow thumb, twice a second', ((t) => ({ attack: t % 15 < 3 })) as Hands],
-    ['one that lets go for a moment short of the rest', ((t) => ({ attack: t % (REST_TICKS + 2) < 2 })) as Hands],
+    ['one that lets go for a moment short of the rest', ((t) => ({ attack: t % (REST_TICKS + 1) < 2 })) as Hands],
   ])('hammering %s takes nothing', (_, hands) => {
     const r = landfall(hands)
     r.run(DRAFT_TICKS - 5)
@@ -96,7 +96,7 @@ describe('a hand of cards comes up over the fight', () => {
   })
 
   it('the stick moves along the cards all the while, and the button takes the one it stopped at', () => {
-    const flick: Hands = (t) => ({ moveX: t % 6 < 3 && t < 12 ? 1 : 0 })
+    const flick: Hands = (t) => ({ moveX: t >= 0 && t < 12 && t % 6 < 3 ? 1 : 0 })
     const r = landfall(then((t) => ({ ...hammering(t), ...flick(t - 10) }), 22, then(still, REST_TICKS, press)))
     r.run(23)
     expect(r.cursor()).toBe(2)

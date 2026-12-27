@@ -86,6 +86,7 @@ await playAll({
     await shoot(r, 'nobody-answers')
     await r.bram.waitForFunction(() => /Host disconnected/.test(document.querySelector('#status')?.textContent), null, { timeout: 60_000 }).catch(() => {})
     const s = (Date.now() - t0) / 1000
+    await sleep(200) // the listener looks every 30 ms
     check(/Host disconnected/.test(await said(r.bram)) && s > 85 && s < 105, `after ${s.toFixed(0)} s he is told that it is over`, await said(r.bram))
     check(/Back to menu/.test(await buttons(r.bram)), 'with a way back', await buttons(r.bram))
     await shoot(r, 'told')

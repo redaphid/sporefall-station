@@ -6,7 +6,7 @@
 // and per amount of HUD content (plain, the exit open, everything at once, boss fight):
 //   • the weapon line, revive counter, mod strip and hotbar stay out of the
 //     mission chip, the floor-modifier strip and the boss bar
-//   • the objective arrow, sent all the way round the screen edge, touches none
+//   • the objective arrow, sent all the way round, stays off the screen edge and touches none
 //     of them, nor the corner buttons, the alarm lamps, the touch buttons or the
 //     touch hotbar
 //   • the goal, brought into view and put under every part of the screen, always
@@ -148,7 +148,8 @@ const arrowRound = async (page, { width, height }) => {
     if (!now.arrow) continue
     seen++
     for (const [m, b] of Object.entries(now)) if (m !== 'arrow' && cross(now.arrow, b)) hit.push(m)
-    if (now.arrow.l < 0 || now.arrow.t < 0 || now.arrow.r > width || now.arrow.b > height) hit.push('the screen edge')
+    // Not on the last px either: a bezel or an old TV eats those.
+    if (now.arrow.l < 4 || now.arrow.t < 4 || now.arrow.r > width - 4 || now.arrow.b > height - 4) hit.push('the screen edge')
   }
   if (seen < 20) hit.push(`only ${seen}/24 arrows seen`)
   return hit

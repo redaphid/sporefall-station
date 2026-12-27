@@ -55,7 +55,9 @@ const main = async () => {
     const page = await ctx.newPage()
     page.on('pageerror', (e) => errs.push(`${tag} pageerror: ${e}`))
     page.on('console', (m) => m.type() === 'error' && errs.push(`${tag} console: ${m.text()}`))
-    await page.goto(`${BASE}/?name=${tag}${query}`, { waitUntil: 'networkidle' })
+    // Without the cards that open a run: they would take the first step for a choice.
+    // And on station 3: on one in three there is a wall a step to the right.
+    await page.goto(`${BASE}/?name=${tag}&draft=off&seed=3${query}`, { waitUntil: 'networkidle' })
     await page.getByRole('button', { name: /Play online/ }).click()
     return page
   }

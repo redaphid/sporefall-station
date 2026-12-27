@@ -595,6 +595,7 @@ export const createRenderer = async (
       const bounds = currentLevel ? storeyBounds(currentLevel, eyes?.pos.x ?? camera.x) : undefined
       if (camera.steady !== steadily(settings)) {
         camera.steady = !camera.steady
+        entities.setSteady(camera.steady)
         pipeline.setMode(shaderFx())
       }
       const fx = settings.effectsQuality
@@ -699,7 +700,7 @@ export const createRenderer = async (
         steam.update(view.eventLog ?? [{ tick: view.tick, events: view.events }], view.entities, view.tick, onStorey)
       }
       // Outside the hitstop freeze: the tracker must see every tick's events.
-      groupFx.update(view, camera.steady ? 0 : elapsed, minds) // a clock that stands: nothing bobs
+      groupFx.update(view, elapsed, minds, camera.steady)
       tells.update(view, alpha)
       activityFx.update(shown, view.tick)
       drawReticles()

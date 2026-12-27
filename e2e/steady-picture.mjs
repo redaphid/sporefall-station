@@ -13,7 +13,7 @@
 //   E2E_CHROMIUM=... [BASE_URL=https://...] [ONLY=<screen>] node e2e/steady-picture.mjs
 
 import { chromium } from 'playwright'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { OUT as FILMS } from './lib.mjs'
 
@@ -63,11 +63,14 @@ const HELPERS = () => {
     put('interactable barrel', x, y, { health: { hp: 15, max: 15, iframes: 0 }, flammable: true })
     due.push(() => put('projectile bullet', x, y - 0.1, { vel: { x: 0, y: 1 }, projectile: { ownerId: 0, damage: 40, ttl: 20 } }))
     let most = 0
+    const path = []
     for (const end = performance.now() + 1000; performance.now() < end; ) {
       await frame()
       const now = at()
+      path.push(+Math.hypot(now.x - home.x, now.y - home.y).toFixed(3))
       most = Math.max(most, Math.hypot(now.x - home.x, now.y - home.y))
     }
+    window.path = path
     return { px: +most.toFixed(3), bangs }
   }
   /** How far it wandered about the page in `ms`. */
@@ -83,14 +86,14 @@ const HELPERS = () => {
     return +(spread(xs) + spread(ys)).toFixed(2)
   }
   /** Tap the goal in the list, and say how far from the middle of the glass it was drawn,
-   * in tiles, on the frames that follow. */
+   * in tiles, on the frame before it and those that follow. */
   window.lookThere = async (frames = 12) => {
     if (!document.querySelector('[data-locate]')?.offsetParent) document.querySelector('[data-mission-chip]').click()
     await frame()
     const row = [...document.querySelectorAll('[data-objective]')].find((r) => r.querySelector('[data-locate]') && r.dataset.state === 'active')
-    row.click()
     const out = []
-    for (let i = 0; i < frames; i++) {
+    for (let i = -1; i < frames; i++) {
+      if (i === 0) row.click()
       await frame()
       const [p, q, c] = [__renderedProject(goal.x, goal.y), __renderedProject(goal.x + 1, goal.y), __renderedCentre()]
       out.push(+(Math.hypot(p.x - c.x, p.y - c.y) / Math.hypot(q.x - p.x, q.y - p.y)).toFixed(1))
@@ -110,6 +113,7 @@ const SCREENS = [
   ['television', { width: 1920, height: 1080 }, false],
 ].filter(([name]) => !process.env.ONLY || name === process.env.ONLY)
 
+const paths = {}
 const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM ?? process.env.PW_CHROME })
 for (const [name, viewport, touch] of SCREENS) {
   console.log(name)
@@ -129,12 +133,14 @@ for (const [name, viewport, touch] of SCREENS) {
     await near()
     const { px, bangs } = await page.evaluate(() => blast())
     check(bangs === 1 && (still ? px === 0 : px > 3), `${why}: a barrel beside you, and the picture ${still ? 'does not move by a hair' : 'jumps'}`, { px, bangs })
+    ;(paths[name] ??= {})[why] ??= await page.evaluate(() => path)
     const mark = await page.evaluate(() => wander('[data-mission-marker=target]'))
     check(still ? mark === 0 : mark > 3, `${why}: the mark over the goal ${still ? 'stands' : 'bobs'}`, mark)
     await away()
     const seen = await page.evaluate(() => lookThere())
-    const left = seen[2] - seen.at(-1) // the exit lies at the edge of the deck, never in the very middle
-    check(still ? left === 0 && seen[0] < 9 : left > 5, `${why}: tap the goal, and ${still ? 'you are there' : 'you fly there'}`, seen)
+    // The exit lies at the edge of the deck, so it never comes to the very middle.
+    const [before, first, last] = [seen[0], seen[1], seen.at(-1)]
+    check(before - last > 1 && (still ? first === last : first - last > 1), `${why}: tap the goal, and ${still ? 'you are there' : 'you fly there'}`, seen)
     await page.waitForTimeout(still ? 200 : 2500)
     const ring = await page.evaluate(() => wander('[data-mission-marker=ring]', 1200))
     check(still ? ring === 0 : ring > 5, `${why}: the ring round it ${still ? 'stands' : 'breathes'}`, ring)
@@ -183,5 +189,6 @@ for (const [name, viewport, touch] of SCREENS) {
   await page.context().close()
 }
 await browser.close()
+writeFileSync(join(OUT, 'paths.json'), JSON.stringify(paths))
 console.log(failures ? `${failures} FAILED` : 'all good')
 process.exit(failures ? 1 : 0)

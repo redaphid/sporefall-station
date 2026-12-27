@@ -118,14 +118,17 @@ describe('with a steady picture', () => {
     expect(JSON.parse(kept.get('sporefall.settings')!)).toMatchObject({ steady: true, shaderFx: 'reduced' })
   })
 
-  it('no mark bobs over a raider who runs back to be patched', async () => {
-    const clock = vi.spyOn(GroupFxLayer.prototype, 'update')
+  it('the marks and the bodies are told, and told when it is over', async () => {
+    const marks = vi.spyOn(GroupFxLayer.prototype, 'update')
+    const bodies = vi.spyOn(EntityViews.prototype, 'setSteady')
     const { tick } = await aboard({ steady: true })
     tick()
-    expect(new Set(clock.mock.calls.map(([, t]) => t))).toEqual(new Set([0]))
+    expect(marks.mock.calls.every(([, , , steady]) => steady === true)).toBe(true)
+    expect(bodies.mock.calls).toEqual([[true]])
     checkbox().click()
     tick()
-    expect(clock.mock.lastCall![1]).toBeGreaterThan(0.1)
+    expect(marks.mock.lastCall![3]).toBe(false)
+    expect(bodies.mock.calls).toEqual([[true], [false]])
   })
 
   it('a builder who names the ripples in the address still gets them', async () => {

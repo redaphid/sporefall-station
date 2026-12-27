@@ -156,6 +156,19 @@ describe('what leaves a body leaves it at the belt, and what lies on the floor l
     expect(overBoots(layer.root)).toBeCloseTo(over, 1)
   })
 
+  it('that cross bobs, and in a steady picture it hangs where it bobs from', () => {
+    const w = worldFromRows(walledRoom(12, 12))
+    const e = spawnNpc(w, 'mender', 6, 6)
+    const layer = new GroupFxLayer()
+    const at = (elapsed: number, steady?: boolean): number => {
+      layer.update({ tick: 1, events: [], entities: [e] }, elapsed, { hurt: () => true, medic: () => false } as unknown as Minds, steady)
+      return overBoots(layer.root)
+    }
+    const [top, bottom] = [at((3 * Math.PI) / 12), at(Math.PI / 12)]
+    expect((top - bottom) * TILE_PX).toBeCloseTo(4, 5)
+    for (const t of [0, 0.1, 0.26, 7]) expect(at(t, true)).toBe(at(0))
+  })
+
   it('a howl goes out from the muzzle, not from the ground', () => {
     const w = worldFromRows(walledRoom(24, 12))
     spawnPlayer(w, 0, 20, 6)

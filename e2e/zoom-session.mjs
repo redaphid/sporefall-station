@@ -96,7 +96,7 @@ for (const z of [0.5, 1, 3]) {
   await page.waitForTimeout(300)
   const pos = JSON.parse(await page.evaluate((id) => window.__verb(`get ${id}`), player.id)).pos
   const p = await page.evaluate(({ x, y }) => window.__project(x, y), pos)
-  await page.mouse.click(p.x, p.y)
+  await page.mouse.click(p.x, p.y, { button: 'right' })
   await page.waitForTimeout(300)
   const selected = JSON.parse(await page.evaluate((id) => window.__verb(`get ${id}`), player.id)).selected
   if (!selected) fail.push(`tap-to-inspect missed the player at zoom ${z}`)

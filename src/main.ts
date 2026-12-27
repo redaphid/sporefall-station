@@ -6,7 +6,8 @@ import { lostRunMenu } from './app/lostRunMenu'
 import { openKeptPlace, type KeptPlace } from './app/keptPlace'
 import { NetClientSession } from './app/netClient'
 import { NetHostSession } from './app/netHost'
-import type { RenderView, Session } from './app/session'
+import { eyesOf, type RenderView, type Session } from './app/session'
+import { createSeat } from './app/seat'
 import { pickNewSeed } from './app/newSeed'
 import { CORNER_REACH, markUiChrome, widenTap } from './ui/chrome'
 import { hostFailureMessage } from './app/hostError'
@@ -56,7 +57,6 @@ import {
   enterFullscreen,
   fullscreenSupported,
   isFullscreen,
-  shouldHideCursor,
 } from './ui/fullscreenModel'
 import { emptyInput, SIM_DT, type InputCmd } from './game/types'
 import { padAimReticles, pointerAim, type Aim, type ReticleAnchor } from './input/aim'
@@ -71,6 +71,8 @@ import {
 } from './input/stickVisibility'
 import { createControllersOverlay } from './input/controllersOverlay'
 import { createKeyboard } from './input/keyboard'
+import { createMouse, type Mouse } from './input/mouse'
+import { createAimRing } from './ui/aimRing'
 import { createScriptedInput, scriptTicks, SCRIPTS } from './input/scripted'
 import { createTouch, mergeInputs, type TouchInput } from './input/touch'
 import { takeButton, useKey } from './input/useKey'
@@ -109,9 +111,10 @@ import {
 } from './ui/frameErrorModel'
 import { createLobbyUi, pickHost, pickMode, type GameMode } from './ui/menu'
 import { TEST_SCENARIOS_HASH } from './ui/testScenarios'
+import { createLids } from './ui/seatBar'
 import { createScreens, restartAffordance } from './ui/screens'
 import { createOverlay } from './ui/overlay'
-import { installStage, lockLandscape, toStage } from './ui/orientation'
+import { installStage, lockLandscape } from './ui/orientation'
 import { createMissionPanel } from './ui/missionPanel'
 import { resolveLink } from './ui/missionModel'
 import { focusCameraTarget, focusPanRate, startFocus, tickFocus, type FocusState } from './ui/focusModel'
@@ -127,6 +130,7 @@ import { WEAPONS } from './game/data/items'
 interface OwnHands {
   walking: boolean
   firing: boolean
+  mouse?: Mouse
 }
 
 /** The rewind ring, plus the single action the pause menu needs from it. Both
@@ -325,32 +329,29 @@ const boot = async (): Promise<void> => {
   // keyboard a provider that turns it into a CONTINUOUS aim vector from the local
   // player toward the cursor — so a keyboard player's bullet follows the mouse to
   // any angle instead of snapping to one of the 8 WASD headings. Mouse pointers
-  // only; touch keeps its own on-screen aim stick. The provider reads the live
+  // only, and only while the mouse is what moves (input/mouse.ts); touch keeps its
+  // own on-screen aim stick. The provider reads the live
   // container transform via renderer.worldToScreen, so it agrees pixel-for-pixel
   // with what's drawn. Nothing here touches the sim — aimX/aimY already ride the
   // InputCmd (and the wire) as a continuous heading.
-  let pointerScreen: { x: number; y: number } | null = null
-  window.addEventListener('pointermove', (ev) => {
-    if (ev.pointerType === 'touch') return
-    // STAGE coordinates — the same space renderer.worldToScreen reports in
-    // (pixi globals are canvas-local, and the canvas fills the stage). Using
-    // the canvas's bounding rect would be the ROTATED element's axis-aligned
-    // box, which is not the origin we want. See ui/orientation.ts.
-    pointerScreen = toStage(ev.clientX, ev.clientY)
-  })
+  // STAGE coordinates — the same space renderer.worldToScreen reports in (pixi
+  // globals are canvas-local, and the canvas fills the stage). Using the canvas's
+  // bounding rect would be the ROTATED element's axis-aligned box, which is not the
+  // origin we want. See ui/orientation.ts.
+  const mouse = script || demoBot ? undefined : createMouse()
   const readPointerAim = (): Aim | null => {
-    if (!pointerScreen) return null
-    const self = session?.peekView().self
+    const pointer = mouse?.at()
+    const self = pointer && session?.peekView().self
     if (!self) return null
     const ps = renderer.worldToScreen(self.pos.x, beltY(self.pos.y))
-    return pointerAim(ps.x, ps.y, pointerScreen.x, pointerScreen.y)
+    return pointerAim(ps.x, ps.y, pointer.x, pointer.y)
   }
   let touch: TouchInput | undefined
   let input: InputSource = script
     ? createScriptedInput(script)
     : demoBot
       ? { sample: () => (session instanceof HostSession ? demoBot(session.world) : emptyInput()) }
-      : createKeyboard(readPointerAim)
+      : createKeyboard(readPointerAim, mouse?.trigger)
   if (!script && !demoBot && navigator.maxTouchPoints > 0) {
     touch = createTouch(uiMount, zoomSink)
     input = mergeInputs(input, touch)
@@ -365,7 +366,9 @@ const boot = async (): Promise<void> => {
   input = draftPicks
   // A net session's menu opens over a sim it cannot stop. While it is up, the
   // local player stands still rather than acting on presses meant for the menu.
-  const menuGate = { open: false }
+  /** `seated`: they are dead for good and watching a friend, with no card in the way of
+   * the menu (app/seat.ts). */
+  const menuGate = { open: false, seated: false }
   // Solo and couch play hand the pads to the session, one player each. A shared
   // game has one player per phone, so there they join this phone's own input.
   const shared = mode !== 'solo'
@@ -373,12 +376,12 @@ const boot = async (): Promise<void> => {
   if (shared)
     input = withSharedPads(input, coop, () => {
       const view = session?.peekView()
-      if (!view || view.gameOver || view.self?.dead) return // as Escape, in runLoop
+      if (!view || view.gameOver || (view.self?.dead && !menuGate.seated)) return // as Escape, in runLoop
       menuGate.open = !menuGate.open
     })
   const ungated = input
   // What this player's own hands are doing. A script's or a demo's are nobody's.
-  const own: OwnHands = { walking: false, firing: false }
+  const own: OwnHands = { walking: false, firing: false, mouse }
   const played = !script && !demoBot
   input = {
     sample: () => {
@@ -1158,7 +1161,7 @@ const runLoop = (
   /** Tapped floor-draft cards, queued onto the local player's next command. */
   draftPicks?: DraftPickSource,
   /** Open while a net session's menu is up; the local input reads it (boot). */
-  menuGate: { open: boolean } = { open: false },
+  menuGate: { open: boolean; seated: boolean } = { open: false, seated: false },
   /** What the local player's hands are doing. Absent when nobody holds the game. */
   own?: OwnHands,
   /** The code of the online room this run is played in. */
@@ -1179,14 +1182,13 @@ const runLoop = (
     answered.mark(hand.until, view.runEpoch, view.tick)
     draftPicks.pick(index)
   })
-  // Hide the OS cursor during ACTIVE play so it never obscures the view. CSS
-  // only (`cursor: none` on the canvas) — mouse AIM reads the cursor's ABSOLUTE
-  // position (the window `pointermove` tracker → aim.pointerAim), so we must NOT
-  // use Pointer Lock (relative deltas would break aiming). The cursor returns on
-  // pause / death / game-over (their buttons must stay clickable) and it's a
-  // harmless no-op on touch/gamepad, which have no OS cursor. Overlays live on
-  // #ui (a sibling of the canvas), so their own cursor is unaffected.
-  const canvas = renderer.app.canvas
+  // The OS cursor is hidden over the canvas while they can shoot, and a ring marks
+  // the spot instead (ui/aimRing.ts). It is back whenever there is something to
+  // click: a menu, a hand of cards, the end of the run. Overlays live on #ui (a
+  // sibling of the canvas) and keep their own. CSS only: mouse aim reads the cursor's
+  // ABSOLUTE position (input/mouse.ts), and Pointer Lock would give relative deltas.
+  // Set on the canvas's parent, for pixi writes "inherit" on the canvas itself when
+  // the mouse first moves, and the arrow lay over the fight again.
   let cursorHidden = false
   // Save-game plumbing (solo/host only — `persister` is undefined otherwise).
   // The authoritative world lives on the HostSession and is REPLACED wholesale
@@ -1270,7 +1272,10 @@ const runLoop = (
     wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   })
   const onMainMenu = (): void => void quitToMenu()
-  const screens = createScreens(uiMount, onRestart, cameraSource, onNewSeed, renderer.weaponThumb, onMainMenu, renderer.entityThumb)
+  /** Whose shoulder a player who is dead for good looks over. */
+  const seat = createSeat()
+  const lids = createLids(uiMount)
+  const screens = createScreens(uiMount, onRestart, cameraSource, onNewSeed, renderer.weaponThumb, onMainMenu, renderer.entityThumb, seat.next)
   // Mission panel + objective hyperlinks: tapping a linked objective row starts a
   // VIEW-ONLY camera focus (focusModel.ts) — an animated glide to the target and
   // back. Nothing here writes sim state; determinism is untouched.
@@ -1292,10 +1297,12 @@ const runLoop = (
   // hit-test) ABOVE the stick zones. The card's mission-locate action reuses the
   // mission panel's beginFocus — one camera-focus machinery, no duplication.
   const appMount = (renderer.app.canvas.parentElement as HTMLElement | null) ?? uiMount
+  const aimRing = createAimRing(appMount)
   const commOverlay = createOverlay(appMount, cameraSource, {
     cardMount: uiMount,
     onFocus: beginFocus,
     thumbnail: (artKey) => renderer.entityThumb(artKey),
+    mouseShoots: !!own?.mouse,
   })
   touch?.setInspectHandler((mode, x, y) => commOverlay.inspectAt(mode === 'tap' ? 'chip' : 'card', x, y))
   const overlay = createControllersOverlay(uiMount)
@@ -1366,7 +1373,7 @@ const runLoop = (
   window.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape') return
     const view = session.peekView()
-    if (view.gameOver || view.self?.dead) return // death screen owns the moment
+    if (view.gameOver || (view.self?.dead && !menuGate.seated)) return // death screen owns the moment
     setPaused(!menuOpen())
   })
   // ⏸ — THE ONLY WAY INTO THE PAUSE MENU FROM A PHONE.
@@ -1481,15 +1488,23 @@ const runLoop = (
         const alpha = acc / SIM_DT
         const drawn = session.renderView()
         if (!simWorld()) eventLog.frame(drawn.tick, drawn.events)
-        const view: RenderView = { ...drawn, eventLog: eventLog.entries }
+        const pads = coop.debug()
+        const padIds: ReadonlySet<number> = new Set(pads.flatMap((p) => (p.slot === null ? [] : [p.slot])))
+        const watching = seat.look(drawn, dt, padIds, screens.asking)
+        session.watch?.(seat.asks)
+        lids.show(seat.dark)
+        menuGate.seated = !!watching
+        const view: RenderView = { ...drawn, eventLog: eventLog.entries, ...(watching && { watching }) }
         inspect.frame(view) // cache the view for sporefall reads (+ client event harvest)
         if (view.level !== currentLevel) {
           currentLevel = view.level
           renderer.setLevel(view.level)
         }
-        if (view.self) {
-          const px = view.self.prevPos.x + (view.self.pos.x - view.self.prevPos.x) * alpha
-          const py = view.self.prevPos.y + (view.self.pos.y - view.self.prevPos.y) * alpha
+        const eyes = eyesOf(view)
+        if (view.self && eyes) {
+          const px = eyes.prevPos.x + (eyes.pos.x - eyes.prevPos.x) * alpha
+          const py = eyes.prevPos.y + (eyes.pos.y - eyes.prevPos.y) * alpha
+          if (seat.cut) renderer.camera.snapTo(px, py)
           // Objective focus: while live, the camera glides to the link target and
           // back (focusPanRate < normal → an animated pan, never a cut). The focus
           // dies on its own timer, when the player moves, or if the target despawns.
@@ -1508,14 +1523,14 @@ const runLoop = (
         // toward the new target.
         padZoom?.update(dt)
         const use = useHint.update(view, menuOpen() || renderer.settingsUi.isOpen())
-        renderer.setUseTag(use.tag, useKey(vis, caps, coop.debug(), view.self?.playerCtl?.playerId))
+        renderer.setUseTag(use.tag, useKey(vis, caps, pads, view.self?.playerCtl?.playerId))
         renderer.draw(view, alpha, dt)
         hud.update(view)
-        const pads = coop.debug()
         vis = stepVisibility(vis, {
           padJoined: anyPadActive(pads),
           padActivity: anyPadProducing(pads),
           touchActivity: touchSeen,
+          mouseActivity: own?.mouse?.stirred(),
         })
         const touched = touchSeen
         touchSeen = false
@@ -1529,7 +1544,6 @@ const runLoop = (
         // Floor draft: one card row shared by every LOCAL player still holding a
         // hand (the keyboard/touch player plus joined pads); remote peers pick on
         // their own screens.
-        const padIds: ReadonlySet<number> = new Set(pads.flatMap((p) => (p.slot === null ? [] : [p.slot])))
         const localIds = new Set(padIds)
         if (view.self?.playerCtl) localIds.add(view.self.playerCtl.playerId)
         const draft = localDraft(view.entities, localIds, view.self, answered.until(view.runEpoch, view.tick))
@@ -1544,6 +1558,12 @@ const runLoop = (
           handTitle(view, localIds, draft.opening),
           cardHint(cardHands(draft.seats, me?.playerCtl?.playerId, padIds, hands), takeButton()),
         )
+        // Their hand is on a mouse only while nothing covers the fight and no stick of
+        // their own has it: then its button is a trigger, and a ring marks its aim.
+        const playing = upright && !me.playerCtl?.draft
+        const mySlot = me?.playerCtl?.playerId
+        own?.mouse?.frame(playing, mySlot !== undefined && anyPadProducing(pads.filter((p) => p.slot === mySlot)))
+        aimRing.update(playing ? own?.mouse?.sight() : undefined)
         choosingTag.update(view, localIds, menuOpen() || renderer.settingsUi.isOpen() ? undefined : cameraSource())
         // Twin-stick aim reticles: one per joined pad with a deflected right stick,
         // anchored to that pad's player entity. Presentation only.
@@ -1553,12 +1573,11 @@ const runLoop = (
         renderer.setReticles(padAimReticles(pads, anchors))
         // Exposed-but-unjoined pad: nudge the player that any input joins.
         showPadHint(pads.some((p) => p.slot === null))
-        touch?.setVisible(sticksVisible(vis, caps))
+        touch?.setVisible(sticksVisible(vis, caps) && !watching)
         touch?.update(view, use.intent)
         // Nobody can walk until they have found out how: show it until they have.
         if (own && me) {
           const { x, y } = me.pos
-          const playing = upright && !me.playerCtl?.draft
           const mine = hands === 'thumbs' ? held : { walk: true, shoot: true }
           const cooldown = simWorld() ? me.combat?.cooldown : undefined // a guest's is always 0
           const news = lessons.see({
@@ -1577,7 +1596,7 @@ const runLoop = (
           firstSteps.update({ hands, playing, held, picture, at: me.pos, cam: { ...cameraSource(), ...cameraRect(view.level, x) } })
         }
         coop.update(view) // cache inventory so the pad can resolve weapon-cycle presses
-        screens.update(view)
+        screens.update(view, menuOpen())
         missionPanel.update(view)
         commOverlay.update(view)
         overlay.update(pads)
@@ -1585,7 +1604,7 @@ const runLoop = (
         pauseOverlay.update(paused, view)
         // Same visibility rule as the overlay itself: gone while the pause menu
         // is up (Resume owns that), gone on death/game-over (that screen does).
-        pauseBtn.style.display = paused || view.gameOver || view.self?.dead ? 'none' : 'block'
+        pauseBtn.style.display = paused || view.gameOver || (view.self?.dead && !watching) ? 'none' : 'block'
         // Tell the updater where the player is, so a downloaded build can swap
         // itself in at a moment that costs nothing (src/app/updatePolicy.ts). The
         // floor-change window is held open for the length of the "FLOOR n" banner
@@ -1607,10 +1626,9 @@ const runLoop = (
           }),
           networked ? Math.max(0, anchors.length - 1) : 0,
         )
-        const hide = shouldHideCursor({ paused, gameOver: view.gameOver, selfDead: !!view.self?.dead })
-        if (hide !== cursorHidden) {
-          canvas.style.cursor = hide ? 'none' : ''
-          cursorHidden = hide
+        if (playing !== cursorHidden) {
+          appMount.style.cursor = playing ? 'none' : ''
+          cursorHidden = playing
         }
         frameErrors = noteFrameOk(frameErrors)
       },

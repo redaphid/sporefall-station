@@ -65,6 +65,7 @@ export class SendQueue {
   private reliable: Uint8Array[] = []
   private snapshotSlot: Uint8Array | null = null
   private inflight = false
+  private snapshotInflight = false
   private stopped = false
   /** Stale-snapshot replacements in a row — backpressure signal. */
   overwrites = 0
@@ -111,6 +112,12 @@ export class SendQueue {
     return this.snapshotSlot !== null
   }
 
+  /** The last snapshot is still here, all of it or some: the line is slower than
+   * they are made. */
+  get snapshotUnderway(): boolean {
+    return this.snapshotSlot !== null || this.snapshotInflight
+  }
+
   /** A round-trip probe (Ping/Pong): a lost one is only a missing sample, so it
    * rides the unreliable lane where there is one and never waits on a resend. */
   queueProbe(msg: Uint8Array): void {
@@ -129,6 +136,7 @@ export class SendQueue {
   private reliableRun = 0
 
   private takeNext(): Uint8Array | null {
+    this.snapshotInflight = false
     const snapshotWaiting = this.snapshotSlot !== null
     if (this.reliable.length > 0 && !(snapshotWaiting && this.reliableRun >= RELIABLE_BURST)) {
       this.reliableRun++
@@ -138,6 +146,7 @@ export class SendQueue {
     if (this.snapshotSlot !== null) {
       const s = this.snapshotSlot
       this.snapshotSlot = null
+      this.snapshotInflight = true
       return s
     }
     return null

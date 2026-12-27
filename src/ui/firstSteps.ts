@@ -85,12 +85,19 @@ const cap = (key: string, wide = 0): string =>
   `<span style="display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;height:30px;width:${wide || 30}px;border-radius:6px;` +
   `border:1px solid #ffffff66;border-bottom-width:3px;background:#0c0e16cc;color:#fff;font:700 13px system-ui">${key}</span>`
 
+/** A mouse with its left button lit. */
+const MOUSE =
+  '<svg width="34" height="46" viewBox="0 0 34 46" style="display:block">' +
+  '<rect x="1.5" y="1.5" width="31" height="43" rx="14" fill="#0c0e16" fill-opacity=".8" stroke="#fff" stroke-opacity=".4"/>' +
+  `<path d="M16 2.5V19H2.5V15.5A13 13 0 0 1 15.5 2.5Z" fill="${INK}"/>` +
+  '<path d="M2 19.5H32M17 2V19" stroke="#fff" stroke-opacity=".4"/></svg>'
+
 const KEYS: Record<Step, string> = {
   walk:
     `<div style="display:flex;flex-direction:column;align-items:center;gap:4px">${cap('W')}<div style="display:flex;gap:4px">${cap('A')}${cap('S')}${cap('D')}</div></div>`,
-  shoot: `<div style="display:flex;align-items:flex-end;height:64px">${cap('SPACE', 116)}</div>`,
+  shoot: `<div style="display:flex;align-items:flex-end;gap:10px;height:64px">${MOUSE}<span style="font:700 13px/30px system-ui;color:#fff;text-shadow:0 1px 2px #000,0 0 3px #000">or</span>${cap('SPACE', 76)}</div>`,
 }
-const KEY_WORD: Record<Step, string> = { walk: 'walk', shoot: 'shoot, the mouse aims' }
+const KEY_WORD: Record<Step, string> = { walk: 'walk', shoot: 'point and shoot' }
 
 export const createFirstSteps = (mount: HTMLElement, done: Done): FirstSteps => {
   injectCss()

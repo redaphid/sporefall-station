@@ -5,7 +5,7 @@ import type { Entity } from '../game/entity'
 import type { ModifierView } from '../game/floorModifiers'
 import type { Level } from '../game/levelgen/level'
 import type { SealKeys } from '../game/sealKeys'
-import type { Annotation, SimEvent } from '../game/types'
+import type { Annotation, SimEvent, Vec2 } from '../game/types'
 import type { RunMode } from '../game/world'
 
 /** What the render layer consumes each frame. */
@@ -77,6 +77,9 @@ export interface RenderView {
   waiting?: string
   /** Guests only: the host began this run with the last one still going. */
   startedOver?: boolean
+  /** Dead for good, and looking over a friend's shoulder (app/seat.ts): the camera is
+   * theirs, and nothing else is. `self` is still the one who fell. */
+  watching?: Watched
   /** Friends who said goodbye, by slot, for as long as their body stands about. Not
    * the ones who only went quiet: they may be back. Absent when there are none. */
   gone?: readonly number[]
@@ -88,6 +91,22 @@ export interface RenderView {
    * Empty/omitted on sessions that don't surface them (clients mirror host state). */
   annotations?: readonly Annotation[]
 }
+
+/** The friend a dead player watches. For a moment after that friend has fallen too, or
+ * between two floors, `pos` is the last place they were seen. */
+export interface Watched {
+  slot: number
+  /** The friend after this one, by slot, if there is another. */
+  other?: number
+  /** They play on this very screen, with a controller that must press no button of ours. */
+  beside?: boolean
+  pos: Vec2
+  prevPos: Vec2
+}
+
+/** Where this screen looks from. Not whose health, hands or controls it has: those
+ * are `self`'s, dead or alive. */
+export const eyesOf = (view: Pick<RenderView, 'self' | 'watching'>): Pick<Entity, 'pos' | 'prevPos'> | undefined => view.watching ?? view.self
 
 /**
  * The solo/host/client seam. HostSession runs the authoritative sim
@@ -119,6 +138,9 @@ export interface Session {
   /** Leave the net session on purpose (Main menu). A host tells its peers it
    * left; a client hangs up. Solo has nothing to close and leaves it undefined. */
   close?(): Promise<void>
+  /** Guests only: every frame, the friend a dead player is watching, by slot. The
+   * host sends them what is round that friend. A host has the whole floor. */
+  watch?(slot: number | undefined): void
   /** The screen is going dark, and the game with it. A client tells the host that
    * nobody is holding the controls; elsewhere the world stops too, and nobody is
    * left to tell. */

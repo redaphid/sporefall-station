@@ -21,6 +21,8 @@
  *     first touch is a wake-up, the next ones land on live sticks.
  *   - Both in the same frame → the pad wins. The pad player is mid-action;
  *     a stray palm on the screen must not pop controls over their fight.
+ *   - A mouse that moves or clicks → hidden, until a finger comes back: on a
+ *     laptop with a touch screen a stick would come up under the pointer.
  *   - Every joined pad gone (unplugged) → back to the boot default below.
  *
  *   Boot default (no actor yet): visible only when the PRIMARY pointer is
@@ -49,7 +51,7 @@ export const detectTouchCaps = (
 })
 
 /** Who supplied input most recently. null = nobody yet (boot default rules). */
-export type LastActor = 'touch' | 'pad' | null
+export type LastActor = 'touch' | 'pad' | 'mouse' | null
 
 export interface StickVisibilityState {
   lastActor: LastActor
@@ -66,11 +68,14 @@ export interface VisibilityFrame {
   padActivity: boolean
   /** A finger went down on the screen since the last frame. */
   touchActivity: boolean
+  /** The mouse moved or a button of it went down since the last frame. */
+  mouseActivity?: boolean
 }
 
 export const stepVisibility = (state: StickVisibilityState, frame: VisibilityFrame): StickVisibilityState => {
   if (frame.padActivity) return { lastActor: 'pad' } // pad wins ties (see header)
   if (frame.touchActivity) return { lastActor: 'touch' }
+  if (frame.mouseActivity) return { lastActor: 'mouse' }
   // The pad that hid the controls is gone (all joined pads unplugged): forget
   // it — a phone shows its controls again, a laptop stays bare until touched.
   if (state.lastActor === 'pad' && !frame.padJoined) return { lastActor: null }
@@ -79,7 +84,7 @@ export const stepVisibility = (state: StickVisibilityState, frame: VisibilityFra
 
 export const sticksVisible = (state: StickVisibilityState, caps: TouchCaps): boolean => {
   if (!caps.touchCapable) return false
-  if (state.lastActor === 'pad') return false
+  if (state.lastActor === 'pad' || state.lastActor === 'mouse') return false
   if (state.lastActor === 'touch') return true
   return caps.coarsePrimary
 }

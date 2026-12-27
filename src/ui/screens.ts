@@ -1,6 +1,6 @@
 import { createEventReader } from '../app/eventLog'
 import type { CrewLineNews } from '../app/crewWatch'
-import type { RenderView } from '../app/session'
+import { eyesOf, type RenderView, type Watched } from '../app/session'
 import { cameraRect, onViewerStorey } from '../game/stairs'
 import { MODS } from '../game/data/mods'
 import { routToast } from '../render/groupBeatsModel'
@@ -9,10 +9,11 @@ import { downedText } from './downedModel'
 import { BOSS_CARD_MS, bossBar, bossRevealName, latchBossId, playerOutOfFight } from './bossModel'
 import { arrowAnchor, boxAround, locatorMarkers, meets, ownBody, playerLabel, stepAside, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
 import { markUiChrome } from './chrome'
+import { createSeatBar } from './seatBar'
 import { hudBoxes, markHudBox, markLooseBox, NEWS, RUN_OVER_TEXT, RUN_OVER_TITLE, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
 import { createLoadoutPanel, type WeaponThumb } from './loadoutPanel'
 import { buildLoadout, selfModVerdict } from './loadoutModel'
-import { installGamepadMenuNav } from './gamepadMenu'
+import { installGamepadMenuNav, MENU_CONFIRM_BUTTONS, PAD_A } from './gamepadMenu'
 import { NEWS_BOTTOM, NEWS_LINE, NEWS_SIZE, NEWS_WIDTH } from './bigNews'
 import { createReviveDial } from './reviveDial'
 import { createStartOverAsk } from './startOver'
@@ -26,7 +27,10 @@ import { unsealedText } from './missionModel'
 import { say } from './say'
 
 export interface Screens {
-  update(view: RenderView): void
+  /** `covered`: a menu is open over it all. */
+  update(view: RenderView, covered?: boolean): void
+  /** Something on the run-over card has been asked and not answered. */
+  readonly asking: boolean
 }
 
 /** Why the restart overlay is up (drives its heading), or null when it's down. */
@@ -44,15 +48,18 @@ export interface RestartAffordance {
 export const restartAffordance = (view: RenderView): RestartAffordance => {
   if (view.gameOver) return { visible: true, reason: 'gameOver' }
   const self = view.self
+  if (view.watching) return { visible: false, reason: null } // the seat's own bar has what is needed (seatBar.ts)
   if (self?.dead) return { visible: true, reason: 'dead' }
   if (self?.playerCtl?.downed) return { visible: true, reason: 'downed' }
   return { visible: false, reason: null }
 }
 
 /** Where a toast sits: in play, below the player and above the touch hotbar on a
- * phone; on the run-over screen, below its buttons. */
+ * phone; on the run-over screen, below its buttons; in the seat, above them and the
+ * question they may ask. */
 const TOAST_BOTTOM = 'min(150px, calc(max(50% - 130px, 44px) + var(--sf-safe-bottom, 0px)))'
 const TOAST_BOTTOM_RUN_OVER = 'calc(var(--sf-safe-bottom, 0px) + 8px)'
+const TOAST_BOTTOM_SEATED = `max(${TOAST_BOTTOM}, calc(var(--sf-safe-bottom, 0px) + 84px))`
 
 /** Where the run-over screen starts: just below the one-line mission chip. */
 const RUN_OVER_TOP = 'calc(var(--sf-safe-top, 0px) + 62px)'
@@ -89,6 +96,8 @@ export const createScreens = (
   onMainMenu?: () => void,
   /** An entity's picture by art key (renderer.entityThumb), for what got you. */
   entityThumb?: (artKey: string) => string | undefined,
+  /** Dead for good and watching: on to the next friend. */
+  onNextFriend: () => void = () => {},
 ): Screens => {
   const banner = document.createElement('div')
   banner.dataset.role = 'banner'
@@ -206,7 +215,15 @@ export const createScreens = (
     quitGroup.wire(mainMenuBtn, MAIN_MENU_ARMED_LABEL, onMainMenu, onRestart && (() => startOver.leave(mainMenuBtn, onMainMenu)))
     btnRow.appendChild(mainMenuBtn)
   }
-  installGamepadMenuNav(() => [restartBtn, newseedBtn, mainMenuBtn, ...startOver.answers])
+  const seat = createSeatBar(mount, btnRow, onNextFriend)
+  /** The seat, while its bar is up. A friend on this very screen is playing with the
+   * controller; and Start opens the menu from there, so it must not press as well. */
+  let seated: Watched | undefined
+  installGamepadMenuNav(() => seated?.beside ? [] : [seat.next, restartBtn, newseedBtn, mainMenuBtn, ...startOver.answers], {
+    get confirmButtons() {
+      return seated ? [PAD_A] : MENU_CONFIRM_BUTTONS
+    },
+  })
   // Each on its own, not as one group: on a small phone the room that is left for
   // a teammate's arrow is beside the buttons, under the ends of the long line.
   for (const el of [headline, stats, loadout.el, btnRow]) markHudBox(el)
@@ -460,20 +477,21 @@ export const createScreens = (
   let lastLocator = ''
   const updateLocator = (view: RenderView): void => {
     const cam = cameraSource?.()
-    // Gather every OTHER player (self is the camera target, never located).
+    // Gather every OTHER player (whoever the camera is on is never located).
     const teammates: Teammate[] = []
-    if (view.self) {
+    const eyes = eyesOf(view)
+    if (eyes) {
       for (const e of view.entities) {
-        if (!e.playerCtl || e === view.self || e.dead) continue
+        if (!e.playerCtl || e === view.self || e.dead || e.playerCtl.playerId === view.watching?.slot) continue
         // A teammate on another storey is pointed at where they stand in plan
         // (their local position on OUR storey) with a ▲/▼ badge — never at the
         // gutter between atlas slots (stairs.ts onViewerStorey).
-        const at = view.self ? onViewerStorey(view.level, view.self.pos.x, e.pos) : { ...e.pos, dz: 0 }
+        const at = onViewerStorey(view.level, eyes.pos.x, e.pos)
         teammates.push({ playerId: e.playerCtl.playerId, x: at.x, y: at.y, downed: !!e.playerCtl.downed, choosing: !!e.playerCtl.draft, dz: at.dz })
       }
     }
     // Solo (no teammates) or no camera to project with → clear and bail cheaply.
-    if (!view.self || !cam || teammates.length === 0) {
+    if (!eyes || !cam || teammates.length === 0) {
       if (lastLocator !== '') {
         lastLocator = ''
         for (const el of locatorEls.values()) el.root.remove()
@@ -486,9 +504,9 @@ export const createScreens = (
     // caret, which was centred on the body — does not cover the character art it
     // is labelling. Keeping both would double-mark every visible player. The
     // edge arrow is still the right tool for someone you cannot see.
-    const markers = locatorMarkers(view.self.pos, teammates, {
+    const markers = locatorMarkers(eyes.pos, teammates, {
       ...cam,
-      ...cameraRect(view.level, view.self.pos.x),
+      ...cameraRect(view.level, eyes.pos.x),
     }).filter((m) => !m.onScreen || m.dz !== 0) // off-storey: no feet ring to stand in for it
     
     // Cheap change-detection (like the HUD): skip DOM writes when nothing moved.
@@ -496,7 +514,7 @@ export const createScreens = (
     // On the smallest phone the run-over screen leaves no other room than what it greys out.
     const lit = markers.length && shownReason ? hudBoxes(mount, undefined, true) : boxes
     const print = markers.length
-      ? [ownBody(view.self.pos, { ...cam, ...cameraRect(view.level, view.self.pos.x) }), ...['goal', 'choosing'].flatMap((who) => standsAt(mount, who) ?? [])]
+      ? [ownBody(eyes.pos, { ...cam, ...cameraRect(view.level, eyes.pos.x) }), ...['goal', 'choosing'].flatMap((who) => standsAt(mount, who) ?? [])]
       : []
     const news = markers.length ? NEWS.flatMap((who) => standsAt(mount, who) ?? []) : []
     const key = markers
@@ -510,10 +528,14 @@ export const createScreens = (
   }
 
   let shownReason: RestartReason | null = null
+  let toastBottom = TOAST_BOTTOM
   let lastEventTick = -1
   const readEvents = createEventReader()
   return {
-    update(drawn: RenderView): void {
+    get asking() {
+      return startOver.line !== undefined || mainMenuBtn.dataset.armed !== undefined
+    },
+    update(drawn: RenderView, covered = false): void {
       const view: RenderView = { ...drawn, events: readEvents(drawn) }
       restandNews()
       if (!view.waiting) updateWaiting(undefined, false) // before the news, which may want its place
@@ -572,9 +594,10 @@ export const createScreens = (
           return mate && playerLabel(mate.playerId)
         },
       })
+      const bottom = affordance.reason ? TOAST_BOTTOM_RUN_OVER : view.watching ? TOAST_BOTTOM_SEATED : TOAST_BOTTOM
+      if (bottom !== toastBottom) toast.style.setProperty('--sf-toast-bottom', (toastBottom = bottom))
       if (affordance.reason !== shownReason) {
         shownReason = affordance.reason
-        toast.style.setProperty('--sf-toast-bottom', affordance.reason ? TOAST_BOTTOM_RUN_OVER : TOAST_BOTTOM)
         // For what else moves out of this screen's way (app/stateReplay.ts).
         mount.style.setProperty('--sf-run-over', affordance.reason ? '1' : '0')
         mount.toggleAttribute('data-run-over', !!affordance.reason)
@@ -590,7 +613,9 @@ export const createScreens = (
         }
       }
       if (view.waiting) updateWaiting(view.waiting, affordance.visible)
-      startOver.update(view, affordance.visible)
+      seated = view.gameOver || covered ? undefined : view.watching
+      seat.update(seated, seated?.other, startOver.line)
+      startOver.update(view, affordance.visible || !!seated)
       updateCrew(view.crewNews, affordance.visible)
       if (affordance.visible) {
         // Every frame: the clock runs, and teammates come, go down and get up.

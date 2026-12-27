@@ -9,13 +9,17 @@
  * the same amounts every run. A struck body turns white and flinches; it fails
  * if one did on the host's phone and not on the friend's, or the other way
  * round. Then the crew dies and goes again. It also fails if the friend ever
- * reads, on a floor they are standing on, that they are connecting, or that the run they have just begun
- * is over.
+ * reads, on a floor they are standing on, that they are connecting, or that the
+ * run they have just begun is over.
+ *
+ * A body struck again before the white has faded was struck twice, however long the
+ * one white looks: every blow sets anew when the white ends, so those are counted.
+ * A poor line can bring two blows close enough for that, on the friend's phone alone.
  *
  *   BASE_URL=http://127.0.0.1:4990 node e2e/coop-flinch.mjs
  *
  * FLINCH_NAME names the output, a film and a .json of who was white in every
- * frame. LINE_MS="60,90" is the hold-up and what luck adds to it. E2E_CHROMIUM:
+ * frame, and until when. LINE_MS="60,90" is the hold-up and what luck adds to it. E2E_CHROMIUM:
  * a browser already on the box, where playwright's own is not.
  */
 import { execFileSync } from 'node:child_process'
@@ -91,8 +95,16 @@ await until(host, 'the host world', () => window.world?.tick > 30)
 await until(guest, 'the guest world', () => window.world?.entities?.length > 1)
 
 // One clock for both pages: they share a context, and to run it for each in turn
-// is to run it twice.
-await context.clock.pauseAt((await host.evaluate(() => Date.now())) + 1000)
+// is to run it twice. On a busy machine the second ahead can be gone by the time it
+// is asked for, and a clock is not stopped in the past: ask again, further on.
+for (let ahead = 1000; ; ahead *= 2) {
+  try {
+    await context.clock.pauseAt((await host.evaluate(() => Date.now())) + ahead)
+    break
+  } catch (e) {
+    if (ahead > 8000) throw e
+  }
+}
 const step = async () => {
   await context.clock.runFor(1000 / 60)
   await sleep(8)
@@ -126,10 +138,11 @@ await host.evaluate(() => {
 for (const p of [host, guest]) await p.evaluate(() => void (window.__poorLine = true))
 for (let i = 0; i < 60; i++) await step()
 
-/** Who is white this frame, as this phone draws them. */
+/** Who is white this frame, as this phone draws them, and until which of its ticks:
+ * every blow sets that anew. */
 const white = () => Object.fromEntries(window.world.entities
   .filter((e) => (e.status?.hitFlashUntil ?? 0) > window.world.tick && e.health)
-  .map((e) => [e.id, `${e.archetype}${e.playerCtl?.playerId ?? ''}`]))
+  .map((e) => [e.id, { who: `${e.archetype}${e.playerCtl?.playerId ?? ''}`, until: e.status.hitFlashUntil }]))
 await host.mouse.move(600, 240)
 await guest.mouse.move(600, 240)
 const seen = { host: [], guest: [] }
@@ -147,7 +160,11 @@ for (let i = 0; i < FIGHT + 30; i++) {
 }
 const flashes = (frames) => {
   const n = {}
-  frames.forEach((f, i) => { for (const id in f) if (!(id in (frames[i - 1] ?? {}))) n[id] = { who: f[id], n: (n[id]?.n ?? 0) + 1 } })
+  for (const f of frames)
+    for (const [id, { who, until }] of Object.entries(f)) {
+      n[id] ??= { who, n: 0 }
+      if (until !== n[id].until) Object.assign(n[id], { until, n: n[id].n + 1 })
+    }
   return n
 }
 const [struck, told] = [flashes(seen.host), flashes(seen.guest)]

@@ -195,6 +195,28 @@ describe('anyPadProducing / padStateActive — what counts as "in use"', () => {
   })
 })
 
+describe('a mouse on a machine with a touch screen', () => {
+  const [phone, laptop] = [{ touchCapable: true, coarsePrimary: true }, { touchCapable: true, coarsePrimary: false }]
+  const nothing = { padJoined: false, padActivity: false, touchActivity: false }
+
+  it('puts the sticks away, and a finger brings them back', () => {
+    for (const caps of [phone, laptop]) {
+      let s = stepVisibility(initialVisibility(), { ...nothing, touchActivity: true })
+      expect(sticksVisible(s, caps)).toBe(true)
+      s = stepVisibility(s, { ...nothing, mouseActivity: true })
+      expect(sticksVisible(s, caps)).toBe(false)
+      s = stepVisibility(s, nothing) // and they stay away while it rests
+      expect(sticksVisible(s, caps)).toBe(false)
+      s = stepVisibility(s, { ...nothing, touchActivity: true, mouseActivity: true }) // a tap may drag the pointer along
+      expect(sticksVisible(s, caps)).toBe(true)
+    }
+  })
+
+  it('gives way to a controller in the same moment', () => {
+    expect(stepVisibility(initialVisibility(), { padJoined: true, padActivity: true, touchActivity: false, mouseActivity: true })).toEqual({ lastActor: 'pad' })
+  })
+})
+
 describe('detectTouchCaps — capability detection, no UA sniffing', () => {
   it('desktop: no touch points, fine pointer', () => {
     expect(detectTouchCaps({ maxTouchPoints: 0 }, () => ({ matches: false }))).toEqual({

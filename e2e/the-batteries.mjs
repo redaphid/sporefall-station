@@ -286,12 +286,13 @@ if (part('others')) {
   await host.waitForFunction(() => document.querySelectorAll('#players > *').length === 2, null, { timeout: 30000 })
   await host.getByRole('button', { name: 'Start game' }).click()
   await host.waitForFunction(() => window.world?.tick > 30, null, { timeout: 60000 })
+  await host.bringToFront() // a page behind another one is given hardly any turns
   await go(host, 'in', 'odile')
   await tap(host, 'odile', A)
   await go(host, 'out', 'odile')
   await host.waitForTimeout(1500)
   const { card, tick } = await look(host)
-  await host.waitForTimeout(500)
+  await host.waitForTimeout(1500)
   check(!card && (await look(host)).tick > tick, 'a game they share runs on, with no card over it', card)
   await context.close()
 }

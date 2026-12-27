@@ -49,6 +49,7 @@ export const restartAffordance = (view: RenderView): RestartAffordance => {
   if (view.gameOver) return { visible: true, reason: 'gameOver' }
   const self = view.self
   if (view.watching) return { visible: false, reason: null } // the seat's own bar has what is needed (seatBar.ts)
+  if (view.standIn) return { visible: false, reason: null } // somebody beside them is fighting in this picture (app/sofa.ts)
   if (self?.dead) return { visible: true, reason: 'dead' }
   if (self?.playerCtl?.downed) return { visible: true, reason: 'downed' }
   return { visible: false, reason: null }
@@ -485,7 +486,7 @@ export const createScreens = (
     const eyes = eyesOf(view)
     if (eyes) {
       for (const e of view.entities) {
-        if (!e.playerCtl || e === view.self || e.dead || e.playerCtl.playerId === view.watching?.slot) continue
+        if (!e.playerCtl || e === (view.standIn ?? view.self) || e.dead || e.playerCtl.playerId === view.watching?.slot) continue
         // A teammate on another storey is pointed at where they stand in plan
         // (their local position on OUR storey) with a ▲/▼ badge — never at the
         // gutter between atlas slots (stairs.ts onViewerStorey).

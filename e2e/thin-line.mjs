@@ -217,7 +217,7 @@ await playAll({
     ]),
   ),
   ...others,
-  'straight, 100 kbit': straight(100, 3000, 6000, 0.08),
+  'straight, 100 kbit': straight(100, 3000, 8000, 0.08),
   'straight, 180 kbit': straight(180, 1000, 2000, 0.3),
   'straight, 300 kbit': straight(300, 500, 1200, 0.7),
 })

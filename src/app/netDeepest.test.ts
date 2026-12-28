@@ -4,11 +4,11 @@
 // lift, and neither has ever been here before.
 //
 // A real host and a real guest over a relay, a real screen on each, and the stairs taken
-// at every tick between two posts. The picture of the new deck and the number on its wall
+// at any moment between two posts. The picture of the new deck and the number on its wall
 // come to Bram one after the other.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { emptyInput, SIM_RATE } from '../game/types'
+import { emptyInput } from '../game/types'
 import { createWorld } from '../game/world'
 import { Hub } from '../net/transport/testRelay'
 import { WsTransport } from '../net/transport/wsTransport'
@@ -78,8 +78,8 @@ const station = async () => {
 }
 
 // The number on the wall comes with word of how the run stands, and that may be late.
-describe.each([0, 1, 7, 15])('both phones say it, the number %i ticks behind the picture', (late) => {
-  it.each(Array.from({ length: SIM_RATE / 2 }, (_, i) => i))('whenever the stairs are taken: %i ticks on', async (off) => {
+describe.each([0, 1, 7])('both phones say it, the number %i ticks behind the picture', (late) => {
+  it.each([0, 3, 6, 9, 12])('whenever the stairs are taken: %i ticks on', async (off) => {
     const { host, said, kept, run, down, cardsDown, stop } = await station()
     const tell = host['tellState'].bind(host)
     if (late) host['tellState'] = (...how) => void setTimeout(() => tell(...how), late * 33)

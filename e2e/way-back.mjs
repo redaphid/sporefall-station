@@ -51,7 +51,6 @@ const cases = {
       const [odile, cleo] = [await seen(r.host), await seen(r.third)]
       await phases(r.page)
       await phases(r.third)
-      const t0 = Date.now()
       await r.host.reload()
       const line = await first(r.host)
       check(line === `Back to your game Room ${r.code}, floor 1, with Bram and Cleo`, `${name}${how}: the way back is first on the menu, and says where to`, line)
@@ -62,7 +61,7 @@ const cases = {
       await r.host.getByText(`Back in room ${r.code}`).waitFor({ timeout: 10_000 })
       if (!query) await shot(r.host, 'note')
       const ms = await until(async () => (await playing(r.page)) && (await playing(r.third)))
-      check(ms !== null, `everybody is in it again (${((Date.now() - t0) / 1000).toFixed(1)} s after the thumb, ${ms} ms after the button)`)
+      check(ms !== null, `everybody is in it again (${ms} ms after Odile's own page was)`)
       const now = [await settled(r.page), await seen(r.host), await seen(r.third)]
       check(same(now, [r.old, odile, cleo]), 'each in their own body, scrip and mods and all', JSON.stringify([r.old, odile, cleo, now]))
       check(!(await r.page.evaluate(() => window.phases)).includes('ended'), 'and nobody was told that the host had left')
@@ -125,7 +124,7 @@ const cases = {
     check(/^Back to your game/.test(await first(again)), 'the next page has the way back', await first(again))
     await goBack(again)
     const ms = await until(() => playing(r.page))
-    check(ms !== null && same(await settled(r.page), r.old), `Bram is back ${ms} ms after the button, in the same body`)
+    check(ms !== null && same(await settled(r.page), r.old), `Bram is back ${ms} ms after Odile, in the same body`)
   },
   'tea took two minutes': async (name) => {
     const r = await room()

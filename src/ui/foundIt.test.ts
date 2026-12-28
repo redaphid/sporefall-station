@@ -86,7 +86,7 @@ describe.each([true, false])('a mod on the floor (event log: %s)', (logged) => {
     ids.forEach((id, i) => lay(w, id, people[i]))
     expect(step()).toBe(`P1 · Got ${called('pierce')}: goes through enemies`)
     expect([1, 2, 3].map((slot) => plate(slot)[0])).toEqual(ids.slice(1).map((id) => `Got ${called(id)}`))
-    expect([1, 2, 3].map((slot) => plate(slot)[1])).toEqual(['chases what it can see', 'freezes what it hits', 'heals you with every hit'])
+    expect([1, 2, 3].map((slot) => plate(slot)[1])).toEqual(['chases what it can see', 'freezes what it hits', 'heals you when it hits'])
   })
 
   it('a number that moved is said as the dealt card says it: from what the gun was, a step ago', () => {

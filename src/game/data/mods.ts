@@ -204,7 +204,7 @@ export const MODS: Record<string, ModDef> = {
   lifesteal: {
     id: 'lifesteal', name: 'Vampiric', icon: '🩸', category: 'behavior', rarity: 'rare',
     blurb: 'Heals you a little for every hit.',
-    brief: 'heals you with every hit',
+    brief: 'heals you when it hits',
     // Hyperbolic accumulation in resolve keeps this below 100% at any stack.
     behavior: { lifestealFrac: 0.15 },
   },

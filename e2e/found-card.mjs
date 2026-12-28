@@ -120,14 +120,14 @@ for (const { label, safe, sofa, ...opts } of SCREENS) {
       })
     for (const [hers, his, does] of [
       ['heavy', 'heavy', '14 → ~16 dmg ▲ 1.7 → ~1.6/s ▼'],
-      ['bounce', 'lifesteal', 'heals you with every hit, every 2nd shot'],
+      ['bounce', 'lifesteal', 'heals you when it hits, every 2nd shot'],
     ]) {
       await page.evaluate(([a, b]) => (lay(a, 0), lay(b, 1)), [hers, his])
-      await wait(500)
+      await wait(400)
+      await shot(`two-gems-${his}`)
       check(`two gems at once: hers in the middle`, await page.evaluate(() => said()), (t) => t.startsWith('P1 · Got ') && t.includes(hers === 'heavy' ? HEAVY : 'bounces off walls'))
       check('and his over his own health, to the last letter', await plate(), (p) => p.does === does && p.whole)
       check('lying on nothing', await page.evaluate(() => liesOn()), [])
-      await shot(`two-gems-${his}`)
       await wait(3200)
     }
     check('no page errors', errs, [])
@@ -137,9 +137,9 @@ for (const { label, safe, sofa, ...opts } of SCREENS) {
 
   await page.evaluate(() => lay('heavy'))
   await page.waitForFunction(() => said(), null, { timeout: 5000 }).catch(() => {})
+  await shot('heavy')
   check('a gem underfoot', await page.evaluate(() => said()), `Got 🪨 Heavy Rounds: ${HEAVY}`)
   check('lying on nothing', await page.evaluate(() => liesOn()), [])
-  await shot('heavy')
   await wait(3000)
   check('and it goes again', await page.evaluate(() => said()), '')
 
@@ -153,13 +153,13 @@ for (const { label, safe, sofa, ...opts } of SCREENS) {
       await page.evaluate(() => (gun(0).mods = [{ id: 'frost', stacks: 1 }]))
       await wait(150)
       await page.evaluate(() => lay('splinterShot'))
-      await wait(450)
+      await wait(350)
+      if (i === 0) await shot('the-longest')
       read = await page.evaluate(() => said())
     }
     await page.evaluate((r) => (world.level.exit = { x: slot(0).pos.x + Math.cos(r) * 128, y: slot(0).pos.y + Math.sin(r) * 128 }), (i * Math.PI) / 8)
     await wait(200)
     met.push(...(await page.evaluate(() => liesOn())).map((w) => `${w} (${i * 22.5}°)`))
-    if (i === 3) await shot('the-longest')
   }
   check('the longest', read, 'Got 🔪 Splinter Shot: shrapnel where it lands, every 2nd shot')
   check('the way out all round it: lying on nothing', met, [])

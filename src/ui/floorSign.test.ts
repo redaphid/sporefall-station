@@ -161,6 +161,27 @@ describe('the name of the floor', () => {
       expect(say.filter(Boolean)).toHaveLength(1)
     })
 
+    it('and for the number, which comes last of all: a picture of the new deck with the old floor on it', () => {
+      const { frame, run, up, say } = stage(1)
+      frame({ events: [to(2)], over: dark })
+      run(15, { over: { floor: 1 } })
+      expect(up()).toBeUndefined()
+      frame()
+      expect(up()).toBe('FLOOR 2 — DEEPEST YET')
+      run(5 * S)
+      expect(say.filter(Boolean)).toEqual(['FLOOR 2 — DEEPEST YET'])
+    })
+
+    it('also when their cards come up in between', () => {
+      const { frame, run, say } = stage(1)
+      frame({ events: [to(2)], over: dark })
+      run(4, { over: { floor: 1 } })
+      run(4, { over: { floor: 1 }, cards: true })
+      run(4, { over: { floor: 1 } })
+      run(5 * S)
+      expect(say.filter(Boolean)).toEqual(['FLOOR 2 — DEEPEST YET'])
+    })
+
     it('however long that is: ten seconds of a bad line are not old news', () => {
       const { frame, run, up } = stage(1)
       frame({ events: [to(2)], over: dark })

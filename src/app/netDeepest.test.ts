@@ -4,10 +4,11 @@
 // lift, and neither has ever been here before.
 //
 // A real host and a real guest over a relay, a real screen on each, and the stairs taken
-// at every moment between two pictures.
+// at every tick between two posts. The picture of the new deck and the number on its wall
+// come to Bram one after the other.
 
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { emptyInput } from '../game/types'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { emptyInput, SIM_RATE } from '../game/types'
 import { createWorld } from '../game/world'
 import { Hub } from '../net/transport/testRelay'
 import { WsTransport } from '../net/transport/wsTransport'
@@ -76,16 +77,21 @@ const station = async () => {
   return { host, guest, said, kept, run, down, cardsDown, stop: () => Promise.all(lines.map((l) => l.stop())) }
 }
 
-it.each([0, 1, 2, 3, 4, 5, 6, 7])('both phones say it, whenever the stairs are taken (%i ticks on)', async (off) => {
-  const { said, kept, run, down, cardsDown, stop } = await station()
-  await run(60 + off)
-  down()
-  await run(3)
-  cardsDown()
-  await run(150)
-  for (const phone of [said.host, said.guest]) expect(phone.filter((words) => words.startsWith('FLOOR 2'))).toEqual(['FLOOR 2 — DEEPEST YET'])
-  expect(kept).toEqual({ host: [2], guest: [2] })
-  await stop()
+// The number on the wall comes with word of how the run stands, and that may be late.
+describe.each([0, 1, 7, 15])('both phones say it, the number %i ticks behind the picture', (late) => {
+  it.each(Array.from({ length: SIM_RATE / 2 }, (_, i) => i))('whenever the stairs are taken: %i ticks on', async (off) => {
+    const { host, said, kept, run, down, cardsDown, stop } = await station()
+    const tell = host['tellState'].bind(host)
+    if (late) host['tellState'] = (...how) => void setTimeout(() => tell(...how), late * 33)
+    await run(60 + off)
+    down()
+    await run(1 + (off % 4)) // some are quicker with their cards than others
+    cardsDown()
+    await run(150)
+    for (const phone of [said.host, said.guest]) expect(phone.filter((words) => words.startsWith('FLOOR 2'))).toEqual(['FLOOR 2 — DEEPEST YET'])
+    expect(kept).toEqual({ host: [2], guest: [2] })
+    await stop()
+  })
 })
 
 it('a guest who is out for good is told the name of the floor, and keeps no mark', async () => {

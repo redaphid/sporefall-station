@@ -112,24 +112,28 @@ const main = async () => {
     await shot(host, '05-host-playing')
     await shot(guest, '06-guest-playing')
 
-    // The host just closes its tab: no Main menu, so no Bye. The relay's
-    // host-left signal must still land the guest on HOST LEFT, fast.
+    // The host just closes its tab: no Main menu, so no goodbye. It may be a reload, or
+    // a phone that threw the page out, so the guest is told at once whom they wait for,
+    // and gets HOST LEFT when the minute for coming back is over.
     const closedAt = Date.now()
     await host.close()
+    const dropped = await until(guest, () => document.body.innerText.includes('The host dropped out'), undefined, 10000)
+    check(dropped && Date.now() - closedAt <= 2500, `closing the host tab: the guest reads that the host dropped out, in ${Date.now() - closedAt} ms`)
+    await shot(guest, '07-guest-waits')
     const hostLeft = await until(
       guest,
       () => document.querySelector('[data-role="pause-title"]')?.textContent === 'HOST LEFT',
       undefined,
-      10000,
+      80000,
     )
     const leftMs = Date.now() - closedAt
-    check(hostLeft && leftMs <= 2500, `closing the host tab shows HOST LEFT on the guest in ${leftMs} ms`)
+    check(hostLeft && leftMs > 50000 && leftMs <= 70000, `and nobody comes back: HOST LEFT after ${(leftMs / 1000).toFixed(1)} s`)
     check(
       await guest.evaluate(() => !!document.querySelector('[data-role="pause-main-menu"]')),
       'with a Main menu button to leave by',
     )
     check(!(await guest.evaluate(() => document.body.innerText.includes('reconnecting'))), 'and no reconnecting banner')
-    await shot(guest, '07-guest-host-tab-closed')
+    await shot(guest, '08-guest-host-left')
 
     const back = await open('Backer')
     await back.getByRole('button', { name: 'Back' }).click()

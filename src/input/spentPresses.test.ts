@@ -29,6 +29,12 @@ describe('a press meant for the menu', () => {
     expect(spend(0, cmd({ attack: true }), false).attack).toBe(true)
   })
 
+  it('is spent when it goes down in the very tick the menu comes up', () => {
+    const spend = createSpentPresses()
+    const say = (attack: boolean, menu: boolean) => spend(0, cmd({ attack }), menu).attack
+    expect([say(false, false), say(true, true), say(true, false), say(false, false), say(true, false)]).toEqual([false, false, false, false, true])
+  })
+
   it('takes nothing else with it: the other buttons, the sticks, a tapped card', () => {
     const spend = createSpentPresses()
     spend(0, cmd(), true)
@@ -77,6 +83,14 @@ describe('the menu over a shared game, with a controller', () => {
     for (let i = 0; i < 30; i++) expect(hold(button)[key]).toBe(false)
     hold()
     expect(hold(button)[key]).toBe(true)
+  })
+
+  it('Start and A in one go: the A was for the menu', () => {
+    const { hold, menu } = phone()
+    hold(0, 9)
+    hold(0)
+    menu(false)
+    expect(hold(0).attack).toBe(false)
   })
 
   it('Start opens it and closes it, and whoever has it open stands still', () => {

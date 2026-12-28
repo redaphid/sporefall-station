@@ -70,6 +70,8 @@ export interface LoadoutModel {
    * only, since each cast fires just its own mods. One cast: every shot. */
   statsScope: 'every shot' | 'next shot'
   stats: LoadoutStat[]
+  /** Everything one pull (or swing) sends out, in the order it leaves. */
+  pull: PelletKind[]
   mods: LoadoutMod[]
   behaviors: LoadoutBehavior[]
 }
@@ -102,6 +104,23 @@ const makeStat = (
   const better = up && !down ? 1 : down && !up ? -1 : 0
   const direction = (higherBetter ? better : -better) as -1 | 0 | 1
   return { key, label, baseText: fmt(base), resolvedText: values.map(fmt).join('/'), changed, higherBetter, direction }
+}
+
+/** Pellets of one pull that hit equally hard. */
+export interface PelletKind {
+  pellets: number
+  damage: number
+}
+/** What a pull throws, in words: "14", "5×7", "3×11 + 2×7". A Scatter Funnel deals its
+ * five pellets out over two casts, and "11/7 ×5" was read as five of each. */
+export const pullWords = (pull: readonly PelletKind[]): string => {
+  const counted = pull.some((k) => k.pellets > 1)
+  return pull.map((k) => (counted ? `${k.pellets}×${k.damage}` : String(k.damage))).join(' + ')
+}
+const kindsOf = (casts: readonly ExecutedShot[]): PelletKind[] => {
+  const kinds = new Map<number, number>()
+  for (const c of casts) kinds.set(round(c.damage), (kinds.get(round(c.damage)) ?? 0) + (c.pellets ?? 1))
+  return [...kinds].map(([damage, pellets]) => ({ pellets, damage }))
 }
 
 /**
@@ -178,8 +197,10 @@ export const buildLoadout = (e: Entity | undefined): LoadoutModel | null => {
   const pull = executedPull(def, mods, stack?.castIndex ?? 0)
   const casts = pull.casts
 
+  const kinds = kindsOf(casts)
+  const damage = makeStat('damage', 'Damage', base.damage, casts.map((c) => c.damage), true, (n) => String(round(n)))
   const stats: LoadoutStat[] = [
-    makeStat('damage', 'Damage', base.damage, casts.map((c) => c.damage), true, (n) => String(round(n))),
+    { ...damage, resolvedText: kinds.length > 1 ? pullWords(kinds) : String(kinds[0].damage) },
     makeStat('fireRate', 'Fire rate', fireRate(base.cooldownTicks), fireRate(pull.cooldownTicks), true, (n) => `${round(n, 1)}/s`),
   ]
   if (def.kind === 'ranged') {
@@ -221,6 +242,7 @@ export const buildLoadout = (e: Entity | undefined): LoadoutModel | null => {
     glyph: def.kind === 'ranged' ? '🔫' : unarmed ? '👊' : '🗡️',
     statsScope: cycleCasts(mods, sequenceShape(def)) > 1 ? 'next shot' : 'every shot',
     stats,
+    pull: kinds,
     mods: chips,
     behaviors: buildBehaviors(casts),
   }

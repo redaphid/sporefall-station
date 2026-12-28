@@ -28,9 +28,9 @@ const settle = async (): Promise<void> => {
 const OUT = 'Nobody can revive you now. Your team plays on'
 
 /** What a phone's run-over screen says, if it is up. */
-const screen = (v: RenderView, timed: boolean): string | undefined => {
+const screen = (v: RenderView): string | undefined => {
   const { reason } = restartAffordance(v)
-  return reason === 'gameOver' ? 'game over' : reason ? downedText(v, timed) : undefined
+  return reason === 'gameOver' ? 'game over' : reason ? downedText(v, v.fallLeft ?? (v.snapshot ? undefined : v.self?.playerCtl?.downed?.bleedTicks)) : undefined
 }
 
 const pair = async (mode: RunMode, revives = 2) => {
@@ -100,7 +100,7 @@ const pair = async (mode: RunMode, revives = 2) => {
   const quiet = (): void => host.world.entities.forEach((e) => e.ai && (e.ai.dormant = true))
   quiet()
   const people = (): Entity[] => host.world.entities.filter((e) => e.playerCtl)
-  return { host, friend, stick, play, drop, reconnect, joinAgain, watch, quiet, people, hostSays: () => screen(host.renderView(), true), friendSays: () => screen(friend.renderView(), false) }
+  return { host, friend, stick, play, drop, reconnect, joinAgain, watch, quiet, people, hostSays: () => screen(host.renderView()), friendSays: () => screen(friend.renderView()) }
 }
 
 describe('a friend who dies for good', () => {
@@ -133,7 +133,7 @@ describe('a friend who dies for good', () => {
     h.pos.x += 9 // they land side by side, which is already a rescue
     kill(host.world, f)
     await play(4)
-    expect(friendSays()).toBe("A teammate can get you up, or you'll get up in time")
+    expect(friendSays()).toBe("A teammate can get you up, or you'll get up in 30s")
     // The host is down as well, and a third would be needed: stand one in.
     const third = { ...structuredClone(h), id: 90_000 }
     third.playerCtl!.playerId = 5
@@ -143,12 +143,14 @@ describe('a friend who dies for good', () => {
     kill(host.world, h)
     h.playerCtl!.downed!.bleedTicks = 5000
     await play(4)
-    expect(friendSays()).toBe("A teammate must reach you in time, or you die for good")
+    expect(friendSays()).toBe("A teammate must reach you in 30s, or you die for good")
     const heard = new Set<string | undefined>()
     watch.each = () => heard.add(friendSays())
     await play(900)
     expect(friendSays()).toBe(OUT)
-    expect([...heard]).toEqual(["A teammate must reach you in time, or you die for good", OUT])
+    const countdown = Array.from({ length: 30 }, (_, i) => `A teammate must reach you in ${30 - i}s, or you die for good`)
+    // Their own count is through a breath before the word from the station is.
+    expect([...heard]).toEqual([...countdown, 'A teammate must reach you soon, or you die for good', OUT])
   })
 
   it('comes back when the host runs it back', async () => {

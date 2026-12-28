@@ -15,6 +15,8 @@
 //   • the line is cut in the middle of that: the card at once
 //   • the offline copy is made just then, and the other side is asked for the front page:
 //     no copy rather than half of one, and a whole one the next time
+//   • a phone whose worker still keeps index.html: it gets the new version, and that opens
+//     with no signal
 //   • a broken copy from an earlier version: the game throws it away by itself
 //   • no storage at all: the same. No network: the card, with no try
 //   • a real fault of the game: the card at once
@@ -55,7 +57,8 @@ const check = (what, got, want) => {
 let site
 /** `deployAt`: the first request for this path finds the new version live already.
  *  `flips`: for so many seconds after the first page, old and new answer by turns.
- *  `strayPage`: whatever the worker asks for as its front page, the other version answers. */
+ *  `strayPage`: whatever the worker asks for as its front page, the other version answers.
+ *  `oldWorker`: the old version's worker is from before the front page had a name of its own. */
 const stand = (more = {}) => (site = { live: OLD_DIST, deployAt: undefined, never: [], pages: 0, ...more })
 const server = createServer((req, res) => {
   const { pathname } = new URL(req.url, BASE)
@@ -75,7 +78,8 @@ const server = createServer((req, res) => {
     return res.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' }).end(pathname === '/ota/check' ? '{}' : readFileSync(join(site.live, 'index.html')))
   }
   res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache' })
-  res.end(readFileSync(file))
+  const body = readFileSync(file)
+  res.end(site.oldWorker && site.live === OLD_DIST && pathname === '/sw.js' ? String(body).replace(/assets\/front-\w+\.html/g, 'index.html') : body)
 }).listen(PORT)
 
 const browser = await chromium.launch({
@@ -192,6 +196,29 @@ await scene('the offline copy is made while the deploy goes round', { live: DIST
   await page.reload()
   await menu(page)
   check('and it opens with no signal', await version(page), NEW)
+  check('nobody saw a card', (await told()).filter((w) => /could not/.test(w)), [])
+})
+
+await scene('a phone with the worker of before', { workers: true, oldWorker: true }, async ({ page, ctx, told }) => {
+  const kept = () => page.evaluate(async () => {
+    const pages = []
+    for (const key of await caches.keys()) for (const r of await (await caches.open(key)).keys()) pages.push(new URL(r.url).pathname)
+    return pages.filter((p) => /^\/(index|assets\/front-\w+)\.html$/.test(p)).map((p) => p.replace(/front-\w+/, 'front'))
+  })
+  await page.goto(`${BASE}/`)
+  await menu(page)
+  await copied(page, 'whole')
+  await served(page)
+  check('it has the old version, kept as', [await version(page), await kept()], [named(OLD_DIST, 'index'), ['/index.html']])
+  site.live = DIST
+  await page.reload()
+  await page.waitForFunction((now) => document.querySelector('script[type=module]')?.src.endsWith(now) && document.querySelector('[data-role="start-menu"]'), NEW, { timeout: 60000 })
+  check('it gets the new one by itself, kept as', [await copied(page, 'whole'), await kept()], ['whole', ['/assets/front.html']])
+  await served(page)
+  await ctx.setOffline(true)
+  await page.reload()
+  await menu(page)
+  check('and that opens with no signal', await version(page), NEW)
   check('nobody saw a card', (await told()).filter((w) => /could not/.test(w)), [])
 })
 

@@ -239,6 +239,61 @@ describe('installGamepadMenuNav (DOM driver)', () => {
 
   // Cleo is dead and watching. The stairs load, for a moment there is no other friend
   // to watch, and the one button left on the bar is the way out. She presses A.
+  it('a place of their own: what a controller presses there never reaches the cursor they share', () => {
+    const { a, b } = setup()
+    const clicked: string[] = []
+    a.addEventListener('click', () => clicked.push('a'))
+    b.addEventListener('click', () => clicked.push('b'))
+    const clock = makeClock()
+    const pads: (PadLike | null)[] = [pad([]), null, pad([])]
+    const orig = navigator.getGamepads
+    ;(navigator as unknown as { getGamepads: () => (PadLike | null)[] }).getGamepads = () => pads
+    const heard: string[] = []
+    let theirs = true
+    const teardown = installGamepadMenuNav(() => [a, b], {
+      schedule: clock.schedule,
+      cancel: clock.cancel,
+      own: (who, pressed) => {
+        heard.push(`${who}:${Object.entries(pressed).flatMap(([k, on]) => (on ? [k] : [])).join('+')}`)
+        return who === 2 && theirs
+      },
+    })
+    const press = (who: number, ...buttons: number[]): void => {
+      pads[who] = pad(buttons)
+      clock.tick()
+      clock.tick() // held: said once
+      pads[who] = pad([])
+      clock.tick()
+    }
+    try {
+      clock.tick()
+      press(2, 15)
+      press(2, 0, 13)
+      expect(heard).toEqual(['2:right', '2:down+confirm'])
+      expect(clicked).toEqual([])
+      expect(a.style.boxShadow).toBe(FOCUS_SHADOW)
+      press(0, 15)
+      press(0, 0)
+      expect(clicked).toEqual(['b'])
+      // Both in one breath: one is for the menu, one is not.
+      pads[0] = pad([14])
+      press(2, 0)
+      pads[0] = pad([])
+      clock.tick()
+      expect(clicked).toEqual(['b'])
+      expect(a.style.boxShadow).toBe(FOCUS_SHADOW)
+      theirs = false
+      press(2, 0)
+      expect(clicked).toEqual(['b', 'a'])
+      heard.length = 0
+      for (let i = 0; i < 5; i++) clock.tick()
+      expect(heard).toEqual([])
+    } finally {
+      teardown()
+      ;(navigator as unknown as { getGamepads: typeof orig }).getGamepads = orig
+    }
+  })
+
   describe('a button that goes away for a moment', () => {
     const bar = () => {
       const { a, b } = setup()

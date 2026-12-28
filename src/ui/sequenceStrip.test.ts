@@ -33,6 +33,17 @@ describe('sequence strip DOM', () => {
     expect(s.el.textContent).toContain('next:')
   })
 
+  it('let go of, a chip looks let go of at once', () => {
+    const s = createSequenceStrip(() => {})
+    s.update(model())
+    const chip = () => s.el.querySelector<HTMLElement>('button[data-i="3"]')!
+    const before = chip().outerHTML
+    chip().click()
+    expect([s.picked(), chip().outerHTML === before]).toEqual([3, false])
+    s.drop()
+    expect([s.picked(), chip().outerHTML === before]).toEqual([undefined, true])
+  })
+
   it('tap one chip then another requests exactly that swap; tapping the same chip twice cancels', () => {
     const got: [number, number][] = []
     const s = createSequenceStrip((a, b) => got.push([a, b]))

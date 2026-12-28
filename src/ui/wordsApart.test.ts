@@ -46,6 +46,23 @@ describe('stepAside', () => {
       }
   })
 
+  it('clear also once it is put down on a whole px, beside something that ends on a part of one', () => {
+    // Left-handed on a small phone: the cards on the right, and little room between them
+    // and the words up here. The arrow stood a hair on the "s" of HUNTED FLOORS.
+    const up = [...HUD.slice(0, 1), box(200, 10, 540, 53), box(252.15, 86, 487.85, 105), box(603.4, 50, 730, 111), box(554.3, 112, 728, 178)]
+    const half = { w: 26.5, h: 21 } // "🎯 128m"
+    let stepped = 0
+    for (const angle of EVERY_WAY) {
+      const own = arrowAnchor(angle, W, H, half, up)
+      const at = stepAside(own, angle, W, H, half, [ME, boxAround(own, half)], up)
+      if (!at || at === own) continue
+      stepped++
+      const down = boxAround({ x: Math.round(at.x), y: Math.round(at.y) }, half)
+      for (const b of up) expect(meets(down, b), String(angle)).toBe(false)
+    }
+    expect(stepped).toBeGreaterThan(300)
+  })
+
   it('a whole squad in one far room, and the way out behind them: four arrows, four places', () => {
     for (const angle of EVERY_WAY) {
       // "LAUNCH BAY · 128m" is twice as wide as "P2 · 100m".
@@ -363,6 +380,72 @@ describe('the arrows', () => {
     vi.advanceTimersByTime(2300)
     s.frame(view(80, all))
     expect([s.goal().style.opacity, s.mate(2).style.opacity]).toEqual(['1', '1'])
+  })
+
+  describe('the goal in view, where a friend’s arrow would stand', () => {
+    const TOP = 100 - 10.2
+    /** The way out `x` tiles along the upper edge, and the friend straight up. */
+    const under = (s: ReturnType<typeof stage>, x: number, tick: number, over: Partial<RenderView> = {}): Box => {
+      const [self, friend] = north(100)
+      const level = { w: 200, h: 200, exit: { x: 99.5 + x, y: TOP } } as unknown as RenderView['level']
+      for (const n of [0, 1]) s.frame(view(tick + n, { self, entities: [self, friend], level, ...over }))
+      return standsAt(s.mount, 'mark')!
+    }
+    const mark = (s: ReturnType<typeof stage>): HTMLElement => s.mount.querySelector<HTMLElement>('[data-mission-marker="target"]')!
+
+    it('it has its mark, and the arrow stands beside that: both can be read', () => {
+      const s = stage()
+      const own = at((under(s, 15, 1), s.mate(2)))
+      const told = under(s, 0, 3)
+      expect(meets(own, told), 'it would have stood right there').toBe(true)
+      expect([mark(s).style.display, mark(s).style.opacity, s.mate(2).style.opacity]).toEqual(['block', '1', '1'])
+      expect(meets(at(s.mate(2)), told)).toBe(false)
+      // The least it can: beside it, still at the edge.
+      expect(at(s.mate(2)).top).toBe(own.top)
+      expect(Math.abs(at(s.mate(2)).left - own.left)).toBeLessThan(80)
+    })
+
+    it('it wanders by: never on the arrow, one change of sides, and the arrow goes home', () => {
+      const s = stage()
+      const home = at((under(s, 15, 1), s.mate(2)))
+      let [sides, was] = [0, 0]
+      for (let n = 0; n <= 80; n++) {
+        const told = under(s, -4 + n / 10, 10 + 2 * n)
+        const arrow = at(s.mate(2))
+        expect(meets(arrow, told), `${n}`).toBe(false)
+        const side = Math.sign(Math.round(arrow.left - home.left))
+        if (side && was && side !== was) sides++
+        was = side || was
+      }
+      expect(sides).toBe(1)
+      expect(at(s.mate(2))).toEqual(home)
+    })
+
+    it('its mark waits for the words over it: the place is kept, and the arrow does not hop', () => {
+      const s = stage()
+      const told = under(s, 0, 1)
+      const beside = at(s.mate(2))
+      stand(s.mount, 'banner', box(told.left, told.top, told.right, told.top + 4))
+      expect(under(s, 0, 3)).toEqual(told)
+      expect(mark(s).style.opacity).toBe('0')
+      expect(at(s.mate(2))).toEqual(beside)
+    })
+
+    it('out of view, behind the readouts, or nobody to look: no mark, and nothing to go round', () => {
+      const s = stage()
+      under(s, 0, 1)
+      expect(under(s, 40, 3)).toBeUndefined()
+      expect(mark(s).style.display).toBe('none')
+      expect(under(s, 0, 5)).toBeDefined()
+      expect(under(s, 0, 7, { missionComplete: false })).toBeUndefined()
+      const el = document.createElement('div')
+      el.dataset.hudBox = ''
+      s.mount.appendChild(el)
+      vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({ left: 400, top: 0, right: 900, bottom: 60, x: 400, y: 0, width: 500, height: 60 } as DOMRect)
+      expect(under(s, 0, 9)).toBeUndefined()
+      expect(standsAt(s.mount, 'goal'), 'its arrow does it').toBeDefined()
+      expect(meets(at(s.mate(2)), standsAt(s.mount, 'goal')!)).toBe(false)
+    })
   })
 
   it('announcements elsewhere do not touch them, and they never count as HUD', () => {

@@ -456,6 +456,17 @@ describe('on the screen', () => {
     expect(shown()).toEqual([])
   })
 
+  it('left-handed: the two rings have changed sides, also in the middle of the lesson', () => {
+    const steps = createFirstSteps(mount, nothingDone())
+    const middle = (s: string): number => parseFloat(ring(s).style.left) + RING / 2
+    steps.update(frame())
+    expect([middle('walk') < W / 2, middle('shoot') < W / 2]).toEqual([true, false])
+    steps.update(frame({ leftHanded: true }))
+    expect([middle('walk') < W / 2, middle('shoot') < W / 2]).toEqual([false, true])
+    steps.update(frame({ leftHanded: false }))
+    expect([middle('walk') < W / 2, middle('shoot') < W / 2]).toEqual([true, false])
+  })
+
   it('for a steady picture the thumb stands where it is to go, by the same word as everything else', () => {
     const css = [...document.head.querySelectorAll('style')].map((e) => e.textContent).join('')
     expect(css).toContain('[data-steady] [data-first-step] [data-nub]{animation:none;transform:translateX(27px)}')

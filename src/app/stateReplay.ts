@@ -27,7 +27,7 @@ import { APP_VERSION } from './version'
 import { serializeWorld } from '../game/serialize'
 import { SIM_RATE, type InputCmd } from '../game/types'
 import { tickWorld, type World } from '../game/world'
-import { markHudBox, RUN_OVER_TITLE, shortStage } from '../ui/hudRoom'
+import { BUTTONS_LEFT, markHudBox, RUN_OVER_TITLE, shortStage } from '../ui/hudRoom'
 
 export interface StateReplay {
   /** True while recorded frames remain. main.ts drives `step()` instead of
@@ -51,18 +51,21 @@ export interface StateReplay {
 // line under the title ("A teammate can get you up...") is wider than the title and
 // runs beneath that column on a phone, so the caption ends above it: RUN_OVER_ROOM.
 // z-index 1 is above that screen's veil and below everything else: pause covers it.
+//
+// FOR THE LEFT-HANDED the four buttons are in the lower left, so it goes to the lower
+// right, below their cards, which have gone there too (ui/hud.ts).
 const RUN_OVER = 'var(--sf-run-over, 0)'
 /** From the caption's top (10px) to that line: the screen starts at 62px, then the
  * title and a gap. A headline of two rows and ROWS_DOWN rows of text fit in it. */
 const RUN_OVER_ROOM = `(57.2px + 1.2 * ${RUN_OVER_TITLE})`
 const ROWS_DOWN = 4
 /** The foot of the player HUD at its fullest: three rows of mods. */
-const UNDER_HUD = 196
+const UNDER_HUD = 'var(--sf-under-hud, 196px)'
 const BASE_STYLE =
   'position:absolute;z-index:1;left:calc(var(--sf-safe-left, 0px) + 12px);' +
-  `top:calc((1 - ${RUN_OVER}) * max(50% + 27px, 100% - 260px, ${UNDER_HUD}px) + ${RUN_OVER} * (var(--sf-safe-top, 0px) + 10px));` +
+  `top:calc((1 - ${RUN_OVER}) * max(50% + 27px, 100% - 260px, ${UNDER_HUD}) + ${RUN_OVER} * (var(--sf-safe-top, 0px) + 10px));` +
   `width:max-content;max-width:min(420px, 50% - 64px - ${RUN_OVER} * 126px - var(--sf-safe-left, 0px));` +
-  `max-height:calc((1 - ${RUN_OVER}) * min(50% - 39px, 100% - ${UNDER_HUD + 10}px, 248px) + ${RUN_OVER} * ${RUN_OVER_ROOM});box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;` +
+  `max-height:calc((1 - ${RUN_OVER}) * min(50% - 39px, 100% - ${UNDER_HUD} - 10px, 248px) + ${RUN_OVER} * ${RUN_OVER_ROOM});box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;` +
   'font:600 12px/1.25 system-ui;font-variant-numeric:tabular-nums;padding:4px 9px;border-radius:6px;' +
   'pointer-events:none;box-shadow:0 2px 10px rgba(0,0,0,.45);transition:opacity .4s ease'
 
@@ -78,7 +81,12 @@ const LIVE_MS = 2200
 const LIVE_NOTE_MS = 4600
 const FADE_MS = 800
 
+const LEFT_HANDED = `[${BUTTONS_LEFT}]:not([data-run-over]) [data-role=state-replay-banner]{left:auto!important;right:calc(var(--sf-safe-right, 0px) + 12px)!important;--sf-under-hud:208px}`
+let cssInjected = false
+
 const banner = (mount: HTMLElement): HTMLDivElement => {
+  if (!cssInjected) document.head.appendChild(document.createElement('style')).textContent = LEFT_HANDED
+  cssInjected = true
   const el = document.createElement('div')
   el.dataset['role'] = 'state-replay-banner'
   markHudBox(el)

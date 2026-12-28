@@ -74,7 +74,7 @@ const behaviorBadge = (b: LoadoutModel['behaviors'][number]): string =>
       ${b.icon} ${escapeHtml(b.label)}</span>`
 
 /** The two numbers a build is known by, on one line: "18 dmg  1.9/s", or "5×7 dmg  1.2/s". */
-const inShort = ({ stats, pull, statsScope }: LoadoutModel): string => {
+export const inShort = ({ stats, pull, statsScope }: LoadoutModel): string => {
   const of = (key: string): LoadoutStat | undefined => stats.find((s) => s.key === key)
   const number = (s: LoadoutStat, words = s.resolvedText): string => `<span style="color:${s.changed ? arrowColor(s.direction) : '#e7e7ee'}">${words}</span>`
   return [

@@ -594,6 +594,7 @@ export const createRenderer = async (
     setLevel(level: Level): void {
       currentLevel = level
       entities.setLevel(level)
+      distortion.clear() // its waves are in the old level's places, by the old run's clock
       tilemap.build(level, art)
       indoor = isIndoorLevel(level)
       entities.setIndoor(indoor)

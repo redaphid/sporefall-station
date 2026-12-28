@@ -23,6 +23,7 @@ import { clearOf, gapIn, middleIn } from './toastSpot'
 import { NEWS_BOTTOM, NEWS_LINE, NEWS_SIZE, NEWS_WIDTH, pastThem } from './bigNews'
 import { SEE_AGAIN } from './reelScreen'
 import { createReviveDial } from './reviveDial'
+import { createHourglass } from './hourglass'
 import { createStartOverAsk } from './startOver'
 import { createTwoPressGroup, MAIN_MENU_ARMED_LABEL, MAIN_MENU_LABEL } from './twoPress'
 import { ANNOUNCE_MS, modifierKey, modifierStripText, modifierToast } from './modifierModel'
@@ -336,9 +337,10 @@ export const createScreens = (
     newsDown = stepPast(banner, 'banner', 0, peopleHere(), since)
   }
 
-  let bannerTimer: ReturnType<typeof setTimeout> | undefined
+  const hourglass = createHourglass()
+  let bannerDone: (() => void) | undefined
   const hideBanner = (): void => {
-    clearTimeout(bannerTimer)
+    bannerDone?.()
     banner.style.opacity = '0'
     stand(mount, 'banner')
   }
@@ -348,8 +350,8 @@ export const createScreens = (
     banner.style.transition = 'opacity .4s'
     banner.style.opacity = '1'
     placeBanner(since)
-    clearTimeout(bannerTimer)
-    if (ms < Infinity) bannerTimer = setTimeout(hideBanner, ms)
+    bannerDone?.()
+    bannerDone = hourglass.after(ms, hideBanner)
   }
   /** YOU'RE DOWN is up, or what comes after it. */
   let runOver = false
@@ -411,9 +413,9 @@ export const createScreens = (
     }
     standNews(toast, 'toast', 0)
   }
-  let toastTimer: ReturnType<typeof setTimeout> | undefined
+  let toastDone: (() => void) | undefined
   const hideToast = (): void => {
-    clearTimeout(toastTimer)
+    toastDone?.()
     toast.style.opacity = '0'
     stand(mount, 'toast')
   }
@@ -421,8 +423,8 @@ export const createScreens = (
     toast.textContent = text
     toast.style.opacity = '1'
     placeToast()
-    clearTimeout(toastTimer)
-    if (ms < Infinity) toastTimer = setTimeout(hideToast, ms)
+    toastDone?.()
+    toastDone = hourglass.after(ms, hideToast)
   }
 
   // Why the world stands still, said for as long as it does: in the middle of the
@@ -444,12 +446,12 @@ export const createScreens = (
   // the place of the last one, on the screen too.
   let crewHeard: number | undefined
   let crewToSay: string | undefined
-  let crewTimer: ReturnType<typeof setTimeout> | undefined
+  let crewStale: (() => void) | undefined
   let crewSign: { el: HTMLElement; words: string } | undefined
   const sayCrew = (words: string): void => {
     crewToSay = words
-    clearTimeout(crewTimer)
-    crewTimer = setTimeout(() => (crewToSay = undefined), 5000)
+    crewStale?.()
+    crewStale = hourglass.after(5000, () => (crewToSay = undefined))
   }
   const keycardNews = createKeycardNews()
   const updateCrew = (view: RenderView, runOver: boolean): void => {
@@ -534,7 +536,8 @@ export const createScreens = (
   markHudBox(modStrip)
   mount.appendChild(modStrip)
   let modKey = ''
-  let modAnnounceUntil = 0
+  let modAnnounced: (() => void) | undefined
+  let modAnnounce = false
   /** Is the strip under the big news? Measured once for each thing said, and again
    * when the strip has moved or says something else: not on every frame. */
   let stripKey = ''
@@ -551,12 +554,13 @@ export const createScreens = (
   }
   const updateModifier = (view: RenderView): void => {
     const key = modifierKey(view.floor, view.modifier)
-    const now = performance.now()
     if (key !== modKey) {
       modKey = key
-      modAnnounceUntil = now + ANNOUNCE_MS
+      modAnnounce = true
+      modAnnounced?.()
+      modAnnounced = hourglass.after(ANNOUNCE_MS, () => (modAnnounce = false))
     }
-    const text = modifierStripText(view.modifier, now < modAnnounceUntil)
+    const text = modifierStripText(view.modifier, modAnnounce)
     if (modStrip.textContent !== text) modStrip.textContent = text
     // The boss's name is written across it: it waits out his introduction. And with the run
     // over it troubles nobody any more, and the cards of the last screen need the room.
@@ -579,7 +583,7 @@ export const createScreens = (
     'letter-spacing:.04em;text-shadow:0 0 18px #a05ae0,0 3px 8px #000;pointer-events:none;' +
     'opacity:0;transition:opacity .35s,transform .35s;text-align:center;white-space:nowrap;z-index:70'
   mount.appendChild(bossCard)
-  let bossCardTimer: ReturnType<typeof setTimeout> | undefined
+  let bossCardDone: (() => void) | undefined
   /** Not across him it announces, nor across any of you. */
   const placeBossCard = (): void => {
     const cam = theGlass()
@@ -596,8 +600,8 @@ export const createScreens = (
     bossCard.style.opacity = '1'
     bossCard.style.transform = 'translate(-50%,-50%) scale(1)'
     placeBossCard()
-    clearTimeout(bossCardTimer)
-    bossCardTimer = setTimeout(hideBossCard, BOSS_CARD_MS)
+    bossCardDone?.()
+    bossCardDone = hourglass.after(BOSS_CARD_MS, hideBossCard)
   }
   /** Drop the card NOW, cancelling its dwell timer.
    *
@@ -607,7 +611,7 @@ export const createScreens = (
    * Suppressing the *reveal* is not enough — a card that is ALREADY up has to be
    * taken down. */
   const hideBossCard = (): void => {
-    clearTimeout(bossCardTimer)
+    bossCardDone?.()
     bossCard.style.opacity = '0'
     bossCard.style.transform = 'translate(-50%,-50%) scale(.85)'
     stand(mount, 'boss-card')
@@ -724,6 +728,7 @@ export const createScreens = (
   let lastEventTick = -1
   const readEvents = createEventReader()
   const guns = createGunMemory()
+  let sawAt = ''
   return {
     get asking() {
       return startOver.line !== undefined || mainMenuBtn.dataset.armed !== undefined
@@ -736,7 +741,14 @@ export const createScreens = (
       const view: RenderView = { ...drawn, events: readEvents(drawn) }
       guns.look(view)
       seen = view
+      // What was said below the menu on another floor, or in a run that is no more, is old.
+      const here = `${view.runEpoch} ${view.floor}`
+      if (here !== sawAt && (covered || beneath)) for (const hide of [hideBanner, hideToast, hideBossCard]) hide()
+      sawAt = here
+      // Words wait for whoever is reading the menu, and do not shine through it.
+      if (covered !== beneath) for (const el of [banner, toast, bossCard]) el.style.visibility = covered ? 'hidden' : ''
       beneath = covered
+      hourglass.frame(covered)
       depth?.see(view)
       if (view.runEpoch !== floorRun) {
         floorToSay = undefined
@@ -838,7 +850,9 @@ export const createScreens = (
         }
       }
       if (view.waiting) updateWaiting(view.waiting, affordance.visible)
+      const satThere = !!seated
       seated = view.gameOver || covered ? undefined : view.watching
+      if (satThere && !seated) quitGroup.disarmAll() // one press on Main menu, and then the run began again
       seat.update(seated, seated && view.entities.find((e) => e.playerCtl?.playerId === seated!.slot), startOver.line)
       startOver.update(view, affordance.visible || !!seated)
       updateCrew(view, affordance.visible)

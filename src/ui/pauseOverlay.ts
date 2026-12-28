@@ -468,6 +468,7 @@ export const createPauseOverlay = (
         if (!wasPaused) {
           gunSaid = '' // its numbers may be news though its mods are not
           guns?.reset()
+          seq.drop() // a chip in the hand since the last pause
         }
         if (!paintCrew(view)) paintSeq()
         const text = title()

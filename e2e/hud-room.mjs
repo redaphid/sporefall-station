@@ -211,11 +211,17 @@ const NOTE = 'soaked mutant: the first fire round only steams it dry, the next o
 
 /** One `?state=` link, opened in its own tab, with the Worker's answer played here.
  * The page can be frozen mid-frame (`window.hold`), since a run-up lasts a second. */
-const openLink = async (ctx, payload, holdRunning) => {
+const openLink = async (ctx, payload, holdRunning, insets) => {
   const page = await ctx.newPage()
   const errs = []
   page.on('pageerror', (e) => errs.push(String(e)))
   await page.route((u) => u.pathname.startsWith('/state/'), (r) => r.fulfill({ json: payload, headers: { 'access-control-allow-origin': '*' } }))
+  // The notch is there before anything is put beside it: a held picture moves nothing again.
+  await page.addInitScript((insets) => {
+    addEventListener('DOMContentLoaded', () => {
+      for (const [k, v] of Object.entries(insets ?? {})) document.getElementById('stage').style.setProperty(`--sf-safe-${k}`, `${v}px`)
+    })
+  }, insets)
   await page.addInitScript((holdRunning) => {
     const raf = window.requestAnimationFrame.bind(window)
     let held = []
@@ -515,7 +521,7 @@ for (const s of SCREENS) {
       await link.page.close()
     }
 
-    const live = await openLink(ctx, variant(NOTE), true)
+    const live = await openLink(ctx, variant(NOTE), true, safe)
     await live.page.waitForFunction(() => window.hold && document.querySelector('#hp'), null, { timeout: 120000, polling: 100 })
     await live.page.evaluate(HELPERS, safe)
     await inspect(live, 'running')

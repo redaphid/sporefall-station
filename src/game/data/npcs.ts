@@ -135,6 +135,10 @@ export const NPCS: Record<string, NpcDef> = {
     fleesOnDamage: false,
     behavior: 'mireclaw',
     resist: { physical: 0.75, burning: 1.25, poisoned: 0.5, spore: 0 },
+    // It used to hit the tick it arrived, so ducking only cost shots: whoever watched it
+    // lost 565 hp by the time it fell, whoever stood and fired 352. Warned, 129 and 337
+    // (scripts/test/windup-probe.ts, 24 duels each).
+    attack: { windup: 20, active: 6, recover: 20, lunge: 9, lane: 0.9, damage: 1.8, poise: 40 },
   },
   warden: {
     archetype: 'warden',

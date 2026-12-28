@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { RenderView } from '../app/session'
 import { makeEntity, type Entity } from '../game/entity'
 import type { SimEvent } from '../game/types'
-import { CARDS, markHudBox, standsAt } from './hudRoom'
+import { CARDS, markHudBox, stand, standsAt } from './hudRoom'
 import { meets, type Box } from './locatorModel'
 import { createScreens } from './screens'
 
@@ -171,6 +171,19 @@ describe('a message at the foot of the screen', () => {
     plate(box(390, 190, 556, 308))
     found()
     expect(place()).toEqual(NATURAL)
+  })
+
+  it('the big news has come down there itself: over their head, for that place is free now', () => {
+    for (const who of ['banner', 'boss-card'] as const) {
+      const news = box(192, 200, 376, 262)
+      stand(mount, who, news)
+      found()
+      expect(meets(words(), news), who).toBe(false)
+      expect(words().bottom).toBeLessThan(H / 2 - 30)
+      stand(mount, who)
+      found()
+      expect(place()).toEqual(NATURAL)
+    }
   })
 
   it('a hand of cards over the whole foot of the smallest phone: over their head, and clear of what is up there', () => {

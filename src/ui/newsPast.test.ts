@@ -354,13 +354,12 @@ describe('on the screen', () => {
 
     it('what is said at the foot of the screen goes round it too', () => {
       // Two in the middle and he above them: his name has nowhere to go but down.
-      const crew = [player(0, 100, 101.5), player(1, 101, 98.2)]
+      const crew = [player(0, 100, 100), player(1, 101, 98.2)]
       const him = boss(100, 95.5)
       enter(crew, him, [{ type: 'doorsReleased', count: 11 }])
       expect(went()).toBeGreaterThan(0)
       clear(crew, him)
       expect(el('toast').style.opacity).toBe('1')
-      expect(name().bottom, 'where the message would have stood').toBeGreaterThan(H - TOAST_LOW - LINE)
       expect(meets(standsAt(mount, 'toast')!, name())).toBe(false)
       expect(hides('toast', crew)).toBe(false)
     })

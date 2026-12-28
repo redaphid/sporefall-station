@@ -4,7 +4,9 @@ import { emptyInput } from '../game/types'
 import { FakeRtcNet } from '../net/transport/fakeRtc'
 import { RtcTransport } from '../net/transport/rtcTransport'
 import { Hub } from '../net/transport/testRelay'
-import { WsTransport } from '../net/transport/wsTransport'
+import { WsTransport, type WsLike } from '../net/transport/wsTransport'
+import type { KeptPlace, Ticket } from './keptPlace'
+import { HOST_OUT } from './linkHealth'
 import { NetClientSession } from './netClient'
 import { NetHostSession } from './netHost'
 
@@ -16,20 +18,36 @@ const still = { sample: () => emptyInput() }
 beforeEach(() => void vi.useFakeTimers())
 afterEach(() => void vi.useRealTimers())
 
-const hatch = async () => {
+const hatch = async (place?: KeptPlace) => {
   const hub = new Hub(20)
   const net = new FakeRtcNet()
-  const dial = (role: 'host' | 'client') => new RtcTransport(new WsTransport(role, 'DAKY', 'ws://relay/ws', hub.connect), { makePeerConnection: net.makePeerConnection })
-  const host = new NetHostSession(3, 'Odile', still, dial('host'), 'casual', undefined, (seed, mode) => worldFromRows(walledRoom(40, 12), { seed, mode, hostile: false }))
+  let asleep = false
+  const unread: (() => void)[] = []
+  /** Her phone may lie face down: what comes in is read when somebody picks it up. */
+  const herLine = (url: string): WsLike => {
+    const socket = hub.connect(url)
+    let read: WsLike['onmessage'] = null
+    Object.defineProperty(socket, 'onmessage', {
+      set: (to: WsLike['onmessage']) => void (read = to),
+      get: () => (ev: { data: unknown }) => void (asleep ? unread.push(() => read?.(ev)) : read?.(ev)),
+    })
+    return socket
+  }
+  const dial = (role: 'host' | 'client') => new RtcTransport(new WsTransport(role, 'DAKY', 'ws://relay/ws', role === 'host' ? herLine : hub.connect), { makePeerConnection: net.makePeerConnection })
+  const odile = dial('host')
+  const host = new NetHostSession(3, 'Odile', still, odile, 'casual', undefined, (seed, mode) => worldFromRows(walledRoom(40, 12), { seed, mode, hostile: false }))
   await host.start()
   const line = dial('client')
-  const bram = new NetClientSession('Bram', still, line)
+  const bram = new NetClientSession('Bram', still, line, undefined, place)
   const read: string[] = []
   bram.onPhaseChange = (p) => read.push(p)
-  const sail = async (ms: number) => {
+  /** Whose run has begun: the lobby page counts no ticks. */
+  const begun = new Set<NetClientSession>()
+  const sail = async (ms: number, him = bram) => {
     for (let t = 0; t < ms; t += 1000 / 30) {
-      host.tick()
-      bram.tick()
+      if (!asleep) host.tick()
+      if (him.phase === 'playing') begun.add(him)
+      if (begun.has(him)) him.tick()
       await vi.advanceTimersByTimeAsync(1000 / 30)
     }
   }
@@ -41,6 +59,13 @@ const hatch = async () => {
     bram,
     read,
     sail,
+    odile,
+    asleep: (now: boolean) => {
+      asleep = now
+      if (!now) for (const letter of unread.splice(0)) letter()
+    },
+    /** The same phone, its page opened anew. */
+    another: (his?: KeptPlace) => new NetClientSession('Bram', still, dial('client'), undefined, his),
     /** The next direct link opens, and carries nothing for as long as it lives. */
     stillborn: () => {
       const connect = net.connect.bind(net)
@@ -121,5 +146,165 @@ describe('the line breaks while the phones still look for a way to each other', 
     f.host.beginGame()
     await f.sail(1_000)
     expect([f.bram.phase, f.bodies()]).toEqual(['playing', 2])
+  })
+})
+
+// Odile put her phone face down on the bunk to fetch the tea. Bram's knock lies in it,
+// unread, and Bram has walked out of the wifi in the meantime.
+describe("the host's phone sleeps, and the line breaks behind the knock", () => {
+  const bunk = async (going = false, place?: KeptPlace) => {
+    const f = await hatch(place)
+    if (going) f.host.beginGame()
+    await f.sail(300)
+    f.asleep(true)
+    await f.bram.start()
+    await f.sail(6_000) // no direct link comes of it: nobody answers
+    expect([f.read, f.line.peers()]).toEqual([[], ['host']])
+    return f
+  }
+
+  it.each([
+    ['for a moment', 0, false],
+    ['for seven seconds', 7_000, false],
+    ['for a moment, with the run going already', 0, true],
+    ['for seven seconds, with the run going already', 7_000, true],
+  ])('%s: they knock again, and are let in when she wakes', async (_, dead, going) => {
+    const f = await bunk(going)
+    f.hub.down = dead > 0 && 'client'
+    f.hub.breakLines('client')
+    await f.sail(100)
+    expect(f.read).toEqual(['reconnecting'])
+    await f.sail(dead)
+    f.hub.down = false
+    await f.sail(6_000)
+    f.asleep(false)
+    // She reads the old line's knock before the new one's, so there may be one more look.
+    await f.sail(6_000)
+    expect(f.read.at(-1)).toBe(going ? 'playing' : 'lobby')
+    expect(f.read).not.toContain('ended')
+    expect([f.host.peersBySlot.size, f.hub.count('client')]).toEqual([1, 1])
+    if (!going) f.host.beginGame()
+    await f.sail(1_000)
+    expect([f.bram.phase, f.bodies()]).toEqual(['playing', 2])
+  })
+
+  it('three times over: one friend, one chair, one body', async () => {
+    const f = await bunk()
+    for (let i = 0; i < 3; i++) {
+      f.hub.breakLines('client')
+      await f.sail(5_000)
+    }
+    f.asleep(false)
+    await f.sail(6_000)
+    expect([f.bram.phase, f.host.lobbyPlayers().map((p) => p.name), f.hub.count('client')]).toEqual(['lobby', ['Odile', 'Bram'], 1])
+    f.host.beginGame()
+    await f.sail(1_000)
+    expect([f.bram.phase, f.bodies()]).toEqual(['playing', 2])
+  })
+
+  it('it is her line that breaks: they wait for her, and she finds them there', async () => {
+    const f = await bunk()
+    f.hub.breakLines('host')
+    await f.sail(100)
+    expect([f.read, f.bram.lineWords()]).toEqual([['reconnecting'], HOST_OUT])
+    f.asleep(false)
+    await f.sail(9_000)
+    expect([f.bram.phase, f.host.peersBySlot.size]).toEqual(['lobby', 1])
+  })
+
+  it('somebody who comes back to the run still asks for their own body', async () => {
+    let ticket: Ticket | undefined
+    const place = { get ticket() { return ticket }, keep: (t: Ticket) => void (ticket = { slot: t.slot, token: t.token }), forget: () => void (ticket = undefined) }
+    const f = await hatch(place)
+    await f.bram.start()
+    await f.sail(1_000)
+    f.host.beginGame()
+    await f.sail(3_000)
+    const own = f.bram.renderView().self!.id
+    // The page is opened anew, with the ticket still in its pocket.
+    f.hub.breakLines('client')
+    f.asleep(true)
+    const again = f.another(place)
+    await again.start()
+    await f.sail(6_000, again)
+    f.hub.breakLines('client')
+    await f.sail(5_000, again)
+    f.asleep(false)
+    await f.sail(6_000, again)
+    expect([again.phase, again.renderView().self?.id, f.bodies()]).toEqual(['playing', own, 2])
+  })
+
+  it('with a ticket from another evening: it opens nothing, and is one body all the same', async () => {
+    const place = { ticket: { slot: 3, token: 'long-ago' }, keep: () => {}, forget: () => {} }
+    const f = await bunk(true, place)
+    f.hub.breakLines('client')
+    await f.sail(5_000)
+    f.asleep(false)
+    await f.sail(6_000)
+    expect([f.bram.phase, f.bodies(), f.host.peersBySlot.size]).toEqual(['playing', 2, 1])
+  })
+
+  it('somebody else at the same hatch gets a body of their own', async () => {
+    const f = await bunk(true)
+    f.hub.down = 'client'
+    f.hub.breakLines('client') // Bram is gone, and his knock is still unread
+    await f.sail(1_000)
+    f.hub.down = false
+    const cleo = f.another()
+    await cleo.start()
+    f.asleep(false)
+    await f.sail(1_500, cleo)
+    expect([cleo.phase, f.bodies()]).toEqual(['playing', 3])
+    await f.sail(6_000)
+    expect([f.bram.phase, f.bodies()]).toEqual(['playing', 3])
+    expect(f.bram.renderView().self!.id).not.toBe(cleo.renderView().self!.id)
+  })
+
+  it('no signal for good: it says so after a minute and a half, and dials no more', async () => {
+    const f = await bunk()
+    f.hub.down = 'client'
+    f.hub.breakLines('client')
+    await f.sail(80_000)
+    expect(f.read).toEqual(['reconnecting'])
+    await f.sail(40_000)
+    expect([f.read, f.bram.hostLeft]).toEqual([['reconnecting', 'ended'], false])
+    const dials = f.hub.dials.length
+    f.hub.down = false
+    await f.sail(30_000)
+    expect(f.hub.dials.length).toBe(dials)
+  })
+
+  it('she hangs up on them: that is an answer, and nobody knocks a second time', async () => {
+    const f = await bunk()
+    const dials = f.hub.dials.length
+    // An older game may hang up without a word that anybody hears.
+    vi.spyOn(f.odile, 'sendPacket').mockResolvedValue(undefined)
+    f.asleep(false)
+    await f.sail(500)
+    expect(f.read).toEqual([])
+    await f.odile.drop(f.odile.peers()[0])
+    await f.sail(20_000)
+    expect([f.read, f.hub.dials.length]).toEqual([['ended'], dials])
+  })
+
+  it('she goes home: that is told, and nobody calls an empty room', async () => {
+    const f = await bunk()
+    f.asleep(false)
+    const gone = f.odile.stop()
+    await f.sail(5_000)
+    await gone
+    expect([f.read.at(-1), f.bram.hostLeft]).toEqual(['ended', true])
+  })
+
+  it('they press Back while it dials: she finds nobody at the hatch', async () => {
+    const f = await bunk()
+    f.hub.breakLines('client')
+    await f.sail(500)
+    const gone = f.bram.close()
+    await f.sail(5_000)
+    await gone
+    f.asleep(false)
+    await f.sail(5_000)
+    expect([f.host.peersBySlot.size, f.hub.count('client'), f.read]).toEqual([0, 0, ['reconnecting']])
   })
 })

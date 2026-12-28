@@ -494,7 +494,10 @@ export class NetClientSession implements Session {
     // Let in once, on a transport that can call again: keep trying quietly. The
     // host holds our avatar for 90s, and in the lobby anyone's chair is as good.
     const letIn = this.phase === 'playing' || this.phase === 'lobby' || this.phase === 'starting'
-    if (letIn && this.rejoinToken && this.transport.reconnect) {
+    // Nor has whoever knocked been turned away yet: the host's phone may be asleep, with
+    // the knock unread. Hung up on ('remote') is an answer.
+    const knocking = this.phase === 'connecting' && this.transport.medium === 'online' && reason !== 'remote'
+    if (((letIn && this.rejoinToken) || knocking) && this.transport.reconnect) {
       this.lookForHost()
       return
     }

@@ -69,11 +69,13 @@ const cases = {
       check(same(now, [r.old, odile, cleo]), 'each in their own body, scrip and mods and all', JSON.stringify([r.old, odile, cleo, now]))
       check(!(await r.page.evaluate(() => window.phases)).includes('ended'), 'and nobody was told that the host had left')
       check((await crew(r.host)).every((e) => e.stun === 0), 'nobody stands there stunned', JSON.stringify(await crew(r.host)))
-      // The world moves for Bram, not only for Odile.
+      // The world moves for Bram, not only for Odile. Three seconds of it: where three
+      // pages share one small machine, a single second is now and then half a one.
       const tick = () => r.page.evaluate(() => window.__sporefall.peekView().snapshot.tick)
       const before = await tick()
-      await sleep(1000)
-      check((await tick()) - before > 15, 'and the station runs on under them')
+      await sleep(3000)
+      const steps = (await tick()) - before
+      check(steps > 45, 'and the station runs on under them', `${steps} steps in three seconds`)
       if (!query) await Promise.all([shot(r.host, 'host-again'), shot(r.page, 'friend-again')])
     }
   },

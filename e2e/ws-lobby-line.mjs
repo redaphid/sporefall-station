@@ -145,6 +145,43 @@ await playAll({
     check((await playing(r.bram)) && (await playing(r.host)), 'Start takes them both')
     check((await crew(r.host)) === '0,1', 'one body each', await crew(r.host))
   },
+  // Odile's phone lies face down with the room open: his knock is in it, and nobody reads
+  // it. He has walked from one wifi into the next by the time she turns it over.
+  'her phone sleeps, and his signal goes behind the knock': async () => {
+    for (const [how, query, going] of [['', undefined, false], [' (relay only)', '&p2p=0', false], [' (the run is going)', undefined, true]]) {
+      const host = await (await phone('Odile', undefined, undefined, 2, query)).open()
+      await host.getByRole('button', { name: 'Host online game' }).tap()
+      await host.waitForFunction(() => document.querySelector('#room-code')?.textContent?.length === 4, null, { timeout: 60000 })
+      const code = await host.evaluate(() => document.querySelector('#room-code').textContent)
+      const r = { host, bram: await (await phone('Bram', undefined, undefined, 2, query)).open() }
+      if (going) {
+        await host.getByRole('button', { name: 'Start game' }).tap()
+        await playing(host)
+      }
+      const wakes = host.evaluate(() => {
+        const t = performance.now()
+        while (performance.now() - t < 14_000); // a page that sleeps does nothing at all
+      })
+      await sleep(200)
+      await dial(r.bram, code)
+      await listen(r.bram)
+      await sleep(5_000)
+      const before = await said(r.bram)
+      check(new RegExp(`Waiting for the host of ${code}…$`).test(before), `he waits for her${how}`, before)
+      await r.bram.evaluate(() => window.cutLines())
+      await sleep(1_500)
+      if (!how) await r.bram.screenshot({ path: join(OUT, 'lobby-line-asleep-bram.png') })
+      check(/reconnecting…$/.test(await said(r.bram)), `his signal goes, and his page calls again${how}`, await said(r.bram))
+      await wakes
+      if (going) check(await playing(r.bram), 'she wakes, and he is in it')
+      else check((await aboard(host, 2)) && (await aboard(r.bram, 2)), `she wakes, and there are two on both lists${how}`)
+      await sleep(4_000) // whatever else lay unread
+      check(!/Lost the connection/.test(await said(r.bram)), `nobody told him that it was over${how}`, await said(r.bram))
+      if (!how) await shoot(r, 'awake')
+      if (!going) await host.getByRole('button', { name: 'Start game' }).tap()
+      check((await playing(r.bram)) && (await crew(host)) === '0,1', `one body each${how}`, await crew(host))
+    }
+  },
   'the host goes home': async () => {
     const r = await lobby()
     await listen(r.bram)

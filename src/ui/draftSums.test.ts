@@ -131,7 +131,7 @@ describe('behind an element', () => {
   const ICE = gun('rivetDriver', 'frost')
 
   it('a card says that it rides every second shot, in red, and what to do', () => {
-    deal([{ playerId: 0, cursor: 0, gun: ICE }], 'full', ['heavy', 'rapid', 'shock'])
+    deal([{ playerId: 0, cursor: 0, gun: ICE, sorts: true }], 'full', ['heavy', 'rapid', 'shock'])
     expect(notes()).toEqual(['EVERY 2ND SHOT', 'ONLY ADDS A BARE SHOT', 'EVERY 2ND SHOT'])
     const swap = `Pause, swap with ${MODS.frost.icon}`
     expect(advice()).toEqual([swap, swap, ''])
@@ -150,11 +150,23 @@ describe('behind an element', () => {
   })
 
   it('for one of two it says for whom, and gives no advice that is none for the other', () => {
-    deal([{ playerId: 0, cursor: 0, gun: ICE }, { playerId: 1, cursor: 0, gun: RIVET }], 'full', ['heavy'])
+    deal([{ playerId: 0, cursor: 0, gun: ICE, sorts: true }, { playerId: 1, cursor: 0, gun: RIVET, sorts: true }], 'full', ['heavy'])
     expect(notes()).toEqual(['EVERY 2ND SHOT FOR P1'])
     expect(advice()).toEqual([''])
-    deal([{ playerId: 0, cursor: 0, gun: ICE }, { playerId: 1, cursor: 0, gun: ICE }], 'full', ['heavy'])
+    deal([{ playerId: 0, cursor: 0, gun: ICE, sorts: true }, { playerId: 1, cursor: 0, gun: ICE, sorts: true }], 'full', ['heavy'])
     expect(notes()).toEqual(['EVERY 2ND SHOT'])
+    expect(advice()[0]).not.toBe('')
+  })
+
+  it('and none for somebody the pause card is not for: they would look for it in vain', () => {
+    const [first, second] = [{ playerId: 0, cursor: 0, gun: ICE, sorts: true }, { playerId: 1, cursor: 0, gun: ICE, sorts: false }]
+    deal([first], 'full', ['heavy'])
+    expect(advice()[0]).not.toBe('')
+    deal([first, second], 'full', ['heavy'])
+    expect([notes(), advice()]).toEqual([['EVERY 2ND SHOT'], ['']])
+    deal([second], 'full', ['heavy'])
+    expect([notes(), advice()]).toEqual([['EVERY 2ND SHOT'], ['']])
+    deal([first], 'full', ['heavy'])
     expect(advice()[0]).not.toBe('')
   })
 
@@ -216,6 +228,15 @@ describe('on a short stage', () => {
 })
 
 describe('whose gun', () => {
+  it('the pause card is for the one whose screen it is', () => {
+    const w = createWorld(3, 1)
+    const [a, b] = [0, 1].map((id) => spawnPlayer(w, id, 5 + id, 5))
+    for (const e of [a, b]) e.playerCtl!.draft = { offer: OFFER, cursor: 0, until: 600, held: 0 }
+    const sorts = (ids: number[], self: typeof a): (boolean | undefined)[] => localDraft(w.entities, new Set(ids), self, 0).seats.map((s) => s.sorts)
+    expect(sorts([0, 1], a)).toEqual([true, false])
+    expect(sorts([1], b)).toEqual([true])
+  })
+
   it('back in the game a friend’s phone knows its gun before it knows what is on it: nothing is said of it', () => {
     const w = createWorld(3, 1)
     const me = spawnPlayer(w, 0, 5, 5)

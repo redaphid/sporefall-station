@@ -45,6 +45,8 @@ export interface DraftSeat {
   restless?: boolean
   /** What they would build on. */
   gun?: DraftLoadout
+  /** The pause card is theirs: they can put this gun's mods in another order. */
+  sorts?: boolean
 }
 
 /** A card as this screen shows it, to everybody here who is still choosing. */
@@ -83,7 +85,8 @@ const handCards = (offer: readonly string[], seats: readonly DraftSeat[]): HandC
       note.who.push(playerLabel(seats[k].playerId))
       note.reasons.add(reason)
     })
-    const [swap, ...others] = new Set(turns.map((t) => t?.swap))
+    // Advice is for whoever can take it, and it has to be the same for all of them.
+    const [swap, ...others] = new Set(turns.map((t, k) => (seats[k].sorts ? t?.swap : undefined)))
     const inWords = (short: string, who: string[], reasons: Set<string>): string =>
       who.length < seats.length ? `${short} for ${who.join(', ')}` : reasons.size > 1 ? short : [...reasons][0]
     return {
@@ -141,7 +144,7 @@ export const localDraft = (
     // A friend's phone hears of its gun's mods in a letter of their own, a moment after it
     // is back. Until then nothing is said of a gun nobody has looked at.
     const known = !e.combat || e.combat.weapon === 'fists' || weaponStack(e) !== undefined
-    out.seats.push({ playerId: ctl.playerId, cursor: hand.cursor, gun: known ? draftLoadout(e) : undefined, restless: restless.includes(ctl.playerId) })
+    out.seats.push({ playerId: ctl.playerId, cursor: hand.cursor, gun: known ? draftLoadout(e) : undefined, sorts: e === self, restless: restless.includes(ctl.playerId) })
   }
   return out
 }
@@ -290,6 +293,9 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
 
   let shownKey = ''
   let shownSums = ''
+  /** The hand as it was last worked out, and for whom: a frame in which nobody's gun
+   * has changed does no sum twice. */
+  let dealt: { to: string; cards: HandCard[] } = { to: '', cards: [] }
   let layout: DraftLayout = 'full'
   let compact = false
   /** This hand has more to say than a short stage has room for. */
@@ -405,7 +411,7 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
         ...seats.map(({ playerId }) => {
           const line = document.createElement('div')
           line.className = 'draft-theirs'
-          line.style.cssText = `display:flex;gap:9px;white-space:nowrap;${SUM_FONT}`
+          line.style.cssText = 'display:flex;gap:.7em;white-space:nowrap'
           const who = document.createElement('b')
           who.textContent = playerLabel(playerId)
           who.style.color = playerColor(playerId)
@@ -435,19 +441,21 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
     // Half the height of the smallest phone would be cards, and the fight is behind them.
     const least = strip && shortStage()
     root.style.cssText = ROOT_STYLE[next] + ';display:flex'
+    const narrow = compact && root.clientWidth < NARROW_STAGE_PX
     // With a fight behind it the hand is one more thing on the glass, and what is said
     // meanwhile keeps clear of it. Over everything there is nothing to keep clear of.
     if (panelEl && strip) markHudBox(panelEl, CARDS)
     else delete panelEl?.dataset.hudBox
     if (panelEl)
       panelEl.style.cssText =
-        'display:flex;flex-direction:column;align-items:center;' + (least ? 'gap:4px;padding:13px 8px 4px' : strip ? 'gap:6px;padding:6px 8px' : compact ? 'gap:9px;padding:8px' : 'gap:14px;padding:20px 16px')
+        'display:flex;flex-direction:column;align-items:center;' + (least ? 'gap:4px;padding:13px 8px 4px' : strip ? 'gap:6px;padding:6px 8px' : tight ? 'gap:5px;padding:5px 8px' : compact ? 'gap:9px;padding:8px' : 'gap:14px;padding:20px 16px')
     if (titleEl) {
       titleEl.style.display = strip ? 'none' : ''
-      titleEl.style.fontSize = !compact ? '22px' : root.clientWidth < NARROW_STAGE_PX ? '15px' : '18px'
+      titleEl.style.fontSize = !compact ? '22px' : narrow ? '15px' : '18px'
     }
     if (hintEl) hintEl.style.display = strip ? 'none' : ''
-    if (sofa) sofa.style.cssText = `display:${strip ? 'none' : 'grid'};grid-template-columns:auto auto;gap:${compact ? '1px 26px' : '4px 40px'}`
+    // Four on the smallest phone, two to a row, and the ram has three numbers to say.
+    if (sofa) sofa.style.cssText = `${SUM_FONT};display:${strip ? 'none' : 'grid'};grid-template-columns:auto auto;gap:${narrow ? '0 16px' : compact ? '1px 26px' : '4px 40px'}${narrow ? ';font-size:11px' : ''}`
     // One line on a short stage: under the hint, the countdown fell off the smallest
     // phone, and it is the one line that says a card gets taken whether you tap or not.
     if (foot)
@@ -474,7 +482,11 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
       // nothing out of which card they have read while nobody was fighting yet.
       const name = card.querySelector<HTMLElement>('.draft-name')
       if (name) name.style.fontSize = least ? '13px' : strip ? '14px' : '19px'
-      for (const note of card.querySelectorAll<HTMLElement>('.draft-verdict')) note.style.display = least || (strip && note.dataset.named) ? 'none' : ''
+      for (const note of card.querySelectorAll<HTMLElement>('.draft-verdict')) {
+        note.style.display = least || (strip && note.dataset.named) ? 'none' : ''
+        note.style.fontSize = tight ? '10px' : '11px'
+        note.style.letterSpacing = tight ? '.2px' : '1px'
+      }
       for (const more of card.querySelectorAll<HTMLElement>('.draft-sums, .draft-advice')) more.style.display = strip ? 'none' : more.className === 'draft-sums' ? 'flex' : ''
       const rarity = card.querySelector<HTMLElement>('.draft-rarity')
       if (rarity) rarity.style.display = least || tight || (strip && card.querySelector('.draft-warn')) ? 'none' : ''
@@ -516,7 +528,9 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
         }
         return
       }
-      const cards = handCards(offer, seats)
+      const to = JSON.stringify([offer, seats.map(({ playerId, gun, sorts }) => [playerId, sorts, gun?.weapon.id, gun?.mods])])
+      if (to !== dealt.to) dealt = { to, cards: handCards(offer, seats) }
+      const { cards } = dealt
       if (titleEl && titleEl.textContent !== title) titleEl.textContent = title
       const key = cards.map((c) => `${c.id}:${c.notes.map((n) => n.text).join('/')}:${c.warn ?? ''}`).join(',')
       // Behind the strip nobody reads a number, and a thumb may lie on a card just when

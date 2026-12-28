@@ -19,7 +19,8 @@ const REVIVE_COLOR: Record<ReviveBadge['tone'], string> = { plenty: '#c9c9c9', l
 const SEP = '\u00a0· '
 
 export interface Hud {
-  update(view: RenderView): void
+  /** `buttonsLeft`: the four touch buttons stand on this side (input/touch.ts). */
+  update(view: RenderView, buttonsLeft?: boolean): void
 }
 
 /** `onModSwap` enables the mod sequence strip's tap-to-swap (it is shown while
@@ -77,18 +78,34 @@ export const createHud = (mount: HTMLElement, onModSwap?: (a: number, b: number)
   // click-through); it only appears while the weapon carries mods.
   const seq = createSequenceStrip(onModSwap ?? (() => {}), { compact: true })
   kit.insertBefore(seq.el, hotbar)
+  // Where it goes while the four buttons stand on this side (input/touch.ts): over to
+  // where they were, under the alarm and its words. Below the health bar a long run's
+  // cards would lie on them, and a thumb meant for THRW would pick up a card.
+  const across = document.createElement('div')
+  across.dataset.role = 'cards-across'
+  across.style.cssText =
+    'position:absolute;right:calc(var(--sf-safe-right, 0px) + 12px);top:calc(var(--sf-safe-top, 0px) + 112px);' +
+    'max-width:174px;color:#eee;font:14px system-ui;text-shadow:0 1px 2px #000;pointer-events:none'
+  markHudBox(across)
+  markVeiled(across)
+  root.after(across)
   const alarm = createAlarmMark(mount)
 
   let lastHp = -1
   let lastRevives = ''
   let lastHotbar = ''
   return {
-    update(view: RenderView): void {
+    update(view: RenderView, buttonsLeft = false): void {
       alarm.update(view)
       const self = view.self
       // Whoever is watching a friend has no health, no gun and no grenade.
       const display = view.watching && !view.gameOver ? 'none' : ''
       if (root.style.display !== display) root.style.display = display
+      if (seq.el.parentElement !== (buttonsLeft ? across : kit)) {
+        if (buttonsLeft) across.append(seq.el)
+        else kit.insertBefore(seq.el, hotbar)
+      }
+      if (display && across.style.display !== display) across.style.display = display
       if (!self) return
       const hp = self.health ? Math.max(0, self.health.hp) / self.health.max : 0
       if (hp !== lastHp) {
@@ -110,6 +127,7 @@ export const createHud = (mount: HTMLElement, onModSwap?: (a: number, b: number)
       const fell = view.standIn && fallOf(view, self)
       const [showFall, showKit] = fell ? ['', 'none'] : ['none', '']
       if (fall.style.display !== showFall) [fall.style.display, kit.style.display] = [showFall, showKit]
+      if (!display && across.style.display !== showKit) across.style.display = showKit
       if (fell) {
         say(fallHead, fell.head)
         say(fallTail, fell.tail)

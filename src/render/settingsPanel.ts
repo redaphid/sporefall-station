@@ -129,6 +129,15 @@ export const createSettingsPanel = (
       <input type="checkbox" id="steady">
       <span>Steady picture<br><span style="opacity:.6;font-size:.85em">No shaking, no ripples</span></span>
     </label>`
+  // Only where there are thumbs on glass: a controller has a button map of its own.
+  const handRow =
+    navigator.maxTouchPoints > 0
+      ? `
+    <label style="display:flex;align-items:flex-start;gap:8px;margin-bottom:10px">
+      <input type="checkbox" id="left">
+      <span>Left-handed<br><span style="opacity:.6;font-size:.85em">Right thumb walks, left one shoots</span></span>
+    </label>`
+      : ''
   // Theme picker only when more than one theme is installed. Selection is
   // presentation-only (persisted locally; never crosses the wire).
   const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
@@ -177,7 +186,7 @@ export const createSettingsPanel = (
     </label>`
     : `<div style="opacity:.6">Vibration: phone only</div>`
 
-  panel.innerHTML = qualityRow + themeRow + flagRows + fullscreenRow + hapticRows
+  panel.innerHTML = qualityRow + handRow + themeRow + flagRows + fullscreenRow + hapticRows
 
   // ---- Controller section: button remapping (remap.ts overlay) ------------
   let map = getButtonMap()
@@ -348,6 +357,8 @@ export const createSettingsPanel = (
   }
   showSteady()
   device.addEventListener?.('change', showSteady)
+  const left = panel.querySelector<HTMLInputElement>('#left')
+  if (left) left.checked = current.leftHanded === true
   const th = panel.querySelector<HTMLSelectElement>('#th')
   if (th && themes.some((t) => t.id === current.theme)) th.value = current.theme
   const fs = panel.querySelector<HTMLInputElement>('#fs') // null on native
@@ -421,6 +432,7 @@ export const createSettingsPanel = (
     apply({ steady: steady.checked })
     showSteady()
   })
+  left?.addEventListener('change', () => apply({ leftHanded: left.checked }))
   fx.addEventListener('change', () => apply({ shaderFx: fx.value as ShaderFxMode }))
   th?.addEventListener('change', () => apply({ theme: th.value }))
   // The checkbox change IS the user gesture, so enter/exit fullscreen directly

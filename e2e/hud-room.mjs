@@ -21,6 +21,7 @@
 //     toast, the revive dial and a teammate's arrow each keep to themselves
 //
 // Run: ./e2e/run-hud-room.sh   (own port + own-server verification)
+// LEFT=1: the same for the left-handed, the thumbs and the buttons the other way round.
 // Screenshots land in $E2E_OUT/hud-room/.
 
 import { chromium } from 'playwright'
@@ -68,7 +69,8 @@ const PIECES = () => {
   put('hud:hp', document.querySelector('#hp').parentElement.getBoundingClientRect())
   put('hud:line', textRect(hud.querySelector('#info')))
   put('hud:revives', textRect(hud.querySelector('#revives')))
-  hud.querySelectorAll('[data-role="mod-sequence"] button').forEach((b, i) => put(`hud:mod${i}`, b.getBoundingClientRect()))
+  // Beside a left-handed player's buttons there is no room for it: it stands across.
+  document.querySelector('[data-role="mod-sequence"]').querySelectorAll('button').forEach((b, i) => put(`hud:mod${i}`, b.getBoundingClientRect()))
   ;[...hud.querySelector('#hotbar').children].forEach((b, i) => put(`hud:slot${i}`, b.getBoundingClientRect()))
   put('top:chip', document.querySelector('[data-mission-chip]')?.getBoundingClientRect())
   put('top:strip', document.querySelector('[data-role="floor-modifier"]')?.getBoundingClientRect())
@@ -248,6 +250,7 @@ for (const s of SCREENS) {
   console.log(s.label)
   const { label, safe, ...ctxOpts } = s
   const ctx = await browser.newContext(ctxOpts)
+  if (process.env.LEFT) await ctx.addInitScript(() => localStorage.setItem('sporefall.settings', '{"leftHanded":true}'))
   const page = await ctx.newPage()
   const errs = []
   page.on('pageerror', (e) => errs.push(String(e)))

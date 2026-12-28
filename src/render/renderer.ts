@@ -106,6 +106,8 @@ export interface GameRenderer {
    * `close`/`isOpen` let the menu keep exactly one gamepad navigator live at a
    * time. The in-game gear keeps its touch-only behavior. */
   settingsUi: { open(): void; close(): void; isOpen(): boolean }
+  /** The thumbs have changed places, as the settings have it this moment. */
+  leftHanded(): boolean
 }
 
 /** Canvas clear color when no theme palette provides one. */
@@ -542,6 +544,7 @@ export const createRenderer = async (
       close: () => settingsPanel.close(),
       isOpen: () => settingsPanel.isOpen(),
     },
+    leftHanded: () => settings.leftHanded === true,
     worldToScreen(wx: number, wy: number): { x: number; y: number } {
       // The live container transform — the rendered truth, no re-derived math.
       const p = world.toGlobal({ x: wx * TILE_PX, y: wy * TILE_PX })

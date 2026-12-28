@@ -1,8 +1,8 @@
 // The two sticks, shown before a thumb has found them.
 //
 // A ring rests where each thumb falls, its nub sliding out and back: the same ring
-// that comes up under the thumb. On the left nub is the player's own face, on the
-// right the gun in hand, so it is told before the words are read. It makes way for the real one, comes back when the
+// that comes up under the thumb. On the one is the player's own face, on the other
+// the gun in hand, so it is told before the words are read. It makes way for the real one, comes back when the
 // thumb lifts, and goes for good once the player has walked, or fired
 // (firstStepsModel.ts). A keyboard gets the keys instead. Nothing here takes a tap.
 
@@ -14,7 +14,7 @@ import { TILE_PX } from '../render/art'
 
 /** As wide as the stick itself (input/touch.ts). */
 export const RING = 110
-/** From the side of the screen: the left ring, and the right one, beside the buttons. */
+/** From the side of the screen each is on. The buttons are beside the one that shoots. */
 const INSET = { walk: 28, shoot: 146 }
 /** Heights it may rest at, best first: low, where thumbs fall, then up out of the way. */
 const RISE = [14, 48, 84, 120]
@@ -27,11 +27,12 @@ const BODY = { w: 0.7, up: 1.7, down: 0.3 }
 /** Where a ring rests: the lowest spot inside `safe` that covers nothing. None
  * free, no ring: a hint is not worth hiding the player or a button for. `was`
  * keeps its place while it can. */
-export const restingPlace = (step: Step, safe: Box, taken: readonly Box[], was?: Box): Box | undefined => {
+export const restingPlace = (step: Step, safe: Box, taken: readonly Box[], was?: Box, leftHanded = false): Box | undefined => {
   const free = (b: Box): boolean => b.top >= safe.top && !taken.some((t) => meets(t, b))
   const middle = (safe.left + safe.right) / 2
-  const edge = step === 'walk' ? safe.left + INSET.walk : safe.right - INSET.shoot - RING
-  const inner = step === 'walk' ? Math.min(edge + ASIDE, middle - RING) : Math.max(edge - ASIDE, middle)
+  const onLeft = (step === 'walk') !== leftHanded
+  const edge = onLeft ? safe.left + INSET[step] : safe.right - INSET[step] - RING
+  const inner = onLeft ? Math.min(edge + ASIDE, middle - RING) : Math.max(edge - ASIDE, middle)
   const spots = RISE.flatMap((up) =>
     [edge, inner].map((left): Box => ({ left, top: safe.bottom - up - RING, right: left + RING, bottom: safe.bottom - up })),
   )
@@ -52,6 +53,8 @@ export interface FirstStepsFrame {
   playing: boolean
   /** A real stick is up under this thumb: its ring makes way. */
   held: Record<Step, boolean>
+  /** The thumbs have changed places (app/settings.ts). */
+  leftHanded?: boolean
   /** What each thumb has hold of, as a picture: him, and his gun. Asked only for a
    * ring that shows; without one, a bare nub. */
   picture?: (step: Step) => string | undefined
@@ -171,7 +174,7 @@ export const createFirstSteps = (mount: HTMLElement, done: Done): FirstSteps => 
       const room = stageBox(safe) ?? { left: 0, top: 0, right: f.cam.screenW, bottom: f.cam.screenH }
       const taken = [...hudBoxes(mount, safe), body]
       for (const step of due) {
-        const box = restingPlace(step, room, taken, at[step])
+        const box = restingPlace(step, room, taken, at[step], f.leftHanded)
         at[step] = box
         const el = rings[step]
         show(el, box && !underNews(mount, box) ? 'block' : 'none')

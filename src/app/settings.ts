@@ -41,6 +41,9 @@ export interface GameSettings {
   /** A picture that never shakes, stops, ripples or bobs. Absent: they never touched
    * the switch, and it is as their phone or computer was told (app/steady.ts). */
   steady?: boolean
+  /** The thumbs change places: walk with the right one, shoot with the left. Phone only,
+   * and only this one. */
+  leftHanded?: boolean
 }
 
 const STORAGE_KEY = 'sporefall.settings'
@@ -88,6 +91,7 @@ export const clampSettings = (raw: unknown): GameSettings => {
         : base.theme,
     fullscreen: typeof r.fullscreen === 'boolean' ? r.fullscreen : base.fullscreen,
     ...(typeof r.steady === 'boolean' && { steady: r.steady }),
+    ...(r.leftHanded === true && { leftHanded: true }),
   }
 }
 

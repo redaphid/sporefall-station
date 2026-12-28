@@ -36,12 +36,18 @@ export interface TouchInput extends InputSource {
   setInspectHandler(cb: (mode: 'tap' | 'longpress', stageX: number, stageY: number) => void): void
   /** Which sticks are up under a thumb right now. */
   held(): { walk: boolean; shoot: boolean }
+  /** Whose hands these are: a left-handed player walks with the right thumb, and
+   * shoots, and has the buttons, under the left. */
+  setLeftHanded(on: boolean): void
+  /** The four buttons stand on the left right now: not while a controller has them put away. */
+  buttonsLeft(): boolean
 }
 
 /**
  * Twin virtual joysticks (left = move, right = aim/fire) + right-side action
- * buttons + a tappable hotbar strip and throw button. DOM/pointer based, with
- * edge-accumulated taps so none are lost between sim ticks.
+ * buttons, or the two sides the other way round for the left-handed, + a tappable
+ * hotbar strip and throw button. DOM/pointer based, with edge-accumulated taps so
+ * none are lost between sim ticks.
  *
  * With a `zoom` sink, two fingers on the SAME half also pinch-to-zoom (claiming
  * rules + rationale: pinch.ts). Pinching fingers emit no stick input; buttons
@@ -59,6 +65,9 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
   controls.style.cssText = 'position:absolute;inset:0;pointer-events:none;touch-action:none'
   mount.appendChild(controls)
 
+  let left = false
+  /** What a thumb on this side does. */
+  const jobOf = (side: 'left' | 'right'): 'walk' | 'shoot' => ((side === 'left') !== left ? 'walk' : 'shoot')
   let moveX = 0
   let moveY = 0
   let aimX = 0
@@ -144,7 +153,11 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
 
   // A virtual stick that pops up under the thumb on its half of the screen and
   // reports a -1..1 vector via `onMove`. Shared by the move and aim sticks.
-  const makeStick = (side: 'left' | 'right', onMove: (x: number, y: number) => void): void => {
+  const makeStick = (side: 'left' | 'right'): void => {
+    const onMove = (x: number, y: number): void => {
+      if (jobOf(side) === 'walk') [moveX, moveY] = [x, y]
+      else [aimX, aimY] = [x, y]
+    }
     const base = document.createElement('div')
     base.style.cssText =
       'position:absolute;width:110px;height:110px;border-radius:50%;background:#ffffff14;' +
@@ -240,14 +253,8 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
     zone.addEventListener('pointercancel', end)
   }
 
-  makeStick('left', (x, y) => {
-    moveX = x
-    moveY = y
-  })
-  makeStick('right', (x, y) => {
-    aimX = x
-    aimY = y
-  })
+  makeStick('left')
+  makeStick('right')
 
   // Safe-area frame for the EDGE-ANCHORED controls (action cluster + hotbar).
   // Created after the stick zones so those interactive controls still sit ON TOP
@@ -276,6 +283,7 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
   // thumb-reachable and small (BTN px), with the most-used verb (USE) lowest.
   // Grid pitch (PITCH) leaves a clear gap so none overlap each other, the hotbar
   // (bottom-centre), or the aim zone drag. ATK is gone — aiming fires. ---
+  const cluster: HTMLElement[] = []
   const BTN = 52
   const PITCH = 64
   const makeButton = (
@@ -284,16 +292,15 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
     row: 0 | 1,
     onDown: () => void,
   ): HTMLElement => {
-    const right = 20 + col * PITCH
-    const bottom = 92 + row * PITCH
     const b = document.createElement('div')
+    b.dataset.col = String(col)
     markHudBox(b, 'touch-actions')
     b.textContent = label
     // Ghost buttons: visible enough to find with a thumb, dim enough that the
     // world stays the subject (they brighten on press for feedback).
     // Offsets are plain px against `safe` (below), which carries the inset.
     b.style.cssText =
-      `position:absolute;right:${right}px;bottom:${bottom}px;width:${BTN}px;height:${BTN}px;border-radius:50%;` +
+      `position:absolute;right:${20 + col * PITCH}px;bottom:${92 + row * PITCH}px;width:${BTN}px;height:${BTN}px;border-radius:50%;` +
       'background:#ffffff10;border:1px solid #ffffff2a;color:#ffffffb8;display:flex;align-items:center;' +
       `justify-content:center;text-align:center;font:600 12px/1.15 system-ui;pointer-events:auto;touch-action:none;` +
       'user-select:none;-webkit-user-select:none'
@@ -308,6 +315,7 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
     b.addEventListener('pointerup', up)
     b.addEventListener('pointercancel', up)
     safe.appendChild(b)
+    cluster.push(b)
     return b
   }
 
@@ -397,7 +405,18 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
     setInspectHandler(cb): void {
       inspectCb = cb
     },
-    held: () => ({ walk: up('left'), shoot: up('right') }),
+    held: () => ({ walk: up(left ? 'right' : 'left'), shoot: up(left ? 'left' : 'right') }),
+    buttonsLeft: () => left && shown,
+    setLeftHanded(on): void {
+      if (on === left) return
+      // A stick that is up belongs to the job it had: let it go before it has another.
+      release()
+      left = on
+      for (const b of cluster) {
+        const inset = `${20 + Number(b.dataset.col) * PITCH}px`
+        Object.assign(b.style, on ? { left: inset, right: '' } : { left: '', right: inset })
+      }
+    },
     setVisible(visible: boolean): void {
       if (visible === shown) return
       shown = visible

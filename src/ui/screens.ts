@@ -11,6 +11,9 @@ import { markUiChrome } from './chrome'
 import { createSeatBar } from './seatBar'
 import { cardsAtTheFoot, hudBoxes, markGlassEdges, markHudBox, markLooseBox, NEWS, RUN_OVER_TEXT, RUN_OVER_TITLE, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
 import { CARD_WIDTH, createLoadoutPanel, RUN_OVER_BOX, type WeaponThumb } from './loadoutPanel'
+import { createGunMemory } from './gunMemory'
+import { FOUND_TICKS } from './plateModel'
+import { SIM_RATE } from '../game/types'
 import { buildLoadout, foundWords } from './loadoutModel'
 import { installGamepadMenuNav, MENU_CONFIRM_BUTTONS, PAD_A } from './gamepadMenu'
 import { onStage } from './orientation'
@@ -652,12 +655,14 @@ export const createScreens = (
   let toastBottom = TOAST_BOTTOM
   let lastEventTick = -1
   const readEvents = createEventReader()
+  const guns = createGunMemory()
   return {
     get asking() {
       return startOver.line !== undefined || mainMenuBtn.dataset.armed !== undefined
     },
     update(drawn: RenderView, covered = false, cards = false): void {
       const view: RenderView = { ...drawn, events: readEvents(drawn) }
+      guns.look(view)
       seen = view
       depth?.see(view)
       if (view.runEpoch !== floorRun) floorToSay = undefined
@@ -693,10 +698,13 @@ export const createScreens = (
           else if (ev.type === 'doorsReleased') tellFloor(unsealedText(ev.count))
           else if (ev.type === 'lockdown') tellFloor('LOCKDOWN — THE LAUNCH BAY IS SEALED')
           else if (ev.type === 'lockdownLifted') tellFloor('LOCKDOWN LIFTED — LAUNCH BAY OPEN')
-          else if (ev.type === 'modPickup' && ev.byId === view.self?.id) {
+          else if ((ev.type === 'modPickup' || ev.type === 'draftPick') && ev.byId === view.self?.id) {
+            const gun = ev.maxed ? undefined : guns.before(view.self, ev.modId)
             // The others here read it on their own plates (plateModel.ts).
-            const { what, but } = foundWords(view.self, ev.modId, ev.maxed)
-            showToast(forWhom(view, view.self, but ? `${what} — ${but}` : `${what}!`))
+            if (ev.type === 'modPickup') {
+              const { what, but, does } = foundWords(view.self, ev.modId, ev.maxed, gun)
+              showToast(forWhom(view, view.self, but ? `${what} — ${but}` : does ? `${what}: ${does}` : `${what}!`), does ? (FOUND_TICKS * 1000) / SIM_RATE : undefined)
+            }
           }
           const modToast = modifierToast(ev)
           if (modToast) showToast(modToast)

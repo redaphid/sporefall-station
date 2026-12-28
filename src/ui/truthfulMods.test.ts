@@ -112,7 +112,7 @@ describe('pickups', () => {
     const pk = dropMod(w, 'pierce', 30.5, 30.5)
     const row = (self?: Entity) => buildInfoCard(pk, { self }).rows.find((r) => r.label === 'On your weapon')
     expect(row(player(w, 1))?.value).toBe('no effect on melee')
-    expect(row(player(w, 0))).toBeUndefined()
+    expect(row(player(w, 0))?.value).toBe('goes through enemies, every 3rd shot')
     expect(row(undefined)).toBeUndefined()
   })
 

@@ -948,11 +948,20 @@ describe('the reliable lane on a thin direct link', () => {
     t.net.up.kbit = 1
     const { went } = teller(t, CTL_FULL + 1, 3)
     expect(went).toHaveLength(1)
+    const post: string[] = []
+    const { relay } = t.host as unknown as { relay: Transport }
+    const send = relay.sendPacket.bind(relay)
+    relay.sendPacket = (to, bytes) => {
+      post.push(bytes.length > CTL_FULL ? 'news' : new TextDecoder().decode(bytes.subarray(1)))
+      return send(to, bytes)
+    }
     t.net.kill()
     await wait(20)
     expect(went).toHaveLength(3)
     await wait(200)
     expect(dataOf(t.clientEvents).map((d) => d.bytes[0])).toEqual([2, 3])
+    // Or what is still on its way over the old line could come in behind it.
+    expect(post.slice(0, 3)).toEqual([expect.stringContaining('relay'), 'news', 'news'])
     await t.stop()
   })
 

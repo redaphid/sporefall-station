@@ -336,17 +336,9 @@ export class RtcTransport implements Transport {
     const link = this.links.get(peer)
     const { ctl } = link ?? {}
     if (!link || !ctl || link.phase !== 'p2p' || ctl.bufferedAmount <= CTL_FULL) return true
-    link.onward = again
     ctl.bufferedAmountLowThreshold = CTL_FULL
-    ctl.onbufferedamountlow = () => this.goOn(link)
+    ctl.onbufferedamountlow = link.onward = again
     return false
-  }
-
-  /** Not before the link is sorted out: they may ask at once. */
-  private goOn(link: Link): void {
-    const { onward } = link
-    link.onward = undefined
-    if (onward) queueMicrotask(onward)
   }
 
   /** On a direct link a friend waits for nobody else's pictures (`sendDatagram`). */
@@ -800,7 +792,8 @@ export class RtcTransport implements Transport {
     for (const ch of [link.ctl, link.fast]) {
       if (ch) ch.onmessage = ch.onopen = ch.onclose = ch.onbufferedamountlow = null
     }
-    this.goOn(link)
+    // Not at once: that the stream goes by the relay is to be said ahead of it.
+    if (link.onward) queueMicrotask(link.onward)
     link.ctl = link.fast = undefined
     if (pc) {
       pc.onicecandidate = pc.onconnectionstatechange = pc.ondatachannel = null

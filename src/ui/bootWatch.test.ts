@@ -11,6 +11,7 @@ const INLINE = /<script>([\s\S]*?)<\/script>/.exec(BODY)?.[1] ?? ''
 
 const text = () => document.querySelector('[data-part="text"]')?.textContent
 const retry = () => document.querySelector<HTMLButtonElement>('[data-part="retry"]')
+const GONE = 'https://x/assets/index-aaaaaaaa.js'
 const offered = (): boolean => retry()?.hidden === false
 const scriptFails = (src: string): void => {
   const s = document.createElement('script')
@@ -27,11 +28,30 @@ let deleted: string[]
 let controller: object | null
 let stoppedBeforeReload: boolean
 let page: AbortController
+/** The place of this page in the tab's history. It outlives a reload. */
+let entry: { state: Record<string, unknown> | null; replaceState(state: unknown, title: string, url?: string): void }
+
+const parts = window as unknown as { __bootAnew(giveUp: () => void): Promise<void>; __bootAllIn(): void; Capacitor?: unknown }
+
+/** The page, opened: what is in index.html, and its own script. */
+const open = (): void => {
+  page?.abort()
+  document.body.innerHTML = BODY.replace(/<script[\s\S]*?<\/script>/g, '')
+  page = new AbortController()
+  const listen = window.addEventListener.bind(window)
+  new Function('addEventListener', 'fetch', 'location', 'navigator', 'caches', 'stop', 'history', INLINE)(
+    (type: string, f: EventListener) => listen(type, f, { capture: true, signal: page.signal }),
+    (url: string, init?: RequestInit) => (fetched.push([url, init]), answer(url)),
+    { reload, origin: 'https://x' },
+    { serviceWorker: { get controller() { return controller }, getRegistrations: () => Promise.resolve([{ unregister }]) } },
+    { keys: () => Promise.resolve(['workbox-precache-v2-x', 'sporefall-art-on-demand']), delete: (k: string) => (deleted.push(k), Promise.resolve(true)) },
+    () => (stoppedBeforeReload = reload.mock.calls.length === 0),
+    entry,
+  )
+}
 
 beforeEach(() => {
   vi.useFakeTimers()
-  document.body.innerHTML = BODY.replace(/<script[\s\S]*?<\/script>/g, '')
-  page = new AbortController()
   reload = vi.fn()
   unregister = vi.fn(() => Promise.resolve(true))
   fetched = []
@@ -40,15 +60,9 @@ beforeEach(() => {
   stoppedBeforeReload = false
   answer = (url) =>
     Promise.resolve(new Response(url.endsWith('index-aaaaaaaa.js') ? 'import("./lib-bbbbbbbb.js");["assets/lib-bbbbbbbb.js"]' : 'import"./index-aaaaaaaa.js"'))
-  const listen = window.addEventListener.bind(window)
-  new Function('addEventListener', 'fetch', 'location', 'navigator', 'caches', 'stop', INLINE)(
-    (type: string, f: EventListener) => listen(type, f, { capture: true, signal: page.signal }),
-    (url: string, init?: RequestInit) => (fetched.push([url, init]), answer(url)),
-    { reload, origin: 'https://x' },
-    { serviceWorker: { get controller() { return controller }, getRegistrations: () => Promise.resolve([{ unregister }]) } },
-    { keys: () => Promise.resolve(['workbox-precache-v2-x', 'sporefall-art-on-demand']), delete: (k: string) => (deleted.push(k), Promise.resolve(true)) },
-    () => (stoppedBeforeReload = reload.mock.calls.length === 0),
-  )
+  entry = { state: null, replaceState: (state) => void (entry.state = structuredClone(state) as typeof entry.state) }
+  delete parts.Capacitor
+  open()
 })
 afterEach(() => {
   page.abort()
@@ -56,12 +70,29 @@ afterEach(() => {
 })
 
 describe('the script never runs', () => {
-  it('a missing script says so at once and offers a retry; nothing reloads by itself', async () => {
-    scriptFails('https://x/assets/index-aaaaaaaa.js')
+  it('a missing script: the page loads anew by itself, once, and asks nobody anything', async () => {
+    scriptFails(GONE)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(text()).toBe('Updating to the latest build…')
+    expect(offered()).toBe(false)
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('still missing after that: it says so and offers a retry, and nothing reloads by itself', async () => {
+    scriptFails(GONE)
+    await vi.advanceTimersByTimeAsync(1)
+    open()
+    scriptFails(GONE)
+    await vi.advanceTimersByTimeAsync(1)
     expect(text()).toBe('The game could not load.')
     expect(offered()).toBe(true)
     await vi.advanceTimersByTimeAsync(600_000)
-    expect(reload).not.toHaveBeenCalled()
+    expect(reload).toHaveBeenCalledTimes(1)
+    retry()!.click()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(reload, 'by hand as often as they like').toHaveBeenCalledTimes(2)
   })
 
   it('a script that hangs offers a retry within 20 seconds', async () => {
@@ -74,6 +105,116 @@ describe('the script never runs', () => {
   it('a missing third-party script is not the game failing', () => {
     scriptFails('https://static.example/beacon.js')
     expect(offered()).toBe(false)
+  })
+})
+
+describe('a part of the game is gone, says the game itself', () => {
+  const card = vi.fn()
+  const partFails = async (wait = 1): Promise<void> => {
+    void parts.__bootAnew(card)
+    await vi.advanceTimersByTimeAsync(wait)
+  }
+  beforeEach(() => card.mockClear())
+
+  it('once anew, then the card; and after a start that went well it may do it once more', async () => {
+    await partFails()
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(card).not.toHaveBeenCalled()
+    open()
+    await partFails()
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(card).toHaveBeenCalledTimes(1)
+    open()
+    parts.__bootAllIn()
+    open() // the next deploy, some other day
+    await partFails()
+    expect(reload).toHaveBeenCalledTimes(2)
+    expect(card).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves alone whatever else is written on that place in the history, and the address', async () => {
+    const written = vi.spyOn(entry, 'replaceState')
+    entry.state = { someone: 'else' }
+    await partFails()
+    expect(entry.state).toEqual({ someone: 'else', bootAnew: true })
+    parts.__bootAllIn()
+    expect(entry.state.someone).toBe('else')
+    expect(entry.state.bootAnew).toBeUndefined()
+    for (const call of written.mock.calls) expect(call[2]).toBeUndefined()
+  })
+
+  it('writes nothing when a start goes well from the first', () => {
+    const written = vi.spyOn(entry, 'replaceState')
+    parts.__bootAllIn()
+    expect(written).not.toHaveBeenCalled()
+  })
+
+  it('once everything is in there may be a run, or friends who wait: the card, and never a reload', async () => {
+    parts.__bootAllIn()
+    await partFails(60_000)
+    expect(card).toHaveBeenCalledTimes(1)
+    expect(reload).not.toHaveBeenCalled()
+    expect(fetched, 'it does not even ask').toEqual([])
+  })
+
+  it('two parts gone at the same moment are one try, not a try and a card', async () => {
+    scriptFails(GONE)
+    scriptFails('https://x/assets/other-cccccccc.js')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(offered()).toBe(false)
+  })
+
+  it('OFFLINE: the card at once, for the browser has nothing better to show', async () => {
+    answer = () => Promise.reject(new TypeError('Failed to fetch'))
+    await partFails(0)
+    expect(card).toHaveBeenCalledTimes(1)
+    expect(reload).not.toHaveBeenCalled()
+    expect(entry.state, 'and the one try is still to be had').toBeNull()
+  })
+
+  it('a site that is down, or does not answer within four seconds: the card', async () => {
+    answer = () => Promise.resolve(new Response('', { status: 503 }))
+    await partFails()
+    expect(card).toHaveBeenCalledTimes(1)
+    open()
+    answer = () => new Promise(() => {})
+    await partFails(3_900)
+    expect(card).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(card).toHaveBeenCalledTimes(2)
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it('asks the site past every cache, and leaves the offline copy and the worker as they are', async () => {
+    await partFails()
+    expect(fetched).toEqual([['/ota/check', { cache: 'no-store' }]])
+    expect(deleted).toEqual([])
+    expect(unregister).not.toHaveBeenCalled()
+    expect(stoppedBeforeReload).toBe(true)
+  })
+
+  it('the app from the store has all its parts in the box: the card at once', async () => {
+    parts.Capacitor = { isNativePlatform: () => true }
+    await partFails(0)
+    expect(card).toHaveBeenCalledTimes(1)
+    expect(reload).not.toHaveBeenCalled()
+    expect(fetched).toEqual([])
+    open()
+    parts.Capacitor = { isNativePlatform: () => false } // the same thing in a browser
+    await partFails()
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('a browser that lets nothing be written down, or forgets it: the card, never a loop', async () => {
+    entry.replaceState = () => { throw new DOMException('no', 'SecurityError') }
+    await partFails()
+    expect(card).toHaveBeenCalledTimes(1)
+    open()
+    entry.replaceState = () => {}
+    await partFails()
+    expect(card).toHaveBeenCalledTimes(2)
+    expect(reload).not.toHaveBeenCalled()
   })
 })
 
@@ -103,12 +244,19 @@ describe('the script runs and gets stuck', () => {
 
 describe('Try again', () => {
   const press = async (): Promise<void> => {
+    fetched = []
     retry()!.click()
     await vi.advanceTimersByTimeAsync(1)
   }
+  /** It has loaded itself anew already, and that was no help. */
+  const failsAgain = async (src = GONE): Promise<void> => {
+    entry.state = { bootAnew: true }
+    scriptFails(src)
+    await vi.advanceTimersByTimeAsync(0)
+  }
 
   it('after a missing script: refetches every script the game names past the cache, drops the offline copy, reloads once', async () => {
-    scriptFails('https://x/assets/index-aaaaaaaa.js')
+    await failsAgain()
     await press()
     const past = fetched.filter(([, i]) => i?.cache === 'reload').map(([u]) => u)
     expect(past.sort()).toEqual(['https://x/assets/index-aaaaaaaa.js', 'https://x/assets/lib-bbbbbbbb.js'])
@@ -122,7 +270,7 @@ describe('Try again', () => {
 
   it('OFFLINE: never throws away the only copy the player has', async () => {
     answer = () => Promise.reject(new TypeError('Failed to fetch'))
-    scriptFails('https://x/assets/index-aaaaaaaa.js')
+    await failsAgain()
     await press()
     expect(unregister).not.toHaveBeenCalled()
     expect(deleted).toEqual([])
@@ -140,7 +288,7 @@ describe('Try again', () => {
 
   it('no worker serves this page: refetches at once and leaves the first install alone', async () => {
     controller = null
-    scriptFails('https://x/assets/index-aaaaaaaa.js')
+    await failsAgain()
     await press()
     expect(unregister).not.toHaveBeenCalled()
     expect(deleted).toEqual([])
@@ -149,7 +297,7 @@ describe('Try again', () => {
   })
 
   it('a beta page never touches the live game\'s offline copy', async () => {
-    scriptFails('https://x/betas/pr-1/assets/index-aaaaaaaa.js')
+    await failsAgain('https://x/betas/pr-1/assets/index-aaaaaaaa.js')
     await press()
     expect(unregister).not.toHaveBeenCalled()
     expect(reload).toHaveBeenCalledTimes(1)
@@ -157,7 +305,7 @@ describe('Try again', () => {
 
   it('reloads within 10 seconds even if every request hangs', async () => {
     answer = () => new Promise(() => {})
-    scriptFails('https://x/assets/index-aaaaaaaa.js')
+    await failsAgain()
     await press()
     await vi.advanceTimersByTimeAsync(10_000)
     expect(reload).toHaveBeenCalledTimes(1)

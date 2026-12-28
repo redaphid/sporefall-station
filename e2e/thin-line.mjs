@@ -3,8 +3,8 @@
 // pictures of the room then, and not older and older ones.
 //
 // Four phones over the real relay, Odile's upload held at so many kbit/s (thin() in
-// ws-fault-proxy.mjs). After a minute: how old is the newest picture on each friend's
-// phone, and how many come in a second? Then the host's phone sleeps for half a minute, with the
+// ws-fault-proxy.mjs). For a minute: how old is the newest picture on each friend's phone,
+// at any moment of it, and how many come in a second? Then the host's phone sleeps for half a minute, with the
 // relay's echoes unread in it; and an evening with Bram on a direct line and two on the relay.
 // The last three: all three friends on a direct line, and Odile's upload thin again
 // (udp-road.mjs, on this machine, wherever the page itself comes from).
@@ -120,9 +120,8 @@ const evening = async (kbit, awayMs) => {
   const well = await look(r, 10)
   console.log(`       with room on the line: ${say(well)}`)
   road.thin('host', kbit)
-  await sleep((MINUTE - 10) * 1000)
-  const late = await look(r, 10)
-  console.log(`       after a minute at ${kbit} kbit/s: ${say(late)}`)
+  const late = await look(r, MINUTE)
+  console.log(`       a minute at ${kbit} kbit/s: ${say(late)}`)
   await pictures(r, `${kbit}-${awayMs}`)
   await road.close()
   // Four pages on one machine: ten a second is more than they may manage.
@@ -176,9 +175,8 @@ const straight = (kbit, oldest, most, least) => async (name) => {
   const well = await look(r, 10)
   console.log(`       with room on the line: ${say(well)}`)
   udp.thin(kbit)
-  await sleep((MINUTE - 10) * 1000)
-  const late = await look(r, 10)
-  console.log(`       after a minute at ${kbit} kbit/s: ${say(late)} (${Math.round(udp.behind())} ms in the modem)`)
+  const late = await look(r, MINUTE)
+  console.log(`       a minute at ${kbit} kbit/s: ${say(late)} (${Math.round(udp.behind())} ms in the modem)`)
   check(late.every((f) => f.middle < oldest), `nobody looks at a room older than ${oldest / 1000} s`, say(late))
   check(late.every((f) => f.worst < most), `and never at one older than ${most / 1000} s`, say(late))
   check(late.every((f, i) => f.perSecond >= least * well[i].perSecond), `and at least ${least * 100} in a hundred pictures of it come through`, say(late))
@@ -216,9 +214,8 @@ const others = {
     const well = await look(r, 10)
     console.log(`       with room on the line: ${say(well)}`)
     road.thin('host', 180)
-    await sleep((MINUTE - 10) * 1000)
-    const late = await look(r, 10)
-    console.log(`       after a minute at 180 kbit/s: ${say(late)}`)
+    const late = await look(r, MINUTE)
+    console.log(`       a minute at 180 kbit/s: ${say(late)}`)
     await road.close()
     check(late[0].perSecond > 0.85 * well[0].perSecond && late[0].middle < 300, 'Bram gets every picture, and at once', say(late))
     check(late.slice(1).every((f) => f.middle < 800), 'the two on the relay look at a room no older than 0.8 s', say(late))

@@ -51,9 +51,6 @@ const HEARTBEAT = new Uint8Array([0])
 const NAME_BYTES = 8
 const nameOf = (msg: Uint8Array): string => String(msg.subarray(0, NAME_BYTES))
 
-/** Nothing to look at, only to be answered: how far is it to them? */
-const MURMUR = new Uint8Array(NAME_BYTES)
-
 /**
  * Largest message `sendDatagram` takes. SCTP over DTLS carries about 1170 bytes
  * of user data per UDP packet in Chrome; a larger message is split, and losing
@@ -369,7 +366,8 @@ export class RtcTransport implements Transport {
       try {
         link.fast.send(msg as Uint8Array<ArrayBuffer>)
         link.lastTx = this.opts.now()
-        if (msg.length > 1) link.pace?.sent(link.lastTx, nameOf(msg))
+        // The answer to a ping goes past the pictures, and takes no place from them.
+        if (again) link.pace?.sent(link.lastTx, nameOf(msg))
       } catch {
         this.toRelay(peer, link, 'fast send failed')
         return false
@@ -709,15 +707,6 @@ export class RtcTransport implements Transport {
     again?.()
   }
 
-  private murmurTo(link: Link): string {
-    try {
-      link.fast?.send(MURMUR)
-    } catch {
-      /* the channel is closing */
-    }
-    return nameOf(MURMUR)
-  }
-
   private maybeOpen(peer: PeerId, link: Link): void {
     if (link.phase === 'p2p' || this.links.get(peer) !== link) return
     if (link.ctl?.readyState !== 'open' || link.fast?.readyState !== 'open') return
@@ -726,7 +715,7 @@ export class RtcTransport implements Transport {
     clearTimeout(link.retry)
     link.retry = undefined
     link.phase = 'p2p'
-    link.pace = new Pace(() => this.murmurTo(link), true)
+    link.pace = new Pace()
     link.fast.onbufferedamountlow = () => this.room(link)
     link.directSince = link.lastRx = link.lastTx = this.opts.now()
     this.log(upgrade ? `${peer} back on a direct link` : `${peer} direct after ${Math.round(link.directSince - link.born)} ms`)

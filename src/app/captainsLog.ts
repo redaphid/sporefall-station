@@ -210,6 +210,7 @@ export const keepLog = (
   let due = -Infinity
   let asked = false
   let over = false
+  let floor: number | undefined
   let told = ''
   const write = (): boolean => {
     due = now() + LOG_EVERY_MS
@@ -220,10 +221,11 @@ export const keepLog = (
   return {
     maybeSave(world) {
       // The run is lost: that page goes at once, or it would bring back the minute before.
-      if (world.gameOver !== over) {
-        over = world.gameOver
-        write()
-      }
+      // And the stairs go down at once, or it would bring everybody back up them. Nobody
+      // is moving yet: a new station has just been built.
+      if (world.gameOver !== over || world.floor !== (floor ?? world.floor)) write()
+      over = world.gameOver
+      floor = world.floor
       const wanted = (): boolean => now() >= due || news() !== told
       if (over || asked || !wanted()) return
       asked = true

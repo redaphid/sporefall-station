@@ -81,6 +81,11 @@ const BITES = 0.4
 
 const MAX_SLOT = MAX_PLAYERS - 1
 
+/** The tick on which this fall is over, up or out, if nobody comes. While somebody
+ * does, the clock stands and there is no such tick (interaction.ts `bleedAndRevive`). */
+const fallEnds = (ctl: Entity['playerCtl'], tick: number): number | undefined =>
+  ctl?.downed && ctl.downed.reviveProgress === 0 ? tick + ctl.downed.bleedTicks : undefined
+
 interface PeerState extends InputState {
   peer: PeerId
   slot: number
@@ -92,6 +97,8 @@ interface PeerState extends InputState {
   lastInvSig: string
   /** The hand of cards this peer was last shown: which one, and the card lit. */
   lastHand: string
+  /** The tick this peer, on the floor, was last told their fall ends on. */
+  lastFall?: number
   /** Bodies that struck or fired since the last snapshot to leave for this peer. */
   strikers: Set<Entity>
   /** What this peer knows of who is who and who holds what. */
@@ -398,7 +405,7 @@ export class NetHostSession implements Session {
     this.watchBlows()
     if (this.world.tick % SNAPSHOT_INTERVAL_TICKS === 0) this.sendSnapshots()
     if (this.world.tick % STATE_INTERVAL_TICKS === 0) this.broadcastJson(MsgType.State, this.stateMsg())
-    this.sendHands()
+    this.tellAtOnce()
     this.sendInventories()
   }
 
@@ -562,14 +569,18 @@ export class NetHostSession implements Session {
   }
 
   /** A player choosing a card by stick watches the highlight, and half a second
-   * is too long to wonder whether the push took. Tell the peer whose hand
-   * changed at once. */
-  private sendHands(): void {
+   * is too long to wonder whether the push took. Nor should anybody who has just
+   * fallen, or been let go of, look for their seconds. Tell that peer at once. That
+   * help has come they can see: it stands over them. */
+  private tellAtOnce(): void {
     for (const p of this.peers.values()) {
-      const hand = p.entityId === undefined ? undefined : this.world.byId.get(p.entityId)?.playerCtl?.draft
+      const ctl = p.entityId === undefined ? undefined : this.world.byId.get(p.entityId)?.playerCtl
+      const hand = ctl?.draft
       const now = hand ? `${hand.until}:${hand.cursor}` : ''
-      if (now === p.lastHand) continue
+      const ends = fallEnds(ctl, this.world.tick)
+      if (now === p.lastHand && (ends === undefined || ends === p.lastFall)) continue
       p.lastHand = now
+      p.lastFall = ends
       p.queue.queueReliable(encodeJson(MsgType.State, this.stateMsg()))
     }
   }
@@ -578,6 +589,7 @@ export class NetHostSession implements Session {
     const huds: StateMsg['huds'] = {}
     for (const e of this.world.entities) {
       if (!e.playerCtl) continue
+      const ends = fallEnds(e.playerCtl, this.world.tick)
       huds[e.playerCtl.playerId] = {
         cash: e.playerCtl.cash,
         weapon: e.combat?.weapon ?? 'fists',
@@ -585,6 +597,7 @@ export class NetHostSession implements Session {
         bandages: (e.loadout?.inventory ?? []).filter((s) => s.itemId !== 'canister').reduce((n, s) => n + s.qty, 0),
         canister: (e.loadout?.inventory ?? []).some((s) => s.itemId === 'canister'),
         ...(e.playerCtl.draft ? { draft: e.playerCtl.draft } : {}),
+        ...(ends === undefined ? {} : { fallEnds: ends }),
       }
     }
     return {

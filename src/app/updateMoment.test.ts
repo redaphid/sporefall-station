@@ -11,7 +11,11 @@ import type { Entity } from '../game/entity'
 import { nextFloor } from '../game/systems/missions'
 import { emptyInput } from '../game/types'
 import { BroadcastChannelTransport } from '../net/transport/broadcastChannelTransport'
+import { RtcTransport } from '../net/transport/rtcTransport'
+import { Hub } from '../net/transport/testRelay'
+import { WsTransport } from '../net/transport/wsTransport'
 import { click, draw, me, menu, night, page, playing, press, settings, until, wait, world } from './bootTestkit'
+import { LOG_KEY } from './captainsLog'
 import { NetClientSession } from './netClient'
 import { NetHostSession } from './netHost'
 import { SAVE_KEY } from './persistence'
@@ -91,15 +95,30 @@ describe('at the stairs', () => {
 })
 
 describe('with friends', () => {
-  const room = async (name: string): Promise<void> => {
-    page(`/?mode=host&room=${name}`)
+  /** A room with a code, at the relay. Its host keeps a log, so a run at the stairs is
+   * down on paper there too, and the crew is what is left to say no. */
+  const room = async (): Promise<Hub> => {
+    const hub = new Hub()
+    page('/')
+    vi.stubGlobal('WebSocket', function (url: string) {
+      return hub.connect(url)
+    })
+    const locks = { request: (_: string, __: LockOptions, held: (lock: object) => unknown) => Promise.resolve(held({})) }
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: locks })
     await import('../main')
+    await menu()
+    click('Play online')
+    await until(() => document.querySelector('[data-role="online-host"]'))
+    press('online-host')
     await until(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Start game'))
+    return hub
   }
+  afterEach(() => void Reflect.deleteProperty(navigator, 'locks'))
 
   it('a friend who is dead for good, and watches, is still a friend', async () => {
-    await room('watching')
-    const friend = new NetClientSession('Bram', nobody, new BroadcastChannelTransport('client', 'watching', 1, 0))
+    const hub = await room()
+    const code = /ws\/([^?]+)/.exec(hub.dials[0])![1]
+    const friend = new NetClientSession('Bram', nobody, new RtcTransport(new WsTransport('client', code, 'ws://relay/ws', hub.connect)))
     await friend.start()
     await until(() => friend.phase === 'lobby')
     click('Start game')
@@ -118,6 +137,7 @@ describe('with friends', () => {
     crew().find((e) => e.playerCtl!.playerId === 1)!.dead = true
     await together(30)
     expect([crew().length, friend.phase]).toEqual([1, 'playing'])
+    expect(localStorage.getItem(LOG_KEY)).not.toBeNull()
     await night.comes()
     toTheStairs(me())
     await together(5)
@@ -125,7 +145,7 @@ describe('with friends', () => {
   })
 
   it('and the room stays open for one who is still on the way', async () => {
-    await room('early')
+    await room()
     click('Start game')
     await playing()
     const alone = async (n: number): Promise<void> => {

@@ -155,8 +155,8 @@ const NO_BODY = -1
  * friend sooner than this (seat.ts), and one with nobody to ask for needs no more. */
 const LAST_LOOK_TICKS = 5 * 30
 
-/** With a living player's last snapshot still on its way out, a watcher gets one
- * in this many. Not none: their seat would be a photograph. */
+/** With a living player's last snapshot still on its way out over the one radio they all
+ * share, a watcher gets one in this many. Not none: their seat would be a photograph. */
 const WATCHERS_SHARE = 5
 
 /** A phone in play talks many times a second. One this quiet has been put down,
@@ -533,7 +533,9 @@ export class NetHostSession implements Session {
     const { x, y, cap, letter } = windowOver(this.transport.medium)
     const inRun = [...this.peers.values()].filter((p) => p.entityId !== undefined)
     const living = inRun.filter((p) => this.world.byId.has(p.entityId!))
-    const short = living.some((p) => p.queue.snapshotUnderway)
+    // Online a full line is one friend's own, or it goes round by turns (`Pace`): a watcher
+    // who waited there gave the living next to nothing, and lost half of what they saw.
+    const short = this.transport.medium === 'bluetooth' && living.some((p) => p.queue.snapshotUnderway)
     // The living first: there may be one radio for all of them.
     for (const p of [...living, ...inRun.filter((q) => !living.includes(q))]) {
       const eyes = this.eyesOf(p)

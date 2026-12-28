@@ -191,6 +191,47 @@ describe('the same three, each on a direct link, past the relay', () => {
   })
 })
 
+describe('Cleo is out for good, and watches over a friend\'s shoulder', () => {
+  const out = async (over: { direct: boolean }) => {
+    const e = await evening(5000, over)
+    e.host.world.byId.get(e.host.peersBySlot.get(2)!.entityId!)!.dead = true
+    await e.run(1)
+    expect(e.host.world.byId.has(e.host.peersBySlot.get(2)!.entityId!)).toBe(false)
+    return { ...e, look: (seconds: number) => e.watch(seconds, () => e.crew[1].watch(0)) }
+  }
+
+  it.each([50, 80])("Bram's own line is down to %i kbit/s: she has a line of her own, and sees every picture", async (kbit) => {
+    const { look, net, direct3 } = await out({ direct: true })
+    net.down[0] = kbit
+    await look(10)
+    const [bram, cleo, tam] = await look(20)
+    expect(direct3()).toBe(true)
+    expect(bram.perSecond).toBeLessThan(9)
+    for (const seen of [cleo, tam]) {
+      expect(seen.perSecond).toBeGreaterThan(9.5)
+      expect(seen.old).toBeLessThan(0.3)
+    }
+  })
+
+  it.each([100, 180])("the host's own line is down to %i kbit/s, by the relay: the three take turns", async (kbit) => {
+    const { look, hub } = await out({ direct: false })
+    hub.up = { ...hub.up, kbit }
+    await look(20)
+    const [bram, cleo, tam] = await look(20)
+    expect(cleo.perSecond).toBeCloseTo((bram.perSecond + tam.perSecond) / 2, 0)
+    expect(bram.perSecond).toBeGreaterThan(kbit / 35)
+  })
+
+  it("the host's own line is down to 180 kbit/s, on direct links: the living do not go short for her", async () => {
+    const { look, net } = await out({ direct: true })
+    net.up.kbit = 180
+    await look(20)
+    const [bram, cleo, tam] = await look(20)
+    expect((bram.perSecond + tam.perSecond) / 2).toBeGreaterThan(5)
+    expect(cleo.perSecond).toBeGreaterThan(5)
+  })
+})
+
 describe('leaving, with a great deal still to say', () => {
   /** What Odile's phone has for Bram stays on it so long, or what Bram's has for Odile. */
   const stuffed = async (whose: 'host' | 'friend', ms: number) => {

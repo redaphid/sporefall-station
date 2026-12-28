@@ -26,7 +26,7 @@ const party = async (road, direct = [], udp) => {
   via(`ws://localhost:${road.port}/ws`)
   const open = async (name) => {
     const p = await phone(name, BASE, undefined, 1, direct.includes(name) ? '' : '&p2p=0')
-    await udp?.lead(p, name === 'Odile' ? 'host' : 'friend')
+    await udp?.lead(p, name === 'Odile' ? 'host' : name)
     return p.open()
   }
   const host = await open('Odile')
@@ -187,6 +187,32 @@ const straight = (kbit, oldest, most, least) => async (name) => {
 }
 
 const others = {
+  // Cleo's own line is fine, and so is Odile's.
+  "Cleo is out for good and watches, and Bram's line gets thin": async (name) => {
+    console.log(`     ${name}`)
+    const road = await roadTo(60)
+    const udp = startUdpRoad()
+    udp.delay(30)
+    const r = await party(road, ['Odile', 'Bram', 'Cleo', 'Tam'], udp)
+    await r.host.evaluate(() => (world.entities.find((e) => e.playerCtl?.playerId === 2).dead = true))
+    await sleep(6000) // three by her own body, and then with whoever is nearest
+    const paths = () => Promise.all(r.friends.map((f) => f.evaluate(() => sporefall.session().link?.path)))
+    check((await paths()).join() === 'p2p,p2p,p2p', 'all three have a direct line', (await paths()).join())
+    const watching = await r.friends[1].evaluate(() => document.body.innerText.match(/Watching \S+/i)?.[0])
+    check(!!watching, `she sits with a friend (${watching})`)
+    const well = await look(r, 15)
+    console.log(`       every line with room: ${say(well)}`)
+    udp.narrow('Bram', 50)
+    await sleep(5000)
+    const late = await look(r, 30)
+    console.log(`       Bram's at 50 kbit/s: ${say(late)}`)
+    const [bram, cleo, tam] = late.map((f, i) => f.perSecond / well[i].perSecond)
+    check(bram < 0.7, 'Bram sees fewer pictures', say(late))
+    check(tam > 0.85, 'Tam, who is up, sees as many as before', say(late))
+    check(cleo > 0.85, 'and so does Cleo', say(late))
+    await pictures(r, 'watching')
+    await Promise.all([road.close(), udp.close()])
+  },
   'the host sleeps for half a minute': async (name) => {
     console.log(`     ${name}`)
     const road = await roadTo(60)

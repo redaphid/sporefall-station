@@ -272,7 +272,11 @@ export const createPauseOverlay = (
   if (actions.onRestart) row.appendChild(twoPress('pause-run-it-back', 'Run it back', 'Restart this run? Press again', actions.onRestart))
   const quit = actions.onMainMenu
   const mainMenuBtn: HTMLButtonElement | null = quit
-    ? twoPress('pause-main-menu', MAIN_MENU_LABEL, MAIN_MENU_ARMED_LABEL, quit, leaving && (() => leaving.leave(mainMenuBtn!, quit)))
+    ? twoPress('pause-main-menu', MAIN_MENU_LABEL, MAIN_MENU_ARMED_LABEL, quit, () => {
+        if (!actions.sessionOver?.()) return leaving?.leave(mainMenuBtn!, quit) ?? false
+        quit() // the run has already ended for them: nothing to ask twice about
+        return true
+      })
     : null
   if (mainMenuBtn) row.appendChild(mainMenuBtn)
   const onRefresh = actions.onRefresh
@@ -409,7 +413,7 @@ export const createPauseOverlay = (
       // does not show through.
       el.style.background = over ? '#0b0b12' : '#0009'
       if (show && !wasPaused) panel.update(buildLoadout(view.self)) // refresh on open
-      if (!show) runEnders.disarmAll()
+      if (!show || over) runEnders.disarmAll()
       leaving?.update(view, show)
       if (show) {
         lastView = view

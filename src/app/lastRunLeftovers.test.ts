@@ -140,9 +140,15 @@ describe('a chip picked up and never put down', () => {
     const s: HostSession = new HostSession(18, withModSwaps(quiet, swaps, () => !s.isPaused))
     const menu = createPauseOverlay(document.body, { onResume: () => {}, onRestart: () => {}, modSwaps: swaps })
     const step = (n: number): void => {
-      for (let i = 0; i < n; i++) (s.tick(), menu.update(s.isPaused, s.renderView()))
+      for (let i = 0; i < n; i++) {
+        s.tick()
+        menu.update(s.isPaused, s.renderView())
+      }
     }
-    const pause = (on: boolean): void => ((s.isPaused = on), menu.update(on, s.renderView()))
+    const pause = (on: boolean): void => {
+      s.isPaused = on
+      menu.update(on, s.renderView())
+    }
     const chip = (i: number): void => document.querySelectorAll<HTMLButtonElement>('.sf-pause [data-role=mod-sequence] button[data-i]')[i]!.click()
     load(s)
     step(3)
@@ -150,7 +156,11 @@ describe('a chip picked up and never put down', () => {
     chip(0)
     pause(false)
     step(100)
-    if (restart) (s.restart(), load(s), step(100))
+    if (restart) {
+      s.restart()
+      load(s)
+      step(100)
+    }
     pause(true)
     chip(2)
     pause(false)
@@ -169,13 +179,19 @@ describe('a chip picked up and never put down', () => {
     const s = new HostSession(18, withModSwaps(quiet, swaps))
     const hud = createHud(document.body, (a: number, b: number) => swaps.push(a, b))
     const step = (n: number): void => {
-      for (let i = 0; i < n; i++) (s.tick(), hud.update(s.renderView()))
+      for (let i = 0; i < n; i++) {
+        s.tick()
+        hud.update(s.renderView())
+      }
     }
     const chip = (i: number): void => document.querySelector<HTMLButtonElement>(`button[data-i="${i}"]`)!.click()
     load(s)
     step(3)
     chip(0)
-    if (restart) (s.restart(), step(3))
+    if (restart) {
+      s.restart()
+      step(3)
+    }
     load(s, weapon)
     step(3)
     chip(2)

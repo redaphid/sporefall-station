@@ -28,6 +28,10 @@ export const HOST_AWAY = 'The host went quiet…'
 /** And when it does know: the relay answers, and says that the host's line broke. */
 export const HOST_OUT = 'The host dropped out — waiting…'
 
+/** Whoever knocks and gets no answer: the relay has the host on its list, so the code is
+ * right, and the phone behind it is asleep or shows another app. */
+export const HOST_BUSY = 'The host is away — waiting…'
+
 export type LinkHealth = 'good' | 'degraded' | 'stalled'
 
 export const linkHealth = (silentMs: number): LinkHealth =>

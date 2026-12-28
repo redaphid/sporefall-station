@@ -29,6 +29,7 @@ import {
   type InventoryMsg,
   type LobbyPlayer,
   type PingMsg,
+  type ByeMsg,
   type PongMsg,
   type StateMsg,
   type WatchMsg,
@@ -128,6 +129,8 @@ interface PeerState extends InputState {
   rttMs: number | null
   /** They said goodbye. */
   left?: boolean
+  /** And that they had never heard us say come in. */
+  neverIn?: boolean
   /** Dead for good, and this friend's slot is whose shoulder they look over. */
   watching?: number
   /** Where their eyes last were, and when. */
@@ -756,6 +759,12 @@ export class NetHostSession implements Session {
     // remember the slot so the same player can rejoin within the grace window.
     if (this.started && p.slot >= 0 && p.entityId !== undefined) {
       const { slot, name, token, entityId, left } = p
+      // They had gone before we read that they had come: nobody lives in this one.
+      if (p.neverIn) {
+        const empty = this.world.byId.get(entityId)
+        if (empty) empty.dead = true
+        return
+      }
       this.keepSeat({ slot, name, token, entityId, left }, this.world.tick - p.quietTicks, p.hasInput || this.transport.medium !== 'online' ? undefined : p.peer)
     }
   }
@@ -857,6 +866,7 @@ export class NetHostSession implements Session {
     }
     if (type === MsgType.Bye) {
       p.left = true
+      p.neverIn = decodeJson<ByeMsg | null>(msg)?.neverIn === true
       return
     }
     if (type === MsgType.Watch) {

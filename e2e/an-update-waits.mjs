@@ -9,6 +9,7 @@
 //   • with a new build waiting: down, dead for good, and on the last screen, the page
 //     stays where it is
 //   • Run it back is the next run, on the same page
+//   • Run it back from further down is a change of floor, and brings it: a new run after it
 //   • it changes over at the stairs, and when they leave by Main menu
 //
 // A server of its own hands out one dist, and from a flag on the same again as a newer
@@ -45,8 +46,15 @@ const check = (ok, what, got = '') => {
 }
 const browser = await chromium.launch({ headless: true, executablePath: process.env.PW_CHROME || process.env.E2E_CHROMIUM || undefined })
 
+const toTheStairs = (page) =>
+  page.evaluate(() => {
+    Object.assign(world.mission, { complete: true, exitUnlocked: true, lockdownTick: -1e6 })
+    const me = world.entities.find((e) => e.playerCtl)
+    for (const at of [me.pos, me.prevPos]) Object.assign(at, { x: world.level.exit.x + 0.5, y: world.level.exit.y + 0.5 })
+  })
+
 /** Somebody's own run on the old build, with the new one downloaded and waiting. */
-const table = async () => {
+const table = async (deeper = false) => {
   fresh = false
   const ctx = await browser.newContext({ viewport: { width: 852, height: 393 }, hasTouch: true, isMobile: true })
   const page = await ctx.newPage()
@@ -57,13 +65,27 @@ const table = async () => {
   await page.reload() // now the worker has the page
   await page.getByRole('button', { name: /Solo run/ }).tap()
   await page.waitForFunction(() => window.world?.tick > 5, null, { timeout: 60_000 })
-  await page.evaluate(() => {
-    for (const e of world.entities) {
-      if (e.ai) e.dead = true
-      if (e.playerCtl) delete e.playerCtl.draft
-    }
-  })
-  await sleep(3000) // past the start of the run, which is a moment to change over
+  const quiet = () =>
+    page.evaluate(() => {
+      for (const e of world.entities) {
+        if (e.ai) e.dead = true
+        if (e.playerCtl) delete e.playerCtl.draft
+      }
+    })
+  await quiet()
+  if (deeper) {
+    await toTheStairs(page)
+    await page.waitForFunction(() => world.floor === 2, null, { timeout: 30_000 })
+    await sleep(500)
+    await quiet()
+  }
+  // Two seconds of pictures after a change of floor the new build may still come in. Count
+  // them: a slow machine draws them slowly.
+  await page.evaluate(() => new Promise((done) => {
+    let left = 150
+    const next = () => (left-- > 0 ? requestAnimationFrame(next) : done())
+    next()
+  }))
   fresh = true
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
   await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.waiting, null, { timeout: 60_000 })
@@ -114,13 +136,21 @@ const cases = {
     }
     await page.context().close()
   },
+  async 'fallen further down'() {
+    const page = await table(true)
+    await fall(page, true)
+    check(await stays(page, 4000), 'on floor 2 too the last screen is theirs')
+    await page.locator('#restart').tap()
+    check(await goes(page), 'Run it back from there brings the new build')
+    await page.getByRole('button', { name: /Solo run/ }).tap()
+    await page.waitForFunction(() => window.world?.tick > 5, null, { timeout: 60_000 })
+    const run = await page.evaluate(() => ({ floor: world.floor, over: !!world.gameOver, up: world.entities.some((e) => e.playerCtl && !e.dead && !e.playerCtl.downed) }))
+    check(run.floor === 1 && !run.over && run.up, 'and a new run is what they get', JSON.stringify(run))
+    await page.context().close()
+  },
   async 'the stairs'() {
     const page = await table()
-    await page.evaluate(() => {
-      Object.assign(world.mission, { complete: true, exitUnlocked: true, lockdownTick: -1e6 })
-      const me = world.entities.find((e) => e.playerCtl)
-      for (const at of [me.pos, me.prevPos]) Object.assign(at, { x: world.level.exit.x + 0.5, y: world.level.exit.y + 0.5 })
-    })
+    await toTheStairs(page)
     check(await goes(page), 'at the stairs the new build comes in')
     await page.context().close()
   },

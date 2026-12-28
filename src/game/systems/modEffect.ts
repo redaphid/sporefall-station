@@ -107,6 +107,8 @@ export type ModVerdict =
 /** One trigger pull: its casts, each with the pellets it fires, and whether the
  * pull ran off the end of the wand. */
 interface CyclePull {
+  /** The cast index it starts at. */
+  from: number
   casts: { mods: WeaponMod[]; pellets: number }[]
   wrapped: boolean
 }
@@ -121,11 +123,21 @@ const pullCycle = (weapon: WeaponDef, mods: readonly WeaponMod[]): { shape: Sequ
   for (let pull = 0; pull <= shape.slots; pull++) {
     const plan = planCasts(mods, shape, index)
     if (plan.casts.length === 0) break
-    pulls.push({ casts: plan.casts.map((c, g) => ({ mods: c.mods, pellets: shares[g] })), wrapped: plan.wrapped })
+    pulls.push({ from: index, casts: plan.casts.map((c, g) => ({ mods: c.mods, pellets: shares[g] })), wrapped: plan.wrapped })
     if (plan.wrapped) break
     index = plan.nextIndex
   }
   return { shape, pulls }
+}
+
+/** Every pull of one full cycle, as the player fires them in steady state: what flies,
+ * and how long until the next. A cast's own cooldown is only felt through its pull's. */
+const playedCycle = (weapon: WeaponDef, mods: readonly WeaponMod[]): unknown[] => {
+  const { pulls } = pullCycle(weapon, mods)
+  return (pulls.length > 0 ? pulls.map((p) => p.from) : [0]).map((from) => {
+    const pull = executedPull(weapon, mods, from)
+    return { ...pull, casts: pull.casts.map((c) => ({ ...c, cooldownTicks: 0 })) }
+  })
 }
 
 /** The shot a mod rides in, with and without it. A pull's cooldown is the
@@ -182,6 +194,10 @@ export const modVerdict = (weapon: WeaponDef, mods: readonly WeaponMod[], modId:
   if (!shots) return { ...STOWED_VERDICT }
   const [withIt, without] = shots
   if (same(withIt, without)) {
+    // Nothing to its shot, and yet the gun is not the one it was: an element ends a
+    // shot, so behind one it became a shot of its own, with nothing on it.
+    const others = installed.filter((m) => m.id !== modId)
+    if (!same(playedCycle(weapon, installed), playedCycle(weapon, others))) return { kind: 'penalty', reason: `only adds a bare ${weapon.kind === 'melee' ? 'swing' : 'shot'}` }
     if (rechargeHidesIt(weapon, installed, modId)) return { kind: 'inert', reason: 'recharge hides it' }
     return { kind: 'inert', reason: weapon.kind === 'melee' ? 'no effect on melee' : 'no effect on this weapon' }
   }

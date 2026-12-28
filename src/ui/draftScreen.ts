@@ -76,7 +76,7 @@ const handCards = (offer: readonly string[], seats: readonly DraftSeat[]): HandC
     each.forEach((cards, k) => {
       const v = cards[i].verdict
       const turn = turns[k]
-      const reason = !v ? undefined : v.kind !== 'live' ? v.reason : turn && `every ${nth(turn.every)} shot`
+      const reason = !v ? undefined : v.kind !== 'live' ? v.reason : turn && `every ${nth(turn.every)} ${seats[k].gun!.weapon.kind === 'melee' ? 'swing' : 'shot'}`
       if (!reason) return
       const short = inShort(reason)
       // Two elements take turns, and that is no loss.

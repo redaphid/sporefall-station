@@ -5,11 +5,10 @@
 // `src/app/`. The sim-adjacent logic — the payload shape, the rewind ring and
 // the self-check — is in `src/debug/stateLink.ts` and stays DOM-free and pure.
 //
-// OFF THE PLAYER PATH BY CONSTRUCTION: nothing in this module is imported
-// statically by `main.ts`. Capture is reached through a dynamic `import()` that
-// only runs under `?debug`, so the ring, the compressor and the upload code are
-// in a separate chunk the normal boot never downloads or executes. The LOAD side
-// (`fetchState`) is likewise only called when `?state=` is actually present.
+// A chunk of its own, which `main.ts` fetches beside the art, before the menu: every
+// run records its last second, and a page that waits at the menu through a deploy
+// could not get it any more. The LOAD side (`fetchState`) is only called when
+// `?state=` is actually present.
 
 import {
   captureReproducible,

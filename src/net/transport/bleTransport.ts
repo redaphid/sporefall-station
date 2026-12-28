@@ -116,6 +116,12 @@ export class BleHostTransport implements Transport {
     await assertRadioReady() // fails with words the player can act on, before anything else
     this.log('host: initialize(peripheral)')
     await BluetoothLowEnergy.initialize({ mode: 'peripheral' })
+    // The radio outlives the page. One that died hosting left its service standing, which
+    // the plugin will not add twice, and its call on the air, which would go on for good.
+    await Promise.allSettled([
+      BluetoothLowEnergy.stopAdvertising(),
+      BluetoothLowEnergy.removeGattService({ service: BLE_SERVICE_UUID }),
+    ]) // mostly there is nothing to clear away, and the plugin says so by refusing
     this.log('host: addGattService')
     await BluetoothLowEnergy.addGattService({
       service: BLE_SERVICE_UUID,

@@ -34,6 +34,19 @@ const fakeSettings = (): SettingsControl & { open: ReturnType<typeof vi.fn>; clo
 const menuButtons = (root: HTMLElement): HTMLButtonElement[] =>
   Array.from(root.querySelectorAll<HTMLButtonElement>('button'))
 
+// "What is this?" said whoever was handed the phone. "2497," said the phone.
+describe('pickMode — what this is', () => {
+  it('says its name, with the build beside it, in one line under the buttons', () => {
+    const root = mount()
+    void pickMode(root, undefined, fakeSettings())
+    const name = root.querySelector('.sf-start__name')!
+    const ver = name.querySelector('.sf-start__ver')!
+    expect(name.textContent).toBe(`Sporefall Station ${ver.textContent}`)
+    expect(ver.textContent).toMatch(/\d/)
+    expect(name.previousElementSibling).toBe(menuButtons(root)[0].parentElement)
+  })
+})
+
 describe('pickMode — the Settings entry', () => {
   it('without a settings control there are exactly the four mode buttons and Test scenarios (no dead entry)', () => {
     const root = mount()

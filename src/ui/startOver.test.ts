@@ -123,6 +123,175 @@ describe('with a friend still up, starting over is a question', () => {
   })
 })
 
+// Wren had the canister, the way out open and sixteen seconds on the floor to go. The
+// only thing that shone was a green button, so Wren took it for the way up.
+describe('alone, and about to get up: that run is not over', () => {
+  const lying = (left: number): void => {
+    const view = { ...crew('down'), gameOver: false }
+    view.self!.playerCtl!.downed!.bleedTicks = left
+    screens.update(view)
+  }
+
+  it.each([
+    ['Run it back', 'back'],
+    ['🎲 New Seed', 'seed'],
+  ])('%s asks, tells how long it is still, and does it on the answer', (label, act) => {
+    lying(480)
+    press(label)
+    lying(480)
+    expect(ran).toEqual([])
+    expect(line()).toBe("You're up again in 16s. Start over anyway?")
+    expect(labels()).toEqual(['Keep playing', 'End the run'])
+    lying(90)
+    expect(line()).toBe("You're up again in 3s. Start over anyway?")
+    press('End the run')
+    expect(ran).toEqual([act])
+    expect(shown()).toBe(false)
+  })
+
+  it('a thumb that is still going when they fall ends nothing', () => {
+    for (let left = 900; left > 0; left -= 30) {
+      lying(left)
+      buttons()[0].click()
+    }
+    expect(ran).toEqual([])
+  })
+
+  it('on their feet again: the question is gone, and not there at the next fall', () => {
+    lying(3)
+    press('🎲 New Seed')
+    lying(1)
+    screens.update({ ...crew('up'), gameOver: false })
+    expect(shown()).toBe(false)
+    lying(900)
+    expect(labels()).toEqual(USUAL)
+    expect(line()).toBe("You'll get up on your own in 30s")
+  })
+
+  it('Keep playing keeps it, and the clock goes on', () => {
+    lying(480)
+    press('Run it back')
+    press('Keep playing')
+    lying(450)
+    expect(labels()).toEqual(USUAL)
+    expect(line()).toBe("You'll get up on your own in 15s")
+  })
+
+  it('Main menu leaves the run where it is, to be gone on with, and takes two presses as ever', () => {
+    lying(480)
+    press('Main menu')
+    lying(480)
+    expect(line()).not.toContain('anyway')
+    press('Quit to the menu? Press again')
+    expect(ran).toEqual(['menu'])
+  })
+})
+
+describe('what is lit is the way up', () => {
+  const GREEN = '#7fd17f'
+  const button = (): CSSStyleDeclaration => mount.querySelector<HTMLElement>('#restart')!.style
+  const words = (): CSSStyleDeclaration => mount.querySelector<HTMLElement>('#stats')!.style
+  const dial = (): CSSStyleDeclaration => mount.querySelector<HTMLElement>('[data-role="revive-dial"]')!.style
+  const on = (states: State[], over: Partial<RenderView> = {}): { button: boolean; words: boolean; dial: boolean } => {
+    screens.update({ ...crew(...states), ...over })
+    return { button: button().background === GREEN, words: words().color === GREEN, dial: dial().filter.includes(GREEN) }
+  }
+  const WAY_UP = { button: false, words: true, dial: true }
+  const WAY_ON = { button: true, words: false, dial: false }
+
+  it.each<[string, State[], Partial<RenderView>, object]>([
+    ['alone and getting up', ['down'], { gameOver: false }, WAY_UP],
+    ['a friend on their feet', ['down', 'up'], {}, WAY_UP],
+    ['a friend who is gone, whose body stands', ['down', 'up'], { gone: [1] }, WAY_UP],
+    ['somebody else down as well: only a hand can help', ['down', 'up', 'down'], {}, WAY_ON],
+    ['dead, and the others play on', ['dead', 'up'], {}, WAY_ON],
+    ['the run is over', ['down'], { gameOver: true }, WAY_ON],
+  ])('%s', (_, states, over, want) => {
+    expect(on(states, over)).toEqual(want)
+  })
+
+  it('changes with the fall, both ways, and never brings back a button the question put away', () => {
+    expect(on(['down', 'up', 'up'])).toEqual(WAY_UP)
+    press('Run it back')
+    expect(on(['down', 'up', 'down'])).toEqual(WAY_ON)
+    expect(labels()).toEqual(['Keep playing', 'End it for all 3'])
+    expect(on(['down', 'up', 'up'])).toEqual(WAY_UP)
+    expect(labels()).toEqual(['Keep playing', 'End it for all 3'])
+  })
+
+  it('unlit, it looks like the button beside it', () => {
+    on(['down', 'up'])
+    const seed = mount.querySelector<HTMLElement>('#newseed')!.style
+    expect([button().background, button().color, button().border]).toEqual([seed.background, seed.color, seed.border])
+  })
+})
+
+describe('no controller and no key is on a button until somebody points at one', () => {
+  let due: (() => void) | undefined
+  let pressed: number[]
+  const frame = (): void => {
+    now += 20
+    const cb = due
+    due = undefined
+    cb?.()
+  }
+  const rest = (ms: number): void => {
+    for (let t = 0; t < ms; t += 20) frame()
+  }
+  const tap = (b: number): void => {
+    pressed = [b]
+    frame()
+    pressed = []
+    frame()
+  }
+  const [A, RIGHT] = [0, 15]
+  beforeEach(() => {
+    pressed = []
+    document.body.innerHTML = ''
+    mount = document.createElement('div')
+    document.body.appendChild(mount)
+    vi.stubGlobal('requestAnimationFrame', (cb: () => void) => ((due = cb), 1))
+    vi.stubGlobal('navigator', {
+      getGamepads: () => [{ buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: pressed.includes(i) })), axes: [0, 0] }],
+    })
+    // Laid out nowhere, so say what is up by what is not put away.
+    Object.defineProperty(HTMLButtonElement.prototype, 'offsetParent', {
+      configurable: true,
+      get(this: HTMLElement) {
+        const away = (el: HTMLElement | null): boolean => !!el && (el.style.display === 'none' || away(el.parentElement))
+        return away(this) ? null : document.body
+      },
+    })
+    screens = createScreens(mount, () => ran.push('back'), undefined, () => ran.push('seed'), undefined, () => ran.push('menu'))
+    return () => {
+      Reflect.deleteProperty(HTMLButtonElement.prototype, 'offsetParent')
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('about to get up: A does nothing, however often; a direction picks one, and A asks', () => {
+    screens.update({ ...crew('down'), gameOver: false })
+    rest(1500)
+    for (let i = 0; i < 5; i++) tap(A)
+    expect(labels()).toEqual(USUAL)
+    expect(document.activeElement).toBe(document.body)
+    tap(RIGHT)
+    tap(A)
+    screens.update({ ...crew('down'), gameOver: false })
+    expect(labels()).toEqual(['Keep playing', 'End the run'])
+    tap(A)
+    expect(labels()).toEqual(USUAL)
+    expect(ran).toEqual([])
+  })
+
+  it('the run is over: A runs it back, as ever', () => {
+    show('down')
+    rest(1500)
+    tap(A)
+    expect(ran).toEqual(['back'])
+  })
+})
+
 describe('with nobody to end it for, it is one tap', () => {
   it.each<[string, State[]]>([
     ['alone and down', ['down']],
@@ -289,10 +458,12 @@ describe('Main menu ends the room, so with a friend still up it asks as well', (
 describe('Bram had to go, and said so. Bram’s body is taking its time', () => {
   const left = (gone: number[], ...states: State[]): void => screens.update({ ...crew(...states), gone })
 
-  it('nobody is asked about it', () => {
+  it('nobody is asked about Bram: it is about you, who will get up', () => {
     left([1], 'down', 'up')
     press('Run it back')
-    expect(ran).toEqual(['back'])
+    left([1], 'down', 'up')
+    expect(line()).toBe("You're up again in 30s. Start over anyway?")
+    press('End the run')
     left([1], 'down', 'up')
     press('Main menu')
     press('Quit to the menu? Press again')

@@ -73,7 +73,7 @@ await playAll({
     }
     check(looks.every((l) => l.near), "he reads the host's seconds, down as they go", show(looks))
     check(looks[0].says > looks.at(-1).says, 'and they do go', show(looks))
-    check(/^YOU'RE DOWN: A teammate can get you up, or you'll get up in \d+s, minus guns and scrip$/.test(looks[0].text), "in the host's own words", looks[0].text)
+    check(/^YOU'RE DOWN: A teammate can get you up, or you'll get up in \d+s, minus mods and scrip$/.test(looks[0].text), "in the host's own words", looks[0].text)
     await fall(r.host, 2)
     await sleep(900)
     const [bram, ines] = [await both(r), await both(r, 2, r.third)]

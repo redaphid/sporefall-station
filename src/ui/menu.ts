@@ -57,8 +57,9 @@ const START_MENU_CSS = `
   border-radius:10px;border:2px solid #ffffff2e;background:#ffffff10;color:#eee;touch-action:manipulation}
 .sf-start__btn--back{grid-column:1/-1;border-color:#7fd17f;background:#7fd17f24}
 .sf-start__blurb{display:block;opacity:.6;font-weight:400;font-size:clamp(11px,3.4cqh,13px)}
-.sf-start__ver{margin-top:clamp(4px,4.5cqh,26px);font:800 clamp(16px,5.5cqh,22px) system-ui;letter-spacing:1px;
-  color:#7fd17f;text-align:center;overflow-wrap:anywhere}
+.sf-start__name{margin-top:clamp(4px,4.5cqh,26px);font:800 clamp(16px,5.5cqh,22px) system-ui;letter-spacing:1px;
+  text-align:center;overflow-wrap:anywhere}
+.sf-start__ver{margin-left:.35em;color:#7fd17f}
 .sf-start__deepest{font:600 clamp(12px,3.6cqh,14px)/1.35 system-ui;color:#ffd76a;text-align:center}
 .sf-start__notes{display:flex;flex-direction:column;align-items:center;gap:2px;max-width:min(320px,100%);
   font:400 clamp(11px,3.2cqh,12px)/1.35 system-ui;color:#ffffff80;text-align:center}
@@ -177,12 +178,15 @@ export const pickMode = (
       // Out of a run and still pressing: that starts no other one.
       uninvited: () => !used,
     })
-    // Big version readout under the mode picker so you can tell at a glance which
-    // build a phone is on (esp. after an OTA update) before starting a game.
-    const ver = document.createElement('div')
+    // What this is, for whoever was handed the phone, and big beside it which build is
+    // on it (esp. after an OTA update). One line, so the buttons stay where they are.
+    const name = document.createElement('div')
+    name.className = 'sf-start__name'
+    const ver = document.createElement('span')
     ver.className = 'sf-start__ver'
     ver.textContent = APP_VERSION
-    inner.appendChild(ver)
+    name.append('Sporefall Station ', ver)
+    inner.appendChild(name)
     void otaBundleVersion().then((b) => {
       if (b && b !== APP_VERSION) ver.textContent = `${APP_VERSION} · ota ${b}`
     })

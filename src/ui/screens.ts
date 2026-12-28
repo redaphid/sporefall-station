@@ -5,7 +5,7 @@ import { cameraRect, onViewerStorey } from '../game/stairs'
 import { routToast } from '../render/groupBeatsModel'
 import { themeDisplayName } from '../render/themeState'
 import { alarmNews } from './alarmNews'
-import { downedText } from './downedModel'
+import { downedText, getsUp } from './downedModel'
 import { BOSS_CARD_MS, bossBar, bossRevealName, latchBossId, playerOutOfFight } from './bossModel'
 import { arrowAnchor, bossBody, boxAround, locatorMarkers, meets, ownBody, playerLabel, stepAside, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
 import { markUiChrome } from './chrome'
@@ -80,6 +80,9 @@ const TOAST_BOTTOM_SEATED = `max(${TOAST_BOTTOM}, calc(var(--sf-safe-bottom, 0px
 /** Where the run-over screen starts: just below the one-line mission chip. */
 const RUN_OVER_TOP = 'calc(var(--sf-safe-top, 0px) + 62px)'
 
+/** The green of "go": whatever it is on, on this screen, is what to wait for or press. */
+const WAY_UP = '#7fd17f'
+
 /** Overlay heading per reason: game-over is terminal ("YOU GOT ROLLED"); a downed/
  * dead player gets a lighter prompt that a restart is available right now. */
 const RESTART_HEADLINE: Record<RestartReason, string> = {
@@ -149,7 +152,7 @@ export const createScreens = (
     `--sf-run-over-top:${RUN_OVER_TOP};padding:var(--sf-run-over-top) 8px calc(var(--sf-safe-bottom, 0px) + 36px)`
   overlay.innerHTML = `
     <div id="headline" style="flex:none;font:800 ${RUN_OVER_TITLE} system-ui;color:#e0483f">YOU GOT ROLLED</div>
-    <div id="stats" style="flex:none;font-size:${RUN_OVER_TEXT}"></div>
+    <div id="stats" style="flex:none;text-wrap:balance;font-size:${RUN_OVER_TEXT}"></div>
     <div id="loadoutHost" style="display:grid;grid-template:minmax(0,1fr) / minmax(130px,1fr) minmax(0,${CARD_WIDTH}) minmax(130px,1fr);
       column-gap:16px;width:100%;min-height:0"></div>
     <div id="btnRow" style="flex:none;display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
@@ -209,6 +212,19 @@ export const createScreens = (
   const locatorEls = new Map<number, LocatorEl>()
 
   const restartBtn = overlay.querySelector<HTMLButtonElement>('#restart')!
+  /** You are down and will be up again. Then that is what is lit, the words and the dial,
+   * and no button: the green one looks like the way up, and it is the way out. */
+  let rising = false
+  const light = (up: boolean): void => {
+    if (up === rising) return
+    rising = up
+    stats.style.color = up ? WAY_UP : ''
+    stats.style.fontWeight = up ? '700' : ''
+    reviveDial.el.style.filter = up ? `drop-shadow(0 0 7px ${WAY_UP})` : ''
+    if (onRestart) Object.assign(restartBtn.style, up ? unlit : lit)
+  }
+  const look = ({ style: { background, color, border } }: HTMLElement) => ({ background, color, border })
+  const [lit, unlit] = [look(restartBtn), look(newseedBtn)]
   if (onRestart) {
     // Host/solo own "play again": rebuild the run in place — NO page reload, so a
     // co-op BLE connection survives and clients resume over the same link.
@@ -248,7 +264,8 @@ export const createScreens = (
       return seated ? [PAD_A] : MENU_CONFIRM_BUTTONS
     },
     uninvited: () => true,
-    shy: (b) => b === mainMenuBtn,
+    // Nor on any of them for somebody who is about to get up: their thumb is still going.
+    shy: (b) => b === mainMenuBtn || (rising && (b === restartBtn || b === newseedBtn)),
   })
   // Each on its own, not as one group: on a small phone the room that is left for
   // a teammate's arrow is beside the buttons, under the ends of the long line.
@@ -797,6 +814,7 @@ export const createScreens = (
       if (affordance.visible) {
         // Every frame: the clock runs, and teammates come, go down and get up.
         // A host, or a solo player, has the seconds at first hand. They can restart.
+        light(getsUp(view))
         const next = view.gameOver ? undefined : downedText(view, onRestart ? view.self?.playerCtl?.downed?.bleedTicks : view.fallLeft)
         const scrip = stands.reduce((sum, { body }) => sum + (body.playerCtl?.cash ?? 0), 0)
         const line = startOver.line ?? next ?? [`Made it to floor ${view.floor}`, `${scrip} scrip collected`, depth?.epitaph(view.floor) ?? []].flat().join(' · ')

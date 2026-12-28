@@ -2,11 +2,12 @@
 // and the Resume / New Seed / Run it back / Refresh / Share state actions.
 // DOM only. The session owns pause itself; this paints and dispatches.
 
-import type { ControllerLine } from '../app/controllerOff'
+import type { CardLine } from '../app/controllerOff'
 import type { RenderView } from '../app/session'
 import type { ShareResult } from '../app/stateShare'
-import { previewSwaps, type ModSwapQueue } from '../input/modSwapQueue'
+import { previewSwaps, type ModSwapQueue, type SwapQueues } from '../input/modSwapQueue'
 import { markUiChrome } from './chrome'
+import { createCrewGuns, CREW_CSS } from './crewGuns'
 import { playerColor, playerLabel } from '../render/playerIdentity'
 import { createLoadoutPanel, onWidePage, WIDE_CARD_PX, type WeaponThumb } from './loadoutPanel'
 import { buildLoadout } from './loadoutModel'
@@ -105,7 +106,7 @@ const PAUSE_CSS = `
   .sf-pause__btn{min-height:44px;padding:4px 6px;font-size:15px}
 }
 ${onWidePage(`.sf-pause__gun{flex-basis:${WIDE_CARD_PX}px}`)}
-`
+${CREW_CSS}`
 
 const PAUSE_STYLE_ID = 'sf-pause-style'
 
@@ -147,9 +148,10 @@ export const createPauseOverlay = (
     /** Which time they have come back to this menu from out of sight, 0 for never
      * (app/outOfSight.ts). Read each frame. */
     back?: () => number
-    /** Whose controller has gone dark, or is back, if that is why they are here
-     * (app/controllerOff.ts). Read each frame. */
-    controllers?: () => ControllerLine | null
+    /** Why they are here, when the title does not say: whose controller has gone dark,
+     * or is back (app/controllerOff.ts), or what the host gave as its reason
+     * (app/whyOver.ts). Read each frame. */
+    line?: () => CardLine | null
     /** The code of the online room this run is played in: a friend can come aboard
      * at any time, if somebody can still tell them where. */
     room?: string
@@ -163,6 +165,14 @@ export const createPauseOverlay = (
     onShare?: (note?: string) => Promise<ShareResult>
     weaponThumb?: WeaponThumb
     modSwaps?: ModSwapQueue
+    /** Whoever plays on this very screen (crewGuns.ts): their queues, who sits beside the
+     * first player, whose controller opened the menu, and whose a controller is. */
+    crew?: {
+      queues: SwapQueues
+      beside: () => readonly number[]
+      openedBy: () => number | undefined
+      playerOf: (pad: number) => number | null | undefined
+    }
   },
 ): PauseOverlay => {
   installPauseStyle()
@@ -205,6 +215,16 @@ export const createPauseOverlay = (
   })
   seq.el.classList.add('sf-pause__strip')
   seq.el.style.marginTop = ''
+  const crew = actions.crew
+  const guns = crew && createCrewGuns(crew.queues, actions.weaponThumb)
+  /** With somebody beside them everybody has a card, and the one long card goes. */
+  const paintCrew = (view: RenderView): boolean => {
+    const shared = !!guns && guns.update(view, crew.beside(), crew.openedBy()) > 1
+    if (guns) guns.el.style.display = shared ? '' : 'none'
+    panel.el.style.display = shared ? 'none' : ''
+    if (shared) seq.update(null)
+    return shared
+  }
   const row = box('sf-pause__row')
   const room = box('sf-pause__room')
   room.dataset.role = 'pause-room'
@@ -220,7 +240,7 @@ export const createPauseOverlay = (
   pads.style.display = 'none'
   let padsSaid = ''
   const paintPads = (): void => {
-    const line = actions.controllers?.() ?? null
+    const line = actions.line?.() ?? null
     const said = JSON.stringify(line)
     if (said === padsSaid) return
     padsSaid = said
@@ -234,7 +254,7 @@ export const createPauseOverlay = (
     })
     const hint = document.createElement('small')
     hint.textContent = line.hint
-    pads.replaceChildren(...who.flatMap((b, i) => (i > 0 ? [' and ', b] : [b])), who.length > 0 ? `: ${line.text}` : line.text, hint)
+    pads.replaceChildren(...who.flatMap((b, i) => (i > 0 ? [' and ', b] : [b])), who.length > 0 ? `: ${line.text}` : line.text, ...(line.hint ? [hint] : []))
   }
   const showShut = (shut: boolean): void => {
     if (shut === shutNote.isConnected) return
@@ -243,7 +263,7 @@ export const createPauseOverlay = (
     else shutNote.remove()
   }
   const side = box('sf-pause__side', heading, pads, room, row)
-  el.appendChild(box('sf-pause__inner', box('sf-pause__gun', panel.el, seq.el), side))
+  el.appendChild(box('sf-pause__inner', box('sf-pause__gun', panel.el, seq.el, ...(guns ? [guns.el] : [])), side))
   const btn = (label: string, primary: boolean): HTMLButtonElement => {
     const b = document.createElement('button')
     b.textContent = label
@@ -273,7 +293,11 @@ export const createPauseOverlay = (
   if (actions.onRestart) row.appendChild(twoPress('pause-run-it-back', 'Run it back', 'Restart this run? Press again', actions.onRestart))
   const quit = actions.onMainMenu
   const mainMenuBtn: HTMLButtonElement | null = quit
-    ? twoPress('pause-main-menu', MAIN_MENU_LABEL, MAIN_MENU_ARMED_LABEL, quit, leaving && (() => leaving.leave(mainMenuBtn!, quit)))
+    ? twoPress('pause-main-menu', MAIN_MENU_LABEL, MAIN_MENU_ARMED_LABEL, quit, () => {
+        if (!actions.sessionOver?.()) return leaving?.leave(mainMenuBtn!, quit) ?? false
+        quit() // the run has already ended for them: nothing to ask twice about
+        return true
+      })
     : null
   if (mainMenuBtn) row.appendChild(mainMenuBtn)
   const onRefresh = actions.onRefresh
@@ -384,11 +408,13 @@ export const createPauseOverlay = (
   // Up/Down change row, Left/Right walk it, A presses, B resumes. Start is not
   // a confirm here: it already toggles pause. Every open lands on Resume, or on
   // Main menu when there is nothing to resume, and a button still held from
-  // the press that opened the menu cannot act.
+  // the press that opened the menu cannot act. With more than one player here the
+  // strips are not a row of this: each controller has its own (crewGuns.ts).
   const resumable = (): boolean => resumeBtn.style.display !== 'none'
   installGamepadMenuNav(() => [stripChips(seq), [...row.querySelectorAll('button')]], {
     suppress: () => el.style.display === 'none',
     confirmButtons: [PAD_A],
+    own: (pad, pressed) => !!guns?.press(crew?.playerOf(pad), pressed),
     back: {
       buttons: [PAD_B],
       run: () => {
@@ -410,11 +436,12 @@ export const createPauseOverlay = (
       // does not show through.
       el.style.background = over ? '#0b0b12' : '#0009'
       if (show && !wasPaused) panel.update(buildLoadout(view.self)) // refresh on open
-      if (!show) runEnders.disarmAll()
+      if (!show || over) runEnders.disarmAll()
       leaving?.update(view, show)
       if (show) {
         lastView = view
-        paintSeq()
+        if (!wasPaused) guns?.reset()
+        if (!paintCrew(view)) paintSeq()
         const text = title()
         if (heading.textContent !== text) heading.textContent = text
         paintPads()

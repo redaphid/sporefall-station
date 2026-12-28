@@ -62,17 +62,19 @@ export const watchControllers = (pads: () => string, pause: () => void): Control
   }
 }
 
-export interface ControllerLine {
+/** What the card says under its title. */
+export interface CardLine {
   /** Whose, or nobody by name: with one player on the screen there is none to tell apart. */
   who: number[]
   text: string
+  /** What to do about it, on a line of its own. '' when there is nothing to do. */
   hint: string
 }
 
 /** "P2: controller off", "P1 and P2: controllers off", or alone "Controller off". Those
  * still out come first; once the last is back, it says so. Always two lines: the buttons
  * under it must not move while somebody reaches for one. */
-export const controllerLine = (words: readonly PadWord[], alone: boolean): ControllerLine | null => {
+export const controllerLine = (words: readonly PadWord[], alone: boolean): CardLine | null => {
   if (words.length === 0) return null
   const off = words.filter((w) => w.off)
   const about = off.length > 0 ? off : words

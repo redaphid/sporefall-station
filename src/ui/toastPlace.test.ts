@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { RenderView } from '../app/session'
 import { makeEntity, type Entity } from '../game/entity'
 import type { SimEvent } from '../game/types'
-import { CARDS, markHudBox, standsAt } from './hudRoom'
+import { CARDS, markHudBox, stand, standsAt } from './hudRoom'
 import { meets, type Box } from './locatorModel'
 import { createScreens } from './screens'
 
@@ -172,6 +172,29 @@ describe('a message at the foot of the screen', () => {
     found()
     expect(both.some((b) => meets(words(), b)), 'as before').toBe(true)
     expect(place()).toEqual(NATURAL)
+  })
+
+  it('the big news has come down there itself: over their head, for that place is free now', () => {
+    for (const who of ['banner', 'boss-card'] as const) {
+      // On its place, or over its place with a friend's health under that.
+      for (const [news, p2] of [[box(192, 200, 376, 262)], [box(192, 170, 376, 222), box(300, 226, 556, 308)]]) {
+        stand(mount, who, news)
+        const health = p2 && plate(p2)
+        found()
+        expect(meets(words(), news) || (!!p2 && meets(words(), p2)), who).toBe(false)
+        expect(words().bottom).toBeLessThan(H / 2 - 30)
+        health?.remove()
+      }
+      // Up there, where it belongs, it keeps its place to itself.
+      stand(mount, who, box(192, 90, 376, 116))
+      const all = [box(12, 190, 200, 308), box(370, 190, 556, 308)].map((b) => plate(b))
+      found()
+      expect(place()).toEqual(NATURAL)
+      all.forEach((p) => p.remove())
+      stand(mount, who)
+      found()
+      expect(place()).toEqual(NATURAL)
+    }
   })
 
   it('a friend walks where it would clear the other one\u2019s health: across the friend, who walks on', () => {

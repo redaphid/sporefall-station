@@ -16,7 +16,7 @@ import type { Transport, TransportEvent } from '../net/types'
 import { bossBar, latchBossId } from '../ui/bossModel'
 import { missionObjectives, resolveLink } from '../ui/missionModel'
 import { NetClientSession } from './netClient'
-import { NetHostSession, SNAPSHOT_ENTITY_CAP } from './netHost'
+import { NetHostSession, ONLINE_ENTITY_CAP } from './netHost'
 
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r))
@@ -129,22 +129,22 @@ describe('where the objective is, on a friend`s phone', () => {
 
   it('ADVERSARIAL: is sent once, and first, when the room is too full to send everything', async () => {
     const { world, friend, play, pointedAt, put, mark } = await hall()
-    for (let i = 0; i < 90; i++) addEntity(world, makeEntity('interactable', 'crate', 2.5 + (i % 9), 1.5 + (i % 9), 0.4))
+    for (let i = 0; i < 180; i++) addEntity(world, makeEntity('interactable', 'crate', 2.5 + (i % 9), 1.5 + (i % 9), 0.4))
     await play(6)
     expect(pointedAt()!.x).toBeCloseTo(55.5, 0)
     const ids = (): number[] => friend.renderView().entities.map((e) => e.id)
-    expect(ids().length).toBe(SNAPSHOT_ENTITY_CAP)
+    expect(ids().length).toBe(ONLINE_ENTITY_CAP)
     put(mark, 3.5, 5.5) // now nearest of all, as well as wanted
     await play(6)
     expect(ids().filter((id) => id === mark.id)).toHaveLength(1)
-    expect(ids().length).toBe(SNAPSHOT_ENTITY_CAP)
+    expect(ids().length).toBe(ONLINE_ENTITY_CAP)
   })
 
   it('ADVERSARIAL: nobody else comes along: every other body the friend has is near', async () => {
     const { world, friend, avatar, mark, play } = await hall()
-    for (const x of [20.5, 30.5, 50.5]) spawnNpc(world, 'mutant', x, 2.5).speed = 0
+    for (const x of [30.5, 40.5, 50.5]) spawnNpc(world, 'mutant', x, 2.5).speed = 0
     await play(6)
-    const far = friend.renderView().entities.filter((e) => !e.playerCtl && Math.abs(e.pos.x - avatar.pos.x) > 15)
+    const far = friend.renderView().entities.filter((e) => !e.playerCtl && Math.abs(e.pos.x - avatar.pos.x) > 24)
     expect(far.map((e) => e.id)).toEqual([mark.id])
   })
 })

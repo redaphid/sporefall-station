@@ -21,6 +21,7 @@
 //     toast, the revive dial and a teammate's arrow each keep to themselves
 //
 // Run: ./e2e/run-hud-room.sh   (own port + own-server verification)
+// LEFT=1: the same for the left-handed, the thumbs and the buttons the other way round.
 // Screenshots land in $E2E_OUT/hud-room/.
 
 import { chromium } from 'playwright'
@@ -68,7 +69,8 @@ const PIECES = () => {
   put('hud:hp', document.querySelector('#hp').parentElement.getBoundingClientRect())
   put('hud:line', textRect(hud.querySelector('#info')))
   put('hud:revives', textRect(hud.querySelector('#revives')))
-  hud.querySelectorAll('[data-role="mod-sequence"] button').forEach((b, i) => put(`hud:mod${i}`, b.getBoundingClientRect()))
+  // Beside a left-handed player's buttons there is no room for it: it stands across.
+  document.querySelector('[data-role="mod-sequence"]').querySelectorAll('button').forEach((b, i) => put(`hud:mod${i}`, b.getBoundingClientRect()))
   ;[...hud.querySelector('#hotbar').children].forEach((b, i) => put(`hud:slot${i}`, b.getBoundingClientRect()))
   put('top:chip', document.querySelector('[data-mission-chip]')?.getBoundingClientRect())
   put('top:strip', document.querySelector('[data-role="floor-modifier"]')?.getBoundingClientRect())
@@ -209,11 +211,17 @@ const NOTE = 'soaked mutant: the first fire round only steams it dry, the next o
 
 /** One `?state=` link, opened in its own tab, with the Worker's answer played here.
  * The page can be frozen mid-frame (`window.hold`), since a run-up lasts a second. */
-const openLink = async (ctx, payload, holdRunning) => {
+const openLink = async (ctx, payload, holdRunning, insets) => {
   const page = await ctx.newPage()
   const errs = []
   page.on('pageerror', (e) => errs.push(String(e)))
   await page.route((u) => u.pathname.startsWith('/state/'), (r) => r.fulfill({ json: payload, headers: { 'access-control-allow-origin': '*' } }))
+  // The notch is there before anything is put beside it: a held picture moves nothing again.
+  await page.addInitScript((insets) => {
+    addEventListener('DOMContentLoaded', () => {
+      for (const [k, v] of Object.entries(insets ?? {})) document.getElementById('stage').style.setProperty(`--sf-safe-${k}`, `${v}px`)
+    })
+  }, insets)
   await page.addInitScript((holdRunning) => {
     const raf = window.requestAnimationFrame.bind(window)
     let held = []
@@ -248,6 +256,7 @@ for (const s of SCREENS) {
   console.log(s.label)
   const { label, safe, ...ctxOpts } = s
   const ctx = await browser.newContext(ctxOpts)
+  if (process.env.LEFT) await ctx.addInitScript(() => localStorage.setItem('sporefall.settings', '{"leftHanded":true}'))
   const page = await ctx.newPage()
   const errs = []
   page.on('pageerror', (e) => errs.push(String(e)))
@@ -512,7 +521,7 @@ for (const s of SCREENS) {
       await link.page.close()
     }
 
-    const live = await openLink(ctx, variant(NOTE), true)
+    const live = await openLink(ctx, variant(NOTE), true, safe)
     await live.page.waitForFunction(() => window.hold && document.querySelector('#hp'), null, { timeout: 120000, polling: 100 })
     await live.page.evaluate(HELPERS, safe)
     await inspect(live, 'running')

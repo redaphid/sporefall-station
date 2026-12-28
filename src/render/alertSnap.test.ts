@@ -27,6 +27,7 @@ import { emptyInput, SIM_DT, type InputCmd, type SimEvent } from '../game/types'
 import type { World } from '../game/world'
 import type { Transport, TransportEvent } from '../net/types'
 import { createShouts, noticesIn, SHOUT, shoutPop, SNAP, snapHolds, snapLag, snapStretch, type Startled } from './alertSnap'
+import { charFootPx } from './anim'
 import { ANIM_PRIORITY } from './animState'
 import { fakeArt, KINDS, shown, tank, teleport, trace, type Frame, type Scene, type TraceOpts } from './animTestkit'
 import { trackAnim, type AnimMemory } from './animTracker'
@@ -899,3 +900,68 @@ describe('on a guest phone', () => {
 function spriteOf(views: EntityViews, id: number): Sprite | undefined {
   return (views as unknown as { views: Map<number, { sprite: Sprite }> }).views.get(id)?.sprite
 }
+
+describe('what else hangs over a head', () => {
+  const drawn = (kind: string, at: { x: number; y: number }): { views: EntityViews; e: Entity; w: World } => {
+    const w = worldFromRows(walledRoom(20, 12), { seed: 7 })
+    const e = spawnNpc(w, kind, at.x, at.y)
+    const views = new EntityViews(fakeArt(), { alert: true })
+    views.update(w.entities, 1, 1, 1, [])
+    return { views, e, w }
+  }
+
+  it('the Alpha\'s head is half as high again as anybody else\'s, and right over its feet', () => {
+    const [small, big] = ['mutant', 'boss'].map((kind) => {
+      const { views, e } = drawn(kind, { x: 8.5, y: 6.5 })
+      const head = views.headOf(e.id)!
+      expect(head.x).toBeCloseTo(8.5, 6)
+      return charFootPx(6.5, TILE_PX) / TILE_PX - head.y
+    })
+    expect(small).toBeCloseTo((0.96 * CHAR_PX) / TILE_PX, 6)
+    expect(big / small).toBeCloseTo(1.5, 6)
+  })
+
+  it('it goes where the body goes, and does not nod with the walk', () => {
+    const { views, e, w } = drawn('mutant', { x: 4.5, y: 6.5 })
+    const heights = new Set<string>()
+    for (let t = 2; t < 40; t++) {
+      e.prevPos.x = e.pos.x
+      e.pos.x += 0.1
+      e.vel.x = 3
+      views.update(w.entities, 1, t, 1, [])
+      const head = views.headOf(e.id)!
+      heights.add(head.y.toFixed(6))
+      expect(head.x).toBeCloseTo(e.pos.x, 6)
+    }
+    expect(heights.size).toBe(1)
+  })
+
+  it('a crate has none, nor has somebody who was never here, nor somebody who has gone', () => {
+    const { views, e, w } = drawn('mutant', { x: 8.5, y: 6.5 })
+    const crate = spawnNpc(w, 'mutant', 4.5, 4.5)
+    crate.archetype = 'crate'
+    views.update(w.entities, 1, 2, 1, [])
+    expect([views.headOf(crate.id), views.headOf(999)]).toEqual([undefined, undefined])
+    expect(views.headOf(e.id)).toBeDefined()
+    views.update(w.entities.filter((o) => o !== e), 1, 3, 1, [])
+    expect(views.headOf(e.id)).toBeUndefined()
+  })
+
+  it('the layer knows whose head is taken, by either mark, and only for as long as it is', () => {
+    const { w, crew } = nightWatch(['mutant', 'mutant'])
+    const [scared, startled] = crew
+    const layer = new VerbMarkerLayer()
+    const minds = createMinds()
+    const look = (s: Startled[], here = w.entities): number[] => {
+      minds.update({ tick: 20, floor: 1, events: [], entities: here })
+      layer.update(here, 0, 20, minds, s)
+      return [...layer.marked].sort((a, b) => a - b)
+    }
+    expect(look([])).toEqual([])
+    applyStatus(w, scared, 'burning', 60)
+    const s = { id: startled.id, at: 10, x: startled.pos.x, y: startled.pos.y, head: { x: startled.pos.x, y: startled.pos.y - 1 } }
+    expect(look([s])).toEqual([scared.id, startled.id])
+    expect(look([])).toEqual([scared.id])
+    expect(look([], w.entities.filter((e) => e !== scared)), 'and gone with the body').toEqual([])
+  })
+})

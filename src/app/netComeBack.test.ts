@@ -8,6 +8,7 @@ import { WsTransport } from '../net/transport/wsTransport'
 import type { KeptPlace, Ticket } from './keptPlace'
 import { NetClientSession } from './netClient'
 import { NetHostSession } from './netHost'
+import { whyOver } from './whyOver'
 
 // Odile hosts. Bram keeps getting off the bus and back on.
 //
@@ -360,8 +361,29 @@ describe('three screens, one Bram', () => {
     await run(3_000, host, bram)
     expect(bram.phase).toBe('rejected')
     expect(bram.peekView().missionText).toBe('Odile has had enough')
+    expect(whyOver(bram.rejectReason)).toEqual({ who: [], text: 'Odile has had enough', hint: '' })
     expect(said).not.toHaveBeenCalled()
     expect((host as Host).world.entities.filter((e) => e.playerCtl && !e.dead)).toHaveLength(2)
+  })
+})
+
+describe('a no without a reason worth the name', () => {
+  it.each([[null], [[]], [{}], [{ reason: 7 }], [{ reason: { toString: 'no' } }], [{ reason: 'no '.repeat(500) }]])('%#: still ends the visit, and can still be read', async (no) => {
+    const air = radio()
+    const host = new NetHostSession(3, 'Odile', still, air.end('host'), 'normal', () => clock)
+    await host.start()
+    host.beginGame()
+    const bram = new NetClientSession('Bram', still, air.end('client'), () => clock)
+    await bram.start()
+    await air.link('peerConnected')
+    await run(500, host, bram)
+    const [seat] = host.peersBySlot.values()
+    seat.queue.queueReliable(encodeJson(MsgType.Reject, no as object))
+    await run(3_000, host, bram)
+    expect([bram.phase, bram.over, bram.menuTitle()]).toEqual(['rejected', true, 'DISCONNECTED'])
+    expect(typeof bram.rejectReason).toBe('string')
+    expect(bram.rejectReason.length).toBeLessThanOrEqual(160)
+    expect(() => bram.peekView()).not.toThrow()
   })
 })
 

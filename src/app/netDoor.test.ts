@@ -457,3 +457,63 @@ describe('the host is in another app when the knock comes', () => {
     expect([f.read, f.host.peersBySlot.size, f.bodies()]).toEqual([['lobby', 'reconnecting', 'ended'], 0, 1])
   })
 })
+
+// The station counts its people every thirtieth of a second. Somebody who is taken off the
+// list is off it, and is not one more who has fallen.
+describe('nobody lives in this body any more', () => {
+  const down = (host: NetHostSession) => {
+    const odile = host.world.entities.find((e) => e.playerCtl?.playerId === 0)!
+    odile.playerCtl!.downed = { bleedTicks: 30 * 5, reviveProgress: 0 }
+    return odile
+  }
+  /** Two ways for a body to be left over: they never came in, or they went and stayed away. */
+  const leftover = {
+    'they went away before she had read the knock': async () => {
+      const f = await hatch()
+      f.host.beginGame()
+      await f.sail(300)
+      f.asleep(true)
+      await f.bram.start()
+      await f.sail(8_000)
+      const gone = f.bram.close()
+      await f.sail(1_000)
+      await gone
+      return { ...f, now: async () => f.asleep(false) }
+    },
+    'they have been gone for a minute and a half': async () => {
+      const f = await hatch()
+      f.host.beginGame()
+      await f.bram.start()
+      await f.sail(3_000)
+      const gone = f.bram.close()
+      await f.sail(500)
+      await gone
+      const { ghosts } = f.host as unknown as { ghosts: Map<number, { expiresAtTick: number }> }
+      const last = ghosts.get(1)!.expiresAtTick
+      while (f.host.world.tick < last - 1) f.host.tick()
+      expect(f.bodies()).toBe(2)
+      return { ...f, now: async () => {} }
+    },
+  }
+
+  it.each(Object.keys(leftover) as (keyof typeof leftover)[])('%s, and she is down: she gets up by herself, and the run goes on', async (how) => {
+    const f = await leftover[how]()
+    const odile = down(f.host)
+    await f.now()
+    for (let i = 0; i < 30 * 8; i++) f.host.tick()
+    expect([f.host.world.gameOver, !!odile.dead, odile.playerCtl!.downed, f.bodies()]).toEqual([false, false, undefined, 1])
+  })
+
+  it.each(Object.keys(leftover) as (keyof typeof leftover)[])('%s, and she is on the stairs: she goes up alone', async (how) => {
+    const f = await leftover[how]()
+    const odile = f.host.world.entities.find((e) => e.playerCtl?.playerId === 0)!
+    f.host.tick()
+    f.host.world.mission.exitUnlocked = true
+    await f.now()
+    const { exit } = f.host.world.level
+    odile.pos = { x: exit.x + 0.5, y: exit.y + 0.5 }
+    odile.prevPos = { ...odile.pos }
+    for (let i = 0; i < 3; i++) f.host.tick()
+    expect([f.host.world.floor, f.bodies()]).toEqual([2, 1])
+  })
+})

@@ -6,7 +6,7 @@ import { setupFloor } from '../game/systems/missions'
 import { lockdownView } from '../game/systems/alarm'
 import { blackoutInForce } from '../game/systems/complexDirector'
 import { revealInForce } from '../game/systems/mireclaw'
-import { createWorld, stationAlerted, tickWorld, type RunMode, type World } from '../game/world'
+import { createWorld, stationAlerted, takeAway, tickWorld, type RunMode, type World } from '../game/world'
 import type { Entity, EntityKind } from '../game/entity'
 import { modifierView } from '../game/floorModifiers'
 import { sealKeys } from '../game/sealKeys'
@@ -761,8 +761,7 @@ export class NetHostSession implements Session {
       const { slot, name, token, entityId, left } = p
       // They had gone before we read that they had come: nobody lives in this one.
       if (p.neverIn) {
-        const empty = this.world.byId.get(entityId)
-        if (empty) empty.dead = true
+        takeAway(this.world, entityId)
         return
       }
       this.keepSeat({ slot, name, token, entityId, left }, this.world.tick - p.quietTicks, p.hasInput || this.transport.medium !== 'online' ? undefined : p.peer)
@@ -780,8 +779,7 @@ export class NetHostSession implements Session {
     for (const [slot, ghost] of this.ghosts) {
       if (this.world.tick < ghost.expiresAtTick) continue
       this.ghosts.delete(slot)
-      const avatar = this.world.byId.get(ghost.entityId)
-      if (avatar) avatar.dead = true
+      takeAway(this.world, ghost.entityId)
     }
   }
 

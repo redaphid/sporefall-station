@@ -14,7 +14,8 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { BASE, check, crew, dial, exchange, OUT, phone, playAll, room, seen, settled, via } from './crew.mjs'
 import { startFaultProxy } from './ws-fault-proxy.mjs'
 
-const road = await startFaultProxy(0, `${BASE.replace(/^http/, 'ws')}`)
+// A preview is a page under a path of its own, and calls the same relay as everybody.
+const road = await startFaultProxy(0, new URL(BASE).origin.replace(/^http/, 'ws'))
 via(`ws://localhost:${road.port}/ws`)
 
 const words = (page) => page.locator('body').innerText().then((t) => t.replace(/\s+/g, ' '))

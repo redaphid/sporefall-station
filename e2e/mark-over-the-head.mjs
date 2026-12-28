@@ -68,18 +68,19 @@ const HELPERS = ({ TALL, FOOT }) => {
   }
   const sign = () => document.querySelector('[data-mission-marker=target]')
   /** Two seconds of it: on every frame the mark, and the body it is about. */
-  window.watch = async (ms = 2000) => {
+  window.watch = async (ms = 2000, below = 0) => {
     const seen = [], end = performance.now() + ms
     while (performance.now() < end) {
       await new Promise(requestAnimationFrame)
       const g = goal()
       if (!g || g.dead) break
+      if (below) for (const at of [g.pos, g.prevPos]) Object.assign(at, { x: me().pos.x, y: me().pos.y + below }) // it holds still
       const m = sign(), r = m.getBoundingClientRect(), there = m.style.display !== 'none', shown = there && +getComputedStyle(m).opacity > 0.5
       const k = +(getComputedStyle(m).getPropertyValue('--sf-scale') || 1)
       const feet = __renderedProject(g.pos.x, g.pos.y + FOOT), head = __renderedProject(g.pos.x, g.pos.y + FOOT - (TALL[g.archetype] ?? TALL.other)), mid = __renderedProject(g.pos.x, g.pos.y)
       seen.push({ at: performance.now(), there, shown, top: r.top, foot: r.bottom, x: (r.left + r.right) / 2, head: head.y * k, feet: feet.y * k, mid: mid.y * k, gx: head.x * k, tile: ((feet.y - head.y) * k) / (TALL[g.archetype] ?? TALL.other) })
     }
-    return seen
+    return seen.slice(below ? 3 : 0) // where it stood before it was held is not the mark's fault
   }
 }
 
@@ -100,14 +101,17 @@ for (const s of SCREENS.filter((s) => !process.env.ONLY || s.name === process.en
   await drop(4, 5)
   const boss = await page.evaluate(() => goal()?.archetype)
   check(boss === 'boss', 'the floor asks for a boss', boss)
-  await page.evaluate(() => beside(3))
+  // (On the smallest phone the readouts have all of the upper half: it stands below you there.)
+  const least = s.height < 360
+  const near = () => page.evaluate((least) => (least ? beside(2.5, -Math.PI / 2) : beside(3)), least)
+  await near()
   // Its name goes up when it sees you, and the mark waits for that to have been read.
   await page.waitForTimeout(6000)
-  await page.evaluate(() => beside(3))
+  await near()
   await page.waitForTimeout(500)
   const fight = []
   for (let n = 0; n < 3; n++) {
-    fight.push(...(await page.evaluate(() => watch(1500))))
+    fight.push(...(await page.evaluate((below) => watch(1500, below), least ? 2.4 : 0)))
     await shot(`boss-${n}`)
   }
   // The world may be ahead of the picture, and a boss leaps: a frame may show him anywhere
@@ -121,21 +125,22 @@ for (const s of SCREENS.filter((s) => !process.env.ONLY || s.name === process.en
   check(up.length > 5, 'the mark is up while you fight', `${up.length} of ${fight.length} frames`)
   check(!on.length, 'and never on the body', `${on.length} of ${up.length}${on.length ? `, ${Math.max(...on.map((f) => (f.foot - f.head) / f.tile)).toFixed(2)} tiles down the face` : ''}`)
   const far = up.filter((f, i, all) => f.foot < f.head && over(f, i, all) > 0.9 && f.top > 2)
-  check(!far.length, 'nor out of its reach', far.length)
+  check(!far.length, 'nor out of its reach', far.length || '')
   check(up.every((f) => f.top > -2), 'and whole at the upper edge')
 
   // It looks up: the "!" has the place, and the mark is back when it has gone.
-  await page.evaluate(() => beside(4))
-  await page.waitForTimeout(400)
-  const looks = page.evaluate(() => (startle(), watch(2600)))
+  await page.evaluate((least) => (least ? beside(2.5, -Math.PI / 2) : beside(4)), least)
+  // With you gone and back it may look up by itself, and then not again for five seconds.
+  const looks = page.evaluate((below) => (setTimeout(startle, 700), watch(3600, below)), least ? 2.4 : 0)
   await page.waitForFunction(() => +getComputedStyle(document.querySelector('[data-mission-marker=target]')).opacity < 0.2, null, { timeout: 2000 }).catch(() => {})
   await shot('looks-up')
   const up2 = (await looks).filter((f) => f.there)
   const gone = up2.filter((f) => !f.shown)
   const away = gone.length ? gone.at(-1).at - gone[0].at : 0
   // The "!" is up for two thirds of a second. At four pictures a second it can be missed.
-  const slow = (up2.at(-1).at - up2[0].at) / up2.length > 180
-  if (slow && gone.length < 2) console.log('  --   too few pictures a second here to see a "!" come and go')
+  const slow = up2.length > 1 && (up2.at(-1).at - up2[0].at) / up2.length > 180
+  if (!up2.length) check(false, 'it stands where a mark can be')
+  else if (slow && gone.length < 2) console.log('  --   too few pictures a second here to see a "!" come and go')
   else check(gone.length > 1 && away < 1600 && up2.at(-1).shown, 'a "!" goes first, and the mark is back after it', `away for ${Math.round(away)} ms`)
 
   // In the uppermost row of the deck, where the camera stops.
@@ -157,10 +162,10 @@ for (const s of SCREENS.filter((s) => !process.env.ONLY || s.name === process.en
   const cut = edge.filter((f) => f.shown && f.top < -1)
   check(!cut.length, 'at the upper edge it is whole, or the arrow does it', `${edge.filter((f) => f.shown).length} of ${edge.length} frames shown, ${cut.length} cut`)
 
-  for (const [what, seed, floor] of [['node', 1, 5], ['canister', 1, 3]]) {
+  for (const [what, seed, floor, side] of [['node', 1, 5, -Math.PI / 2], ['canister', 1, 3, 0]]) {
     await drop(seed, floor)
-    await page.evaluate(() => beside(3))
-    await page.waitForTimeout(700)
+    await page.evaluate(([far, side]) => beside(far, side), least ? [2, side] : [3, 0])
+    await page.waitForTimeout(least ? 1500 : 700)
     const seen = (await page.evaluate(() => watch(700))).filter((f) => f.shown)
     await shot(what)
     check(seen.length > 2 && seen.every((f) => f.foot < f.mid && f.mid - f.foot < 1.5 * f.tile), `a ${what} has it where it always was`, `${seen.length} frames`)

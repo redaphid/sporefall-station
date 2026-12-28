@@ -139,10 +139,10 @@ export const NPCS: Record<string, NpcDef> = {
     behavior: 'mireclaw',
     resist: { physical: 0.75, burning: 1.25, poisoned: 0.5, spore: 0 },
     // It used to hit the tick it arrived, so ducking only cost shots: whoever watched it
-    // lost 565 hp by the time it fell, whoever stood and fired 352. Warned, 125 and 349
+    // lost 565 hp by the time it fell, whoever stood and fired 352. Warned, 125 and 335
     // (scripts/test/windup-probe.ts, 24 duels each). It tramples because its brood is
     // always round your feet: stopped by the first body, 30 blows in 448 reached anyone.
-    attack: { windup: 22, active: 6, recover: 32, lunge: 9, lane: 0.9, damage: 1.6, poise: 30, tramples: true },
+    attack: { windup: 22, active: 6, recover: 32, lunge: 9, lane: 0.9, damage: 1.5, poise: 30, tramples: true },
   },
   warden: {
     archetype: 'warden',

@@ -9,6 +9,6 @@ export default {
   section: 'new',
   tags: ['boss', 'wind-up', 'dodge'],
   start: { kind: 'fixture', fixture: 'boss-crouch' },
-  shot: { tick: 90, zoom: 1.4 },
+  shot: { tick: 202, zoom: 1.4 },
   demo: { route: [{ x: 9.5, y: 9.5 }], range: 0 },
 } satisfies Playable

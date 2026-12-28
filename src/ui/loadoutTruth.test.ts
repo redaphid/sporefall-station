@@ -34,6 +34,13 @@ const round = (n: number, dp = 0): number => Math.round(n * 10 ** dp) / 10 ** dp
 const text = (values: number[], fmt: (n: number) => string): string =>
   [...new Set(values.map((n) => round(n, 3)))].map(fmt).join('/')
 
+/** What flew, by how hard it hits: one number, or how many of each. */
+const thrown = (damage: number[]): string => {
+  const kinds = [...new Set(damage.map((d) => round(d)))]
+  if (kinds.length === 1) return String(kinds[0])
+  return kinds.map((k) => (damage.length > kinds.length ? `${damage.filter((d) => round(d) === k).length}×${k}` : k)).join(' + ')
+}
+
 /** A player facing east at a 1000-hp mutant one tile away, holding `weaponId`. */
 const rig = (weaponId: string, mods: WeaponMod[]): World => {
   const w = createWorld(1, 1)
@@ -134,7 +141,7 @@ const shown = (model: LoadoutModel, melee: boolean): Record<string, string | str
 const expected = (f: Fired, melee: boolean): Record<string, string | string[] | undefined> => {
   const out: Record<string, string | string[] | undefined> = {
     rate: `${round(f.rate, 1)}/s`,
-    damage: text(f.damage, (n) => String(round(n))),
+    damage: thrown(f.damage),
   }
   if (melee) out.knockback = String(round(f.knockback!, 1))
   else

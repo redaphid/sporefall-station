@@ -132,8 +132,37 @@ snapshots come through:
 
 The friends on the relay share the host's one line to it, so they wait together and get the
 same rounds. A friend whose own line down is slow is another matter: their snapshots wait
-at the relay, and nobody else's do. On a direct link each friend has a line of their own, and
-a datagram is dropped once 64 KB (`MAX_BUFFERED`) wait ahead of it.
+at the relay, and nobody else's do.
+
+**On a direct link** there is no relay to echo, so the friend's phone does it: every datagram
+but a heartbeat is answered with a receipt, a zero and its first eight bytes (no message type
+is 0). The host sends nothing extra, counts for each friend apart, by the same rule, and the
+receipt also tells of the friend's own line down. What differs is that things get lost there
+and may overtake each other. So a receipt speaks for everything that went before it, and when
+none comes for half a second longer than the last one took, one snapshot goes all the same:
+its receipt may be the one that gets through. Nor does one go while the browser still has the
+one before (`bufferedAmount`). An older page sends no receipts and is sent
+everything as before; an older host makes nothing of them.
+
+The reliable channel had the same fault, for a data channel takes whatever it is given too:
+with 110 KB of news and long snapshots waiting in it, a friend was 15 s behind. Now
+`sendPacket` is done when the channel holds no more than 2 KB (`CTL_FULL`), and the rest waits
+in the `SendQueue`, where small news travels together and a newer snapshot replaces an older.
+
+The same four pages, three direct links 60 ms there and back, and a modem that holds two
+seconds:
+
+| Host's upload | Before | Now |
+|---|---|---|
+| 100 kbit/s | 7 to 15 s, one of three thrown back to the relay | 1.2 to 1.6 s, 1 in 5 |
+| 180 kbit/s | 4 to 21 s | 0.5 s, 1 in 2 |
+| 300 kbit/s | 2.4 s, 7 in 10 | 0.3 s, all |
+
+At 100 kbit/s the news and the packets' own headers took 90 of them. Most of that news was
+none: of 300 letters on how the run stands (`State`, 545 bytes, twice a second to each
+friend) 288 said the same as the one before. It still goes twice a second when something has
+changed, and otherwise every 1.5 s, in case one was lost with a line; a friend who hears
+nothing for two seconds would think the host has gone quiet (`STATE_REPEAT` in `netHost.ts`).
 
 `maxPacket` is 64 KiB on the WebSocket, so framing almost never splits a frame.
 

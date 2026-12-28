@@ -222,11 +222,14 @@ describe('choosing a card by stick, over the link', () => {
     const { queue } = host.peersBySlot.get(1)!
     const say = vi.spyOn(queue, 'queueReliable')
     const states = (): number => say.mock.calls.filter(([m]) => m[0] === MsgType.State).length
-    await step(host, bob, 60)
-    expect(states()).toBe(4)
+    // Nothing new: once in 45 ticks, in case the last one was lost.
+    await step(host, bob, 90)
+    expect(states()).toBe(2)
     input.set({ moveX: 1 })
-    await step(host, bob, 60)
-    expect(states()).toBe(4 + 4 + 1)
+    await step(host, bob, 2)
+    expect(states()).toBe(2 + 1)
+    await step(host, bob, 88)
+    expect(states()).toBe(2 + 1 + 2)
   })
 })
 

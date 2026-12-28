@@ -55,6 +55,11 @@ import { linkHealth, type LinkStatus } from './linkHealth'
 
 const STATE_INTERVAL_TICKS = 15 // 2Hz
 
+/** How the run stands is mostly as it stood half a second ago, and then it is told only
+ * this many times slower: a word can be lost with a line, and a friend who hears nothing
+ * for two seconds (`WAITING_AFTER_TICKS`) thinks the host has gone quiet. */
+const STATE_REPEAT = 3
+
 /**
  * Hard ceiling on entities in ONE snapshot. Bounds the packet: 10B header +
  * 10B/entity = 490B, which is 25 packets at the 20-byte BLE MTU floor and 3 at
@@ -101,6 +106,9 @@ interface PeerState extends InputState {
   reader: StreamReader
   /** Signature of the last inventory we shipped this peer — send only on change. */
   lastInvSig: string
+  /** How the run stood when this peer was last told, and how often it has stood the same since. */
+  lastState?: string
+  sameState: number
   /** The hand of cards this peer was last shown: which one, and the card lit. */
   lastHand: string
   /** The tick this peer, on the floor, was last told their fall ends on. */
@@ -304,7 +312,7 @@ export class NetHostSession implements Session {
     const go: GoMsg = { startTick: this.world.tick, entityIds: { [p.slot]: entityId } }
     p.queue.queueReliable(encodeJson(MsgType.GameStart, this.gameStartMsg()))
     p.queue.queueReliable(encodeJson(MsgType.Go, go))
-    p.queue.queueReliable(encodeJson(MsgType.State, this.stateMsg()))
+    this.tellState(p)
     const events = [revealInForce(this.world), blackoutInForce(this.world)].filter((ev) => ev !== undefined)
     if (events.length > 0) p.queue.queueReliable(encodeJson(MsgType.Events, { tick: this.world.tick, events }))
   }
@@ -359,7 +367,7 @@ export class NetHostSession implements Session {
     const go: GoMsg = { startTick: this.world.tick, entityIds }
     this.broadcastJson(MsgType.GameStart, start)
     this.broadcastJson(MsgType.Go, go)
-    this.broadcastJson(MsgType.State, this.stateMsg())
+    for (const p of this.peers.values()) if (p.slot >= 0) this.tellState(p)
   }
 
   /**
@@ -412,7 +420,7 @@ export class NetHostSession implements Session {
     }
     this.watchBlows()
     if (this.world.tick % SNAPSHOT_INTERVAL_TICKS === 0) this.sendSnapshots()
-    if (this.world.tick % STATE_INTERVAL_TICKS === 0) this.broadcastJson(MsgType.State, this.stateMsg())
+    if (this.world.tick % STATE_INTERVAL_TICKS === 0) this.tellStates()
     this.tellAtOnce()
     this.sendInventories()
   }
@@ -593,8 +601,24 @@ export class NetHostSession implements Session {
       if (now === p.lastHand && (ends === undefined || ends === p.lastFall)) continue
       p.lastHand = now
       p.lastFall = ends
-      p.queue.queueReliable(encodeJson(MsgType.State, this.stateMsg()))
+      this.tellState(p)
     }
+  }
+
+  private tellStates(): void {
+    const state = this.stateMsg()
+    const said = JSON.stringify(state)
+    for (const p of this.peers.values()) {
+      if (p.slot < 0 || (said === p.lastState && ++p.sameState < STATE_REPEAT)) continue
+      this.tellState(p, state)
+    }
+  }
+
+  /** How the run stands, to one of them. */
+  private tellState(p: PeerState, state = this.stateMsg()): void {
+    p.lastState = JSON.stringify(state)
+    p.sameState = 0
+    p.queue.queueReliable(encodeJson(MsgType.State, state))
   }
 
   private stateMsg(): StateMsg {
@@ -680,6 +704,7 @@ export class NetHostSession implements Session {
         onDesync: () => this.streamDesyncs++,
       }),
       lastInvSig: '',
+      sameState: 0,
       stoodAside: 0,
       lastHand: '',
       strikers: new Set(),

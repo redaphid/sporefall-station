@@ -347,3 +347,97 @@ describe('SendQueue joining: a message rides in the one waiting ahead of it', ()
     expect(sent.map(text), 'the bytes both queues were handed').toEqual(before)
   })
 })
+
+describe('SendQueue with a fast lane that says "not yet"', () => {
+  const PICTURE = 10
+  const PROBE = 3
+  const NEWS = 20
+  const msg = (kind: number, n: number) => new Uint8Array([kind, n])
+  const setup = () => {
+    const fast: number[][] = []
+    const slow: number[][] = []
+    const waiting: (() => void)[] = []
+    const lane = { says: 'held' as boolean | 'held' }
+    const reader = new StreamReader()
+    const transport: Transport = {
+      ...heldTransport().transport,
+      sendPacket: async (_, bytes) => reader.push(bytes, (m) => slow.push([...m])),
+      sendDatagram: (_, bytes, again) => {
+        const went = lane.says === 'held' && !again ? true : lane.says
+        if (went === 'held') waiting.push(again!)
+        if (went === true) fast.push([...bytes])
+        return went
+      },
+    }
+    const q = new SendQueue(transport, 'p', () => {})
+    const call = (says: boolean | 'held' = true): void => {
+      lane.says = says
+      for (const again of waiting.splice(0)) again()
+    }
+    return { q, fast, slow, call, lane, waiting }
+  }
+
+  it('the newest goes once there is room, by the fast lane, and none of the others', async () => {
+    const { q, fast, slow, call } = setup()
+    for (let n = 1; n <= 5; n++) q.queueSnapshot(msg(PICTURE, n))
+    await tick()
+    expect([fast, slow]).toEqual([[], []])
+    expect(q.snapshotWaiting).toBe(true)
+    expect(q.overwrites).toBe(4)
+    call()
+    call()
+    await tick()
+    expect([fast, slow]).toEqual([[[PICTURE, 5]], []])
+    expect(q.snapshotWaiting).toBe(false)
+  })
+
+  it('called too early it waits on, and is called again', async () => {
+    const { q, fast, slow, call, waiting } = setup()
+    q.queueSnapshot(msg(PICTURE, 1))
+    call('held')
+    expect(waiting).toHaveLength(1)
+    call()
+    await tick()
+    expect([fast, slow]).toEqual([[[PICTURE, 1]], []])
+  })
+
+  it('news and probes go past it', async () => {
+    const { q, fast, slow } = setup()
+    q.queueSnapshot(msg(PICTURE, 1))
+    for (let n = 1; n <= 12; n++) q.queueReliable(msg(NEWS, n))
+    q.queueProbe(msg(PROBE, 1))
+    await tick()
+    expect(slow).toEqual(Array.from({ length: 12 }, (_, i) => [NEWS, i + 1]))
+    expect(fast).toEqual([[PROBE, 1]])
+    expect(q.snapshotWaiting).toBe(true)
+  })
+
+  it('the fast lane is gone when it is called: then by the slow one', async () => {
+    const { q, fast, slow, call } = setup()
+    q.queueSnapshot(msg(PICTURE, 1))
+    call(false)
+    await tick()
+    expect([fast, slow]).toEqual([[], [[PICTURE, 1]]])
+  })
+
+  it('gone without a call: the next picture finds the way', async () => {
+    const { q, slow, lane } = setup()
+    q.queueSnapshot(msg(PICTURE, 1))
+    lane.says = false
+    q.queueSnapshot(msg(PICTURE, 2))
+    await tick()
+    expect(slow).toEqual([[PICTURE, 2]])
+  })
+
+  it('a goodbye does not wait for it, and a stopped queue sends nothing when called', async () => {
+    const { q, fast, slow, call } = setup()
+    q.queueSnapshot(msg(PICTURE, 1))
+    q.queueReliable(msg(NEWS, 1))
+    await q.flushed()
+    expect(slow).toEqual([[NEWS, 1]])
+    q.stop()
+    call()
+    await tick()
+    expect(fast).toEqual([])
+  })
+})

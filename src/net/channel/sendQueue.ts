@@ -71,7 +71,8 @@ export class SendQueue {
   private held = false
   private readonly again = (): void => {
     this.held = false
-    void this.pump()
+    if (this.snapshotSlot !== null && this.wentFast(this.snapshotSlot)) this.snapshotSlot = null
+    else if (!this.held) void this.pump()
   }
   /** Stale-snapshot replacements in a row — backpressure signal. */
   overwrites = 0
@@ -103,14 +104,21 @@ export class SendQueue {
    * transport has an unreliable lane, else the capacity-1 slot. Either way the
    * one still waiting is never sent. */
   queueSnapshot(msg: Uint8Array): void {
-    if (!this.stopped && this.transport.sendDatagram?.(this.peer, msg)) {
+    if (this.wentFast(msg)) {
       this.snapshotSlot = null
       return
     }
     if (this.snapshotSlot !== null) this.overwrites++
     else this.overwrites = 0
     this.snapshotSlot = msg
-    this.again()
+    if (!this.held) void this.pump()
+  }
+
+  /** Past whatever waits in the other lane, if there is a fast one and it has room. */
+  private wentFast(msg: Uint8Array): boolean {
+    const went = !this.stopped && this.transport.sendDatagram?.(this.peer, msg, this.again)
+    this.held = went === 'held'
+    return went === true
   }
 
   /** The last snapshot has yet to leave, and the next will take its place. */
@@ -127,7 +135,7 @@ export class SendQueue {
   /** A round-trip probe (Ping/Pong): a lost one is only a missing sample, so it
    * rides the unreliable lane where there is one and never waits on a resend. */
   queueProbe(msg: Uint8Array): void {
-    if (!this.stopped && this.transport.sendDatagram?.(this.peer, msg)) return
+    if (!this.stopped && this.transport.sendDatagram?.(this.peer, msg) === true) return
     this.queueReliable(msg)
   }
 

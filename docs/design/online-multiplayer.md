@@ -98,9 +98,40 @@ vanish a minute though they are there, and how many of them are back within a se
 If everybody burns, aims and shoots at once, the host leaves out the farthest until it is
 `MAX_DATAGRAM` (1100) again; the crew and the mission's target stand first in the list and
 are never what goes. For one friend that is 10 KB a second, for a host with three of them
-some 245 kbit/s up instead of 126. On a direct link a datagram that cannot leave is dropped.
-Over the relay nothing holds snapshots back but the socket: a host whose line up is
-thinner than that falls behind for good, as one below 126 did before.
+some 245 kbit/s up instead of 126.
+
+### A host whose line up is thinner than that
+
+A socket takes whatever it is given, and what the line cannot carry waits in the browser,
+the phone and the modem. Until 28 Dec a host on 100 kbit/s showed three friends a room
+that was half a minute gone, and older by the minute. Now the snapshots over the relay
+are paced by its echo (`src/net/transport/pace.ts`). The relay answers a `ping` by
+itself, in its turn, without waking up and free of charge; the host sends one behind every
+round of snapshots, and the `pong` says that the round is out of the house. While the
+rounds on their way are as many as the line takes, the next snapshot waits in the capacity-1
+slot, where a newer one replaces it. Everything else goes past it and is never held back.
+
+How many rounds that is follows from the echoes: up to ten; one fewer for each echo that
+comes 250 ms later than the distance explains, one more for each that comes within 150 ms
+of it while snapshots wait. The distance is the quickest echo so far. As it may have grown
+since, a line where snapshots wait is let run empty every ten seconds and asked anew. A
+relay that does not echo for ten seconds, or never did, is sent everything as before.
+
+Four pages, the host's upload held at so many kbit/s, a minute later
+(`e2e/thin-line.mjs`), the age of the picture on the friends' screens and how many of the
+snapshots come through:
+
+| Host's upload | Relay, there and back | Before | Now |
+|---|---|---|---|
+| 100 kbit/s | 60 ms | 32.5 s and growing | 0.7 s, 3 in 10 |
+| 180 kbit/s | 60 ms | 16.8 s and growing | 0.4 s, 5 in 10 |
+| 300 kbit/s | 60 ms | 0.2 s, all | 0.2 s, all |
+| 300 kbit/s | 300 ms | 0.5 s, all | 0.4 s, all |
+
+The friends on the relay share the host's one line to it, so they wait together and get the
+same rounds. A friend whose own line down is slow is another matter: their snapshots wait
+at the relay, and nobody else's do. On a direct link each friend has a line of their own, and
+a datagram is dropped once 64 KB (`MAX_BUFFERED`) wait ahead of it.
 
 `maxPacket` is 64 KiB on the WebSocket, so framing almost never splits a frame.
 

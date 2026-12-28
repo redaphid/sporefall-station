@@ -1,7 +1,7 @@
 // Ilse keeps a book of what was on which gun, one page back.
 import { describe, expect, it } from 'vitest'
 import { makeEntity, type Entity } from '../game/entity'
-import { MODS, modMaxStacks } from '../game/data/mods'
+import { MODS, modMaxStacks, stackMod } from '../game/data/mods'
 import { WEAPONS } from '../game/data/items'
 import { spawnPlayer } from '../game/player'
 import { weaponStack } from '../game/systems/inventory'
@@ -37,6 +37,18 @@ describe('the gun before the card', () => {
     put(me, on('heavy', 'bounce'))
     look()
     expect(before('bounce')).toEqual(on('heavy'))
+  })
+
+  it('the rules write on the gun they were given: what is remembered is a copy, from the first look on', () => {
+    const { w, me, put, memory } = table()
+    put(me, on('heavy'))
+    const late = createGunMemory()
+    const see = (tick: number): void => [memory, late].forEach((m) => m.look({ entities: w.entities, tick, runEpoch: 1 }))
+    see(101)
+    see(102)
+    stackMod(weaponStack(me)!.mods!, 'heavy', 1)
+    see(103)
+    for (const m of [memory, late]) expect(m.before(me, 'heavy')!.mods).toEqual(on('heavy'))
   })
 
   it('the gun first and the news later, up to the last tick of the wait', () => {

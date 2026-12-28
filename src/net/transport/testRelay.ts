@@ -177,7 +177,7 @@ export class Hub {
     for (const a of actions) {
       const target = this.find(a.conn)
       if (a.kind === 'close') {
-        queueMicrotask(() => target?.close(a.code, a.reason))
+        if (target) this.inTurn(target, () => target.close(a.code, a.reason))
         continue
       }
       if (!target || target.readyState !== OPEN || this.deaf) continue
@@ -186,12 +186,16 @@ export class Hub {
   }
 
   private deliver(target: FakeSocket, data: ArrayBuffer | string): void {
-    const deliver = (): void => {
+    this.inTurn(target, () => {
       if (target.readyState === OPEN) target.onmessage?.({ data })
-    }
+    })
+  }
+
+  /** Words and the hang-up after them go down one line, and neither passes the other. */
+  private inTurn(target: FakeSocket, land: () => void): void {
     const ms = this.latencyMs + (this.conns.get(target)?.role === 'client' ? this.slow.wordMs : this.up.backMs)
-    if (ms > 0) setTimeout(deliver, ms)
-    else queueMicrotask(deliver)
+    if (ms > 0) setTimeout(land, ms)
+    else queueMicrotask(land)
   }
 }
 

@@ -44,7 +44,9 @@ export const NO_ECHO_MS = 10_000
  *
  * A direct link keeps no order and loses things (`lossy`), so there each round has a name,
  * and an echo speaks for those before it too. If none comes at all, a round goes now and
- * then all the same: its echo may be the one that gets through.
+ * then all the same: its echo may be the one that gets through. And there the round is
+ * echoed itself, so it is also the question: what fills that line may be news and not
+ * pictures, and then it never runs empty, however long they stand still for it.
  */
 export class Pace {
   /** The rounds that are still out there: when they went, and their names. */
@@ -58,14 +60,17 @@ export class Pace {
   /** Nothing goes until the distance is known: the last echo to that question. */
   private asking: number | null = null
 
-  /** `send` puts a murmur on the line, and says what its echo will be called. */
-  constructor(
-    private readonly send: () => string | void,
-    private readonly lossy = false,
-  ) {}
+  /** On a direct link, where every round is echoed itself. */
+  private readonly lossy: boolean
+
+  /** `send` puts a murmur on the line to the relay. Without it, this is a direct link. */
+  constructor(private readonly send?: () => void) {
+    this.lossy = !send
+  }
 
   murmur(now: number): void {
-    this.sent(now, this.send() ?? undefined)
+    this.send?.()
+    this.sent(now)
   }
 
   /** Something went that will be echoed. */
@@ -87,7 +92,7 @@ export class Pace {
     if (asking !== null) {
       if (way > nearest + SOONER_MS && way < asking - SOONER_MS) {
         this.asking = way
-        this.murmur(now)
+        if (!this.lossy) this.murmur(now)
         return
       }
       this.nearest = Math.min(way, asking, FAR_MS)
@@ -108,6 +113,10 @@ export class Pace {
     if (this.nearest === undefined) return true
     if (this.out.length === 0) {
       if (now - this.earlyAt < ASK_MS) return true
+      if (this.lossy) {
+        this.asking ??= Infinity
+        return true
+      }
       this.asking = Infinity
       this.murmur(now)
       return false

@@ -202,9 +202,12 @@ await playAll({
               return { x: q.x, y: q.y, width: q.width, height: q.height }
             }, label)
             const [x, y] = [b.x + b.width * fx, b.y + b.height * fy]
+            // A finger lands on whole px, and a round corner is not the button: no spot.
+            if (!(await r.host.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('#btnRow button'), [Math.round(x), Math.round(y)]))) continue
             spots++
             await r.host.touchscreen.tap(x, y)
-            await r.host.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+            // The click comes a moment after the finger: on a busy machine, later than two frames.
+            await r.host.waitForFunction(() => [...document.querySelectorAll('#btnRow button')].some((b) => b.offsetWidth && b.textContent === 'Keep playing'), null, { timeout: 1500 }).catch(() => {})
             const under = await r.host.evaluate(([x, y]) => document.elementFromPoint(x, y)?.textContent.slice(0, 20), [x, y])
             if (under !== 'Keep playing') missed.push(`${label} ${fx},${fy}: ${under}`)
             if (label === 'New Seed' && fx === 0.5 && fy === 0.5) await r.host.screenshot({ path: join(OUT, `start-over-glass-${width}x${height}.png`) })
@@ -212,7 +215,7 @@ await playAll({
           }
         }
       }
-      check(missed.length === 0, `${width}x${height}: "Keep playing" is under all ${spots}`, missed.join(' | '))
+      check(missed.length === 0 && spots >= 24, `${width}x${height}: "Keep playing" is under all ${spots}`, missed.join(' | '))
       const cut = await r.host.evaluate(() => {
         const [w, h] = [innerWidth, innerHeight]
         return [...document.querySelectorAll('#btnRow button')].filter((b) => b.offsetWidth).filter((b) => { const q = b.getBoundingClientRect(); return q.left < 0 || q.top < 0 || q.right > w || q.bottom > h }).map((b) => b.textContent)
@@ -238,7 +241,7 @@ await playAll({
       await r.host.evaluate(() => window.pad())
       await sleep(120)
     }
-    const [A, RIGHT] = [0, 15]
+    const [A, LEFT, RIGHT] = [0, 14, 15]
     await fall(r, 0)
     for (let i = 0; i < 6; i++) await r.host.keyboard.press('Enter')
     await sleep(400)
@@ -246,7 +249,8 @@ await playAll({
     await push(A) // the first press only joins the pad
     for (let i = 0; i < 7; i++) await push(A)
     check(String(await runs(r)) === String(before), 'A, hammered, ends nothing', await runs(r))
-    if ((await labels(r.host)).includes('Run it back')) await push(A)
+    // He will be up again by himself, so the ring stands on none of them until he picks.
+    if ((await labels(r.host)).includes('Run it back')) for (const button of [RIGHT, LEFT, LEFT, A]) await push(button)
     check((await labels(r.host)).join() === 'Keep playing,End it for both', 'it is asking', await labels(r.host))
     await push(RIGHT)
     await shoot(r, 'pad')

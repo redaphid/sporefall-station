@@ -24,6 +24,8 @@ export class FakeChannel {
    * end is slow, or its pocket is dark.) Else it is the whole net's `outMs`. */
   clogMs = 0
   private waiting = new Set<ReturnType<typeof setTimeout>>()
+  /** All of it that is not out of the modem yet, counted as waiting or not. */
+  private owed = 0
   /** When the last of it is there. */
   private thereAt = 0
 
@@ -50,11 +52,14 @@ export class FakeChannel {
     const outMs = kept || road.out
     this.thereAt = performance.now() + (kept || road.there)
     if (!outMs) return road.there > 0 ? void setTimeout(land, road.there) : queueMicrotask(land)
-    this.bufferedAmount += data.length
+    const flying = kept ? 0 : this.net.up.flying
+    this.owed += data.length
+    this.bufferedAmount = Math.max(0, this.owed - flying)
     const out = setTimeout(() => {
       this.waiting.delete(out)
       const was = this.bufferedAmount
-      this.bufferedAmount -= data.length
+      this.owed -= data.length
+      this.bufferedAmount = Math.max(0, this.owed - flying)
       if (kept) land()
       else setTimeout(land, road.there - road.out)
       if (was > this.bufferedAmountLowThreshold && this.bufferedAmount <= this.bufferedAmountLowThreshold) this.onbufferedamountlow?.({})
@@ -173,8 +178,10 @@ export class FakeRtcNet {
   outMs = 0
   sent = { reliable: 0, unreliable: 0 }
   /** The offerer's one line up, for all their channels together: so many kbit/s, so far
-   * to the other end, and so many ms may wait in the modem before datagrams are lost. */
-  up = { kbit: Infinity, ms: 0, roomMs: Infinity }
+   * to the other end, and so many ms may wait in the modem before datagrams are lost.
+   * `flying`: so many bytes on a reliable channel a browser has on the road at once, and
+   * no longer counts as waiting. It is their queue in the modem all the same. */
+  up = { kbit: Infinity, ms: 0, roomMs: Infinity, flying: 0 }
   private free = 0
   /** And behind it each answerer's own line down, by the order they came in: kbit/s. */
   down: number[] = []

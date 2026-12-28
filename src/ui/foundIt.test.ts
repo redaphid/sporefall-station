@@ -2,7 +2,7 @@
 //
 // Something hums on the floor of the pump room. Whoever steps on it first has it, and
 // until now only one of them was ever told what it was.
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createEventLog } from '../app/eventLog'
 import type { RenderView } from '../app/session'
 import { MODS } from '../game/data/mods'
@@ -52,7 +52,7 @@ const evening = (sofa: number[] | undefined, logged = true) => {
     const v = view()
     plates.update(v)
     screens.update(v)
-    return toast.textContent
+    return toast.textContent.replaceAll(/[\u00a0\u2003]/g, ' ')
   }
   step()
   /** The two lines on a plate where the gun and the scrip stand. */
@@ -63,13 +63,13 @@ const evening = (sofa: number[] | undefined, logged = true) => {
 }
 
 describe.each([true, false])('a mod on the floor (event log: %s)', (logged) => {
-  it('player two walks over it: their own plate says what it is, for two seconds, in their colour', () => {
+  it('player two walks over it: their own plate says what it is and what it does, for as long as it takes to read, in their colour', () => {
     const { w, people, step, plate, gunLine } = evening([1], logged)
     const before = plate(1)
     lay(w, 'frost', people[1])
     expect(step(), 'and the middle of the screen says nothing').toBe('')
     expect(weaponStack(people[1])?.mods).toHaveLength(1)
-    expect(plate(1)).toEqual([`Got ${called('frost')}`, before[1]])
+    expect(plate(1)).toEqual([`Got ${called('frost')}`, 'freezes what it hits'])
     expect(gunLine(1).className).toBe('sf-found')
     expect(gunLine(1).parentElement!.style.getPropertyValue('--who')).toBe(playerColor(1))
     for (let t = 1; t < FOUND_TICKS; t++) {
@@ -84,16 +84,71 @@ describe.each([true, false])('a mod on the floor (event log: %s)', (logged) => {
     const { w, people, step, plate } = evening([1, 2, 3], logged)
     const ids = ['pierce', 'homing', 'frost', 'lifesteal']
     ids.forEach((id, i) => lay(w, id, people[i]))
-    expect(step()).toBe(`P1 · Got ${called('pierce')}!`)
+    expect(step()).toBe(`P1 · Got ${called('pierce')}: goes through enemies`)
     expect([1, 2, 3].map((slot) => plate(slot)[0])).toEqual(ids.slice(1).map((id) => `Got ${called(id)}`))
+    expect([1, 2, 3].map((slot) => plate(slot)[1])).toEqual(['chases what it can see', 'freezes what it hits', 'heals you when it hits'])
+  })
+
+  it('a number that moved is said as the dealt card says it: from what the gun was, a step ago', () => {
+    const { w, people, step, plate } = evening([1], logged)
+    const read = (slot: number): string => plate(slot)[1].replaceAll(/[\u00a0\u2003]/g, ' ')
+    lay(w, 'heavy', people[0])
+    lay(w, 'heavy', people[1])
+    const first = '14 → 18 dmg ▲ 1.7 → 1.5/s ▼'
+    expect(step()).toBe(`P1 · Got ${called('heavy')}: ${first}`)
+    expect(read(1)).toBe(first)
+    step()
+    lay(w, 'heavy', people[0])
+    const second = step()
+    expect(second).toMatch(/: 18 → \d+ dmg ▲ 1\.5 → 1\.\d\/s ▼$/)
+    expect(read(1), 'and P2 still reads their own').toBe(first)
+  })
+
+  it('two gems underfoot at once: the last one stands there, and it is a sum on top of the first', () => {
+    const { w, people, step } = evening(undefined, logged)
+    lay(w, 'heavy', people[0])
+    lay(w, 'heavy', people[0])
+    const once = step()
+    expect(weaponStack(people[0])!.mods).toEqual([{ id: 'heavy', stacks: 2 }])
+    expect(once).toMatch(/: 18 → \d+ dmg/)
   })
 })
 
 describe('what is said about it', () => {
-  it('alone, player one reads what they always read', () => {
+  it('alone, player one reads it in the middle, a line for as long as it takes to read', () => {
+    vi.useFakeTimers()
     const { w, people, step } = evening(undefined)
+    const toast = mount.querySelector<HTMLElement>('[data-role="toast"]')!
     lay(w, 'pierce', people[0])
-    expect(step()).toBe(`Got ${called('pierce')}!`)
+    expect(step()).toBe(`Got ${called('pierce')}: goes through enemies`)
+    vi.advanceTimersByTime(2700)
+    expect(toast.style.opacity).toBe('1')
+    // Three in a row are not three lines in a row: the next takes its place, and its time.
+    lay(w, 'homing', people[0])
+    expect(step()).toBe(`Got ${called('homing')}: chases what it can see`)
+    vi.advanceTimersByTime(2700)
+    expect(toast.style.opacity).toBe('1')
+    vi.advanceTimersByTime(200)
+    expect(toast.style.opacity).toBe('0')
+    vi.useRealTimers()
+  })
+
+  it('on the way in with something on the gun already: a card behind an element says how often it goes along', () => {
+    const { w, people, step } = evening(undefined)
+    weaponStack(people[0])!.mods = [{ id: 'frost', stacks: 1 }]
+    step()
+    lay(w, 'pierce', people[0])
+    expect(step()).toBe(`Got ${called('pierce')}: goes through enemies, every 2nd shot`)
+  })
+
+  it('a card out of the hand and one off the floor in the same tick: each is counted once', () => {
+    const { w, people, step } = evening(undefined)
+    people[0].playerCtl!.draft = { offer: ['heavy', 'pierce', 'homing'], cursor: 0, until: w.tick + 1, held: 0 }
+    lay(w, 'heavy', people[0])
+    const said = step(3)
+    expect(weaponStack(people[0])!.mods).toEqual([{ id: 'heavy', stacks: 2 }])
+    // Whichever of the two came first, the gun it was found for had the other or had not.
+    expect(said).toMatch(/: (14 → 18|18 → \d+) dmg ▲/)
   })
 
   it('a friend’s on a phone of their own is their news, not ours', () => {
@@ -113,7 +168,7 @@ describe('what is said about it', () => {
     step()
     expect(plate(1)).toEqual([`Got ${called('homing')}`, 'no effect on melee'])
     lay(w, 'homing', people[0])
-    expect(step()).toBe(`P1 · Got ${called('homing')}!`)
+    expect(step()).toBe(`P1 · Got ${called('homing')}: chases what it can see`)
     weaponStack(people[0])!.itemId = 'pressureLance'
     people[0].combat!.weapon = 'pressureLance'
     lay(w, 'pierce', people[0])

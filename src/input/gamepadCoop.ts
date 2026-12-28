@@ -42,6 +42,8 @@ export interface CoopDebugPad {
   buttonsDown?: number[]
   /** Raw axis values, as the driver reports them. */
   axes?: number[]
+  /** For how many samples a seated one has lain untouched. */
+  rest?: number
 }
 
 export interface CoopSample {
@@ -281,6 +283,7 @@ export const createGamepadCoop = (
       kind: padProfile(p).kind,
       buttonsDown: p.buttons.map((_, i) => i).filter((i) => buttonPressed(p, i)),
       axes: [...p.axes],
+      rest: idleFor.get(p.index),
     }))
 
     for (const p of live) last.set(p.index, states.get(p.index) ?? idle)

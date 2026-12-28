@@ -159,6 +159,9 @@ export interface GamepadMenuNavOptions {
    * settings panel uses it to cycle a <select> instead (a synthetic click
    * cannot open the native dropdown). */
   activate?: (el: MenuNavControl) => void
+  /** Left or right on the focused control. True: it has a left and a right of its own
+   * (a slider), and the cursor stays where it is. */
+  steer?: (el: MenuNavControl, dir: -1 | 1) => boolean
   /** Pad buttons that confirm; defaults to MENU_CONFIRM_BUTTONS. The pause menu
    * leaves out Start, which already resumes the run. */
   confirmButtons?: readonly number[]
@@ -356,6 +359,9 @@ export const installGamepadMenuNav = (
           for (const k of Object.keys(fresh) as (keyof PadReading)[]) fresh[k] ||= reading[k] && !held[k]
           mem.set(who, reading)
         }
+        const at = nowhere ? undefined : rows[focus.row]?.[focus.col]
+        const turned = !!at && fresh.left !== fresh.right && !!options.steer?.(at, fresh.right ? 1 : -1)
+        if (turned) fresh.left = fresh.right = false
         const step = stepMenuNav(fresh, emptyNavMemory(), focus, counts)
         const steered = fresh.up || fresh.down || fresh.left || fresh.right
         const shown = !nowhere
@@ -363,7 +369,7 @@ export const installGamepadMenuNav = (
         if (shown) focus = step.focus
         else if (steered) nowhere = false
         const moved = shown ? focus.row !== before.row || focus.col !== before.col : steered
-        if (moved || step.activate) away = null
+        if (moved || turned || step.activate) away = null
         paint(rows, back || moved)
         if (step.activate && shown) {
           const focused = rows[focus.row]?.[focus.col]

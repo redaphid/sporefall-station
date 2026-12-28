@@ -244,6 +244,31 @@ describe('whose gun is on the card', () => {
     r.wait()
     expect(r.at(1)).toBe(-1)
   })
+
+  it('whoever falls with a mod in their hand has let go of it when they get up', () => {
+    const r = two()
+    const bram = r.body(1)
+    r.stop()
+    r.press(r.all[1], UP, A)
+    bram.playerCtl!.downed = { bleedTicks: 900, reviveProgress: 0 }
+    r.wait()
+    delete bram.playerCtl!.downed
+    r.wait()
+    r.press(r.all[1], UP, RIGHT, A)
+    expect(r.queues.of(1).pending()).toHaveLength(0)
+  })
+
+  it('one of two is gone for good: the other has the long card, and the buttons to themselves', () => {
+    const r = two()
+    const [odile] = r.all
+    r.stop()
+    r.press(odile, UP) // she stands on her own gun, and then there is no card to stand on
+    r.session.world.entities.splice(r.session.world.entities.indexOf(r.body(1)), 1)
+    r.wait()
+    expect(document.querySelector<HTMLElement>('.sf-crew')!.dataset.n).toBe('1')
+    r.press(odile, RIGHT)
+    expect(r.focus()).toBe('Main menu')
+  })
 })
 
 describe('a controller and its own chips', () => {
@@ -277,6 +302,36 @@ describe('a controller and its own chips', () => {
     r.press(r.all[1], UP, RIGHT)
     expect(r.words(1)).toMatch(/^P2⚡ Rapid Fire14 dmg2\/s$/)
     expect(r.words(0)).toContain('Coil Repeater')
+  })
+
+  it('says how many of it, that it is only in the bag, and what is wrong with it', () => {
+    const r = sofa(['odile', 'bram', 'cass'])
+    r.equip(1, ['rivetDriver', ['split', 'rapid', 'shock', 'pierce', 'frost']])
+    weaponStack(r.body(1))!.mods![1].stacks = 3
+    r.equip(2, ['cageRam', ['homing', 'frost']])
+    r.stop()
+    r.press(r.all[1], UP)
+    expect(r.words(1)).toMatch(/^P2✳️ Splinter\d/)
+    r.press(r.all[1], RIGHT)
+    expect(r.words(1)).toMatch(/^P2⚡ Rapid Fire ×3\d/)
+    r.press(r.all[1], LEFT, LEFT) // round the end: the fifth, and the gun has room for four
+    expect(r.words(1)).toMatch(/^P2❄️ Cryo Roundsin the bag\d/)
+    r.press(r.all[2], UP)
+    expect(r.words(2)).toMatch(/^P3🧲 Homingno effect on melee\d/)
+  })
+
+  it('left and right at once is neither, and walking off puts back what was in the hand', () => {
+    const r = two()
+    const bram = r.all[1]
+    r.stop()
+    r.press(bram, UP, RIGHT)
+    for (const b of [LEFT, RIGHT]) bram.held.add(b)
+    r.wait()
+    bram.held.clear()
+    r.wait()
+    expect(r.at(1)).toBe(1)
+    r.press(bram, A, DOWN, UP, RIGHT, RIGHT, A)
+    expect(r.queues.of(1).pending()).toHaveLength(0)
   })
 
   it('two at once, and neither loses their place', () => {

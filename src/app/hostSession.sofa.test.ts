@@ -153,6 +153,18 @@ describe('who stopped it, and who is sitting here', () => {
     expect([r.s.isPaused, r.s.pausedBy]).toEqual([false, undefined])
   })
 
+  it('two of them in the same breath: it stops once, for the first', () => {
+    const r = table()
+    for (const i of [0, 1, 2]) r.join(i)
+    const both = (on: boolean): void => {
+      for (const i of [1, 2]) (r.pads[i]!.buttons as unknown as { pressed: boolean; value: number }[])[START] = { pressed: on, value: on ? 1 : 0 }
+      r.s.tick()
+    }
+    both(true)
+    both(false)
+    expect([r.s.isPaused, r.s.pausedBy]).toEqual([true, 1])
+  })
+
   it('a seat is kept while its controller is dark, and in the next run it is theirs once they are back', () => {
     const r = table()
     for (const i of [0, 1, 2]) r.join(i)

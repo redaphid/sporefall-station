@@ -145,9 +145,11 @@ one before (`bufferedAmount`). An older page sends no receipts and is sent
 everything as before; an older host makes nothing of them.
 
 The reliable channel had the same fault, for a data channel takes whatever it is given too:
-with 110 KB of news and long snapshots waiting in it, a friend was 15 s behind. Now
-`sendPacket` is done when the channel holds no more than 2 KB (`CTL_FULL`), and the rest waits
-in the `SendQueue`, where small news travels together and a newer snapshot replaces an older.
+with 110 KB of news and long snapshots waiting in it, a friend was 15 s behind. Now the
+`SendQueue` asks for room (`hasRoom`), and there is none while the channel holds more than 2 KB
+(`CTL_FULL`). The rest waits in the queue, where small news travels together and a newer
+snapshot replaces an older. A goodbye asks for no room and goes past all of it (`lastWord`), so
+"Main menu" takes half a second at the most (`LAST_WORD_MS`), however dark a friend's phone.
 
 The same four pages, three direct links 60 ms there and back, and a modem that holds two
 seconds:

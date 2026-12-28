@@ -51,6 +51,10 @@ export class Hub {
   deaf = false
   /** A bad road for guests: how long a dial takes, and every word to them after it. */
   slow = { dialMs: 0, wordMs: 0 }
+  /** The host's line: what it carries, how far the relay is each way, and until when
+   * it carries nothing at all. */
+  up = { kbit: Infinity, ms: 0, backMs: 0, stuckUntil: 0 }
+  private upFreeAt = 0
   /** Every dial so far, for tests that count them. */
   dials: string[] = []
 
@@ -59,7 +63,7 @@ export class Hub {
    * `old`: a relay from before callers had names. */
   constructor(
     readonly latencyMs = 0,
-    readonly old = false,
+    public old = false,
   ) {}
 
   /** The makeSocket factory handed to each transport. Parses ?role, registers the
@@ -133,6 +137,16 @@ export class Hub {
   }
 
   onSend(sock: FakeSocket, data: ArrayBufferView | ArrayBuffer | string): void {
+    const { kbit, ms, stuckUntil } = this.up
+    if (this.conns.get(sock)?.role !== 'host' || (kbit === Infinity && ms === 0 && this.upFreeAt === 0)) return this.hear(sock, data)
+    // The socket takes it at once, whatever it is. That is the trouble with sockets.
+    const words = typeof data === 'string' ? data : data instanceof ArrayBuffer ? data.slice(0) : bufferOf(new Uint8Array(data.buffer, data.byteOffset, data.byteLength))
+    const now = performance.now()
+    this.upFreeAt = Math.max(this.upFreeAt, now, stuckUntil) + ((typeof words === 'string' ? words.length : words.byteLength) * 8) / kbit
+    setTimeout(() => this.hear(sock, words), this.upFreeAt + ms - now)
+  }
+
+  private hear(sock: FakeSocket, data: ArrayBufferView | ArrayBuffer | string): void {
     const conn = this.conns.get(sock)
     if (!conn || this.deaf) return
     if (data === MURMUR) {
@@ -174,7 +188,7 @@ export class Hub {
     const deliver = (): void => {
       if (target.readyState === OPEN) target.onmessage?.({ data })
     }
-    const ms = this.latencyMs + (this.conns.get(target)?.role === 'client' ? this.slow.wordMs : 0)
+    const ms = this.latencyMs + (this.conns.get(target)?.role === 'client' ? this.slow.wordMs : this.up.backMs)
     if (ms > 0) setTimeout(deliver, ms)
     else queueMicrotask(deliver)
   }

@@ -711,10 +711,11 @@ const boot = async (): Promise<void> => {
   // affordable: one `serializeWorld` per 30 ticks (1 s) against the autosave's
   // existing one per 45 — the same order as a cost every device already pays —
   // plus some ten `WorldJson` held in memory (the last eight seconds, which the end of
-  // a run is shown from) and, per tick, two ints and a clone of a small input map. Arming on first tap would have been cheaper still, but it
-  // hands the FIRST share — the one taken seconds after the bug, the only one
-  // that matters — zero run-up. The module is still a DYNAMIC import, so the
-  // compressor/uploader stay out of the initial parse.
+  // a run is shown from) and, per tick, two ints and a clone of a small input map.
+  // Arming on first tap would have been cheaper still, but it hands the FIRST share —
+  // the one taken seconds after the bug, the only one that matters — zero run-up. The
+  // module is still a DYNAMIC import, so the compressor/uploader stay out of the
+  // initial parse.
   //
   // Host/solo only: `NetClientSession` does not own the world it would upload.
   // An online or Bluetooth HOST does: its ring records every player's commands,

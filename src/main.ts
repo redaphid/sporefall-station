@@ -163,6 +163,12 @@ interface StateSharing {
 
 /** The loading line from index.html, up until the menu, an error or the first frame. */
 const loading = bootProgress(document)
+/** What index.html does about a start that fails. It is there before any script is. */
+const starting = window as unknown as {
+  __bootRetry(script: string): void
+  __bootAnew(giveUp: () => void): void
+  __bootAllIn(): void
+}
 
 const boot = async (): Promise<void> => {
   // Confirm this bundle booted so the native OTA layer keeps it (and applies any
@@ -193,7 +199,14 @@ const boot = async (): Promise<void> => {
   // UI chrome (settings gear/panel) mounts on #ui: it must hit-test ABOVE the
   // touch layer's stick zones (also on #ui) — chrome on #app is unreachable by
   // touch (see src/ui/chrome.ts).
-  const renderer = await createRenderer(mount, uiMount, loading.files)
+  // Everything a run will ask for comes in here, while the loading line is up. A page
+  // may sit at the menu for an hour, and a deploy in that hour takes the rest away.
+  const [renderer, sharing, replaying] = await Promise.all([
+    createRenderer(mount, uiMount, loading.files),
+    import('./app/stateShare'),
+    new URLSearchParams(location.search).has('state') ? import('./app/stateReplay') : undefined,
+  ])
+  starting.__bootAllIn()
   // A portrait↔landscape flip changes the stage box; pixi's own resize observer
   // would catch it a frame later, so nudge it in the same turn as the transform.
   stage.onChange = (): void => renderer.resize()
@@ -541,22 +554,19 @@ const boot = async (): Promise<void> => {
   // is deliberately not attempted here. A friend who opens the link plays the
   // captured world solo, which is what reproducing a bug needs.
   //
-  // The import is DYNAMIC so the share/compress code never lands in the boot
-  // chunk of a normal player, and any failure is reported loudly rather than
-  // silently dropping the player into a fresh, wrong world.
+  // Any failure is reported loudly rather than silently dropping the player into
+  // a fresh, wrong world.
   const stateParam = sharedState
   let stateReplay: StateReplay | undefined
-  if (stateParam && injectWorld && session instanceof HostSession) {
+  if (stateParam && replaying && injectWorld && session instanceof HostSession) {
     const host = session
-    const { fetchState } = await import('./app/stateShare')
-    const { startStateReplay } = await import('./app/stateReplay')
-    const payload = await fetchState(stateParam)
+    const payload = await sharing.fetchState(stateParam)
     // Load the world from ~1 s BEFORE the moment when there is run-up to play,
     // so the viewer watches the bug happen; the frame loop below drives the
     // recorded inputs forward and hands control over at the captured frame.
     // With no rewind (sender had no ring armed) we land on the captured frame.
     injectWorld(payload.rewind?.world ?? payload.world)
-    stateReplay = startStateReplay(payload, () => host.world, uiMount)
+    stateReplay = replaying.startStateReplay(payload, () => host.world, uiMount)
     const { note, build } = payload.meta
     console.log(
       `sporefall: loaded shared state ${stateParam} ` +
@@ -707,8 +717,7 @@ const boot = async (): Promise<void> => {
   // plus two `WorldJson` held in memory and, per tick, two ints and a clone of a
   // small input map. Arming on first tap would have been cheaper still, but it
   // hands the FIRST share — the one taken seconds after the bug, the only one
-  // that matters — zero run-up. The module is still a DYNAMIC import, so the
-  // compressor/uploader stay out of the initial parse.
+  // that matters — zero run-up.
   //
   // Host/solo only: `NetClientSession` does not own the world it would upload.
   // An online or Bluetooth HOST does: its ring records every player's commands,
@@ -720,7 +729,7 @@ const boot = async (): Promise<void> => {
   if (sharingHost) {
     const host = sharingHost
     const netHost = session instanceof NetHostSession
-    const { StateRing, shareState } = await arrives(import('./app/stateShare'))
+    const { StateRing, shareState } = sharing
     let ring = new StateRing(host.world)
     // ORDER MATTERS, and getting it wrong is exactly the bug this feature is
     // built to catch. `onTickInputs` fires BEFORE `tickWorld`, so it can only
@@ -1170,14 +1179,6 @@ const createFrameErrorBanner = (mount: HTMLElement): ((text: string | null) => v
     if (text !== dismissed) el.style.display = 'block'
   }
 }
-
-/** Every run loads one more script after the menu, where no loading line is up
- * to offer a retry. One that never answers becomes a boot error. */
-const arrives = <T>(part: Promise<T>): Promise<T> =>
-  Promise.race([
-    part,
-    new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Part of it never arrived.')), 20_000)),
-  ])
 
 /** A blocking, visible boot error (e.g. an unknown `?scenario=`). No run is
  * started behind it, so there is nothing to fall back to by accident. */
@@ -1833,8 +1834,9 @@ void boot().catch((err: unknown) => {
   // A part of the game that would not import: a deploy removed it, or the
   // browser kept the page the host answered in its place.
   const script = /imported module|module script/i.test(why) ? `${location.origin}${import.meta.env.BASE_URL}assets/` : ''
-  showBootError(document.getElementById('ui')!, `The game could not start. ${why}`, () =>
-    (window as unknown as { __bootRetry(script: string): void }).__bootRetry(script),
-  )
+  const say = (): void =>
+    showBootError(document.getElementById('ui')!, `The game could not start. ${why}`, () => starting.__bootRetry(script))
+  if (script) starting.__bootAnew(say)
+  else say()
   throw err
 })

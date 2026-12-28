@@ -132,7 +132,10 @@ await playAll({
     const still = await card(r.page)
     check(seconds(still) === seconds(stood) && last.says - seconds(stood) <= 3, 'her phone is dark, and his number stands', `${last.says}, ${stood}, ${still}`)
     await wake()
-    await sleep(1500)
+    // He had begun to call again, and until he is through the number stands.
+    await sleep(600)
+    await r.page.waitForFunction(() => window.__sporefall.phase === 'playing', null, { timeout: 15_000 })
+    await sleep(1000)
     const on = await both(r)
     check(on.near, 'she is back, and so is the count', JSON.stringify(on))
   },

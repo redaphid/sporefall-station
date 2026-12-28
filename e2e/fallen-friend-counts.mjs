@@ -5,6 +5,7 @@
 //   • help stops the clock, and when it leaves he has the new number at once
 //   • a page opened again finds the number on the card
 //   • the host's phone goes dark: the number stands, and goes on when it wakes
+//   • a line that breaks and is mended never shows another number in between
 //
 // Real pages over the real relay. `node e2e/fallen-friend-counts.mjs`; env as in crew.mjs.
 
@@ -138,5 +139,43 @@ await playAll({
     await sleep(1000)
     const on = await both(r)
     check(on.near, 'she is back, and so is the count', JSON.stringify(on))
+  },
+  'late in the evening': async () => {
+    const r = await room()
+    await spread(r.host)
+    await r.host.evaluate(() => void (world.tick += 25 * 60 * 30))
+    // Every number the card shows, for however short a time, and the worst of them.
+    await r.page.evaluate(() => {
+      window.lines = []
+      const line = document.querySelector('#stats')
+      new MutationObserver(() => line.checkVisibility() && window.lines.push(line.textContent)).observe(line, { childList: true, characterData: true, subtree: true })
+    })
+    const nap = (ms) => async () => {
+      const wake = await pocket({ page: r.host, bram: { ctx: r.host.context() } })
+      await sleep(ms)
+      await wake()
+    }
+    // Where in his calling it catches him is luck, so it is several naps.
+    const breaks = [
+      ['his line breaks', () => r.page.evaluate(() => window.cutLines())],
+      ...[7.5, 8, 8.6, 9.2, 10].map((s) => [`the host is gone for ${s} s`, nap(s * 1000)]),
+    ]
+    for (const [what, happens] of breaks) {
+      await fall(r.host, 1)
+      await sleep(700)
+      await r.page.evaluate(() => void (window.lines.length = 0))
+      await sleep(600)
+      await happens()
+      await sleep(100)
+      for (let i = 0; i < 12; i++) {
+        if (seconds(await card(r.page)) > 40) await shoot(r.page, 'late')
+        await sleep(50)
+      }
+      await r.page.waitForFunction(() => window.__sporefall.phase === 'playing' && window.__sporefall.peekView().snapshot.tick > 0, null, { timeout: 15_000 })
+      await sleep(1200)
+      const read = (await r.page.evaluate(() => window.lines)).map(seconds)
+      const on = await both(r)
+      check(read.length > 2 && read.every((n, i) => !i || n <= read[i - 1] + 3) && on.near, `25 minutes in, ${what}: his card goes on counting down`, `${read.join(' ')}, the host's: ${on.real}`)
+    }
   },
 })

@@ -384,9 +384,11 @@ export class NetClientSession implements Session {
    * as they reach it: so we count the same ones here, and need not ask. */
   private readonly hands = createHandRest(REST_TICKS + REST_MARGIN)
   /** Mod casting rule the host announced in GameStart (absent = default fold). */
-  /** Local tick count when the newest snapshot landed, so the host's tick can
-   * be carried forward between snapshots (they arrive every few ticks). */
-  private tickAtSnap = 0
+  /** The host's clock: its tick as the newest snapshot gave it, and the local tick
+   * count when that landed, to carry it forward from (they arrive every few ticks).
+   * No `at`: it stands. Not `lastSnapTick`, which forgets the hour every time we are
+   * let in. Undefined until this run has told us the time. */
+  private hostClock: { tick: number; at?: number } | undefined
   /** Local tick count when the host's game last sent us anything. Counted in our
    * own ticks: a phone that slept itself has not been kept waiting. */
   private hostSpokeAt = 0
@@ -653,6 +655,7 @@ export class NetClientSession implements Session {
     // Entering play starts the silence clock afresh; the handshake that got us
     // here is traffic.
     if (phase === 'playing') this.lastHeardAt = this.now()
+    if (phase === 'reconnecting') this.stopHostClock()
     this.phase = phase
     // Every phase change is a chance to arm the handshake retry (we just moved
     // into a state that is waiting on the host) or to shut it off for good.
@@ -874,6 +877,7 @@ export class NetClientSession implements Session {
         this.selfId = -1
         this.revealedBoss = undefined
         this.localInv = undefined // fresh run: wait for the host's authoritative inventory
+        this.hostClock = undefined
         // "Play again" rebuilds the host's world from scratch (netHost.restart →
         // createWorld), so its tick counter goes back to 0. Re-baseline, or every
         // snapshot of the new run would look older than the last one of the old
@@ -955,11 +959,20 @@ export class NetClientSession implements Session {
   /** The host tick right now: the newest snapshot's tick carried forward by
    * the local ticks since it landed (snapshots come every few ticks). Used only
    * to count down host-tick deadlines on the HUD, such as a weapon recharge. It
-   * stops with the host: no clock runs out in a world that stands still. */
-  private hostTickEstimate(): number {
-    if (this.lastSnapTick < 0) return 0
+   * stops with the host: no clock runs out in a world that stands still.
+   * Undefined before the first snapshot of a run. */
+  private hostTickEstimate(): number | undefined {
+    if (!this.hostClock) return undefined
+    const { tick, at = Infinity } = this.hostClock
     const upTo = Math.min(this.tickCount, this.hostSpokeAt + WAITING_AFTER_TICKS)
-    return this.lastSnapTick + Math.max(0, upTo - this.tickAtSnap)
+    return tick + Math.max(0, upTo - at)
+  }
+
+  /** Off the line we cannot know what time it is over there, only what it was. That
+   * holds until a snapshot says otherwise, which is a moment after we are let in. */
+  private stopHostClock(): void {
+    const tick = this.hostTickEstimate()
+    if (tick !== undefined) this.hostClock = { tick }
   }
 
   /** The body may be floors behind, with no card over it to say what happened. */
@@ -1058,7 +1071,7 @@ export class NetClientSession implements Session {
     this.epochMisses = 0
     if (this.lastSnapTick >= 0 && !isNewerTick(snap.tick, this.lastSnapTick)) return
     this.lastSnapTick = snap.tick
-    this.tickAtSnap = this.tickCount
+    this.hostClock = { tick: snap.tick, at: this.tickCount }
     this.changeFloor(snap.floor) // guarded: only a DEEPER floor rebuilds the level
     // The wire carries a u16; `pendingInputs` holds unbounded counter values.
     // Lift before comparing, or every input looks unacked after 36 minutes.
@@ -1245,7 +1258,7 @@ export class NetClientSession implements Session {
     // Class speeds vary ±1; mispredictions get reconciled. Wading in a bog-tide
     // flood is predicted, though: it is a steady 35% cut, not a blip.
     const wading =
-      tideFlooded(this.state.modifier, this.hostTickEstimate()) &&
+      tideFlooded(this.state.modifier, this.hostTickEstimate() ?? 0) &&
       isLowTile(this.level.tiles[Math.floor(self.pos.y) * this.level.w + Math.floor(self.pos.x)])
     const speed = 4.5 * (wading ? WADE_SPEED : 1)
     // A roll steers itself, at its own speed, through water and all.
@@ -1484,6 +1497,7 @@ export class NetClientSession implements Session {
             : this.phase === 'ended' && this.selfId >= 0
               ? LINK_COPY[this.transport.medium].lost
               : this.state.missionText
+    const hour = this.hostTickEstimate()
     return {
       entities: [...this.entities.values()],
       events,
@@ -1511,11 +1525,11 @@ export class NetClientSession implements Session {
       mode: this.state.mode,
       revivesLeft: this.state.revivesLeft,
       went: this.state.went,
-      simTick: this.hostTickEstimate(),
+      simTick: hour ?? 0,
       snapshot: { tick: this.lastSnapTick, at: this.atSnap },
-      ...(this.state.modifier ? { modifier: modifierView(this.state.modifier, this.hostTickEstimate()) } : {}),
+      ...(this.state.modifier && hour !== undefined ? { modifier: modifierView(this.state.modifier, hour) } : {}),
       self: this.self,
-      fallLeft: this.self?.playerCtl?.downed && typeof hud?.fallEnds === 'number' ? hud.fallEnds - this.hostTickEstimate() : undefined,
+      fallLeft: this.self?.playerCtl?.downed && typeof hud?.fallEnds === 'number' && hour !== undefined ? hud.fallEnds - hour : undefined,
     }
   }
 }

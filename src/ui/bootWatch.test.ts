@@ -15,12 +15,12 @@ const GONE = 'https://x/assets/index-aaaaaaaa.js'
 const offered = (): boolean => retry()?.hidden === false
 /** So often it loads itself anew before it troubles anybody. */
 const TRIES = 5
-const scriptFails = (src: string): void => {
+const ownScript = (src = GONE): HTMLScriptElement => {
   const s = document.createElement('script')
   Object.defineProperty(s, 'src', { value: src })
-  document.body.appendChild(s)
-  s.dispatchEvent(new Event('error'))
+  return document.body.appendChild(s)
 }
+const scriptFails = (src: string): void => void ownScript(src).dispatchEvent(new Event('error'))
 
 let reload: ReturnType<typeof vi.fn>
 let fetched: [string, RequestInit | undefined][]
@@ -235,6 +235,45 @@ describe('a part of the game is gone, says the game itself', () => {
     expect(fetched, 'it does not even ask').toEqual([])
   })
 
+  describe('the page comes out of an offline copy', () => {
+    const second = async (src = GONE): Promise<void> => {
+      ownScript(src)
+      entry.state = { bootAnew: 1 }
+      await partFails(2_001)
+    }
+
+    it('and is no better anew: the copy is broken, so the second try drops it and asks the site', async () => {
+      await second()
+      expect(deleted, 'only the app shell, not the art').toEqual(['workbox-precache-v2-x'])
+      expect(unregister).toHaveBeenCalledTimes(1)
+      expect(reload).toHaveBeenCalledTimes(1)
+      expect(card).not.toHaveBeenCalled()
+    })
+
+    it('no copy serves this page: there is none to drop, and nothing to fetch twice', async () => {
+      controller = null
+      await second()
+      expect(deleted).toEqual([])
+      expect(unregister).not.toHaveBeenCalled()
+      expect(fetched.map(([u]) => u)).toEqual(['/ota/check', '/ota/check'])
+      expect(reload).toHaveBeenCalledTimes(1)
+    })
+
+    it('a beta leaves the live game’s copy alone', async () => {
+      await second('https://x/betas/pr-1/assets/index-aaaaaaaa.js')
+      expect(deleted).toEqual([])
+      expect(unregister).not.toHaveBeenCalled()
+      expect(reload).toHaveBeenCalledTimes(1)
+    })
+
+    it('OFFLINE: the only copy there is stays, broken or not', async () => {
+      answer = () => Promise.reject(new TypeError('Failed to fetch'))
+      await second()
+      expect(deleted).toEqual([])
+      expect(card).toHaveBeenCalledTimes(1)
+    })
+  })
+
   it('two parts gone at the same moment are one try, not a try and a card', async () => {
     scriptFails(GONE)
     scriptFails('https://x/assets/other-cccccccc.js')
@@ -265,6 +304,7 @@ describe('a part of the game is gone, says the game itself', () => {
   })
 
   it('asks the site past every cache, and leaves the offline copy and the worker as they are', async () => {
+    ownScript()
     await partFails()
     expect(fetched).toEqual([['/ota/check', { cache: 'no-store' }]])
     expect(deleted).toEqual([])

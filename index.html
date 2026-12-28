@@ -108,33 +108,39 @@
         // after __bootAllIn there may be a run, or friends in a lobby. How often it was
         // tried stays with this page's place in the history. It outlives the reload, and
         // needs no storage.
+        // A page out of the offline copy is loaded anew out of the same copy, and that has
+        // all its parts or it is broken: it was made while a deploy went round, and one
+        // file came from the other side. So the second try throws the copy away.
         const PAUSES = [0, 2, 4, 8, 16] // seconds
         const siteIsThere = () =>
           Promise.race([fetch('/ota/check', { cache: 'no-store' }).then((r) => r.ok), new Promise((no) => setTimeout(no, 4000))])
         let anew // the next try: under way, or over
         let pausing = false
+        // Answers with what __bootRetry takes, or with nothing if there is no use in it.
         const tryAnew = async () => {
           const tried = Number(history.state?.bootAnew ?? 0)
-          if (window.Capacitor?.isNativePlatform?.() || !(tried in PAUSES) || !(await siteIsThere())) return false
+          if (window.Capacitor?.isNativePlatform?.() || !(tried in PAUSES) || !(await siteIsThere())) return
           history.replaceState({ ...history.state, bootAnew: tried + 1 }, '')
-          if (history.state?.bootAnew !== tried + 1) return false
+          if (history.state?.bootAnew !== tried + 1) return
           if (part('text')) part('text').textContent = 'Updating to the latest build…'
-          if (!PAUSES[tried]) return true
+          if (!PAUSES[tried]) return ''
           pausing = true // whoever would rather not wait has the button
           if (part('retry')) part('retry').hidden = false
           await new Promise((go) => {
             setTimeout(go, PAUSES[tried] * 1000)
             addEventListener('offline', go, { once: true })
           })
-          return siteIsThere()
+          if (!(await siteIsThere())) return
+          return (navigator.serviceWorker?.controller && [...document.scripts].find((s) => s.src.includes('/assets/'))?.src) || ''
         }
         window.__bootAnew = async (giveUp) => {
-          anew ??= tryAnew().catch(() => false)
-          if (!(await anew)) return giveUp()
-          window.__bootRetry('')
+          anew ??= tryAnew().catch(() => {})
+          const bad = await anew
+          if (bad === undefined) return giveUp()
+          window.__bootRetry(bad)
         }
         window.__bootAllIn = () => {
-          anew = false
+          anew = Promise.resolve()
           if (history.state?.bootAnew) history.replaceState({ ...history.state, bootAnew: undefined }, '')
         }
         part('retry').onclick = () => window.__bootRetry(broken)

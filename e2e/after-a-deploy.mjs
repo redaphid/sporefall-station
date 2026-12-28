@@ -13,6 +13,8 @@
 //   • gone in the new one too: anew five times in half a minute, then the card, and then it
 //     waits for a thumb
 //   • the line is cut in the middle of that: the card at once
+//   • the offline copy is made just then, and its front page comes from the other side: the
+//     next time the game throws that copy away by itself, and has a whole one after
 //   • no storage at all: the same. No network: the card, with no try
 //   • a real fault of the game: the card at once
 //   • an hour at the menu, and then the deploy: Solo run starts all the same
@@ -51,7 +53,8 @@ const check = (what, got, want) => {
 /** How the site stands just now. */
 let site
 /** `deployAt`: the first request for this path finds the new version live already.
- *  `flips`: for so many seconds after the first page, old and new answer by turns. */
+ *  `flips`: for so many seconds after the first page, old and new answer by turns.
+ *  `strayPage`: the worker, which asks for /index.html, gets the other version's. */
 const stand = (more = {}) => (site = { live: OLD_DIST, deployAt: undefined, never: [], pages: 0, ...more })
 const server = createServer((req, res) => {
   const { pathname } = new URL(req.url, BASE)
@@ -63,7 +66,7 @@ const server = createServer((req, res) => {
     site.since ??= Date.now()
     site.live = Date.now() - site.since < site.flips * 1000 && site.live === DIST ? OLD_DIST : DIST
   }
-  const file = join(site.live, page ? 'index.html' : normalize(decodeURIComponent(pathname)))
+  const file = join(site.strayPage && pathname === '/index.html' ? OLD_DIST : site.live, page ? 'index.html' : normalize(decodeURIComponent(pathname)))
   if (site.never.some((part) => name.startsWith(`${part}-`)) || !existsSync(file) || statSync(file).isDirectory()) {
     // What src/worker/router.ts says to a script nobody has, and to all the rest.
     const missing = pathname.startsWith('/assets/')
@@ -84,7 +87,7 @@ const scene = async (name, how, body) => {
   console.log(name)
   stand(how)
   // Without the worker: it keeps a version whole, so it is the first visit that suffers.
-  const ctx = await browser.newContext({ viewport: { width: 852, height: 393 }, serviceWorkers: 'block' })
+  const ctx = await browser.newContext({ viewport: { width: 852, height: 393 }, serviceWorkers: how.workers ? 'allow' : 'block' })
   await ctx.addInitScript(() => {
     // Every word the start says, as it goes by; it outlives the reload in the tab's name.
     const log = (what) => (window.name += (window.name ? '|' : '') + what)
@@ -154,6 +157,40 @@ await scene('the line is cut while it waits', { live: DIST, never: ['browserAll'
   await page.waitForTimeout(6000)
   check('the card at once, and no page more', site.pages, pages)
   check('it says so', (await told()).filter((w) => /could not/.test(w)).length, 1)
+})
+
+await scene('an offline copy from both sides', { live: DIST, strayPage: true, workers: true }, async ({ page, ctx, shot, told }) => {
+  /** Has the phone a copy, and does its front page name a script that is in it? */
+  const copy = () =>
+    page.evaluate(async () => {
+      for (const key of await caches.keys()) {
+        if (!key.includes('precache')) continue
+        const files = await (await caches.open(key)).keys()
+        const front = files.find((r) => new URL(r.url).pathname === '/index.html')
+        const names = front && /assets\/index-[\w-]+\.js/.exec(await (await caches.match(front)).text())[0]
+        if (names) return files.some((r) => r.url.endsWith(names)) ? 'whole' : 'broken'
+      }
+      return 'none'
+    })
+  const has = async (want) => {
+    for (let i = 0; i < 100 && (await copy()) !== want; i++) await page.waitForTimeout(300)
+    return copy()
+  }
+  await page.goto(`${BASE}/`)
+  await menu(page)
+  check('the first visit is played off the site; the copy it leaves behind', await has('broken'), 'broken')
+  await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 30000 })
+  site.strayPage = false
+  await page.reload()
+  await menu(page)
+  check('the next one opens all the same, and nobody sees a card', (await told()).filter((w) => /could not/.test(w)), [])
+  check('and leaves', await has('whole'), 'whole')
+  await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 30000 })
+  await ctx.setOffline(true)
+  await page.reload()
+  await menu(page)
+  check('so it opens with no signal', await version(page), NEW)
+  await shot('no-signal')
 })
 
 // Somebody shares a moment, and the one who gets the link opens it just then.

@@ -14,17 +14,20 @@ const upright = (e: Entity): boolean => !e.playerCtl!.downed
 const inReach = (e: Entity, of: Entity): boolean => Math.hypot(e.pos.x - of.pos.x, e.pos.y - of.pos.y) < INTERACT_RANGE
 const seconds = (bleedTicks: number): string => `${Math.ceil(bleedTicks / SIM_RATE)}s`
 
-/** What to tell a player who is down or dead, or undefined on their feet.
- * `timed`: this device knows the seconds left. A friend's phone hears that they
- * are down and not for how long, so it says no number. */
-export const downedText = ({ mode, self, entities, gone }: DownView, timed: boolean): string | undefined => {
+/** How long, if anybody has said. A guest counts by itself between two words from
+ * the host, so its count can be through before the host's is. */
+const when = (left: number | undefined): string => (left === undefined || !Number.isFinite(left) ? '' : left > 0 ? ` in ${seconds(left)}` : ' soon')
+
+/** What to tell a player who is down or dead, or undefined on their feet. `left`:
+ * the ticks they have, if this device knows them. */
+export const downedText = ({ mode, self, entities, gone }: DownView, left: number | undefined): string | undefined => {
   // The dead leave the world and stay out of it, floor after floor. No word on
   // the rest of the run: someone who leaves and joins again is a new character.
   if (self?.dead) return 'Nobody can revive you now. Your team plays on'
   const downed = self?.playerCtl?.downed
   if (!self || !downed) return undefined
   const team = entities.filter((e) => e.playerCtl && e.id !== self.id)
-  const wait = timed ? ` in ${seconds(downed.bleedTicks)}` : ''
+  const wait = when(left)
   const cost = mode === 'casual' ? '' : ', minus guns and scrip'
   if (team.some((e) => upright(e) && inReach(e, self))) return `A teammate is getting you up${cost}`
   // Somebody who said goodbye still has a body here, and the rules below go by bodies.

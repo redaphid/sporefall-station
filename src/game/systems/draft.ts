@@ -99,7 +99,8 @@ export const draftCards = (ids: readonly string[], loadout?: DraftLoadout): Draf
       const card: DraftCard = { id: d.id, name: d.name, blurb: d.blurb, icon: d.icon, rarity: d.rarity }
       if (loadout) card.verdict = draftVerdict(loadout, id)
       // What does nothing on your weapon does nothing to you. A stowed one can be swapped in.
-      const idle = card.verdict?.kind === 'inert' && card.verdict.reason !== STOWED_VERDICT.reason
+      const v = card.verdict
+      const idle = v !== undefined && v.kind !== 'live' && v.reason !== STOWED_VERDICT.reason
       if (d.warn && !idle) card.warn = d.warn
       return card
     })

@@ -774,8 +774,8 @@ export const createScreens = (
       updateCrew(view, affordance.visible)
       if (affordance.visible) {
         // Every frame: the clock runs, and teammates come, go down and get up.
-        // Only a host or a solo player (who can restart) has the seconds.
-        const next = view.gameOver ? undefined : downedText(view, !!onRestart)
+        // A host, or a solo player, has the seconds at first hand. They can restart.
+        const next = view.gameOver ? undefined : downedText(view, onRestart ? view.self?.playerCtl?.downed?.bleedTicks : view.fallLeft)
         const line = startOver.line ?? next ?? [`Made it to floor ${view.floor}`, `${view.self?.playerCtl?.cash ?? 0} scrip collected`, depth?.epitaph(view.floor) ?? []].flat().join(' · ')
         if (stats.textContent !== line) stats.textContent = line
         // The strip may wrap, so it is measured.

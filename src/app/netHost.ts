@@ -7,7 +7,7 @@ import { lockdownView } from '../game/systems/alarm'
 import { blackoutInForce } from '../game/systems/complexDirector'
 import { revealInForce } from '../game/systems/mireclaw'
 import { createWorld, stationAlerted, tickWorld, type RunMode, type World } from '../game/world'
-import type { Entity } from '../game/entity'
+import type { Entity, EntityKind } from '../game/entity'
 import { modifierView } from '../game/floorModifiers'
 import { sealKeys } from '../game/sealKeys'
 import { farewell } from '../game/went'
@@ -16,6 +16,7 @@ import type { InputSource } from '../input/input'
 import { SendQueue, type Join } from '../net/channel/sendQueue'
 import { decodeJson, encodeJson } from '../net/framing/codec'
 import { StreamReader } from '../net/framing/chunkedStream'
+import { MAX_DATAGRAM } from '../net/transport/rtcTransport'
 import {
   encodeSnapshot,
   decodeInputBundle,
@@ -38,6 +39,7 @@ import {
   MsgType,
   PROTOCOL_VERSION,
   SNAPSHOT_INTERVAL_TICKS,
+  type LinkMedium,
   type LinkPath,
   type PeerId,
   type Transport,
@@ -51,7 +53,6 @@ import { createCrewWatch, crewNewsLine, QUIET_TICKS, type CrewLine } from './cre
 import { foldInputRecord, newInputState, takeTickInput, type InputState } from './inputGate'
 import { linkHealth, type LinkStatus } from './linkHealth'
 
-const INTEREST_RADIUS = 14 // tiles around each player's avatar
 const STATE_INTERVAL_TICKS = 15 // 2Hz
 
 /**
@@ -61,7 +62,35 @@ const STATE_INTERVAL_TICKS = 15 // 2Hz
  */
 export const SNAPSHOT_ENTITY_CAP = 48
 
+/** The same over the internet, which would carry any number. But a direct line has
+ * one datagram for it (`MAX_DATAGRAM`), extras included, and a longer word waits its
+ * turn behind the news. */
+export const ONLINE_ENTITY_CAP = 96
+
+/** How much of the world round their body a friend is sent: tiles to each side, tiles
+ * up and down, and how many things at the most. A phone shows 12 by 6, or 23 by 11
+ * once it is zoomed out, and a laptop 23 by 14. Whoever stands just below that still
+ * has their head in it. */
+const windowOver = (medium: LinkMedium): { x: number; y: number; cap: number; letter: number } =>
+  medium === 'online'
+    ? { x: 24, y: 16, cap: ONLINE_ENTITY_CAP, letter: MAX_DATAGRAM }
+    : { x: 14, y: 14, cap: SNAPSHOT_ENTITY_CAP, letter: Infinity }
+
+/** They stay where they are, and hurt nobody. */
+const STILL: ReadonlySet<EntityKind> = new Set(['interactable', 'door', 'pickup'])
+/** Whatever is not still counts as this much of its distance: ten tiles off, it is told
+ * before a chair at five. */
+const BITES = 0.4
+/** And what the friend was told of last time as this much of that. Without it whoever
+ * is last on the list goes and comes ten times a second, as the others walk about. */
+const KNOWN = 0.8
+
 const MAX_SLOT = MAX_PLAYERS - 1
+
+/** The tick on which this fall is over, up or out, if nobody comes. While somebody
+ * does, the clock stands and there is no such tick (interaction.ts `bleedAndRevive`). */
+const fallEnds = (ctl: Entity['playerCtl'], tick: number): number | undefined =>
+  ctl?.downed && ctl.downed.reviveProgress === 0 ? tick + ctl.downed.bleedTicks : undefined
 
 interface PeerState extends InputState {
   peer: PeerId
@@ -74,8 +103,12 @@ interface PeerState extends InputState {
   lastInvSig: string
   /** The hand of cards this peer was last shown: which one, and the card lit. */
   lastHand: string
+  /** The tick this peer, on the floor, was last told their fall ends on. */
+  lastFall?: number
   /** Bodies that struck or fired since the last snapshot to leave for this peer. */
   strikers: Set<Entity>
+  /** The ids in the last snapshot written for this peer. */
+  told: ReadonlySet<number>
   /** What this peer knows of who is who and who holds what. */
   roster: ReturnType<typeof createRosterDesk>
   entityId?: number
@@ -380,7 +413,7 @@ export class NetHostSession implements Session {
     this.watchBlows()
     if (this.world.tick % SNAPSHOT_INTERVAL_TICKS === 0) this.sendSnapshots()
     if (this.world.tick % STATE_INTERVAL_TICKS === 0) this.broadcastJson(MsgType.State, this.stateMsg())
-    this.sendHands()
+    this.tellAtOnce()
     this.sendInventories()
   }
 
@@ -460,7 +493,11 @@ export class NetHostSession implements Session {
    * body it has, and at nothing when it has none. Only the arrow gives away where
    * it is, as on the host.
    *
-   * PASS 2 — spend what is left of the budget on the CLOSEST in-radius entities.
+   * PASS 2 — spend what is left of the budget on the CLOSEST entities in the
+   * window, whatever moves or burns before what stands still (`BITES`). A busy room
+   * has more than the radio's budget within nine tiles, most of it furniture, and a
+   * phone shows twelve: of nine creatures on a friend's screen they were told of eight.
+   *
    * Array order is spawn order, so it favoured whatever the level generator made
    * first: a mutant standing on your toes could be dropped in favour of a table
    * thirteen tiles away. Nearest-first with an id tiebreak is deterministic and
@@ -468,6 +505,7 @@ export class NetHostSession implements Session {
    * popping in and out) while the party stands still.
    */
   private sendSnapshots(): void {
+    const { x, y, cap, letter } = windowOver(this.transport.medium)
     const inRun = [...this.peers.values()].filter((p) => p.entityId !== undefined)
     const living = inRun.filter((p) => this.world.byId.has(p.entityId!))
     const short = living.some((p) => p.queue.snapshotUnderway)
@@ -489,38 +527,42 @@ export class NetHostSession implements Session {
       for (const e of this.world.entities) {
         if (e.dead) continue
         if (e.playerCtl !== undefined || e.id === this.world.mission.targetEntityId) {
-          if (shown.length < SNAPSHOT_ENTITY_CAP) shown.push(e)
+          if (shown.length < cap) shown.push(e)
           continue
         }
         if (eyes === undefined) continue
         const dx = Math.abs(e.pos.x - eyes.x)
         const dy = Math.abs(e.pos.y - eyes.y)
-        if (dx >= INTEREST_RADIUS || dy >= INTEREST_RADIUS) continue
-        nearby.push({ e, d: Math.max(dx, dy) })
+        if (dx >= x || dy >= y) continue
+        nearby.push({ e, d: Math.max(dx, dy) * (STILL.has(e.kind) ? 1 : BITES) * (p.told.has(e.id) ? KNOWN : 1) })
       }
-      // Only pay for the ordering when the budget is actually oversubscribed.
-      if (shown.length + nearby.length > SNAPSHOT_ENTITY_CAP) {
-        nearby.sort((a, b) => (a.d === b.d ? a.e.id - b.e.id : a.d - b.d))
-      }
+      nearby.sort((a, b) => a.d - b.d || a.e.id - b.e.id)
       for (const n of nearby) {
-        if (shown.length >= SNAPSHOT_ENTITY_CAP) break
+        if (shown.length >= cap) break
         shown.push(n.e)
       }
-      const news = p.roster.news(this.runEpoch, this.world.floor, shown)
-      if (news) p.queue.queueReliable(encodeJson(MsgType.Roster, news))
-      // A snapshot that never left takes its news with it, unless the one that
-      // replaces it says it again.
-      p.blowsTold = true
-      p.queue.queueSnapshot(
+      const letterOf = (things: readonly Entity[]): Uint8Array =>
         encodeSnapshot({
           tick: this.world.tick,
           epoch: this.runEpoch,
           floor: this.world.floor,
           alarm: this.world.alarm,
           lastInputSeq: p.lastInputSeq,
-          entities: shown.map((e) => ({ ...toWireEntity(e, this.world.tick, this.world.byId), ...(p.strikers.has(e) ? { struck: true as const } : {}) })),
-        }),
-      )
+          entities: things.map((e) => ({ ...toWireEntity(e, this.world.tick, this.world.byId), ...(p.strikers.has(e) ? { struck: true as const } : {}) })),
+        })
+      let bytes = letterOf(shown)
+      // Everybody burning, aiming and shooting at once: the farthest stay out of it.
+      while (bytes.length > letter) {
+        shown.length -= Math.ceil((bytes.length - letter) / (bytes.length / shown.length))
+        bytes = letterOf(shown)
+      }
+      p.told = new Set(shown.map((e) => e.id))
+      const news = p.roster.news(this.runEpoch, this.world.floor, shown)
+      if (news) p.queue.queueReliable(encodeJson(MsgType.Roster, news))
+      // A snapshot that never left takes its news with it, unless the one that
+      // replaces it says it again.
+      p.blowsTold = true
+      p.queue.queueSnapshot(bytes)
     }
     this.strikers.clear()
   }
@@ -539,14 +581,18 @@ export class NetHostSession implements Session {
   }
 
   /** A player choosing a card by stick watches the highlight, and half a second
-   * is too long to wonder whether the push took. Tell the peer whose hand
-   * changed at once. */
-  private sendHands(): void {
+   * is too long to wonder whether the push took. Nor should anybody who has just
+   * fallen, or been let go of, look for their seconds. Tell that peer at once. That
+   * help has come they can see: it stands over them. */
+  private tellAtOnce(): void {
     for (const p of this.peers.values()) {
-      const hand = p.entityId === undefined ? undefined : this.world.byId.get(p.entityId)?.playerCtl?.draft
+      const ctl = p.entityId === undefined ? undefined : this.world.byId.get(p.entityId)?.playerCtl
+      const hand = ctl?.draft
       const now = hand ? `${hand.until}:${hand.cursor}` : ''
-      if (now === p.lastHand) continue
+      const ends = fallEnds(ctl, this.world.tick)
+      if (now === p.lastHand && (ends === undefined || ends === p.lastFall)) continue
       p.lastHand = now
+      p.lastFall = ends
       p.queue.queueReliable(encodeJson(MsgType.State, this.stateMsg()))
     }
   }
@@ -555,6 +601,7 @@ export class NetHostSession implements Session {
     const huds: StateMsg['huds'] = {}
     for (const e of this.world.entities) {
       if (!e.playerCtl) continue
+      const ends = fallEnds(e.playerCtl, this.world.tick)
       huds[e.playerCtl.playerId] = {
         cash: e.playerCtl.cash,
         weapon: e.combat?.weapon ?? 'fists',
@@ -562,6 +609,7 @@ export class NetHostSession implements Session {
         bandages: (e.loadout?.inventory ?? []).filter((s) => s.itemId !== 'canister').reduce((n, s) => n + s.qty, 0),
         canister: (e.loadout?.inventory ?? []).some((s) => s.itemId === 'canister'),
         ...(e.playerCtl.draft ? { draft: e.playerCtl.draft } : {}),
+        ...(ends === undefined ? {} : { fallEnds: ends }),
       }
     }
     return {
@@ -635,6 +683,7 @@ export class NetHostSession implements Session {
       stoodAside: 0,
       lastHand: '',
       strikers: new Set(),
+      told: new Set(),
       roster: createRosterDesk(),
       lastHeardAt: this.now(),
       rttMs: null,

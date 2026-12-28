@@ -31,7 +31,7 @@ const HELPERS = () => {
   window.hand = (n = 0) => window.slot(n)?.playerCtl.draft
   window.mods = () => window.slot(0).loadout.inventory.flatMap((s) => (s.mods ?? []).map((m) => m.id))
   /** Whose ring is painted on which card. */
-  window.rings = () => [...document.querySelectorAll('.draft-card')].map((c) => (getComputedStyle(c).outlineStyle === 'solid' ? [...c.children[0].children].map((s) => s.textContent).join() || 'ring' : '-'))
+  window.rings = () => [...document.querySelectorAll('.draft-card')].map((c) => (getComputedStyle(c).outlineStyle === 'solid' ? [...c.children[0].children].map((s) => s.textContent).join() || 'nobody' : '-'))
   window.stairs = () => {
     world.mission.exitUnlocked = true
     const me = window.slot(0)
@@ -64,7 +64,7 @@ const scene = async (name, query, play) => {
   check('no page errors', errs, [])
   await ctx.close()
 }
-const ringOn = (n, i, who = 'ring') => Array.from({ length: n }, (_, k) => (k === i ? who : '-'))
+const ringOn = (n, i, who = 'P1') => Array.from({ length: n }, (_, k) => (k === i ? who : '-'))
 
 await scene('a laptop', '', async ({ page, card, to, rings, dealt, shot }) => {
   await dealt()
@@ -104,12 +104,13 @@ await scene('an arrow that lies still', '&draft=off&scenario=armed', async ({ pa
 })
 
 await scene('a friend on a controller', '&draft=off&scenario=armed', async ({ page, card, to, rings, dealt, shot }) => {
-  await page.evaluate(() => window.plugIn(1))
+  await page.evaluate(() => window.plugIn(2)) // the first is on the table, for whoever has the mouse
   await page.waitForTimeout(1500)
-  for (const on of [true, false]) {
-    await page.evaluate((on) => window.press(0, 0, on), on)
-    await page.waitForTimeout(400)
-  }
+  for (const pad of [0, 1])
+    for (const on of [true, false]) {
+      await page.evaluate(([pad, on]) => window.press(pad, 0, on), [pad, on])
+      await page.waitForTimeout(400)
+    }
   check('two of them', await page.evaluate(() => world.entities.filter((e) => e.playerCtl).length), 2)
   await page.mouse.move(640, 700)
   await page.evaluate(() => window.stairs())
@@ -118,7 +119,7 @@ await scene('a friend on a controller', '&draft=off&scenario=armed', async ({ pa
   const goal = (theirs + 1) % 3
   await to(await card(goal))
   await page.waitForTimeout(400)
-  const want = ringOn(3, goal, 'P1')
+  const want = ringOn(3, goal)
   want[theirs] = 'P2'
   check('the mouse has moved its owner`s ring, and nobody else`s', await rings(), want)
   await shot('sofa')

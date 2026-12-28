@@ -83,8 +83,7 @@ r.clientPhasesSeen = phases
 await client.screenshot({ path: join(OUT, 'client-host-left.png') })
 // Client: its own Main menu takes it home.
 await client.evaluate(() => (window.__oldPage = true))
-await client.click('[data-role="pause-main-menu"]')
-await client.click('[data-role="pause-main-menu"]')
+await client.click('[data-role="pause-main-menu"]') // once: there is no run left to lose
 await until(client, 'the client start menu', () => !window.__oldPage && document.querySelector('[data-role="start-menu"]') !== null)
 r.clientSearch = await client.evaluate(() => location.search)
 r.errors = errors

@@ -73,7 +73,7 @@ const sofa = (names: string[]) => {
     onResume: () => void (session.isPaused = false),
     onMainMenu: () => {},
     back: () => batteries.visit(),
-    controllers: () => controllerLine(batteries.words, crew.size < 2),
+    line: () => controllerLine(batteries.words, crew.size < 2),
   })
   /** The page draws twice as often as the station thinks, so every other picture there
    * has been no tick, and the card looks at the controllers before the game does. */

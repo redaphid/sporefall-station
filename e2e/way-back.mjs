@@ -126,6 +126,46 @@ const cases = {
     const ms = await until(() => playing(r.page))
     check(ms !== null && same(await settled(r.page), r.old), `Bram is back ${ms} ms after Odile, in the same body`)
   },
+  'the page dies on the stairs': async (name) => {
+    const r = await room({ third: 'Cleo' })
+    const told = (j) => j?.crew.length === 2 && j.world.floor === 1 && j.world.entities.every((e) => !e.playerCtl?.draft)
+    check((await until(async () => told(await log(r.host)))) !== null, `${name}: the log knows the crew, on floor 1, the cards put away`)
+    const top = await log(r.host)
+    await r.host.evaluate(() => {
+      world.mission.complete = world.mission.exitUnlocked = true
+      const me = world.entities.find((e) => e.playerCtl?.playerId === 0)
+      Object.assign(me.pos, { x: world.level.exit.x + 0.5, y: world.level.exit.y + 0.5 })
+    })
+    const where = (page) =>
+      page.evaluate(() => {
+        const v = window.__sporefall.peekView()
+        return { floor: v.floor, exit: v.level.exit, goal: v.missionText }
+      })
+    check((await until(async () => (await where(r.page)).floor === 2, 5_000)) !== null, 'down they go')
+    const ctx = r.host.context()
+    const url = r.host.url()
+    void (await ctx.newCDPSession(r.host)).send('Page.crash').catch(() => {})
+    await sleep(1500)
+    const again = await ctx.newPage()
+    await again.goto(url)
+    const line = (floor) => `Back to your game Room ${r.code}, floor ${floor}, with Bram and Cleo`
+    check((await first(again)) === line(2), 'the page died within a breath, and the log is down there already', await first(again))
+    // A phone that had not got round to it would have found the page before.
+    await again.evaluate((j) => localStorage.setItem('sporefall.hosting', JSON.stringify(j)), { ...top, savedAt: Date.now() })
+    await again.reload()
+    check((await first(again)) === line(1), '(and now it is as if it were not)', await first(again))
+    await goBack(again)
+    const ms = await until(async () => (await playing(r.page)) && (await playing(r.third)) && (await where(r.page)).floor === 1)
+    await sleep(1500)
+    const all = [await where(again), await where(r.page), await where(r.third)]
+    check(ms !== null && all.every((w) => same(w, all[0])) && all[0].floor === 1, `everybody is upstairs again, and in the same station (${ms} ms)`, JSON.stringify(all))
+    const at = (page, slot) => page.evaluate((slot) => window.__sporefall.peekView().entities.find((e) => e.playerCtl?.playerId === slot)?.pos, slot)
+    for (const [page, slot] of [[r.page, 1], [r.third, 2]]) {
+      const [a, b] = [await at(page, slot), await at(again, slot)]
+      check(Math.hypot(a.x - b.x, a.y - b.y) < 0.6, `P${slot + 1} stands where Odile sees them`, JSON.stringify([a, b]))
+    }
+    await Promise.all([shot(again, 'stairs-host'), shot(r.page, 'stairs-friend')])
+  },
   'tea took two minutes': async (name) => {
     const r = await room()
     await r.host.reload()

@@ -4,6 +4,7 @@ import { forWhom, seatsHere } from '../app/sofa'
 import { cameraRect, onViewerStorey } from '../game/stairs'
 import { routToast } from '../render/groupBeatsModel'
 import { themeDisplayName } from '../render/themeState'
+import { alarmNews } from './alarmNews'
 import { downedText } from './downedModel'
 import { BOSS_CARD_MS, bossBar, bossRevealName, latchBossId, playerOutOfFight } from './bossModel'
 import { arrowAnchor, bossBody, boxAround, locatorMarkers, meets, ownBody, playerLabel, stepAside, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
@@ -699,6 +700,8 @@ export const createScreens = (
         // (z-index:70) would flash across your YOU DIED overlay.
         const revealed = bossRevealName(view.events, themeDisplayName('boss'))
         if (revealed !== undefined && !playerOutOfFight(view)) showBossCard(revealed)
+        const alarms = view.events.flatMap((ev) => alarmNews(ev, view) ?? [])
+        if (alarms.length) tellFloor(alarms.at(-1)!)
         for (const ev of view.events) {
           // `stationAlert` lands on the same tick as `missionComplete` and is
           // ordered after it, so the alert banner deliberately overwrites the
@@ -712,10 +715,13 @@ export const createScreens = (
             floorToSay = { floor: ev.floor }
             if (!cards) sayFloor(floorToSay) // over whatever the last floor was saying
           }
-          else if (ev.type === 'alarmRaised')
-            tellFloor(`ALARM ${ev.level}/3 — ${ev.cause === 'gunfire' ? 'THE CREW HEARD GUNFIRE' : 'THE CREW SAW THE ATTACK'}`)
           else if (ev.type === 'doorsReleased') tellFloor(unsealedText(ev.count))
-          else if (ev.type === 'lockdown') tellFloor('LOCKDOWN — THE LAUNCH BAY IS SEALED')
+          else if (ev.type === 'lockdown') {
+            // The third lamp and the lock are one moment. The lock has the middle of
+            // the screen, and what brought it down stands below, if that is free.
+            if (alarms.length) showToast(alarms.at(-1)!, 2200)
+            tellFloor('LOCKDOWN — THE LAUNCH BAY IS SEALED')
+          }
           else if (ev.type === 'lockdownLifted') tellFloor('LOCKDOWN LIFTED — LAUNCH BAY OPEN')
           else if ((ev.type === 'modPickup' || ev.type === 'draftPick') && ev.byId === view.self?.id) {
             const gun = ev.maxed ? undefined : guns.before(view.self, ev.modId)

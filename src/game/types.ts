@@ -173,6 +173,13 @@ export type SimEvent =
   /** #86 — the crew/wardens noticed enough gunfire (or an attack on a player) to
    * raise `w.alarm` to `level`. */
   | { type: 'alarmRaised'; level: number; cause: 'gunfire' | 'attack' }
+  /** `w.alarm` rose to `level` over something `byId` did: `wardens` of them were near
+   * enough when a settler or one of their own got hurt (`sight`: and at least one had a
+   * clear view of it, for a wall stops none of them), or a sealed hatch was forced. Its own
+   * type and not two more causes above: a phone a version behind reads any cause it
+   * has never heard of as "the crew saw the attack". */
+  | { type: 'alarmBlame'; level: number; cause: 'warden'; byId: EntityId; wardens: number; sight: boolean }
+  | { type: 'alarmBlame'; level: number; cause: 'hatch'; byId: EntityId }
   /** #86 — the alarm hit the lockdown level: the Launch Bay is sealed. */
   | { type: 'lockdown' }
   /** #86 — the lockdown's seal cycle ran out: the Launch Bay is open. */

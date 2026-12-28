@@ -170,7 +170,7 @@ describe('why the lamps do not mention the wardens', () => {
   })
 })
 
-it('one blow in front of two wardens jumps two levels with no toast, so the lamps are the only word of it', () => {
+it('one blow in front of two wardens jumps two levels, and no gunfire is blamed for it', () => {
   const w = messDeck(0)
   spawnNpc(w, 'warden', 13.5, 5.5)
   spawnNpc(w, 'warden', 14.5, 6.5)

@@ -11,13 +11,18 @@ const LEARNED: { readonly [T in SimEvent['type']]?: readonly string[] } = {
   floorChange: ['bySlot'],
 }
 
+/** Events that older builds never sent at all. */
+const NEW: readonly SimEvent['type'][] = ['alarmBlame']
+
 /** `actual`, as the build that recorded `expected` would have written it.
  *
  * A tape or a `?state=` link from before an event learned to say more holds the
  * shorter one, and comparing them whole would call every old replay that shows
- * a death a divergence. An event that says any of it is held to all of it. */
+ * a death a divergence. An event that says any of it is held to all of it. An event
+ * the tape has none of on that tick, though the sim has learned to send it, is left
+ * out: whatever it tells of stands in the world, which is compared as it is. */
 export const asRecorded = (expected: readonly SimEvent[], actual: readonly SimEvent[]): SimEvent[] =>
-  actual.map((ev, i) => {
+  actual.filter((ev) => !NEW.includes(ev.type) || expected.some((was) => was.type === ev.type)).map((ev, i) => {
     const was = expected[i]
     const learned = LEARNED[ev.type]
     if (!learned || was?.type !== ev.type || learned.some((k) => k in was)) return ev

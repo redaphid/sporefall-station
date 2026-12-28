@@ -1,8 +1,7 @@
 // The station alarm as the HUD shows it: how many lamps are lit, and what lighting
-// the rest costs. Pure, for alarmMark.ts. Only the CHANGES are announced elsewhere
-// (the toast in screens.ts, and a raise from a blown seal, a cut power grid or a
-// warden seeing an assault has no toast at all), so this is where a player who
-// missed one reads where they stand.
+// the rest costs. Pure, for alarmMark.ts. The CHANGES are announced elsewhere, with
+// what brought them on (alarmNews.ts), so this is where a player who missed one reads
+// where they stand.
 
 import type { RenderView } from '../app/session'
 import { LOCKDOWN_ALARM } from '../game/systems/alarm'

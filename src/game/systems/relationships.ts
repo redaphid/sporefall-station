@@ -19,7 +19,8 @@
 import type { Entity, Faction, RelStatus } from '../entity'
 import { NPCS } from '../data/npcs'
 import type { EntityId } from '../types'
-import type { World } from '../world'
+import { hasLineOfSight } from '../los'
+import { doorClosedAt, type World } from '../world'
 import { vlen } from '../simMath'
 
 /** Hate a misdeed adds — the game's canonical AddRelHate(..., 5). */
@@ -96,6 +97,9 @@ export const commitMisdeed = (w: World, victim: Entity, attacker: Entity | undef
   const vf = victim.ai.faction
   if (vf !== 'civ' && vf !== 'warden') return
   attacker.playerCtl.misdeedUntilTick = w.tick + MISDEED_TICKS
+  const before = w.alarm
+  let told = 0
+  let sight = false
 
   for (const witness of w.entities) {
     if (!witness.ai || witness.dead || witness === victim) continue
@@ -114,7 +118,11 @@ export const commitMisdeed = (w: World, victim: Entity, attacker: Entity | undef
     if (!ally && !wardens) continue
 
     addHate(witness, attacker.id, MISDEED_HATE)
-    if (wardens && w.alarm < 3) w.alarm++
+    if (wardens) {
+      told++
+      if (before < 3) sight ||= [victim, attacker].some(({ pos }) => hasLineOfSight(w.level, witness.pos.x, witness.pos.y, pos.x, pos.y, (tx, ty) => doorClosedAt(w, tx, ty)))
+      if (w.alarm < 3) w.alarm++
+    }
     if (dispositionToward(witness, attacker.id) === 'Hostile') {
       witness.ai.mode = 'aggro'
       witness.ai.targetId = attacker.id
@@ -122,4 +130,5 @@ export const commitMisdeed = (w: World, victim: Entity, attacker: Entity | undef
       witness.ai.thinkAt = w.tick
     }
   }
+  if (w.alarm > before) w.events.push({ type: 'alarmBlame', level: w.alarm, cause: 'warden', byId: attacker.id, wardens: told, sight })
 }

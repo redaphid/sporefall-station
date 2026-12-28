@@ -122,6 +122,69 @@ describe('the next run is for everybody who holds a controller', () => {
   })
 })
 
+describe('who stopped it, and who is sitting here', () => {
+  const START = 9
+  const start = (r: ReturnType<typeof table>, i: number): void => {
+    const buttons = r.pads[i]!.buttons as unknown as { pressed: boolean; value: number }[]
+    for (const on of [true, false]) {
+      buttons[START] = { pressed: on, value: on ? 1 : 0 }
+      r.s.tick()
+    }
+  }
+
+  it('the one whose Start it was, and nobody once it goes on or somebody else stops it', () => {
+    const r = table()
+    for (const i of [0, 1, 2]) r.join(i)
+    expect([r.s.isPaused, r.s.pausedBy]).toEqual([false, undefined])
+    for (const who of [2, 0, 1]) {
+      start(r, who)
+      expect([r.s.isPaused, r.s.pausedBy]).toEqual([true, who])
+      start(r, (who + 1) % 3) // anybody may let it go on
+      expect([r.s.isPaused, r.s.pausedBy]).toEqual([false, undefined])
+    }
+    start(r, 1)
+    r.s.isPaused = false // Resume, with a finger
+    expect(r.s.pausedBy).toBeUndefined()
+    r.s.isPaused = true // Escape
+    expect(r.s.pausedBy).toBeUndefined()
+    start(r, 1)
+    start(r, 1)
+    r.s.restart()
+    expect([r.s.isPaused, r.s.pausedBy]).toEqual([false, undefined])
+  })
+
+  it('two of them in the same breath: it stops once, for the first', () => {
+    const r = table()
+    for (const i of [0, 1, 2]) r.join(i)
+    const both = (on: boolean): void => {
+      for (const i of [1, 2]) (r.pads[i]!.buttons as unknown as { pressed: boolean; value: number }[])[START] = { pressed: on, value: on ? 1 : 0 }
+      r.s.tick()
+    }
+    both(true)
+    both(false)
+    expect([r.s.isPaused, r.s.pausedBy]).toEqual([true, 1])
+  })
+
+  it('a seat is kept while its controller is dark, and in the next run it is theirs once they are back', () => {
+    const r = table()
+    for (const i of [0, 1, 2]) r.join(i)
+    expect(r.s.beside).toEqual([1, 2])
+    const bram = r.pads[1]
+    r.pads[1] = null
+    for (let i = 0; i < 200; i++) r.s.tick()
+    expect(r.s.beside).toEqual([1, 2])
+    r.s.restart()
+    r.s.tick()
+    expect(r.s.beside).toEqual([2])
+    r.pads[1] = bram
+    r.press(1, true)
+    r.s.tick()
+    r.press(1, false)
+    r.s.tick()
+    expect([...r.s.beside].sort()).toEqual([1, 2])
+  })
+})
+
 describe('a run picked up again after the page was closed', () => {
   it('whoever comes back to the second controller gets their own body, and not another one', () => {
     const before = table()

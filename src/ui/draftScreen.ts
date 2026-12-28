@@ -22,8 +22,8 @@ import { SIM_RATE } from '../game/types'
 import { playerColor, playerLabel } from '../render/playerIdentity'
 import { markUiChrome } from './chrome'
 import { CARDS, markHudBox, shortStage } from './hudRoom'
-import { cardSums, type CardSum } from './loadoutModel'
-import { arrow, arrowColor } from './loadoutPanel'
+import { arrow, cardSums, turnWords, type CardSum } from './loadoutModel'
+import { arrowColor } from './loadoutPanel'
 import type { Hands } from './firstStepsModel'
 
 const RARITY_COLOR: Record<DraftCard['rarity'], string> = {
@@ -45,8 +45,6 @@ export interface DraftSeat {
   restless?: boolean
   /** What they would build on. */
   gun?: DraftLoadout
-  /** The pause card is theirs: they can put this gun's mods in another order. */
-  sorts?: boolean
 }
 
 /** A card as this screen shows it, to everybody here who is still choosing. */
@@ -64,8 +62,6 @@ interface HandCard extends DraftCard {
 /** A reason in as few words as fit beside somebody's name. */
 const inShort = (reason: string): string => reason.replace(/( on (this weapon|melee)|: .*)$/, '')
 
-const nth = (n: number): string => (n === 2 ? '2nd' : n === 3 ? '3rd' : `${n}th`)
-
 /** One row of cards, and everybody at this screen has a gun of their own: where
  * they would not all get the same out of a card, it says who would not. */
 const handCards = (offer: readonly string[], seats: readonly DraftSeat[]): HandCard[] => {
@@ -76,7 +72,7 @@ const handCards = (offer: readonly string[], seats: readonly DraftSeat[]): HandC
     each.forEach((cards, k) => {
       const v = cards[i].verdict
       const turn = turns[k]
-      const reason = !v ? undefined : v.kind !== 'live' ? v.reason : turn && `every ${nth(turn.every)} ${seats[k].gun!.weapon.kind === 'melee' ? 'swing' : 'shot'}`
+      const reason = !v ? undefined : v.kind !== 'live' ? v.reason : turn && turnWords(turn, seats[k].gun!.weapon)
       if (!reason) return
       const short = inShort(reason)
       // Two elements take turns, and that is no loss.
@@ -85,8 +81,9 @@ const handCards = (offer: readonly string[], seats: readonly DraftSeat[]): HandC
       note.who.push(playerLabel(seats[k].playerId))
       note.reasons.add(reason)
     })
-    // Advice is for whoever can take it, and it has to be the same for all of them.
-    const [swap, ...others] = new Set(turns.map((t, k) => (seats[k].sorts ? t?.swap : undefined)))
+    // Everybody here has a gun of their own on the pause screen. One line of advice has
+    // to be right for all of them.
+    const [swap, ...others] = new Set(turns.map((t) => t?.swap))
     const inWords = (short: string, who: string[], reasons: Set<string>): string =>
       who.length < seats.length ? `${short} for ${who.join(', ')}` : reasons.size > 1 ? short : [...reasons][0]
     return {
@@ -144,7 +141,7 @@ export const localDraft = (
     // A friend's phone hears of its gun's mods in a letter of their own, a moment after it
     // is back. Until then nothing is said of a gun nobody has looked at.
     const known = !e.combat || e.combat.weapon === 'fists' || weaponStack(e) !== undefined
-    out.seats.push({ playerId: ctl.playerId, cursor: hand.cursor, gun: known ? draftLoadout(e) : undefined, sorts: e === self, restless: restless.includes(ctl.playerId) })
+    out.seats.push({ playerId: ctl.playerId, cursor: hand.cursor, gun: known ? draftLoadout(e) : undefined, restless: restless.includes(ctl.playerId) })
   }
   return out
 }
@@ -528,7 +525,7 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
         }
         return
       }
-      const to = JSON.stringify([offer, seats.map(({ playerId, gun, sorts }) => [playerId, sorts, gun?.weapon.id, gun?.mods])])
+      const to = JSON.stringify([offer, seats.map(({ playerId, gun }) => [playerId, gun?.weapon.id, gun?.mods])])
       if (to !== dealt.to) dealt = { to, cards: handCards(offer, seats) }
       const { cards } = dealt
       if (titleEl && titleEl.textContent !== title) titleEl.textContent = title

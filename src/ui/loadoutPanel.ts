@@ -9,7 +9,7 @@
 // bullet-behaviour badges (pierce/explosive/element…) sit below. Responsive:
 // fixed max-width, its own vertical scroll so it never overflows a portrait body.
 
-import { pullWords, type LoadoutModel, type LoadoutStat } from './loadoutModel'
+import { arrow, pullWords, type LoadoutModel, type LoadoutStat } from './loadoutModel'
 import { markUiChrome } from './chrome'
 import { FINGER_SCROLL, onStage } from './orientation'
 
@@ -28,7 +28,6 @@ export type WeaponThumb = (weaponId: string) => string | undefined
 const ACCENT = '#7fd17f'
 const GOLD = '#ffd76a'
 
-export const arrow = (dir: -1 | 0 | 1): string => (dir > 0 ? '▲' : dir < 0 ? '▼' : '')
 export const arrowColor = (dir: -1 | 0 | 1): string => (dir > 0 ? ACCENT : dir < 0 ? '#e0704f' : '#8b8b96')
 
 /** One "Damage  14 → 35 ▲" stat row. */
@@ -75,7 +74,7 @@ const behaviorBadge = (b: LoadoutModel['behaviors'][number]): string =>
       ${b.icon} ${escapeHtml(b.label)}</span>`
 
 /** The two numbers a build is known by, on one line: "18 dmg  1.9/s", or "5×7 dmg  1.2/s". */
-const inShort = ({ stats, pull, statsScope }: LoadoutModel): string => {
+export const inShort = ({ stats, pull, statsScope }: LoadoutModel): string => {
   const of = (key: string): LoadoutStat | undefined => stats.find((s) => s.key === key)
   const number = (s: LoadoutStat, words = s.resolvedText): string => `<span style="color:${s.changed ? arrowColor(s.direction) : '#e7e7ee'}">${words}</span>`
   return [

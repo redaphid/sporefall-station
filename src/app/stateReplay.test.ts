@@ -18,6 +18,7 @@ import { deserializeWorld } from '../game/serialize'
 import { runTicks } from '../game/testkit'
 import { emptyInput, type InputCmd } from '../game/types'
 import { createWorld, tickWorld, type World } from '../game/world'
+import { BUTTONS_LEFT } from '../ui/hudRoom'
 import { startStateReplay } from './stateReplay'
 
 const DRIVE: Map<number, InputCmd> = new Map([[0, { ...emptyInput(), moveX: 1, attack: true }]])
@@ -286,9 +287,10 @@ describe('the banner is a caption anyone can read', () => {
   it.each([320, 340, 359, 360, 375, 390, 412, 720])('on a stage %i px high it starts below three rows of mods and ends on the glass', (h) => {
     const css = landed('Odile, hatch nine').el.getAttribute('style')!
     /** A length as the browser works it out: nobody down, no notch. */
-    const px = (prop: string): number => {
+    const px = (prop: string, under: number): number => {
       const sum = css.match(new RegExp(`;${prop}:calc\\((.*?)\\);`))![1]
         .replaceAll('var(--sf-run-over, 0)', '0')
+        .replaceAll('var(--sf-under-hud, 196px)', String(under))
         .replaceAll(/var\(--sf-safe-\w+, 0px\)/g, '0')
         .replaceAll(/([\d.]+)%/g, (_, n) => String((n / 100) * h))
         .replaceAll(/([\d.]+)vmin/g, (_, n) => String((n / 100) * h))
@@ -297,9 +299,27 @@ describe('the banner is a caption anyone can read', () => {
         .replaceAll('px', '')
       return Function('min', 'max', 'clamp', `return ${sum}`)(Math.min, Math.max, (lo: number, x: number, hi: number) => Math.max(lo, Math.min(x, hi)))
     }
-    expect(px('top')).toBeGreaterThanOrEqual(196)
-    expect(px('max-height')).toBeGreaterThanOrEqual(8 + 6 * 15)
-    expect(px('top') + px('max-height')).toBeLessThanOrEqual(h - 10)
+    // Under the health bar, or across, where a left-handed player's cards are.
+    for (const under of [196, 208]) {
+      expect(px('top', under)).toBeGreaterThanOrEqual(under)
+      expect(px('max-height', under)).toBeGreaterThanOrEqual(8 + 6 * 15)
+      expect(px('top', under) + px('max-height', under)).toBeLessThanOrEqual(h - 10)
+    }
+  })
+
+  it('goes to the other side from the buttons, whichever that is, but not on the run-over screen', () => {
+    const { el, mount } = landed('Odile, hatch nine')
+    const css = [...document.head.querySelectorAll('style')].map((s) => s.textContent!).find((s) => s.includes('state-replay-banner'))!
+    const [, when, what] = css.match(/^(.*) \[data-role=state-replay-banner\]\{(.*)\}$/)!
+    const stage = mount
+    expect(el.parentElement).toBe(stage)
+    expect(stage.matches(when)).toBe(false)
+    stage.toggleAttribute(BUTTONS_LEFT, true)
+    expect(stage.matches(when)).toBe(true)
+    stage.toggleAttribute('data-run-over', true) // there it is over the greyed health bar
+    expect(stage.matches(when)).toBe(false)
+    // Its own style is written on it, so this has to be louder.
+    expect(what.split(';').sort()).toEqual(['--sf-under-hud:208px', 'left:auto!important', 'right:calc(var(--sf-safe-right, 0px) + 12px)!important'])
   })
 
   it('leaves out words where there is no room for them: "you have control" on the run-over screen, half the verdict on a short stage', () => {

@@ -27,6 +27,7 @@ const STYLE = `${LIFE_BAR_STYLE}
 .sf-life>.sf-bar{flex:1}
 [data-role=plate]>div{margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 [data-role=plate]>.sf-mods{white-space:normal}
+[data-role=plate]>.sf-does{white-space:normal;text-wrap:balance}
 [data-role=plate]>.sf-fell{white-space:normal;text-wrap:balance}
 .sf-fell b{display:block;font:700 14px system-ui;color:#ff8a80}
 .sf-found{color:var(--who);font-weight:700}
@@ -144,6 +145,7 @@ const draw = (slot: number): Drawn => {
       show(purse, !p.fall && !tight)
       show(mods, !p.fall && p.mods.length > 0 && !(tight && p.found))
       gun.classList.toggle('sf-found', !!p.found)
+      purse.classList.toggle('sf-does', !!p.found?.does)
       show(things, !p.fall && !tight && p.things.length > 0)
       show(fell, !!p.fall)
       if (p.fall) {
@@ -152,7 +154,7 @@ const draw = (slot: number): Drawn => {
         return true
       }
       say(gun, p.found?.what ?? p.gun)
-      say(purse, p.found?.but ?? p.purse)
+      say(purse, p.found?.but ?? p.found?.does ?? p.purse)
       fill(mods, modWords(p.mods, tight).map((m) => [m]))
       fill(things, [...p.things.map((t) => [`${t.name}\u00a0${t.qty}`, t.inHand ? 'sf-hand' : '']), ...(p.more ? [[`+${p.more}`]] : [])])
       return true

@@ -135,7 +135,9 @@ const readToTheEnd = async (page, touch) => {
       const card = document.querySelector('.sf-pause__card') ?? document.querySelector('[data-role="pause-title"]').parentElement.children[1]
       const c = card.getBoundingClientRect()
       let end = card
-      while (end.lastElementChild) end = end.lastElementChild
+      // Not the mark that says it goes on: that is gone once it has all been read.
+      const under = (e) => [...e.children].findLast((k) => k.dataset.role !== 'read-on')
+      while (under(end)) end = under(end)
       const l = end.getBoundingClientRect()
       const turned = innerHeight > innerWidth
       return {

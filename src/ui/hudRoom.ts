@@ -46,6 +46,10 @@ export const markGlassEdges = (mount: HTMLElement): void => {
   }
 }
 
+/** On the stage while the four touch buttons stand on the left (input/touch.ts): what
+ * usually has that side goes to the other. */
+export const BUTTONS_LEFT = 'data-buttons-left'
+
 /** `el` and all in it lie under the veil of the run-over screen: greyed out, and dead. */
 export const markVeiled = (el: HTMLElement): void => {
   el.dataset.hudVeiled = ''

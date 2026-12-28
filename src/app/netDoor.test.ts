@@ -504,6 +504,29 @@ describe('nobody lives in this body any more', () => {
     expect([f.host.world.gameOver, !!odile.dead, odile.playerCtl!.downed, f.bodies()]).toEqual([false, false, undefined, 1])
   })
 
+  // Not a rule somebody made up here: it has been so since there were seats to lose. Whether
+  // a card ought to be left behind on the floor is a question for whoever owns the doors.
+  it.each(Object.keys(leftover) as (keyof typeof leftover)[])('%s, with a keycard in their pocket: it goes where they go, as it always did', async (how) => {
+    const f = await leftover[how]()
+    const card = 'keycard.wing3.essence_lab'
+    const pockets = () => f.host.world.entities.filter((e) => e.playerCtl).map((e) => [e.playerCtl!.playerId, e.loadout!.inventory.some((s) => s.itemId === card)])
+    const onTheFloor = () => f.host.world.entities.filter((e) => e.pickup).map((e) => [e.id, e.pickup!.itemId, e.pickup!.qty])
+    if (how === 'they have been gone for a minute and a half') {
+      const bram = f.host.world.entities.find((e) => e.playerCtl?.playerId === 1)!
+      bram.loadout!.inventory.push({ itemId: card, qty: 1 })
+      bram.playerCtl!.cash = 40
+      expect(pockets()).toEqual([[0, false], [1, true]])
+    }
+    const lying = onTheFloor()
+    const cash = f.host.world.entities.find((e) => e.playerCtl?.playerId === 0)!.playerCtl!.cash
+    await f.now()
+    for (let i = 0; i < 5; i++) f.host.tick()
+    expect(f.bodies()).toBe(1)
+    expect(pockets()).toEqual([[0, false]])
+    expect(onTheFloor()).toEqual(lying)
+    expect(f.host.world.entities.find((e) => e.playerCtl?.playerId === 0)!.playerCtl!.cash).toBe(cash)
+  })
+
   it.each(Object.keys(leftover) as (keyof typeof leftover)[])('%s, and she is on the stairs: she goes up alone', async (how) => {
     const f = await leftover[how]()
     const odile = f.host.world.entities.find((e) => e.playerCtl?.playerId === 0)!

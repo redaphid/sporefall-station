@@ -105,7 +105,7 @@ export const dial = async (page, code) => {
   await page.locator('[data-role="online-code"]').fill(code)
   await page.getByRole('button', { name: 'Join', exact: true }).tap()
 }
-const inPlay = (page) => page.waitForFunction(() => window.__sporefall?.phase === 'playing' && window.__sporefall.peekView().self, null, { timeout: 60000 })
+export const inPlay = (page) => page.waitForFunction(() => window.__sporefall?.phase === 'playing' && window.__sporefall.peekView().self, null, { timeout: 60000 })
 
 /** A room with Odile hosting and Bram in it, on a quiet floor, Bram with things to
  * lose. `third` names one more to stand by; `plug` runs first on each page of Bram's;

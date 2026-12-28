@@ -17,6 +17,9 @@
 //                       from the relay. What the page says does not count: seen on the
 //                       live site from behind a proxy (12-27).
 //   delay(ms, jitter)   one-way latency on every frame, order preserved.
+//   thin(role, kbit)    what that role's pages say goes up a line that carries no more
+//                       than this. What does not fit waits here, and the page's socket
+//                       knows nothing of it: a phone's modem does the same.
 //
 // `knock(path)` is the relay's answer to a dial, as an HTTP status (101: let in);
 // `count(role)`, the frames that role's pages have sent; `path(role)`, where it last
@@ -67,13 +70,19 @@ export const startFaultProxy = (listenPort, upstream) =>
     const parkedUpgrades = []
     let delayMs = 0
     let jitterMs = 0
+    const carries = {}
 
-    const ordered = () => {
+    const ordered = (role) => {
       let last = 0
-      return (fn) => {
-        const at = Math.max(last, Date.now() + delayMs + Math.random() * jitterMs)
+      let free = 0
+      // Two timers due in the same millisecond may ring in either order. A road has one.
+      const line = []
+      return (fn, bytes = 0) => {
+        free = Math.max(free, Date.now()) + (bytes * 8) / (carries[role] ?? Infinity)
+        const at = Math.max(last, free + delayMs + Math.random() * jitterMs)
         last = at
-        setTimeout(fn, Math.max(0, at - Date.now()))
+        line.push(fn)
+        setTimeout(() => line.shift()(), Math.max(0, at - Date.now()))
       }
     }
 
@@ -93,7 +102,7 @@ export const startFaultProxy = (listenPort, upstream) =>
       const up = new WebSocket(`${origin}${req.url}`, { createConnection })
       const held = []
       const pending = []
-      const toUp = ordered()
+      const toUp = ordered(role)
       const toDown = ordered()
       const pair = {
         role,
@@ -117,7 +126,7 @@ export const startFaultProxy = (listenPort, upstream) =>
       down.on('message', (data, binary) => {
         sent[role]++
         if (frozen.has(role)) held.push(() => sendUp(data, binary))
-        else toUp(() => sendUp(data, binary))
+        else toUp(() => sendUp(data, binary), data.length)
       })
       up.on('message', (data, binary) => {
         pair.last = Date.now()
@@ -192,6 +201,9 @@ export const startFaultProxy = (listenPort, upstream) =>
       delay: (ms, jitter = 0) => {
         delayMs = ms
         jitterMs = jitter
+      },
+      thin: (role, kbit) => {
+        carries[role] = kbit
       },
       close: () =>
         new Promise((done) => {

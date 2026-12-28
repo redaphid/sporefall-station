@@ -70,9 +70,10 @@ export const createKeyboard = (
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') letGo()
   })
-  // Full screen, a page is told of Ctrl and W and may keep it. In an ordinary window it
-  // never hears: the tab just goes. The most it can do there is have the browser ask, so
-  // it does, when Ctrl is down and there is something to lose.
+  // Full screen we have borrowed W (ui/fullscreenModel.ts), and Ctrl with it is a roll. In
+  // an ordinary window the page never hears of the two: the tab just goes. The most it can
+  // do there is have the browser ask, so it does, when Ctrl is down and there is something
+  // to lose.
   window.addEventListener('beforeunload', (ev) => {
     if (!ctrl || !inRun()) return
     ev.preventDefault()

@@ -66,6 +66,7 @@ import {
   enterFullscreen,
   fullscreenSupported,
   isFullscreen,
+  borrowKeys,
 } from './ui/fullscreenModel'
 import { emptyInput, SIM_DT, type InputCmd } from './game/types'
 import { padAimReticles, pointerAim, type Aim, type ReticleAnchor } from './input/aim'
@@ -1691,7 +1692,7 @@ const runLoop = (
         const held = touch?.held() ?? { walk: false, shoot: false }
         const covered = menuOpen() || renderer.settingsUi.isOpen() || stateReplay?.active
         const inRun = !covered && !view.gameOver
-        if (own) own.inRun = inRun
+        if (own && own.inRun !== inRun) borrowKeys((own.inRun = inRun))
         const upright = inRun && !!me && !me.dead && !me.playerCtl?.downed
         const handsFree = upright && !!own && ((own.walking && !held.walk) || (own.firing && !held.shoot))
         const hands = whoseHands({ tick: view.tick, vis, touched, handsFree })

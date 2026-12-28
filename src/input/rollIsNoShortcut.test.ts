@@ -40,6 +40,23 @@ const OURS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyF', 'KeyG', 'KeyJ', 'K
 const PLACES = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6']
 const THEIRS = ['KeyC', 'KeyV', 'KeyX', 'KeyT', 'KeyR', 'KeyN', 'KeyP', 'KeyI', 'KeyU', 'KeyZ', 'Digit0', 'Digit7', 'Equal', 'Minus', 'Tab', 'F5', 'Escape']
 
+describe('a browser that does not look at what others look at', () => {
+  it('is told in the old way as well, and only when there is something to ask', () => {
+    const told = vi.fn()
+    const goes = (): void => {
+      const ev = new Event('beforeunload', { cancelable: true })
+      Object.defineProperty(ev, 'returnValue', { set: told })
+      window.dispatchEvent(ev)
+    }
+    board()
+    goes()
+    expect(told).not.toHaveBeenCalled()
+    ctrlDown()
+    goes()
+    expect(told.mock.calls).toEqual([[true]])
+  })
+})
+
 describe('a key of ours with Ctrl held', () => {
   it.each([...OURS, ...PLACES])('%s stays ours in a run, however long it is held', (code) => {
     board()

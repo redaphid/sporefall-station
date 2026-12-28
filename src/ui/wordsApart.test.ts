@@ -46,6 +46,23 @@ describe('stepAside', () => {
       }
   })
 
+  it('clear also once it is put down on a whole px, beside something that ends on a part of one', () => {
+    // Left-handed on a small phone: the cards on the right, and little room between them
+    // and the words up here. The arrow stood a hair on the "s" of HUNTED FLOORS.
+    const up = [...HUD.slice(0, 1), box(200, 10, 540, 53), box(252.15, 86, 487.85, 105), box(603.4, 50, 730, 111), box(554.3, 112, 728, 178)]
+    const half = { w: 26.5, h: 21 } // "🎯 128m"
+    let stepped = 0
+    for (const angle of EVERY_WAY) {
+      const own = arrowAnchor(angle, W, H, half, up)
+      const at = stepAside(own, angle, W, H, half, [ME, boxAround(own, half)], up)
+      if (!at || at === own) continue
+      stepped++
+      const down = boxAround({ x: Math.round(at.x), y: Math.round(at.y) }, half)
+      for (const b of up) expect(meets(down, b), String(angle)).toBe(false)
+    }
+    expect(stepped).toBeGreaterThan(300)
+  })
+
   it('a whole squad in one far room, and the way out behind them: four arrows, four places', () => {
     for (const angle of EVERY_WAY) {
       // "LAUNCH BAY · 128m" is twice as wide as "P2 · 100m".

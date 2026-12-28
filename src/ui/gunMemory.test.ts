@@ -244,7 +244,8 @@ describe('one line for what it did', () => {
     expect(does('bounce')).toBe('bounces off walls')
     expect(does('bounce', on('frost'))).toBe('bounces off walls, every 2nd shot')
     expect(does('shock', on('frost'))).toBe('zaps and stuns, every 2nd shot')
-    expect(does('bounce', on('bounce', 'frost'))).toBe('bounces off walls')
+    expect(does('homing', on('bounce', 'frost', 'homing'))).toBe('172 → 344°/s turn ▲, every 2nd shot')
+    expect(does('bounce', on('bounce', 'frost'))).toBe('2 → 4 bounces ▲')
   })
 
   it('every card has something to say on a bare gun it is any use to, and says it briefly', () => {

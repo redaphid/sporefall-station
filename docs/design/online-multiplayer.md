@@ -144,6 +144,12 @@ its receipt may be the one that gets through. Nor does one go while the browser 
 one before (`bufferedAmount`). An older page sends no receipts and is sent
 everything as before; an older host makes nothing of them.
 
+Two things that hold on the relay do not hold here. The answer to a friend's ping (`Pong`) goes
+past the snapshots and is not counted: once the line is two seconds long there are always one
+or two of those on their way, and with room for one round no snapshot went for up to 11 s. And
+nobody stops to ask how far the friend is, for on this line the news fills the modem by itself
+and it never runs empty. The next snapshot is the question.
+
 The reliable channel had the same fault, for a data channel takes whatever it is given too:
 with 110 KB of news and long snapshots waiting in it, a friend was 15 s behind. Now the
 `SendQueue` asks for room (`hasRoom`), and there is none while the channel holds more than 2 KB
@@ -156,7 +162,7 @@ seconds:
 
 | Host's upload | Before | Now |
 |---|---|---|
-| 100 kbit/s | 7 to 15 s, one of three thrown back to the relay | 1.2 to 1.8 s, 1 in 5 |
+| 100 kbit/s | 7 to 15 s, one of three thrown back to the relay | 1.3 to 2.4 s, 1 in 6; 3 to 7 s in a big fight |
 | 180 kbit/s | 4 to 21 s | 0.5 s, 1 in 2 |
 | 300 kbit/s | 2.4 s, 7 in 10 | 0.3 s, all |
 

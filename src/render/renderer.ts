@@ -57,6 +57,7 @@ import { EntityViews } from './sprites'
 import { DEATH_TUMBLE, WALL_SLAM } from './displayBody'
 import { WALL_HITS } from './wallHit'
 import { StatusFxLayer } from './statusShaders'
+import { Plates, skidBlocks } from './plates'
 import { SteamLayer } from './steamPuff'
 import { TilemapView } from './tilemap'
 import { hudBoxes, looseBoxes } from '../ui/hudRoom'
@@ -86,6 +87,9 @@ export interface GameRenderer {
    * a PNG data URL from the live theme's art. Cached; undefined when extraction
    * isn't possible (headless). Without the empty room round the art. */
   weaponThumb(weaponId: string): string | undefined
+  /** How many of the local player's own shots have been seen to skid off a hide, and
+   * whose it was last. */
+  turnedMine(): { times: number; archetype?: string }
   /** The top of a body's head as drawn (tiles), and whether a "!" or the like hangs there
    * already. Undefined for a thing that has no head. */
   overHead(id: number): { x: number; y: number; taken: boolean } | undefined
@@ -236,6 +240,12 @@ export const createRenderer = async (
   // Fire meeting water on a body: the puff that says the fire was spent (#147).
   const steam = new SteamLayer()
   effects.root.addChild(steam.root)
+  // Where a hide turns a shot away, the shot is seen to go (plates.ts).
+  const plates = new Plates()
+  entities.shrugs = (e) => plates.shrugs(e)
+  const skids = new Graphics()
+  effects.root.addChild(skids)
+  let skidsDrawn = -1
   // #87 element verbs with no body look of their own: panic "!!" and a slashed
   // eye for spore blindness, over the head, above every sprite.
   const verbMarkers = new VerbMarkerLayer()
@@ -553,6 +563,7 @@ export const createRenderer = async (
     setTheme,
     entityThumb,
     weaponThumb,
+    turnedMine: () => plates.mine,
     overHead(id) {
       const head = entities.headOf(id)
       return head && { ...head, taken: verbMarkers.marked.has(id) }
@@ -644,7 +655,8 @@ export const createRenderer = async (
               ('entityId' in ev && ev.entityId === view.self.id))
           // Spark/gib layer + element-flavoured recolour.
           if (ev.type === 'hit') {
-            effects.spawn('hit', ev.x, ev.y, view.tick)
+            const body = view.entities.find((e) => e.id === ev.targetId)
+            if (!plates.struck(body, ev, view.tick, view.self)) effects.spawn('hit', ev.x, ev.y, view.tick)
           } else if (ev.type === 'death') {
             effects.spawn('blood', ev.x, ev.y, view.tick)
           } else if (ev.type === 'explosion') {
@@ -722,6 +734,12 @@ export const createRenderer = async (
         statusFx.update(shown, alpha, view.tick)
         bullets.update(shown, alpha, view.tick, view.entities)
         effects.update(view.tick, alpha)
+        const out = plates.frame(view.entities, view.tick)
+        if (skidsDrawn !== view.tick) {
+          skidsDrawn = view.tick
+          skids.clear()
+          for (const k of out) for (const b of skidBlocks(k, view.tick - k.tick, camera.steady)) skids.rect(b.x, b.y, b.w, b.h).fill({ color: b.color, alpha: b.alpha })
+        }
         steam.update(view.eventLog ?? [{ tick: view.tick, events: view.events }], view.entities, view.tick, onStorey)
       }
       // Outside the hitstop freeze: the tracker must see every tick's events.

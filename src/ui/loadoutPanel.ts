@@ -80,7 +80,7 @@ export const inShort = ({ stats, pull, statsScope }: LoadoutModel): string => {
   return [
     number(of('damage')!, `${pullWords(pull)} dmg`),
     number(of('fireRate')!),
-    ...(statsScope === 'next shot' ? ['<span style="color:#8b8b96;font-weight:600">next shot</span>'] : []),
+    ...(statsScope === 'every shot' ? [] : [`<span style="color:#8b8b96;font-weight:600">${statsScope}</span>`]),
   ].join('')
 }
 
@@ -199,7 +199,7 @@ export const createLoadoutPanel = (weaponThumb?: WeaponThumb, brief = false): Lo
           : `<div class="sf-gun-mods" style="margin-bottom:12px;font-size:12px;color:#7a7f8c;font-style:italic">No mods installed — clean build.</div>`}
       </div><div class="sf-gun-more">
 
-      <div style="font-size:10px;letter-spacing:1.5px;color:#7a7f8c;text-transform:uppercase;margin-bottom:6px">Stats${model.statsScope === 'next shot' ? ' · next shot' : ''}</div>
+      <div style="font-size:10px;letter-spacing:1.5px;color:#7a7f8c;text-transform:uppercase;margin-bottom:6px">Stats${model.statsScope === 'every shot' ? '' : ` · ${model.statsScope}`}</div>
       <div style="display:flex;flex-direction:column;gap:4px">${model.stats.map(statRow).join('')}</div>
 
       ${model.behaviors.length > 0

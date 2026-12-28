@@ -9,7 +9,7 @@ import { MODS } from '../game/data/mods'
 import type { Entity } from '../game/entity'
 import { weaponStack } from '../game/systems/inventory'
 import { isPayloadMod, liveEntries, planPull } from '../game/systems/modSequence'
-import { modPickupColor } from '../render/modColors'
+import { modRimColor } from '../render/modColors'
 import { toCssHex } from './loadoutModel'
 import { modVerdict } from '../game/systems/modEffect'
 
@@ -73,7 +73,7 @@ export const buildSequence = (
       id: m.id,
       name: d?.name ?? m.id,
       icon: d?.icon ?? '?',
-      color: toCssHex(modPickupColor(m.id)),
+      color: toCssHex(modRimColor(m.id)),
       stacks: m.stacks,
       payload: isPayloadMod(m.id),
       live: liveSet.has(listIndex),

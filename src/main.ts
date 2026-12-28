@@ -85,7 +85,7 @@ import { createMouse, type Mouse } from './input/mouse'
 import { createAimRing } from './ui/aimRing'
 import { createScriptedInput, scriptTicks, SCRIPTS } from './input/scripted'
 import { createTouch, mergeInputs, type TouchInput } from './input/touch'
-import { padUseKey, takeButton, useKey } from './input/useKey'
+import { buttonsOf, heldWith, padUseKey, takeButton, useKey } from './input/useKey'
 import type { InputSource } from './input/input'
 import { Capacitor } from '@capacitor/core'
 import { notifyOtaReady } from './app/ota'
@@ -110,9 +110,12 @@ import { bootProgress } from './ui/bootProgress'
 import { createHud } from './ui/hud'
 import { createUseSigns } from './ui/useSigns'
 import { createFirstSteps } from './ui/firstSteps'
+import { createTrickLine, trickKey } from './ui/tricks'
+import { createPlatesWord, platesTold, savePlatesTold } from './ui/platesModel'
+import { createTricks, loadTold, saveTold, trickMoment } from './ui/tricksModel'
 import { createDepthLog, loadDeepest, saveDeepest } from './ui/deepest'
 import { createHands, createLessons, loadDone, saveDone, type Step } from './ui/firstStepsModel'
-import { markHudBox } from './ui/hudRoom'
+import { markHudBox, NEWS, standsAt } from './ui/hudRoom'
 import { createDebugLog } from './ui/debugLog'
 import {
   frameErrorBannerText,
@@ -1256,6 +1259,11 @@ const runLoop = (
 ): void => {
   const lessons = createLessons(loadDone())
   const firstSteps = createFirstSteps(uiMount, lessons.done)
+  const tricks = createTricks(loadTold(), saveTold)
+  const trickLine = createTrickLine(uiMount)
+  const platesWord = createPlatesWord(platesTold(), savePlatesTold)
+  let ofTheHide: string | undefined
+  let lineShown = false
   const hud = createHud(uiMount, swaps ? (a, b) => swaps.own.push(a, b) : undefined)
   const plates = createPlates(uiMount)
   // A net client hears its hand closed only on the next 2 Hz state message, so
@@ -1483,6 +1491,7 @@ const runLoop = (
           ownsRoom: session instanceof NetHostSession,
         }),
     weaponThumb: renderer.weaponThumb,
+    heldWith: (view) => heldWith(vis, caps, coop.debug(), view.self?.playerCtl?.playerId),
     back: () => sight.back + batteries.visit(),
     line: () => (session instanceof NetClientSession && session.over ? whyOver(session.rejectReason) : controllerLine(batteries.words, crew.size < 2)),
   })
@@ -1733,7 +1742,22 @@ const runLoop = (
           if (news) saveDone(lessons.done)
           const picture = (step: Step): string | undefined =>
             step === 'walk' ? renderer.entityThumb('player') : me.combat && renderer.weaponThumb(me.combat.weapon)
-          firstSteps.update({ hands, playing, held, leftHanded, picture, at: me.pos, cam: { ...cameraSource(), ...cameraRect(view.level, x) } })
+          const cam = { ...cameraSource(), ...cameraRect(view.level, x) }
+          firstSteps.update({ hands, playing, held, leftHanded, picture, at: me.pos, cam })
+          // Then what else they can do: not while they still learn to walk, and not to
+          // thumbs, who have a button for each.
+          const on = buttonsOf(vis, caps, pads, mySlot)
+          const able = on === 'pad' || (on === 'keys' && lessons.done.keys.walk && lessons.done.keys.shoot) ? on : undefined
+          const say = tricks.see({
+            ...trickMoment(me, view.tick, view.entities, view.level),
+            hands: able,
+            playing,
+            can: (trick) => !ofTheHide && !!able && trickKey(trick, able) !== undefined,
+            shown: lineShown,
+          })
+          const down = view.entities.filter((e) => e !== me && e.playerCtl?.downed && !e.dead).map((e) => e.pos)
+          ofTheHide = platesWord({ tick: view.tick, ...renderer.turnedMine(), free: playing && !say && down.length === 0 && !NEWS.some((who) => standsAt(uiMount, who)), shown: lineShown })
+          lineShown = trickLine({ say, hands: able, words: ofTheHide, bodies: [me.pos, ...down], cam })
         }
         coop.update(view) // cache inventory so the pad can resolve weapon-cycle presses
         screens.update(view, menuOpen(), !view.gameOver && !!draft.offer && !draft.inPlay)

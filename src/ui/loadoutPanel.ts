@@ -28,8 +28,8 @@ export type WeaponThumb = (weaponId: string) => string | undefined
 const ACCENT = '#7fd17f'
 const GOLD = '#ffd76a'
 
-const arrow = (dir: -1 | 0 | 1): string => (dir > 0 ? '▲' : dir < 0 ? '▼' : '')
-const arrowColor = (dir: -1 | 0 | 1): string => (dir > 0 ? ACCENT : dir < 0 ? '#e0704f' : '#8b8b96')
+export const arrow = (dir: -1 | 0 | 1): string => (dir > 0 ? '▲' : dir < 0 ? '▼' : '')
+export const arrowColor = (dir: -1 | 0 | 1): string => (dir > 0 ? ACCENT : dir < 0 ? '#e0704f' : '#8b8b96')
 
 /** One "Damage  14 → 35 ▲" stat row. */
 const statRow = (s: LoadoutStat): string => {

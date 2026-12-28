@@ -48,7 +48,8 @@ const HELPERS = () => {
       notes: [...c.querySelectorAll('.draft-verdict')].filter((n) => box(n).height).map((n) => n.textContent),
       grey: !!c.dataset.inert,
       by: [...c.children[0].children].map((s) => s.textContent),
-      out: [...(inside(box(c), glass) ? [] : ['the card, of the glass']), ...[...c.children].filter((e) => box(e).height && !inside(box(e), box(c))).map((e) => e.textContent)],
+      out: [...(inside(box(c), glass) ? [] : ['the card, of the glass']), // The names of who is on it ride its rim on the smallest phone. They are to be on the glass.
+        ...[...c.children].filter((e, i) => box(e).height && !inside(box(e), i ? box(c) : glass)).map((e) => e.textContent)],
     }))
   }
 }
@@ -106,7 +107,7 @@ for (const [size, width, height] of [['least', 568, 320], ['small', 740, 360], [
     await shot('all')
     const said = row.map((c) => [c.id, c.notes.join(), c.grey].join(':'))
     check(said[0] === 'choke:ONLY ADDS A BARE SHOT:false' && said[2] === 'rapid:ONLY ADDS A BARE SHOT:false', 'the two that would only be a bare shot say so, and not in grey', said)
-    check(said[1] === 'bounce::false', 'the one that does something says nothing', said)
+    check(said[1] === 'bounce:EVERY 2ND SHOT:false', 'the one that does something says how often', said)
     check(row.every((c) => c.out.length === 0), 'every word is in its card, every card on the glass', row.map((c) => c.out))
   })
 }

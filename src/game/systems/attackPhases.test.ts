@@ -77,8 +77,8 @@ const untilWindup = (w: World, brute: Entity): number => {
 const count = (rows: Row[], phase: AttackPhase): number => rows.filter((r) => r.phase === phase).length
 
 describe('the committed blow: the data', () => {
-  it('the brute is the pilot, and the only archetype that commits', () => {
-    expect(Object.keys(NPCS).filter((a) => NPCS[a].attack)).toEqual(['brute'])
+  it('the brute was the pilot; the Alpha is the only other that commits (bossWindup.test.ts)', () => {
+    expect(Object.keys(NPCS).filter((a) => NPCS[a].attack)).toEqual(['boss', 'brute'])
   })
 
   it('is fair on paper: a walking player who starts 0.4 s late still clears the lane', () => {
@@ -595,8 +595,8 @@ describe('the committed blow: everyone else, and odd rows', () => {
       for (const e of w.entities) if (e.ai?.attack) carriers.add(e.archetype)
       for (const ev of w.events) if (ev.type === 'windup') announced.add(ev.entityId)
     }
-    expect([...carriers]).toEqual(['brute'])
-    expect(announced.size).toBe(1)
+    expect([...carriers].sort()).toEqual(['boss', 'brute'])
+    expect(announced.size).toBe(2)
   })
 
   it('with the row removed the brute is the old brute: in reach, it hits on the tick it can', () => {

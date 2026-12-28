@@ -17,20 +17,6 @@ export const NARROWEST = 220
 /** As far as words may step aside and still be read as the ones in the middle. */
 export const STEP = 48
 
-/** How far up `words` go to stand clear of everything in `taken`, but never over `ceiling`:
- * above that are the feet of whoever plays. Undefined: there is no room up there. */
-export const upBy = (words: Box, taken: readonly Box[], ceiling: number): number | undefined => {
-  const h = words.bottom - words.top
-  let { bottom } = words
-  for (;;) {
-    const at = { ...words, top: bottom - h, bottom }
-    const under = taken.filter((t) => meets(t, at))
-    if (under.length === 0) return words.bottom - bottom
-    bottom = Math.min(...under.map((t) => t.top)) - APART
-    if (bottom - h < ceiling) return undefined
-  }
-}
-
 /** The widest clear stretch of the band from `top` to `bottom`, across a glass `width`
  * wide. Undefined: none is wide enough for words. */
 export const gapIn = (width: number, top: number, bottom: number, taken: readonly Box[]): { left: number; right: number } | undefined => {
@@ -60,4 +46,18 @@ export const aStepAside = (words: Box, width: number, taken: readonly Box[]): nu
   if (!gap || gap.right - gap.left < wide) return undefined
   const by = middleIn(gap, wide, width) - (words.left + words.right) / 2
   return Math.abs(by) <= STEP ? by : undefined
+}
+
+/** Where `words` stand clear of everything in `taken`: `up` px higher, and `aside` as far
+ * as {@link aStepAside} goes. As low as can be, but never over `ceiling`: above that are
+ * the feet of whoever plays. Undefined: there is no room up there. */
+export const clearOf = (words: Box, width: number, taken: readonly Box[], ceiling: number): { up: number; aside: number } | undefined => {
+  const h = words.bottom - words.top
+  const floors = taken.map((t) => t.top - APART).filter((y) => y < words.bottom && y - h >= ceiling)
+  for (const bottom of [words.bottom, ...floors.sort((a, b) => b - a)]) {
+    const at = { ...words, top: bottom - h, bottom }
+    const aside = taken.some((t) => meets(t, at)) ? aStepAside(at, width, taken) : 0
+    if (aside !== undefined) return { up: words.bottom - bottom, aside }
+  }
+  return undefined
 }

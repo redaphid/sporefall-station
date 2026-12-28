@@ -18,6 +18,7 @@ import type { Entity } from '../game/entity'
 import { SIM_RATE } from '../game/types'
 import { playerColor, playerLabel } from '../render/playerIdentity'
 import { markUiChrome } from './chrome'
+import { CARDS, markHudBox, shortStage } from './hudRoom'
 import type { Hands } from './firstStepsModel'
 
 const RARITY_COLOR: Record<DraftCard['rarity'], string> = {
@@ -324,7 +325,7 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
         verdict.textContent = text
         if (named) verdict.dataset.named = '1'
         verdict.style.cssText =
-          `font:800 11px system-ui;letter-spacing:1px;padding:3px 8px;border-radius:6px;` +
+          `font:800 11px system-ui;letter-spacing:1px;padding:3px 8px;border-radius:6px;text-wrap:balance;` +
           `color:${worse ? '#ffb39e' : '#c8c8d2'};background:${worse ? '#e0704f33' : '#ffffff14'}`
         card.appendChild(verdict)
       }
@@ -353,10 +354,16 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
     layout = next
     const strip = next === 'strip'
     const small = strip || compact
+    // Half the height of the smallest phone would be cards, and the fight is behind them.
+    const least = strip && shortStage()
     root.style.cssText = ROOT_STYLE[next] + ';display:flex'
+    // With a fight behind it the hand is one more thing on the glass, and what is said
+    // meanwhile keeps clear of it. Over everything there is nothing to keep clear of.
+    if (panelEl && strip) markHudBox(panelEl, CARDS)
+    else delete panelEl?.dataset.hudBox
     if (panelEl)
       panelEl.style.cssText =
-        'display:flex;flex-direction:column;align-items:center;' + (strip ? 'gap:6px;padding:6px 8px' : compact ? 'gap:9px;padding:8px' : 'gap:14px;padding:20px 16px')
+        'display:flex;flex-direction:column;align-items:center;' + (least ? 'gap:4px;padding:13px 8px 4px' : strip ? 'gap:6px;padding:6px 8px' : compact ? 'gap:9px;padding:8px' : 'gap:14px;padding:20px 16px')
     if (titleEl) {
       titleEl.style.display = strip ? 'none' : ''
       titleEl.style.fontSize = !compact ? '22px' : root.clientWidth < NARROW_STAGE_PX ? '15px' : '18px'
@@ -370,23 +377,27 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
     const row = root.querySelector<HTMLDivElement>('.draft-row')
     if (row) row.style.cssText = `display:flex;gap:${strip ? 8 : compact ? 12 : 18}px;flex-wrap:${small ? 'nowrap' : 'wrap'};justify-content:center`
     for (const card of cardEls) {
-      card.style.width = strip ? '112px' : compact ? '172px' : '190px'
+      card.style.position = least ? 'relative' : ''
+      card.style.width = least ? '100px' : strip ? '112px' : compact ? '172px' : '190px'
       card.style.minHeight = small ? '0' : '240px'
-      card.style.gap = strip ? '4px' : compact ? '6px' : '12px'
-      card.style.padding = strip ? '6px 6px' : compact ? '8px 10px' : '18px 14px'
+      card.style.gap = least ? '2px' : strip ? '4px' : compact ? '6px' : '12px'
+      card.style.padding = least ? '11px 1px 4px' : strip ? '6px 3px' : compact ? '8px 10px' : '18px 14px'
       card.style.opacity = card.dataset.inert ? '0.6' : strip ? '0.92' : '1'
+      // Whose card it is sits on its edge there, like a tab.
+      const chips = card.children[0] as HTMLElement | undefined
+      if (chips) Object.assign(chips.style, { position: least ? 'absolute' : '', top: least ? '-13px' : '' })
       const icon = card.children[1] as HTMLElement | undefined
-      if (icon) icon.style.fontSize = strip ? '28px' : compact ? '40px' : '56px'
+      if (icon) icon.style.fontSize = least ? '22px' : strip ? '28px' : compact ? '40px' : '56px'
       const blurb = card.querySelector<HTMLElement>('.draft-blurb')
       if (blurb) blurb.style.display = strip ? 'none' : ''
       // The strip has a fight behind it. The name keeps to one line, and a warning
       // takes the place of the rarity, which the frame's colour tells as well. Who gets
       // nothing out of which card they have read while nobody was fighting yet.
       const name = card.querySelector<HTMLElement>('.draft-name')
-      if (name) name.style.fontSize = strip ? '14px' : '19px'
-      for (const note of card.querySelectorAll<HTMLElement>('.draft-verdict[data-named]')) note.style.display = strip ? 'none' : ''
+      if (name) name.style.fontSize = least ? '13px' : strip ? '14px' : '19px'
+      for (const note of card.querySelectorAll<HTMLElement>('.draft-verdict')) note.style.display = least || (strip && note.dataset.named) ? 'none' : ''
       const rarity = card.querySelector<HTMLElement>('.draft-rarity')
-      if (rarity) rarity.style.display = strip && card.querySelector('.draft-warn') ? 'none' : ''
+      if (rarity) rarity.style.display = least || (strip && card.querySelector('.draft-warn')) ? 'none' : ''
     }
   }
 

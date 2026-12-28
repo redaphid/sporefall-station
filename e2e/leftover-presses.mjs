@@ -36,13 +36,31 @@ const plugIn = () => {
     beaten = beat
   }, 90)
 }
+/** A press the page has seen, down and up again: it looks at a controller once a frame,
+ * and on a busy machine a press of 80 ms can come and go between two of them. */
 const push = (page, button, ms = 80) =>
   page.evaluate(async ([button, ms]) => {
+    const seen = async (ms) => {
+      await new Promise((f) => setTimeout(f, ms))
+      for (let i = 0; i < 2; i++) await new Promise((f) => requestAnimationFrame(f))
+    }
     pad[button].pressed = true
-    await new Promise((f) => setTimeout(f, ms))
+    await seen(ms)
     pad[button].pressed = false
-    await new Promise((f) => setTimeout(f, 60))
+    await seen(60)
   }, [button, ms])
+/** Hands off, for as long as it takes the page to believe it. A slow frame counts for no
+ * more than 100 ms of rest (restedHands.ts), so 600 ms can take it a good deal longer. */
+const rest = (page) =>
+  page.evaluate(async (ms) => {
+    let was = performance.now()
+    for (let still = 0; still < ms; ) {
+      await new Promise((f) => requestAnimationFrame(f))
+      const now = performance.now()
+      still += Math.min(now - was, 100)
+      was = now
+    }
+  }, RESTED).catch(() => {}) // on its way to another page
 /** What the thumb was doing when it happened, on and on until told to stop, and how to
  * press on purpose. The keys do not wait for the page: it may be busy, or gone. */
 const HANDS = {
@@ -142,7 +160,7 @@ const fell = (page, slot, forGood) =>
   }, [slot, forGood])
 /** Leaves by the way out, on purpose, and goes on hammering on the front menu. */
 const outAndStillAtIt = async (page, how) => {
-  await sleep(RESTED)
+  await rest(page)
   const s = await look(page)
   check(s.ring === '', `${how}: with only the way out to press, no ring stands on it`, JSON.stringify(s))
   await HANDS[how].press(page)
@@ -161,7 +179,7 @@ const outAndStillAtIt = async (page, how) => {
   await page.screenshot({ path: join(OUT, `left-front-menu-${how}.png`) })
   await stop()
   check(out && f.front && f.tick === undefined, `${how}: two presses leave, and hammering on for eight seconds starts no other run`, JSON.stringify(f))
-  await sleep(RESTED)
+  await rest(page)
   await HANDS[how].press(page)
   check(await page.waitForFunction(() => window.world?.tick > 5, null, { timeout: 20000 }).then(() => true, () => false), `${how}: and one on purpose does`)
 }
@@ -196,7 +214,7 @@ for (const how of Object.keys(HANDS)) {
       const gone = await hammer(page, how, `alone-${forGood ? 'dead' : 'down'}`)
       const s = await look(page)
       check(!gone && s.run === was.run && s.card !== '', `${name}: ten seconds, and the card can still be read`, JSON.stringify(gone ?? s))
-      await sleep(RESTED)
+      await rest(page)
       await HANDS[how].press(page)
       await sleep(600)
       const now = await look(page)
@@ -208,15 +226,16 @@ for (const how of Object.keys(HANDS)) {
     const r = await room({ plug: plugIn, scale: 1 })
     await settle(r.page)
     await hammer(r.page, how, '', 600)
-    await r.host.close()
+    await r.host.evaluate(() => window.__sporefall.close()) // home, by the menu
     // On this screen the roll button is "back". A is the one that would leave.
     const gone = await hammer(r.page, how, 'host-left', HAMMERED, A)
     const s = await look(r.page)
     check(!gone && s.here && s.left, `${name}: ten seconds, and the last screen can still be read`, JSON.stringify(gone ?? s))
-    await sleep(RESTED)
+    await rest(r.page)
     await HANDS[how].press(r.page)
     await HANDS[how].press(r.page)
-    check(await r.page.waitForSelector('[data-role=start-menu]', { timeout: 15000 }).then(() => true, () => false), `${name}: then two presses go home`)
+    // Home is a page loaded anew, and a slow one takes its time over that.
+    check(await r.page.waitForSelector('[data-role=start-menu]', { timeout: 90000 }).then(() => true, () => false), `${name}: then two presses go home`)
   }
 }
 

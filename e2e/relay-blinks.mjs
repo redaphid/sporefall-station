@@ -175,7 +175,7 @@ const cases = {
       const r = await room({ query })
       if (!query) await direct(r.page)
       road.shut('client', true)
-      await r.host.close({ runBeforeUnload: false })
+      await r.host.evaluate(() => window.__sporefall.close()) // "Main menu", not a page that may come back
       await sleep(700)
       road.shut('client', false)
       const ms = await until(async () => /HOST LEFT/.test(await words(r.page)), 100_000)

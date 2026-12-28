@@ -45,6 +45,7 @@ import {
   type Transport,
 } from '../net/types'
 import { createRosterDesk } from '../net/protocol/roster'
+import type { HostedRun, Seat } from './captainsLog'
 import { createHandRest } from './handRest'
 import { hostKnows } from './hostKnows'
 import { bloomView, missionText } from './missionText'
@@ -138,17 +139,10 @@ interface PeerState extends InputState {
 }
 
 /** A dropped mid-game player who may still rejoin. */
-interface Ghost {
-  slot: number
-  name: string
-  token: string
-  /** The body they left standing here, or `NO_BODY`. */
-  entityId: number
+interface Ghost extends Seat {
   expiresAtTick: number
   /** The tick their phone last spoke. */
   heardAtTick: number
-  /** They went on purpose. They may still think better of it. */
-  left?: boolean
 }
 
 const REJOIN_GRACE_TICKS = 90 * 30
@@ -368,6 +362,29 @@ export class NetHostSession implements Session {
     this.broadcastJson(MsgType.GameStart, start)
     this.broadcastJson(MsgType.Go, go)
     for (const p of this.peers.values()) if (p.slot >= 0) this.tellState(p)
+  }
+
+  /** The run as it stands, for the captain's log. Nothing in the lobby, and nothing
+   * once it is over. */
+  onPaper(): HostedRun | undefined {
+    if (!this.started || this.world.gameOver) return undefined
+    const crew: Seat[] = [...this.ghosts.values()].map(({ slot, name, token, entityId, left }) => ({ slot, name, token, entityId, left }))
+    for (const { slot, name, token, entityId, left } of this.peers.values()) {
+      if (slot >= 0 && entityId !== undefined) crew.push({ slot, name, token, entityId, left })
+    }
+    const { world, seed, runEpoch: epoch, self } = this
+    return { world, seed, epoch, crew, ...(world.byId.has(self.id) ? {} : { fallen: self }) }
+  }
+
+  /** Go on with a run from the log, in place of Start. The crew's seats are empty and
+   * theirs, with all the time from now that anybody gets who drops out. */
+  takeUp({ world, seed, epoch, crew, fallen }: HostedRun): void {
+    this.started = true
+    this.world = world
+    this.seed = seed
+    this.runEpoch = epoch
+    this.self = world.entities.find((e) => e.playerCtl?.playerId === 0) ?? fallen!
+    for (const seat of crew) this.keepSeat(seat, world.tick)
   }
 
   /**
@@ -732,18 +749,15 @@ export class NetHostSession implements Session {
     // Mid-game drop: park the avatar (stunned, invulnerable-ish via stun) and
     // remember the slot so the same player can rejoin within the grace window.
     if (this.started && p.slot >= 0 && p.entityId !== undefined) {
-      this.ghosts.set(p.slot, {
-        slot: p.slot,
-        name: p.name,
-        token: p.token,
-        entityId: p.entityId,
-        expiresAtTick: this.world.tick + REJOIN_GRACE_TICKS,
-        heardAtTick: this.world.tick - p.quietTicks,
-        left: p.left,
-      })
-      const avatar = this.world.byId.get(p.entityId)
-      if (avatar?.status) avatar.status.stun = REJOIN_GRACE_TICKS
+      const { slot, name, token, entityId, left } = p
+      this.keepSeat({ slot, name, token, entityId, left }, this.world.tick - p.quietTicks)
     }
+  }
+
+  private keepSeat(seat: Seat, heardAtTick: number): void {
+    this.ghosts.set(seat.slot, { ...seat, heardAtTick, expiresAtTick: this.world.tick + REJOIN_GRACE_TICKS })
+    const avatar = this.world.byId.get(seat.entityId)
+    if (avatar?.status) avatar.status.stun = REJOIN_GRACE_TICKS
   }
 
   /** Bleed out ghosts whose grace window expired. */

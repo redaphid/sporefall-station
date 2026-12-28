@@ -12,7 +12,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import type { Env } from './env'
 import { type Action, admit, CLOSE_REPLACED, type Conn, planClose, planFrame, planOpen } from './roomRelay'
-import { CALLER_RE, CLOSE_BACK_SOON, MURMUR, MURMUR_BACK, type DropReason, type WsControl } from '../net/transport/wsWire'
+import { CALLER_RE, goodbyeOrBroken, MURMUR, MURMUR_BACK, type DropReason, type WsControl } from '../net/transport/wsWire'
 
 /** The id the host knows a client by: the same on every line that client dials, and
  * of no use to anyone who would like to dial as them. */
@@ -90,7 +90,7 @@ export class RoomDO extends DurableObject {
   }
 
   async webSocketClose(ws: WebSocket, code: number, _reason: string, wasClean: boolean): Promise<void> {
-    this.onGone(ws, wasClean && code !== CLOSE_BACK_SOON ? 'remote' : 'error')
+    this.onGone(ws, goodbyeOrBroken(code, wasClean))
     try {
       ws.close()
     } catch {

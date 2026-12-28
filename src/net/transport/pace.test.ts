@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SendQueue } from '../channel/sendQueue'
 import { StreamReader } from '../framing/chunkedStream'
-import { ASK_MS, EARLY_MS, LATE_MS, NO_ECHO_MS, Pace, ROOM } from './pace'
+import { ASK_MS, EARLY_MS, LATE_MS, LOST_MS, NO_ECHO_MS, Pace, ROOM } from './pace'
 import type { Transport } from '../types'
 import { RtcTransport } from './rtcTransport'
 import { Hub } from './testRelay'
@@ -251,7 +251,7 @@ describe('the line breaks', () => {
     expect(boat.ashore.map((f, i) => f.pictures.length - before[i])).toEqual([20, 20, 20])
   })
 
-  it('twenty seconds of nothing, and what was made meanwhile is not all shown afterwards', async () => {
+  it('eight seconds of nothing, and what was made meanwhile is not all shown afterwards', async () => {
     const boat = await aboard()
     boat.hub.up = { ...boat.hub.up, kbit: 5000, ms: 20, backMs: 20 }
     await boat.play(5)
@@ -259,9 +259,27 @@ describe('the line breaks', () => {
     const before = boat.ashore.map((f) => f.pictures.length)
     await boat.play(8)
     await wait(200)
-    for (const [i, f] of boat.ashore.entries()) expect(f.pictures.length - before[i]).toBeLessThan(6)
+    for (const [i, f] of boat.ashore.entries()) expect(f.pictures.length - before[i]).toBeLessThan(9)
     await boat.play(10)
     for (const seen of boat.lately(9)) expect(seen.perSecond).toBeGreaterThan(9)
+  })
+})
+
+describe('a bad road, on a line with room', () => {
+  it('stands still for half a second again and again: not one picture fewer than without a rule', async () => {
+    const hub = new Hub()
+    hub.up = { kbit: 5000, ms: 95, backMs: 95, stuckUntil: 0 }
+    const boat = await aboard({ hub })
+    let old = 0
+    for (let i = 0; i < 12; i++) {
+      boat.hub.up = { ...boat.hub.up, stuckUntil: performance.now() + 500 }
+      await boat.play(2.5)
+      old = Math.max(old, ...boat.lately(2.5).map((f) => f.oldest))
+    }
+    await wait(500)
+    for (const f of boat.ashore) expect(f.pictures).toHaveLength(300)
+    // The one made as it stopped is as old as that anyway.
+    expect(old).toBeLessThan(500 + 95 + 30)
   })
 })
 
@@ -273,6 +291,16 @@ describe('who else listens', () => {
     await boat.play(5)
     expect(heard).toEqual([])
     for (const f of boat.ashore) expect(f.pictures).toHaveLength(50)
+  })
+
+  it('friends who found no direct line wait like the rest', async () => {
+    const boat = await aboard({ rtc: true })
+    boat.hub.up = { ...boat.hub.up, kbit: 100, ms: 40, backMs: 40 }
+    await boat.play(40)
+    for (const seen of boat.lately(20)) {
+      expect(seen.perSecond).toBeGreaterThan(2)
+      expect(seen.oldest).toBeLessThan(1000)
+    }
   })
 
   it('a friend says nothing extra, and holds nothing back', async () => {
@@ -361,8 +389,8 @@ describe('the rule by itself', () => {
   it('and none behind one that should have been echoed by now', () => {
     const { at } = known()
     at(200).murmur()
-    expect(at(200 + 100 + LATE_MS).may()).toBe(true)
-    expect(at(200 + 100 + LATE_MS + 1).may()).toBe(false)
+    expect(at(200 + 100 + LOST_MS).may()).toBe(true)
+    expect(at(200 + 100 + LOST_MS + 1).may()).toBe(false)
   })
 
   /** As many rounds as may go at once, and all their echoes after so long. */
@@ -383,65 +411,74 @@ describe('the rule by itself', () => {
     expect(fill(at, 5000, 101 + LATE_MS)).toBe(1)
   })
 
-  it('room grows only where pictures wait for it, only on a quick line, and not without end', () => {
+  it('room grows by one for every early echo, stays where it is between, and has an end', () => {
     const { at } = known()
-    fill(at, 1000, 101 + LATE_MS)
-    at(2000).murmur()
-    at(2100).echo()
-    expect(fill(at, 2200, 101 + EARLY_MS)).toBe(1)
-    expect(fill(at, 2600)).toBe(1)
-    expect(fill(at, 2800)).toBe(2)
-    expect(fill(at, 3000)).toBe(3)
-    for (let t = 3200; t < 6000; t += 200) fill(at, t)
+    for (const t of [1000, 2000]) fill(at, t, 101 + LATE_MS)
+    expect(fill(at, 3000, 101 + EARLY_MS)).toBe(1)
+    expect(fill(at, 3500, 100 + LATE_MS)).toBe(1)
+    expect(fill(at, 4000, 100 + EARLY_MS)).toBe(1)
+    expect(fill(at, 4500)).toBe(2)
+    expect(fill(at, 5000)).toBe(4)
+    expect(fill(at, 5500)).toBe(8)
     expect(fill(at, 6000)).toBe(ROOM)
+    expect(fill(at, 6500)).toBe(ROOM)
   })
 
+  /** The echoes have been late for a while, and the next one leaves the line empty. */
+  const allLate = (way: number) => {
+    const r = known()
+    r.at(ASK_MS).murmur()
+    r.at(ASK_MS + way).echo()
+    return { ...r, then: (t: number) => r.at(ASK_MS + way + t) }
+  }
+
   it('a way that has grown longer is found out: asked with nothing else on the line, and believed', () => {
-    const { said, at } = known()
-    at(ASK_MS).murmur()
-    expect(at(ASK_MS + 600).may()).toBe(false)
-    at(ASK_MS + 700).echo()
+    const { said, then } = allLate(700)
     const before = said.length
-    expect(at(ASK_MS + 700).may()).toBe(false)
+    expect(then(0).may()).toBe(false)
     expect(said).toHaveLength(before + 1)
     // Not once more for each friend who asks.
-    expect(at(ASK_MS + 701).may()).toBe(false)
+    expect(then(1).may()).toBe(false)
     expect(said).toHaveLength(before + 1)
-    at(ASK_MS + 1400).echo()
-    expect(at(ASK_MS + 1400).may()).toBe(false)
-    at(ASK_MS + 2100).echo()
-    at(ASK_MS + 2100).murmur()
-    expect(at(ASK_MS + 2100 + 700 + LATE_MS).may()).toBe(true)
-    expect(at(ASK_MS + 2100 + 701 + LATE_MS).may()).toBe(false)
+    then(700).echo()
+    expect(then(700).may()).toBe(false)
+    then(1400).echo()
+    then(1400).murmur()
+    expect(then(1400 + 700 + LOST_MS).may()).toBe(true)
+    expect(then(1401 + 700 + LOST_MS).may()).toBe(false)
   })
 
   it('a line that was still running empty is not taken for a long way', () => {
-    const { said, at } = known()
-    at(ASK_MS).murmur()
-    expect(at(ASK_MS + 3000).may()).toBe(false)
-    at(ASK_MS + 3000).echo()
-    expect(at(ASK_MS + 3000).may()).toBe(false)
-    at(ASK_MS + 5000).echo()
-    at(ASK_MS + 5800).echo()
-    at(ASK_MS + 5920).echo()
-    expect(at(ASK_MS + 5920).may()).toBe(true)
-    at(ASK_MS + 5920).murmur()
-    expect(at(ASK_MS + 5920 + 100 + LATE_MS).may()).toBe(true)
-    expect(at(ASK_MS + 5920 + 121 + LATE_MS).may()).toBe(false)
+    const { said, then } = allLate(3000)
+    expect(then(0).may()).toBe(false)
+    then(2000).echo()
+    then(2800).echo()
+    then(2920).echo()
+    expect(then(2920).may()).toBe(true)
+    then(2920).murmur()
+    expect(then(2920 + 120 + LOST_MS).may()).toBe(true)
+    expect(then(2921 + 120 + LOST_MS).may()).toBe(false)
     expect(said).toHaveLength(6)
   })
 
   it('a line that only fills up while it is asked is not believed beyond a second', () => {
-    const { at } = known()
-    at(ASK_MS).murmur()
-    expect(at(ASK_MS + 9000).may()).toBe(false)
-    at(ASK_MS + 9000).echo()
-    expect(at(ASK_MS + 9000).may()).toBe(false)
-    at(ASK_MS + 18_000).echo()
-    at(ASK_MS + 30_000).echo()
-    at(50_000).murmur()
-    expect(at(51_000 + LATE_MS).may()).toBe(true)
-    expect(at(51_001 + LATE_MS).may()).toBe(false)
+    const { then } = allLate(9000)
+    expect(then(0).may()).toBe(false)
+    then(9000).echo()
+    then(21_000).echo()
+    then(22_000).murmur()
+    expect(then(23_000 + LOST_MS).may()).toBe(true)
+    expect(then(23_001 + LOST_MS).may()).toBe(false)
+  })
+
+  it('one early echo now and then, and nobody stops to ask', () => {
+    const { said, at } = known()
+    for (let t = 1000; t < 60_000; t += 500) {
+      expect(at(t).may()).toBe(true)
+      at(t).murmur()
+      at(t + (t % (ASK_MS - 1000) === 0 ? 100 : 400)).echo()
+    }
+    expect(said).toHaveLength(1 + 118)
   })
 
   it('no echo for a while: everything goes', () => {

@@ -88,7 +88,7 @@ const evening = async (kbit: number, { ms = 30, paced = true, friends = 3 } = {}
 
 describe('three friends, and a host whose upload is thin', () => {
   it.each([
-    [100, 30, 1.5, 0.8],
+    [100, 30, 2, 0.8],
     [180, 30, 1, 3],
     [300, 30, 0.7, 7],
     [300, 150, 0.9, 7],
@@ -109,6 +109,9 @@ describe('three friends, and a host whose upload is thin', () => {
 
   it('one friend at ten times the room they need gets ten pictures a second, as ever', async () => {
     const [paced, plain] = [await evening(1000, { friends: 1 }), await evening(1000, { friends: 1, paced: false })]
-    expect(await paced.watch(20)).toEqual(await plain.watch(20))
+    const [now, before] = [await paced.watch(20), await plain.watch(20)]
+    expect(now[0].perSecond).toBe(before[0].perSecond)
+    // A murmur behind each is four bytes on the line, and may tip one into the next tick.
+    expect(now[0].old).toBeLessThan(before[0].old + 1.5 / 30)
   })
 })

@@ -75,11 +75,14 @@ export const startFaultProxy = (listenPort, upstream) =>
     const ordered = (role) => {
       let last = 0
       let free = 0
+      // Two timers due in the same millisecond may ring in either order. A road has one.
+      const line = []
       return (fn, bytes = 0) => {
         free = Math.max(free, Date.now()) + (bytes * 8) / (carries[role] ?? Infinity)
         const at = Math.max(last, free + delayMs + Math.random() * jitterMs)
         last = at
-        setTimeout(fn, Math.max(0, at - Date.now()))
+        line.push(fn)
+        setTimeout(() => line.shift()(), Math.max(0, at - Date.now()))
       }
     }
 

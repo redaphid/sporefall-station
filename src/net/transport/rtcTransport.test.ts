@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { PeerId, TransportEvent } from '../types'
+import type { PeerId, Transport, TransportEvent } from '../types'
 import { FakeRtcNet } from './fakeRtc'
 import { MAX_DATAGRAM, RtcTransport, type RtcOptions } from './rtcTransport'
 import { Hub } from './testRelay'
@@ -293,6 +293,23 @@ describe('RtcTransport', () => {
     for (let i = 1; i < got.length; i++) expect(got[i], `message ${i}`).toBeGreaterThan(got[i - 1])
     const seen = new Set(got)
     for (let v = sentOnRelayFrom; v < n; v++) expect(seen.has(v), `message ${v}`).toBe(true)
+    await t.stop()
+  })
+
+  it('a friend on a direct link waits for no echo of the relay', async () => {
+    const t = await setup()
+    await wait(10)
+    const guest = t.guest()
+    // The relay's line is stuck, with more behind it than it will ever take.
+    t.hub.onSend = () => {}
+    const relay = (t.host as unknown as { relay: Transport }).relay
+    for (let i = 0; i < 40; i++) {
+      relay.mayShow!('somebody else', () => {})
+      await wait(1)
+    }
+    expect(relay.mayShow!('somebody else', () => {})).toBe(false)
+    expect(t.host.pathOf(guest)).toBe('p2p')
+    expect(t.host.mayShow(guest, () => {})).toBe(true)
     await t.stop()
   })
 })

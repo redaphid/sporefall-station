@@ -112,10 +112,12 @@ rounds on their way are as many as the line takes, the next snapshot waits in th
 slot, where a newer one replaces it. Everything else goes past it and is never held back.
 
 How many rounds that is follows from the echoes: up to ten; one fewer for each echo that
-comes 250 ms later than the distance explains, one more for each that comes within 150 ms
-of it while snapshots wait. The distance is the quickest echo so far. As it may have grown
-since, a line where snapshots wait is let run empty every ten seconds and asked anew. A
-relay that does not echo for ten seconds, or never did, is sent everything as before.
+comes 350 ms later than the distance explains, one more for each that comes within 250 ms
+of it (a slow phone reads its mail only once a frame). Roads have holes, so a round may
+be out for half a second longer than the distance before the next one waits for it. The
+distance is the quickest echo so far. It may have grown since: when no echo has come within
+those 250 ms for five seconds, the line is let run empty and asked anew. A relay that does
+not echo for ten seconds, or never did, is sent everything as before.
 
 Four pages, the host's upload held at so many kbit/s, a minute later
 (`e2e/thin-line.mjs`), the age of the picture on the friends' screens and how many of the

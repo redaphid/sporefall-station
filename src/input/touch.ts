@@ -7,7 +7,7 @@ import type { InputSource } from './input'
 import { createPinchTracker } from './pinch'
 import { createPressTracker, LONG_PRESS_MS } from '../ui/pressModel'
 import { isUiChrome } from '../ui/chrome'
-import { markHudBox, markVeiled } from '../ui/hudRoom'
+import { BUTTONS_LEFT, markHudBox, markVeiled } from '../ui/hudRoom'
 import { toStage } from '../ui/orientation'
 import type { UseIntent } from '../ui/useHintModel'
 import { computeTouchLabels } from './touchLabels'
@@ -39,8 +39,6 @@ export interface TouchInput extends InputSource {
   /** Whose hands these are: a left-handed player walks with the right thumb, and
    * shoots, and has the buttons, under the left. */
   setLeftHanded(on: boolean): void
-  /** The four buttons stand on the left right now: not while a controller has them put away. */
-  buttonsLeft(): boolean
 }
 
 /**
@@ -400,13 +398,14 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
   })
 
   let shown = true
+  /** The rest of the screen makes room for the buttons, as long as they are there. */
+  const tellSide = (): boolean => mount.toggleAttribute(BUTTONS_LEFT, left && shown)
   const up = (side: 'left' | 'right'): boolean => stickRegs.some((r) => r.side === side && r.pointerId() !== null)
   return {
     setInspectHandler(cb): void {
       inspectCb = cb
     },
     held: () => ({ walk: up(left ? 'right' : 'left'), shoot: up(left ? 'left' : 'right') }),
-    buttonsLeft: () => left && shown,
     setLeftHanded(on): void {
       if (on === left) return
       // A stick that is up belongs to the job it had: let it go before it has another.
@@ -416,6 +415,7 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
         const inset = `${20 + Number(b.dataset.col) * PITCH}px`
         Object.assign(b.style, on ? { left: inset, right: '' } : { left: '', right: inset })
       }
+      tellSide()
     },
     setVisible(visible: boolean): void {
       if (visible === shown) return
@@ -429,6 +429,7 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
       // claimed here.
       controls.style.display = visible ? 'block' : 'none'
       itemsHere(visible)
+      tellSide()
     },
     update(view: RenderView, intent?: UseIntent): void {
       const { use, useEnabled, spc, spcEnabled, throwEnabled } = computeTouchLabels(view, intent)

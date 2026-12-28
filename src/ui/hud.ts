@@ -6,7 +6,7 @@ import { createAlarmMark } from './alarmMark'
 import { fallOf } from './downedModel'
 import { createHealFlash } from './healFlash'
 import { hotbarSlots } from './hotbarModel'
-import { markHudBox, markVeiled, TOP_COLUMN_WIDTH } from './hudRoom'
+import { BUTTONS_LEFT, markHudBox, markVeiled, TOP_COLUMN_WIDTH } from './hudRoom'
 import { points } from './plateModel'
 import { reviveBadge, type ReviveBadge } from './reviveModel'
 import { buildSequence } from './sequenceModel'
@@ -19,8 +19,7 @@ const REVIVE_COLOR: Record<ReviveBadge['tone'], string> = { plenty: '#c9c9c9', l
 const SEP = '\u00a0· '
 
 export interface Hud {
-  /** `buttonsLeft`: the four touch buttons stand on this side (input/touch.ts). */
-  update(view: RenderView, buttonsLeft?: boolean): void
+  update(view: RenderView): void
 }
 
 /** `onModSwap` enables the mod sequence strip's tap-to-swap (it is shown while
@@ -95,14 +94,15 @@ export const createHud = (mount: HTMLElement, onModSwap?: (a: number, b: number)
   let lastRevives = ''
   let lastHotbar = ''
   return {
-    update(view: RenderView, buttonsLeft = false): void {
+    update(view: RenderView): void {
       alarm.update(view)
       const self = view.self
       // Whoever is watching a friend has no health, no gun and no grenade.
       const display = view.watching && !view.gameOver ? 'none' : ''
       if (root.style.display !== display) root.style.display = display
-      if (seq.el.parentElement !== (buttonsLeft ? across : kit)) {
-        if (buttonsLeft) across.append(seq.el)
+      const away = mount.hasAttribute(BUTTONS_LEFT)
+      if (seq.el.parentElement !== (away ? across : kit)) {
+        if (away) across.append(seq.el)
         else kit.insertBefore(seq.el, hotbar)
       }
       if (display && across.style.display !== display) across.style.display = display

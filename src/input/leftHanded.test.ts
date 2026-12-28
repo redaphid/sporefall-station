@@ -13,7 +13,7 @@ import { emptyInput } from '../game/types'
 import { createSettingsPanel } from '../render/settingsPanel'
 import { restingPlace, RING } from '../ui/firstSteps'
 import { createHud } from '../ui/hud'
-import { hudBoxes } from '../ui/hudRoom'
+import { BUTTONS_LEFT, hudBoxes } from '../ui/hudRoom'
 import { meets, type Box } from '../ui/locatorModel'
 import type { ZoomSink } from '../render/zoomModel'
 import { createTouch, type TouchInput } from './touch'
@@ -45,20 +45,25 @@ beforeEach(() => {
 describe('the thumbs change places', () => {
   it('as it always was, until somebody says otherwise', () => {
     const t = createTouch(root)
-    down('left', 1), push('left', 1)
+    down('left', 1)
+    push('left', 1)
     expect(asks(t)).toEqual({ walk: true, shoot: false })
     expect(t.held()).toEqual({ walk: true, shoot: false })
-    lift('left', 1), down('right', 2), push('right', 2)
+    lift('left', 1)
+    down('right', 2)
+    push('right', 2)
     expect(asks(t)).toEqual({ walk: false, shoot: true })
   })
 
   it('left-handed: the right thumb walks and the left one shoots, and each is known by its job', () => {
     const t = createTouch(root)
     t.setLeftHanded(true)
-    down('right', 1), push('right', 1)
+    down('right', 1)
+    push('right', 1)
     expect(asks(t)).toEqual({ walk: true, shoot: false })
     expect(t.held()).toEqual({ walk: true, shoot: false })
-    down('left', 2), push('left', 2)
+    down('left', 2)
+    push('left', 2)
     expect(asks(t)).toEqual({ walk: true, shoot: true })
     expect(t.held()).toEqual({ walk: true, shoot: true })
     lift('right', 1)
@@ -70,8 +75,10 @@ describe('the thumbs change places', () => {
   it('aims where the left thumb points, not where the right one walks', () => {
     const t = createTouch(root)
     t.setLeftHanded(true)
-    down('right', 1), push('right', 1) // walk east
-    down('left', 2), finger('left', 'pointermove', 2, 100, 120) // aim north
+    down('right', 1)
+    push('right', 1) // walk east
+    down('left', 2)
+    finger('left', 'pointermove', 2, 100, 120) // aim north
     const c = t.sample()
     expect([Math.sign(c.moveX), Math.round(c.moveY), Math.round(c.aimX), Math.sign(c.aimY)]).toEqual([1, 0, 0, -1])
   })
@@ -80,25 +87,47 @@ describe('the thumbs change places', () => {
     for (const [from, to] of [[false, true], [true, false]]) {
       const t = createTouch(root)
       t.setLeftHanded(from)
-      down('left', 1), push('left', 1), down('right', 2), push('right', 2)
+      down('left', 1)
+      push('left', 1)
+      down('right', 2)
+      push('right', 2)
       expect(asks(t)).toEqual({ walk: true, shoot: true })
       t.setLeftHanded(to)
       expect([asks(t), t.held()]).toEqual([NOTHING, NOTHING])
       // Still on the glass and still pushing: they were let go, and stay let go.
-      push('left', 1), finger('right', 'pointermove', 2, 420)
+      push('left', 1)
+      finger('right', 'pointermove', 2, 420)
       expect([asks(t), t.held()]).toEqual([NOTHING, NOTHING])
-      lift('left', 1), lift('right', 2)
+      lift('left', 1)
+      lift('right', 2)
       expect(asks(t)).toEqual(NOTHING)
       // Put down again, each has its new work.
-      down('left', 3), push('left', 3)
+      down('left', 3)
+      push('left', 3)
       expect(asks(t)).toEqual(to ? { walk: false, shoot: true } : { walk: true, shoot: false })
       root.replaceChildren()
     }
   })
 
+  it('ticked with one thumb down: it is that job which stops, not the other', () => {
+    for (const [side, dx] of [['left', 80], ['right', 80], ['left', -40], ['right', -40]] as const)
+      for (const from of [false, true]) {
+        const t = createTouch(root)
+        t.setLeftHanded(from)
+        down(side, 1)
+        finger(side, 'pointermove', 1, (side === 'left' ? 100 : 500) + dx)
+        t.setLeftHanded(!from)
+        for (let tick = 0; tick < 5; tick++) expect(asks(t), `${side}, from ${from}`).toEqual(NOTHING)
+        const c = t.sample()
+        expect([c.moveX, c.moveY]).toEqual([0, 0])
+        root.replaceChildren()
+      }
+  })
+
   it('no ring is left standing where a thumb was', () => {
     const t = createTouch(root)
-    down('left', 1), down('right', 2)
+    down('left', 1)
+    down('right', 2)
     const art = [...root.querySelectorAll<HTMLElement>('div')].filter((d) => d.style.borderRadius === '50%' && !d.dataset.hudBox)
     expect(art.map((d) => d.style.display)).toEqual(['block', 'block', 'block', 'block'])
     t.setLeftHanded(true)
@@ -109,7 +138,8 @@ describe('the thumbs change places', () => {
     for (const on of [false, true]) {
       const t = createTouch(root)
       t.setLeftHanded(on)
-      down('left', 1), push('left', 1)
+      down('left', 1)
+      push('left', 1)
       for (let i = 0; i < 60; i++) t.setLeftHanded(on)
       expect(t.held()).toEqual({ walk: !on, shoot: on })
       root.replaceChildren()
@@ -128,7 +158,8 @@ describe('the thumbs change places', () => {
     t.setVisible(false)
     t.setLeftHanded(true)
     t.setVisible(true)
-    down('right', 1), push('right', 1)
+    down('right', 1)
+    push('right', 1)
     expect(asks(t)).toEqual({ walk: true, shoot: false })
     expect(button('USE').style.left).toBe('20px')
   })
@@ -140,11 +171,13 @@ describe('the thumbs change places', () => {
     for (const side of ['left', 'right'] as const) {
       const x = side === 'left' ? 60 : 460
       zoom.set.mockClear()
-      finger(side, 'pointerdown', 1, x), finger(side, 'pointerdown', 2, x + 60)
+      finger(side, 'pointerdown', 1, x)
+      finger(side, 'pointerdown', 2, x + 60)
       finger(side, 'pointermove', 2, x + 140)
       expect(zoom.set, side).toHaveBeenCalled()
       expect(asks(t), side).toEqual(NOTHING)
-      finger(side, 'pointerup', 1, x), finger(side, 'pointerup', 2, x + 140)
+      finger(side, 'pointerup', 1, x)
+      finger(side, 'pointerup', 2, x + 140)
     }
   })
 })
@@ -199,16 +232,17 @@ describe('the cards on the gun', () => {
     const gun = session.world.entities.find((e) => e.playerCtl)!.loadout!.inventory[0]
     gun.mods = ['rapid', 'heavy', 'bounce'].map((id) => ({ id, stacks: 1 }))
   })
-  const hudOf = () => createHud(root, (a, b) => swapped.push([a, b]))
+  const hudOf = () => {
+    const hud = createHud(root, (a, b) => swapped.push([a, b]))
+    return { update: (v: RenderView, left = false): void => (root.toggleAttribute(BUTTONS_LEFT, left), hud.update(v)) }
+  }
 
   it('are under the health bar while the buttons are on the other side, before the place where items are listed', () => {
     const hud = hudOf()
-    for (const left of [undefined, false]) {
-      hud.update(view(), left)
-      expect(strip().parentElement).toBe(kit())
-      expect(strip().nextElementSibling!.id).toBe('hotbar')
-      expect(across().childElementCount).toBe(0)
-    }
+    hud.update(view())
+    expect(strip().parentElement).toBe(kit())
+    expect(strip().nextElementSibling!.id).toBe('hotbar')
+    expect(across().childElementCount).toBe(0)
   })
 
   it('change sides with them, there and back, in the same order', () => {
@@ -229,7 +263,8 @@ describe('the cards on the gun', () => {
     const hud = hudOf()
     hud.update(view(), true)
     const tap = (i: number): void => strip().querySelectorAll('button')[i].click()
-    tap(0), tap(2)
+    tap(0)
+    tap(2)
     expect(swapped).toEqual([[0, 2]])
     tap(1)
     hud.update(view(), false)
@@ -261,15 +296,22 @@ describe('the cards on the gun', () => {
     expect(shown({ watching, self: undefined })).toBe(false)
   })
 
-  it('stay at home while a controller has the buttons put away: the touch layer says so', () => {
+  it('stay at home while a controller has the buttons put away: the touch layer says where those are', () => {
+    root.toggleAttribute(BUTTONS_LEFT, false)
     const t = createTouch(root)
-    expect(t.buttonsLeft()).toBe(false)
+    const hud = createHud(root)
+    const away = (): boolean => (hud.update(view()), strip().parentElement === across())
+    expect(away()).toBe(false)
     t.setLeftHanded(true)
-    expect(t.buttonsLeft()).toBe(true)
+    expect(away()).toBe(true)
     t.setVisible(false)
-    expect(t.buttonsLeft()).toBe(false)
+    expect(away()).toBe(false)
     t.setVisible(true)
-    expect(t.buttonsLeft()).toBe(true)
+    expect(away()).toBe(true)
+    t.setVisible(false)
+    t.setLeftHanded(false)
+    t.setVisible(true)
+    expect(away()).toBe(false)
   })
 })
 

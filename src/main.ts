@@ -1587,7 +1587,7 @@ const runLoop = (
         const use = useSigns.update(view, useBy, menuOpen() || renderer.settingsUi.isOpen())
         renderer.setUseSigns(use.signs, useBy)
         renderer.draw(view, alpha, dt)
-        hud.update(view, touch?.buttonsLeft())
+        hud.update(view)
         vis = stepVisibility(vis, {
           padJoined: anyPadActive(pads),
           padActivity: anyPadProducing(pads),

@@ -76,7 +76,31 @@ What gives way is furniture at the rim. Online a phone lacks 2.4% of what it sho
 (from 13%) and a laptop 30% (from 60%), and at 99 places in 100 the nearest of it is nine
 tiles off. Over Bluetooth, where the number stays 48, a phone now lacks 22% (from 13%),
 and at 9 places in 10 none of it is within six tiles. A friend online is sent 86 things
-on average instead of 43, some 9 KB a second.
+on average instead of 43.
+
+The list is made anew for every snapshot, and a thing that is not on it is gone from the
+friend's screen. So what was on it last time counts as a fifth nearer, or the last places
+change hands ten times a second. Over 24 floors of walking and fighting, things that
+vanish a minute though they are there, and how many of them are back within a second:
+
+| | Before | Now, without that fifth | Now |
+|---|---|---|---|
+| Phone, online | 148, 44 | 59, 22 | 24, 2 |
+| Laptop, online | 496, 138 | 417, 135 | 260, 21 |
+| Phone, over Bluetooth | 148, 44 | 153, 50 | 92, 12 |
+
+| Bytes in a snapshot | middle | 99th in 100 | most |
+|---|---|---|---|
+| Before | 499 | 529 | 562 |
+| Over Bluetooth now | 499 | 536 | 570 |
+| Online now | 980 | 1025 | 1061 |
+
+If everybody burns, aims and shoots at once, the host leaves out the farthest until it is
+`MAX_DATAGRAM` (1100) again; the crew and the mission's target stand first in the list and
+are never what goes. For one friend that is 10 KB a second, for a host with three of them
+some 245 kbit/s up instead of 120. On a direct link a datagram that cannot leave is dropped.
+Over the relay nothing holds snapshots back but the socket: a host whose line up is
+thinner than that falls behind for good, as one below 120 did before.
 
 `maxPacket` is 64 KiB on the WebSocket, so framing almost never splits a frame.
 

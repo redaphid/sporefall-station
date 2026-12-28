@@ -4,21 +4,25 @@
 //
 // Nobody moves for the count. On his phone, then on a laptop, which shows four times as much.
 //
+// Then the same over a road that is three hundred milliseconds long and stops now and then:
+// a longer list must not mean an older one. And, with OLD_SITE, beside a page from before.
+//
 // Two real pages over the real relay. `node e2e/friend-sees-the-room.mjs`; env as in crew.mjs.
 
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { check, dial, OUT, phone, playAll } from './crew.mjs'
+import { BASE, check, dial, OUT, phone, playAll, via } from './crew.mjs'
+import { startFaultProxy } from './ws-fault-proxy.mjs'
 
 const FLOOR = 4
 const PLACES = 8
 const PX = 32
 
-const party = async () => {
-  const host = await (await phone('Odile', undefined, undefined, 1)).open()
+const party = async ({ hostSite, friendSite, query } = {}) => {
+  const host = await (await phone('Odile', hostSite, undefined, 1, query)).open()
   await host.getByRole('button', { name: 'Host online game' }).tap()
   await host.waitForFunction(() => document.querySelector('#room-code')?.textContent?.length === 4, null, { timeout: 60_000 })
-  const bram = await (await phone('Bram', undefined, undefined, 1)).open()
+  const bram = await (await phone('Bram', friendSite, undefined, 1, query)).open()
   await dial(bram, await host.evaluate(() => document.querySelector('#room-code').textContent))
   await host.waitForFunction(() => document.querySelectorAll('#players > *').length === 2, null, { timeout: 60_000 })
   await host.getByRole('button', { name: 'Start game' }).tap()
@@ -110,6 +114,19 @@ const rate = async (page) => {
   return n / 4
 }
 
+/** How old the newest picture on Bram's page is, in the host's ticks. */
+const age = async ({ host, bram }, seconds) => {
+  const out = []
+  for (let i = 0; i < seconds * 5; i++) {
+    const [now, had] = await Promise.all([host.evaluate(() => world.tick), bram.evaluate(() => window.__sporefall.lastSnapTick)])
+    out.push(now - had)
+    await sleep(200)
+  }
+  return out.sort((a, b) => a - b)
+}
+
+const { OLD_SITE } = process.env
+
 await playAll({
   'on a phone': async () => {
     const r = await party()
@@ -126,4 +143,35 @@ await playAll({
     check(there > 100, `${there} creatures on their screen`)
     check(missing.length <= there * 0.01, 'and he knows all but one in a hundred', `${missing.length} missing: ${[...new Set(missing)].join()}`)
   },
+  'on a bad road': async () => {
+    const road = await startFaultProxy(0, new URL(BASE).origin.replace(/^http/, 'ws'))
+    via(`ws://localhost:${road.port}/ws`)
+    const r = await party({ query: '&p2p=0' })
+    await go(r, r.places[0])
+    road.delay(75, 40)
+    // A piece lost on the way holds up all that is behind it.
+    const holes = setInterval(() => {
+      const role = Math.random() < 0.5 ? 'host' : 'client'
+      road.freeze(role, true)
+      setTimeout(() => road.freeze(role, false), 400)
+    }, 2500)
+    const half = (a) => a[Math.floor(a.length / 2)]
+    const [early, late] = [await age(r, 15), await age(r, 15)]
+    clearInterval(holes)
+    via(undefined)
+    console.log(`       the picture is ${half(early)} ticks old, then ${half(late)}; at the worst ${early.at(-1)}, then ${late.at(-1)}`)
+    check(half(late) <= half(early) + 3, 'no picture waits behind another', `${half(early)}, ${half(late)}`)
+    const { there, missing } = await count(r)
+    check(there.length > 5 && missing.length === 0, 'and nobody is missing from it', missing.join())
+  },
+  ...(OLD_SITE && {
+    'an old friend': async () => {
+      const { there, missing } = await tour(await party({ friendSite: OLD_SITE }), 'old-friend')
+      check(there > 60 && missing.length === 0, 'a page from before knows everybody too, for it is the host who tells', `${missing.length} of ${there} missing`)
+    },
+    'an old host': async () => {
+      const { there, missing } = await tour(await party({ hostSite: OLD_SITE }), 'old-host')
+      check(there > 60 && missing.length < there / 4, 'a host from before tells as much as it did', `${missing.length} of ${there} missing`)
+    },
+  }),
 })

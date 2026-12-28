@@ -10,7 +10,7 @@ import { MODS } from '../game/data/mods'
 import type { WeaponMod } from '../game/entity'
 import { spawnPlayer } from '../game/player'
 import { spawnNpc } from '../game/populate'
-import { draftCards } from '../game/systems/draft'
+import { draftCards, draftLoadout } from '../game/systems/draft'
 import { applyStatus } from '../game/systems/statusFx'
 import { walledRoom, worldFromRows } from '../game/testkit'
 import { emptyInput } from '../game/types'
@@ -65,6 +65,81 @@ describe('a mod says so when it can hurt the one holding it', () => {
   it('the rig does see your own work, and only that', () => {
     expect(worst('explosive', {})).toBeGreaterThan(50)
     expect(worst('no-such-mod', {})).toBe(0)
+  })
+})
+
+// "It cost me forty-seven," said the one who had not counted the bite.
+describe('and a card says how much, for this gun and this much of the mod', () => {
+  const said = (warn: string | undefined): number | undefined => {
+    const n = /^Up close you lose (\d+)% health$/.exec(warn ?? '')?.[1]
+    return n === undefined ? undefined : Number(n)
+  }
+  /** One shot, one body at arm's length that dies of it, and what the one blast took. */
+  const oneBlast = (gun: string, mods: WeaponMod[], max: number): number => {
+    const w = worldFromRows(walledRoom(14, 14))
+    w.hostile = false
+    const p = spawnPlayer(w, 0, 6, 7)
+    p.health!.max = p.health!.hp = max
+    p.loadout!.inventory = [{ itemId: gun, qty: 1, mods }]
+    p.loadout!.activeSlot = 0
+    p.combat!.weapon = gun
+    const mark = spawnNpc(w, 'civilian', 7.1, 7)
+    mark.health!.hp = 1
+    const blows: number[] = []
+    for (let t = 0; t < 30; t++) {
+      p.health!.iframes = 0
+      tickWorld(w, new Map([[0, { ...emptyInput(), aimX: 1, attack: t === 0 }]]))
+      for (const e of w.events) if (e.type === 'hit' && e.targetId === p.id) blows.push(e.amount)
+    }
+    return Math.max(0, ...blows)
+  }
+  const others = [[], [{ id: 'heavy', stacks: 3 }], [{ id: 'velocity', stacks: 2 }, { id: 'overload', stacks: 1 }]]
+
+  for (const id of ['explosive', 'detonator'])
+    for (const gun of GUNS)
+      for (const held of [0, 1, 2])
+        it(`${id} on a ${WEAPONS[gun].name} that has ${held}`, () => {
+          for (const more of others)
+            for (const max of [120, 50]) {
+              const mods = [...more, ...(held ? [{ id, stacks: held }] : [])]
+              const { warn } = draftCards([id], { weapon: WEAPONS[gun], mods, health: max })[0]
+              const with1 = [...more, { id, stacks: held + 1 }]
+              expect(said(warn), warn).toBe(Math.round((Math.min(max, oneBlast(gun, with1, max)) / max) * 100))
+            }
+        })
+
+  it('on a real player it is a fifth, and then two', () => {
+    const w = worldFromRows(walledRoom(14, 14))
+    const p = spawnPlayer(w, 0, 6, 7)
+    const warn = (): string | undefined => draftCards(['detonator'], draftLoadout(p))[0].warn
+    expect(warn()).toBe('Up close you lose 20% health')
+    p.loadout!.inventory[0].mods = [{ id: 'detonator', stacks: 1 }]
+    expect(warn()).toBe('Up close you lose 40% health')
+    p.loadout!.inventory[0].mods = [{ id: 'detonator', stacks: 3 }]
+    expect(warn()).toBeUndefined()
+  })
+
+  it('a shock is no blast: it says what it said', () => {
+    expect(draftCards(['shock'], { weapon: WEAPONS.rivetDriver, mods: [], health: 120 })[0].warn).toBe(MODS.shock.warn)
+  })
+
+  it('two on one sofa: one number if it is the same for both, and none if it is not', () => {
+    const el = document.createElement('div')
+    const screen = createDraftScreen(el, () => {})
+    const deal = (...held: number[]): string | null => {
+      const seats = held.map((n, playerId) => ({
+        playerId,
+        cursor: 0,
+        gun: { weapon: WEAPONS.rivetDriver, mods: n ? [{ id: 'detonator', stacks: n }] : [], health: 120 },
+      }))
+      screen.update(['detonator'], seats, 9, 'full')
+      return el.querySelector('.draft-warn')?.textContent ?? null
+    }
+    expect(deal(0, 0)).toBe('Up close you lose 20% health')
+    expect(deal(0, 1)).toBe(MODS.detonator.warn)
+    expect(deal(1, 1)).toBe('Up close you lose 40% health')
+    expect(deal(0, 3)).toBe('Up close you lose 20% health') // nothing more for the one who has them all
+    expect(deal(3, 3)).toBeNull()
   })
 })
 

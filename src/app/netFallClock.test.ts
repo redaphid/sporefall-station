@@ -88,6 +88,12 @@ const station = async (names: string[], { mode = 'normal', lagMs = 0 }: { mode?:
   return { hub, host, crew, join, step, world, body, truth, all: [host, ...crew], letters: () => letters }
 }
 
+/** Something to lose. A guest learns of it from the host, like everything else. */
+const load = (e: Entity): void => {
+  e.playerCtl!.cash = 40
+  e.loadout!.inventory[0].mods = [{ id: 'rapid', stacks: 1 }]
+}
+
 describe('on the floor, with somebody else hosting', () => {
   it('counts the same seconds the host does, from the first moment to the last', async () => {
     const { crew: [bram], step, world, body, truth, all } = await station(['Bram', 'Odile'])
@@ -115,10 +121,11 @@ describe('on the floor, with somebody else hosting', () => {
 
   it('says it in the host\'s own words', async () => {
     const { crew: [bram, odile], step, world, body, truth, all } = await station(['Bram', 'Odile'])
+    load(body(1))
     kill(world, body(1))
     await step(300, all)
-    expect(truth(1)).toMatch(/^A teammate can get you up, or you'll get up in (19|20)s, minus guns and scrip$/)
-    expect(card(bram.peekView())).toMatch(/^A teammate can get you up, or you'll get up in (19|20)s, minus guns and scrip$/)
+    expect(truth(1)).toMatch(/^A teammate can get you up, or you'll get up in (19|20)s, minus mods and scrip$/)
+    expect(card(bram.peekView())).toMatch(/^A teammate can get you up, or you'll get up in (19|20)s, minus mods and scrip$/)
     // And then Odile, and the same number is a different matter.
     kill(world, body(2))
     await step(30, all)
@@ -147,12 +154,13 @@ describe('on the floor, with somebody else hosting', () => {
 describe('somebody comes', () => {
   it('the clock stands while they are at it, and goes on from there, the moment they step away', async () => {
     const { crew: [bram], step, world, body, truth, all } = await station(['Bram', 'Odile'])
+    load(body(1))
     kill(world, body(1))
     await step(150, all)
     const post = { ...body(2).pos }
     body(2).pos = { x: body(1).pos.x + 1, y: body(1).pos.y }
     await step(REVIVE_TICKS - 20, all)
-    expect(card(bram.peekView())).toBe('A teammate is getting you up, minus guns and scrip')
+    expect(card(bram.peekView())).toBe('A teammate is getting you up, minus mods and scrip')
     body(2).pos = post
     // Not half a second later, with the next round of the news.
     const wrong: unknown[] = []
@@ -327,6 +335,7 @@ describe('the last revive goes to somebody else', () => {
   it('whoever is down already still gets up, and is told so to the end', async () => {
     const { crew: [bram], step, world, body, truth, all } = await station(['Bram', 'Odile'])
     world.revivesLeft = 1
+    load(body(1))
     kill(world, body(1))
     await step(300, all)
     kill(world, body(2))
@@ -334,7 +343,7 @@ describe('the last revive goes to somebody else', () => {
     await step(REVIVE_TICKS + 15, all)
     expect(world.revivesLeft).toBe(0)
     expect(body(2).playerCtl!.downed).toBeUndefined()
-    expect(card(bram.peekView())).toMatch(/^A teammate can get you up, or you'll get up in \d+s, minus guns and scrip$/)
+    expect(card(bram.peekView())).toMatch(/^A teammate can get you up, or you'll get up in \d+s, minus mods and scrip$/)
     expect(truth(1)).toMatch(/^A teammate can get you up/)
     await step(600, all)
     expect(body(1).dead).toBeFalsy()

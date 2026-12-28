@@ -18,7 +18,8 @@ const player = (state: State): Entity => {
   e.health = { hp: 50, max: 100, iframes: 0 }
   if (state === 'dead') e.dead = true
   const downed = { bleedTicks: 900, reviveProgress: state === 'revived' ? 45 : 0 }
-  e.playerCtl = { playerId: 0, ...(state === 'downed' || state === 'revived' ? { downed } : {}) } as Entity['playerCtl']
+  e.loadout = { inventory: [{ itemId: 'rivetDriver', qty: 1, mods: [{ id: 'rapid', stacks: 1 }] }], activeSlot: 0 }
+  e.playerCtl = { playerId: 0, cash: 40, ...(state === 'downed' || state === 'revived' ? { downed } : {}) } as Entity['playerCtl']
   return e
 }
 let tick = 0
@@ -63,7 +64,7 @@ describe('the line under the heading', () => {
   it('counts down while you lie there, on the phone that knows the clock', () => {
     const screens = createScreens(mount, () => {})
     screens.update(lying(900))
-    expect(line()).toBe("You'll get up on your own in 30s, minus guns and scrip")
+    expect(line()).toBe("You'll get up on your own in 30s, minus mods and scrip")
     screens.update(lying(301))
     expect(line()).toContain('in 11s')
     screens.update(lying(300))
@@ -73,11 +74,11 @@ describe('the line under the heading', () => {
   it("a friend's phone gives the number it was told, not the one on its own copy of the body", () => {
     const screens = createScreens(mount)
     screens.update({ ...lying(900), fallLeft: 340 })
-    expect(line()).toBe("You'll get up on your own in 12s, minus guns and scrip")
+    expect(line()).toBe("You'll get up on your own in 12s, minus mods and scrip")
     screens.update({ ...lying(900), fallLeft: -4 })
-    expect(line()).toBe("You'll get up on your own soon, minus guns and scrip")
+    expect(line()).toBe("You'll get up on your own soon, minus mods and scrip")
     screens.update(lying(900))
-    expect(line()).toBe("You'll get up on your own, minus guns and scrip")
+    expect(line()).toBe("You'll get up on your own, minus mods and scrip")
   })
 
   it('turns to the bad news, and to the score when the run is over', () => {

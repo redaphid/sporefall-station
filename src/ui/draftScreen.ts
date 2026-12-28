@@ -84,11 +84,13 @@ const handCards = (offer: readonly string[], seats: readonly DraftSeat[]): HandC
     // Everybody here has a gun of their own on the pause screen. One line of advice has
     // to be right for all of them.
     const [swap, ...others] = new Set(turns.map((t) => t?.swap))
+    const [harm, ...moreHarm] = new Set(each.map((cards) => cards[i].warn).filter(Boolean))
     const inWords = (short: string, who: string[], reasons: Set<string>): string =>
       who.length < seats.length ? `${short} for ${who.join(', ')}` : reasons.size > 1 ? short : [...reasons][0]
     return {
       ...card,
-      warn: each.map((cards) => cards[i].warn).find(Boolean),
+      // How much, if it is as much for everybody; if not, only that it does.
+      warn: moreHarm.length ? MODS[card.id].warn : harm,
       notes: [...notes].map(([short, { worse, who, reasons }]) => ({
         text: inWords(short, who, reasons).toUpperCase(),
         worse,

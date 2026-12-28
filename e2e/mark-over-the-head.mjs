@@ -110,8 +110,12 @@ for (const s of SCREENS.filter((s) => !process.env.ONLY || s.name === process.en
     fight.push(...(await page.evaluate(() => watch(1500))))
     await shot(`boss-${n}`)
   }
-  // The world may be a tick ahead of the picture, so a frame may belong to the look before.
-  const over = (f, i, all) => Math.min(...[f, all[i - 1] ?? f].map((g) => Math.abs(g.head - f.foot))) / f.tile
+  // The world may be ahead of the picture, and a boss leaps: a frame may show him anywhere
+  // between the look before and this one.
+  const over = (f, i, all) => {
+    const [a, b] = [f.head, (all[i - 1] ?? f).head].sort((x, y) => x - y)
+    return Math.max(a - f.foot, f.foot - b, 0) / f.tile
+  }
   const up = fight.filter((f) => f.shown)
   const on = up.filter((f, i, all) => f.foot > f.head && over(f, i, all) > 0.5)
   check(up.length > 5, 'the mark is up while you fight', `${up.length} of ${fight.length} frames`)

@@ -105,6 +105,59 @@ describe.each(LINES)('in a room full of chairs, over %s', (medium) => {
   })
 })
 
+// Ten times a second Bram's phone is given the list anew, and whoever is not on it is gone.
+describe.each(LINES)('whoever is there stays there, over %s', (medium) => {
+  const cap = medium === 'online' ? ONLINE_ENTITY_CAP : SNAPSHOT_ENTITY_CAP
+  /** A list with room for one more, a chair eight tiles off, and somebody about as pressing. */
+  const lastPlace = async () => {
+    const c = await canteen(medium)
+    const crew = c.world.entities.length
+    c.chairs(cap - crew - 1, 1, 4)
+    const chair = c.put('interactable', 'chair', 0, 5)
+    const brute = c.put('npc', 'brute', 13.5, 0)
+    /** Who has the last place, with the brute this far off. */
+    const who = async (dx: number): Promise<string> => {
+      brute.pos.x = brute.prevPos.x = c.bram.pos.x + dx
+      const seen = await c.seen()
+      return [chair, brute].filter((e) => seen.has(e.id)).map((e) => e.archetype).join()
+    }
+    return { ...c, chair, brute, who }
+  }
+
+  it('a chair does not come and go while a brute paces over there', async () => {
+    const { who } = await lastPlace()
+    const seen = [await who(13.5)]
+    for (let i = 0; i < 8; i++) seen.push(await who(i % 2 ? 13 : 12))
+    expect(new Set(seen)).toEqual(new Set(['chair']))
+  })
+
+  it('nor does the brute, once it has come nearer', async () => {
+    const { who } = await lastPlace()
+    const seen = [await who(9)]
+    for (let i = 0; i < 8; i++) seen.push(await who(i % 2 ? 13 : 12))
+    expect(new Set(seen)).toEqual(new Set(['brute']))
+  })
+
+  it('but a place is no home: whoever comes much nearer has it', async () => {
+    const { who } = await lastPlace()
+    expect([await who(13.5), await who(9), await who(13.9)]).toEqual(['chair', 'brute', 'brute'])
+    const again = await lastPlace()
+    expect(await again.who(9)).toBe('brute')
+    again.chair.pos.y = again.bram.pos.y + 2
+    expect(await again.who(13)).toBe('chair')
+  })
+
+  it('a friend who has just come in is not told by what another knows', async () => {
+    const { who, chair, rig } = await lastPlace()
+    await who(13.5)
+    const [desk] = [...(rig.hostSession as unknown as { peers: Map<string, { told: ReadonlySet<number> }> }).peers.values()]
+    expect(desk.told.has(chair.id)).toBe(true)
+    desk.told = new Set()
+    // Forgotten, it goes by distance alone, and there the brute is ahead.
+    expect(await who(12)).toBe('brute')
+  })
+})
+
 describe('how far', () => {
   const spots = [
     ['well inside', 12, 0],
@@ -143,6 +196,52 @@ describe('a word that fits the envelope', () => {
     }))
     const bytes = encodeSnapshot({ tick: 1e9, floor: 9, alarm: 3, epoch: 255, lastInputSeq: 65_535, entities })
     expect(bytes.length).toBeLessThanOrEqual(MAX_DATAGRAM)
+  })
+})
+
+// The canteen burns. Everybody in it has drawn, and everybody has just fired.
+describe('more to say than fits', () => {
+  const inferno = async (medium: LinkMedium) => {
+    const c = await canteen(medium)
+    const letters: Uint8Array[] = []
+    const { peers } = c.rig.hostSession as unknown as { peers: Map<string, { queue: { queueSnapshot(b: Uint8Array): void }; strikers: Set<Entity> }> }
+    const [desk] = [...peers.values()]
+    const post = desk.queue.queueSnapshot.bind(desk.queue)
+    desk.queue.queueSnapshot = (b) => (letters.push(b), post(b))
+    const mob = Array.from({ length: 140 }, (_, i) => {
+      const e = c.put('npc', 'stalker', 2 + i * 0.09, (i % 11) - 5)
+      return Object.assign(e, { aimShown: true, fx: { burning: { until: 1e9, stacks: 1 } } })
+    })
+    /** The hall's own Alpha, and it is nowhere near. */
+    const alpha = c.put('npc', 'brute', 60, 20)
+    c.world.mission.targetEntityId = alpha.id
+    const step = c.rig.hostSession.tick.bind(c.rig.hostSession)
+    c.rig.hostSession.tick = (...a) => {
+      for (const e of mob) desk.strikers.add(e)
+      step(...a)
+    }
+    const seen = await c.seen()
+    return { ...c, letters: letters.map((l) => l.length), mob, alpha, seen }
+  }
+
+  it('online it is cut to one datagram, from the far end', async () => {
+    const { letters, mob, alpha, world, seen } = await inferno('online')
+    expect(letters.length).toBeGreaterThan(0)
+    expect(Math.max(...letters)).toBeLessThanOrEqual(MAX_DATAGRAM)
+    // And not to less than need be: one more of them would not have gone in.
+    expect(Math.min(...letters)).toBeGreaterThan(MAX_DATAGRAM - 60)
+    const told = mob.map((e) => seen.has(e.id))
+    expect(told[0]).toBe(true)
+    expect(told).toContain(false)
+    // Us, the friend, and the one we came for are never what is cut.
+    for (const e of [alpha, ...world.entities.filter((e) => e.playerCtl)]) expect(seen, e.archetype).toContain(e.id)
+  })
+
+  it('a radio takes it in pieces, as it always has', async () => {
+    const { letters, seen, alpha } = await inferno('bluetooth')
+    expect(seen.size).toBe(SNAPSHOT_ENTITY_CAP)
+    expect(Math.max(...letters)).toBeGreaterThan(SNAPSHOT_ENTITY_CAP * 13)
+    expect(seen).toContain(alpha.id)
   })
 })
 

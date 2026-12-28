@@ -84,7 +84,7 @@ import { createMouse, type Mouse } from './input/mouse'
 import { createAimRing } from './ui/aimRing'
 import { createScriptedInput, scriptTicks, SCRIPTS } from './input/scripted'
 import { createTouch, mergeInputs, type TouchInput } from './input/touch'
-import { buttonsOf, padUseKey, takeButton, useKey } from './input/useKey'
+import { buttonsOf, heldWith, padUseKey, takeButton, useKey } from './input/useKey'
 import type { InputSource } from './input/input'
 import { Capacitor } from '@capacitor/core'
 import { notifyOtaReady } from './app/ota'
@@ -1427,6 +1427,7 @@ const runLoop = (
           ownsRoom: session instanceof NetHostSession,
         }),
     weaponThumb: renderer.weaponThumb,
+    heldWith: (view) => heldWith(vis, caps, coop.debug(), view.self?.playerCtl?.playerId),
     back: () => sight.back + batteries.visit(),
     line: () => (session instanceof NetClientSession && session.over ? whyOver(session.rejectReason) : controllerLine(batteries.words, crew.size < 2)),
   })

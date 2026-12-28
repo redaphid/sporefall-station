@@ -57,7 +57,7 @@ import type { World } from './game/world'
 import { createPersister, readSave, type KeyValueStore, type Persister } from './app/persistence'
 import { loadSettings } from './app/settings'
 import { createSwapQueues, withCoopSwaps, withModSwaps, type SwapQueues } from './input/modSwapQueue'
-import { createPauseOverlay } from './ui/pauseOverlay'
+import { createPauseOverlay, menuShows } from './ui/pauseOverlay'
 import { createPlates } from './ui/plates'
 import { createQuitToMenu } from './app/quitToMenu'
 import { goesOwnWay, goOwnWay } from './app/ownWay'
@@ -422,12 +422,13 @@ const boot = async (): Promise<void> => {
   // game has one player per phone, so there they join this phone's own input.
   const shared = mode !== 'solo'
   const coop = createGamepadCoop(undefined, shared)
-  if (shared)
-    input = withSharedPads(input, coop, () => {
+  if (shared) {
+    const last = (): boolean => {
       const view = session?.peekView()
-      if (!view || view.gameOver || (view.self?.dead && !menuGate.seated)) return // as Escape, in runLoop
-      menuGate.open = !menuGate.open
-    })
+      return !view || view.gameOver || (!!view.self?.dead && !menuGate.seated) // as Escape, in runLoop
+    }
+    input = withSharedPads(input, coop, () => (menuGate.open = !menuGate.open), last)
+  }
   const ungated = input
   // What this player's own hands are doing. A script's or a demo's are nobody's.
   const played = !script && !demoBot
@@ -1482,6 +1483,7 @@ const runLoop = (
           playerOf: (pad: number) => coop.debug().find((p) => p.padIndex === pad)?.slot,
         }
       : undefined
+  const sessionOver = (): boolean => session instanceof NetClientSession && session.over
   const pauseOverlay = createPauseOverlay(uiMount, {
     onResume: () => setPaused(false),
     onMainMenu,
@@ -1492,7 +1494,7 @@ const runLoop = (
           title: netMenuTitle,
           // Once a client's session has ended there is no run to go back to.
           canResume: () => !(session instanceof NetClientSession && session.over),
-          sessionOver: () => session instanceof NetClientSession && session.over,
+          sessionOver,
           room,
           roomShut: () => session instanceof NetHostSession && session.roomShut,
           ownsRoom: session instanceof NetHostSession,
@@ -1640,6 +1642,8 @@ const runLoop = (
           ...(sofa.length > 0 && { sofa }),
         }
         menuGate.seated = !!watching || !!standIn
+        // A menu that was open when the run ended is not open in the next one.
+        if (view.gameOver && !sessionOver()) menuGate.open = false
         inspect.frame(view) // cache the view for sporefall reads (+ client event harvest)
         if (view.level !== currentLevel) {
           currentLevel = view.level
@@ -1769,7 +1773,7 @@ const runLoop = (
           lineShown = trickLine({ say, hands: able, words: ofTheHide, bodies: [me.pos, ...down], cam })
         }
         coop.update(view) // cache inventory so the pad can resolve weapon-cycle presses
-        screens.update(view, menuOpen(), !view.gameOver && !!draft.offer && !draft.inPlay)
+        screens.update(view, menuShows(menuOpen(), view, sessionOver()), !view.gameOver && !!draft.offer && !draft.inPlay)
         missionPanel.update(view)
         commOverlay.update(view)
         overlay.update(pads)

@@ -7,7 +7,7 @@ import { emptyInput, type InputCmd } from '../game/types'
 import { createGamepadCoop } from './gamepadCoop'
 import type { InputSource } from './input'
 import { withSharedPads } from './sharedPads'
-import { createSpentPresses, withMenu } from './spentPresses'
+import { createSpentPresses, createStartIsFree, withMenu } from './spentPresses'
 
 const BUTTONS = ['attack', 'interact', 'special', 'throwItem', 'roll'] as const
 const cmd = (over: Partial<InputCmd> = {}): InputCmd => ({ ...emptyInput(), ...over })
@@ -101,5 +101,17 @@ describe('the menu over a shared game, with a controller', () => {
     hold(7)
     expect(hold(7, 9).attack).toBe(true) // a trigger held all along goes on
     expect(isOpen()).toBe(false)
+  })
+})
+
+describe('Start, which the last screen has a use for as well', () => {
+  it.each([
+    ['nobody has fallen', [false, false, false], [true, true, true]],
+    ['the run ends', [false, true, true], [true, false, false]],
+    ['and is run back', [true, false, false], [false, false, true]],
+    ['twice', [true, false, true, false, false], [false, false, false, false, true]],
+  ])('%s', (_, last, free) => {
+    const startIsFree = createStartIsFree()
+    expect(last.map(startIsFree)).toEqual(free)
   })
 })

@@ -262,6 +262,9 @@ export class NetClientSession implements Session {
   slot = -1
   onPhaseChange?: (phase: ClientPhase) => void
   onLobbyChange?: (msg: LobbyStateMsg) => void
+  /** Still looking for the host from the lobby, and `lineWords` may have changed. A run
+   * reads them with every picture. */
+  onLooking?: () => void
   onLevelChange?: (level: Level) => void
 
   private level!: Level
@@ -508,9 +511,12 @@ export class NetClientSession implements Session {
         this.lookedMs += Math.min(t - last, LONGEST_TRY_MS)
         if (this.lookedMs >= RECONNECT_GIVE_UP_MS) break
         last = t
+        this.onLooking?.()
       }
+      const knocked = this.knockedMs !== undefined
       await new Promise((r) => setTimeout(r, RECONNECT_SPACING_MS))
       if (!looking()) return
+      if (!this.boarded && knocked && this.knockedMs !== undefined) this.knockedMs += RECONNECT_SPACING_MS
       // The line is good and it is the answer that is missing. Hanging up would not bring
       // it any sooner. But what is said over a radio can go unheard.
       if (this.taken && this.transport.peers().length > 0) {
@@ -583,6 +589,11 @@ export class NetClientSession implements Session {
       session: this.phase === 'reconnecting' ? 'reconnecting' : this.over ? 'ended' : 'live',
       ...(this.hostIsOut() ? { hostOut: true } : {}),
     }
+  }
+
+  /** What there is to read while we look for the host. */
+  lineWords(): string {
+    return this.hostIsOut() ? HOST_OUT : LINK_COPY[this.transport.medium].reconnecting
   }
 
   private hostIsOut(): boolean {
@@ -1445,9 +1456,7 @@ export class NetClientSession implements Session {
     }
     const missionText =
       this.phase === 'reconnecting'
-        ? this.hostIsOut()
-          ? HOST_OUT
-          : LINK_COPY[this.transport.medium].reconnecting
+        ? this.lineWords()
         : this.phase === 'ended' && this.departure === 'host-left'
           ? 'The host left the game'
           : this.phase === 'rejected'

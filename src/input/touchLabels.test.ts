@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { RenderView } from '../app/session'
 import { makeEntity, type Entity } from '../game/entity'
-
+import { spawnPlayer } from '../game/player'
+import { addItem } from '../game/systems/inventory'
+import { runTicks, walledRoom, worldFromRows } from '../game/testkit'
 import { computeTouchLabels } from './touchLabels'
 
 const player = (abilityCooldown = 0): Entity => {
@@ -35,6 +37,7 @@ describe('computeTouchLabels', () => {
       useEnabled: false,
       spc: 'SPC',
       spcEnabled: false,
+      thrw: 'THROW',
       throwEnabled: false,
     })
   })
@@ -71,11 +74,23 @@ describe('computeTouchLabels', () => {
     expect(computeTouchLabels(view(player(), [far])).useEnabled).toBe(false)
   })
 
-  it('THROW only enables when a throwable is carried', () => {
-    expect(computeTouchLabels(view(player())).throwEnabled).toBe(false)
-    const armed = player()
-    armed.loadout!.inventory = [{ itemId: 'grenade', qty: 2 }]
-    expect(computeTouchLabels(view(armed)).throwEnabled).toBe(true)
+  // Two buttons lob grenades. One of them is counted.
+  it('THROW counts down as they fly, and rests when the last one has; the other one stays as it was', () => {
+    const w = worldFromRows(walledRoom(20, 12), { hostile: false })
+    const me = spawnPlayer(w, 0, 4.5, 5.5)
+    const says = () => {
+      const { thrw, throwEnabled, spc } = computeTouchLabels(view(me))
+      return [thrw, throwEnabled, spc]
+    }
+    expect(says()).toEqual(['THROW', false, 'Grenade'])
+    addItem(me.loadout!.inventory, 'grenade', 2)
+    expect(says()).toEqual(['THROW ×2', true, 'Grenade'])
+    const seen: unknown[] = []
+    for (let i = 0; i < 90; i++) {
+      runTicks(w, new Map([[0, { throwItem: i % 30 === 0, aimX: 1 }]]), 1)
+      if (says().join() !== seen.at(-1)) seen.push(says().join())
+    }
+    expect(seen).toEqual(['THROW ×1,true,Grenade', 'THROW,false,Grenade'])
   })
 
   it('SPC shows the class ability and cooldown state', () => {

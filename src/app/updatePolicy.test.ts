@@ -35,7 +35,7 @@ describe('the safe-moment list itself', () => {
   // Pinned literally: widening the list is a deliberate act that must fail this
   // test and be re-reviewed, not something that slips in with a refactor.
   it('is exactly the four moments where a reload costs the player nothing', () => {
-    expect([...SAFE_MOMENTS]).toEqual(['modePicker', 'lobby', 'floorTransition', 'leaving'])
+    expect([...SAFE_MOMENTS]).toEqual(['modePicker', 'lobby', 'floorTransition', 'leaving', 'startFailed'])
   })
 
   it('shrinks to the mode picker alone once other players are on the link', () => {

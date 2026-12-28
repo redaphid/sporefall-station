@@ -2,6 +2,7 @@ import { HostSession, type CoopSource } from './app/hostSession'
 import { cameraRect } from './game/stairs'
 import { createMailFirst } from './app/mailFirst'
 import { createEventLog } from './app/eventLog'
+import { failedStarts } from './app/failedStarts'
 import { createInspect, installInspect, type Inspect } from './app/inspect'
 import { lostRunMenu } from './app/lostRunMenu'
 import { controllerLine, watchControllers } from './app/controllerOff'
@@ -171,6 +172,10 @@ const starting = window as unknown as {
   __bootAllIn(): void
 }
 
+const failures = failedStarts()
+/** The start has failed, and a new build may have the page. */
+let letRepairIn = (): void => {}
+
 const boot = async (): Promise<void> => {
   // Confirm this bundle booted so the native OTA layer keeps it (and applies any
   // newer bundle it fetched). Non-blocking; no-op on web / dev live-reload.
@@ -183,6 +188,7 @@ const boot = async (): Promise<void> => {
   // background, and the swap lands at a moment where a reload costs nothing —
   // the player never taps anything. See src/app/updatePolicy.ts.
   const updates = startUpdates()
+  letRepairIn = () => updates.reportMoment('startFailed', 0)
 
   const mount = document.getElementById('app')!
   const uiMount = document.getElementById('ui')!
@@ -1847,14 +1853,19 @@ const runLoop = (
   requestAnimationFrame(frame)
 }
 
-void boot().catch((err: unknown) => {
+void boot().then(failures.forget, (err: unknown) => {
   // The run never started, so there is only a blank page behind this.
   const why = frameErrorMessage(err)
   // A part of the game that would not import: a deploy removed it, or the
   // browser kept the page the host answered in its place.
   const script = /imported module|module script/i.test(why) ? `${location.origin}${import.meta.env.BASE_URL}assets/` : ''
-  const say = (): void =>
-    showBootError(document.getElementById('ui')!, `The game could not start. ${why}`, () => starting.__bootRetry(script))
+  const say = (): void => {
+    showBootError(document.getElementById('ui')!, `The game could not start. ${why}`, () => {
+      failures.forget()
+      starting.__bootRetry(script)
+    })
+    if (failures.mayGoOn()) letRepairIn()
+  }
   if (script) starting.__bootAnew(say)
   else say()
   throw err

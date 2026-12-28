@@ -16,12 +16,14 @@ import { createWebUpdater } from './webUpdate'
 /** The night delivery. `comes`: a new build is down and complete. `swaps`: how often this
  * page has gone over to it. Kept on the window: a test loads the modules anew. */
 interface Night {
+  /** This build cannot draw on this phone. */
+  broken: boolean
   swaps: number
   waiting: boolean
   comes: () => Promise<void>
 }
 const kept = globalThis as unknown as { __night?: Night; __settings?: { open: boolean } }
-export const night: Night = (kept.__night ??= { swaps: 0, waiting: false, comes: () => Promise.reject(new Error('no page yet')) })
+export const night: Night = (kept.__night ??= { broken: false, swaps: 0, waiting: false, comes: () => Promise.reject(new Error('no page yet')) })
 
 /** The settings panel: the picture draws it, so here it is only open or shut. */
 export const settings = (kept.__settings ??= { open: false })
@@ -48,6 +50,7 @@ const nothing = (): void => {}
 
 export const noPicture = () => ({
   createRenderer: (mount: HTMLElement) => {
+    if (night.broken) return Promise.reject(new Error('no light on this deck'))
     const canvas = document.createElement('canvas')
     mount.appendChild(canvas)
     return Promise.resolve({
@@ -71,7 +74,7 @@ let clock = 0
 /** An empty page at `path`, before the game's script. */
 export const page = (path: string): void => {
   frames = []
-  Object.assign(night, { swaps: 0, waiting: false })
+  Object.assign(night, { broken: false, swaps: 0, waiting: false })
   settings.open = false
   document.body.innerHTML = '<div id="stage"><div id="app"></div><div id="ui"><div data-role="boot-progress"><div data-part="text"></div></div></div></div>'
   history.replaceState(null, '', path)

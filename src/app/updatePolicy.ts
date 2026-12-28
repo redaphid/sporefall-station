@@ -26,6 +26,8 @@
 export const UPDATE_MOMENTS = [
   /** The boot Solo/Host/Join picker. No run exists yet. */
   'modePicker',
+  /** "The game could not start": the page is up and the game is not (failedStarts.ts). */
+  'startFailed',
   /** A page of it where somebody is at work: a friend's room code, their buttons. */
   'menuPage',
   /** A co-op lobby, before the host has started the run. */
@@ -64,7 +66,7 @@ export type UpdateMoment = (typeof UPDATE_MOMENTS)[number]
  * is over it says what got them. A page that goes white right then has crashed, for
  * all they can see. Main menu is the way out of it, and is a moment by itself.
  */
-export const SAFE_MOMENTS = ['modePicker', 'lobby', 'floorTransition', 'leaving'] as const
+export const SAFE_MOMENTS = ['modePicker', 'lobby', 'floorTransition', 'leaving', 'startFailed'] as const
 
 /**
  * The much shorter list that also applies when OTHER PLAYERS share this

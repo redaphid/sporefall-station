@@ -104,7 +104,8 @@ describe('the offer', () => {
       reels.develop(DT)
       frames++
     }
-    expect(frames).toBe(Math.ceil((film.run.frames.length + 1) / ticks))
+    // The frame of the fall brings the last screen, and that is enough for one.
+    expect(frames).toBe(1 + Math.ceil((film.run.frames.length + 1) / ticks))
     expect(s.offers).toEqual([false, true])
     for (let i = 0; i < 50; i++) reels.develop(DT)
     expect(s.offers).toEqual([false, true])

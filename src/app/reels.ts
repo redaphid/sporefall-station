@@ -96,6 +96,8 @@ export const createReels = (t: Theatre): Reels => {
         t.offer(undefined)
         film = newest
         bath = film && develop(film)
+        // The frame that brings the last screen has enough to carry.
+        return
       }
       const until = now() + Math.max(DARKROOM_MS, dt * 1000 * DARKROOM_SHARE)
       while (bath && film) {

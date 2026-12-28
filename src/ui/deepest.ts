@@ -67,7 +67,8 @@ export const createDepthLog = (mark: number, keep: (floor: number) => void): Dep
       // Whoever is dead for good only watches the others go down. And where nobody
       // can lose, a floor is a walk.
       // Two at one screen hold it together: it is down there with either of them.
-      if (![self, standIn].some((e) => e && !e.dead) || mode === 'casual') return
+      const here = standIn ?? self
+      if (!here || here.dead || mode === 'casual') return
       reached = Math.max(reached, floor)
       if (reached > mark) keep((mark = reached))
     },

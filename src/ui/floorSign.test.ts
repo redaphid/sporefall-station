@@ -147,6 +147,94 @@ describe('the name of the floor', () => {
     expect(say.filter(Boolean)).toEqual([])
   })
 
+  describe('a friend`s phone, where the lift is down before the picture is', () => {
+    const dark = { self: undefined, entities: [] }
+
+    it('waits for the picture, and then says how deep it is', () => {
+      const { frame, run, say } = stage(1)
+      frame({ events: [to(2)], over: dark })
+      run(4, { over: dark })
+      expect(say.filter(Boolean)).toEqual([])
+      frame()
+      expect(say.at(-1)).toBe('FLOOR 2 — DEEPEST YET')
+      run(20 * S)
+      expect(say.filter(Boolean)).toHaveLength(1)
+    })
+
+    it.each([2, 3, 9])('and for the number, which comes last of all: a picture of deck %i with the old floor on it', (floor) => {
+      const { frame, run, up, say } = stage(1)
+      frame({ events: [to(floor)], over: dark })
+      run(15, { over: { floor: floor - 1 } })
+      expect(up()).toBeUndefined()
+      frame()
+      expect(up()).toBe(`FLOOR ${floor} — DEEPEST YET`)
+      run(5 * S)
+      expect(say.filter(Boolean)).toEqual([`FLOOR ${floor} — DEEPEST YET`])
+    })
+
+    it('also when their cards come up in between', () => {
+      const { frame, run, say } = stage(1)
+      frame({ events: [to(2)], over: dark })
+      run(4, { over: { floor: 1 } })
+      run(4, { over: { floor: 1 }, cards: true })
+      run(4, { over: { floor: 1 } })
+      run(5 * S)
+      expect(say.filter(Boolean)).toEqual(['FLOOR 2 — DEEPEST YET'])
+    })
+
+    it('however long that is: ten seconds of a bad line are not old news', () => {
+      const { frame, run, up } = stage(1)
+      frame({ events: [to(2)], over: dark })
+      run(10 * S, { over: dark })
+      frame()
+      expect(up()).toBe('FLOOR 2 — DEEPEST YET')
+    })
+
+    it('over what the last floor was still saying, as everywhere else', () => {
+      const { frame, up } = stage(1)
+      frame({ events: [DOORS] })
+      const old = up()
+      expect(old).toBeTruthy()
+      frame({ events: [to(2)], over: dark })
+      expect(up()).toBe(old)
+      frame()
+      expect(up()).toBe('FLOOR 2 — DEEPEST YET')
+    })
+
+    it('and with cards in the way it waits like any other', () => {
+      const { frame, run, up, say } = stage(1)
+      frame({ events: [to(2)], over: dark })
+      run(60, { cards: true })
+      frame({ events: [DOORS] })
+      const news = up()
+      frame()
+      expect(up()).toBe(news) // let it be read
+      run(5 * S)
+      expect(say.filter(Boolean)).toEqual([news, 'FLOOR 2 — DEEPEST YET'])
+    })
+
+    it('they did not come down alive: nobody tells them it is a record', () => {
+      const { frame, run, say, me } = stage(1)
+      frame({ events: [to(2)], over: dark })
+      me.dead = true
+      run(5 * S)
+      expect(say.join()).not.toContain('DEEPEST')
+    })
+
+    it('two floors in the dark: the last, and a new run: none', () => {
+      const { frame, up, say } = stage(1)
+      frame({ events: [to(2)], over: dark })
+      frame({ events: [to(3)], over: dark })
+      frame()
+      expect(up()).toBe('FLOOR 3 — DEEPEST YET')
+      const other = stage(1)
+      other.frame({ events: [to(2)], over: dark })
+      other.run(S, { over: { runEpoch: 2, floor: 1 } })
+      expect(other.say.filter(Boolean)).toEqual([])
+      expect(say.filter(Boolean)).toHaveLength(1)
+    })
+  })
+
   it('the last screen says how far, and how far ever', () => {
     const { mount, frame, me } = stage(6)
     frame({ events: [to(2)] })

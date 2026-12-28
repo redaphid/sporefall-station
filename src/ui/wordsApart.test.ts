@@ -267,7 +267,7 @@ describe('the boss’s name and the news of the floor', () => {
   ] as [string, SimEvent, string][])('%s: his name makes way for what matters now', (_, ev, words) => {
     const s = stage()
     s.frame(view(1, { events: [reveal] }))
-    s.frame(view(10, { events: [ev] }))
+    s.frame(view(10, { events: [ev], floor: ev.type === 'floorChange' ? ev.floor : 1 }))
     expect(s.up('boss-card')).toBeUndefined()
     expect(s.up('banner')).toContain(words)
     expect(standsAt(s.mount, 'boss-card')).toBeUndefined()

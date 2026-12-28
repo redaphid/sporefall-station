@@ -667,8 +667,13 @@ describe('the rule on a direct link, which keeps no order and loses things', () 
     const { at } = known()
     let gone = 0
     for (let t = 1000, there = 0; t < 61_000; t += 100) {
-      if (there && t >= there) (at(t).echo(`${there - 2000}/0`), (there = 0))
-      if (fill(at, t)) (gone++, (there = t + 2000))
+      if (there && t >= there) {
+        at(t).echo(`${there - 2000}/0`)
+        there = 0
+      }
+      if (!fill(at, t)) continue
+      gone++
+      there = t + 2000
     }
     expect(gone).toBeGreaterThanOrEqual(29)
   })

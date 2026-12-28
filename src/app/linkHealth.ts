@@ -86,7 +86,7 @@ export const LINK_COPY: Record<LinkMedium, { reconnecting: string; lost: string;
   online: {
     reconnecting: 'Connection lost — reconnecting…',
     lost: 'Lost the connection to the host',
-    unreachable: 'Host never answered — check the code and your connection',
+    unreachable: 'Host never answered — join again when they are back',
   },
   local: {
     reconnecting: 'Host tab went quiet — reconnecting…',

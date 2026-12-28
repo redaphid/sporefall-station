@@ -31,8 +31,9 @@ const STYLE = `${LIFE_BAR_STYLE}
 .sf-fell b{display:block;font:700 14px system-ui;color:#ff8a80}
 .sf-found{color:var(--who);font-weight:700}
 .sf-mods{font-size:14px;display:flex;flex-wrap:wrap;gap:0 5px}
-.sf-things{display:flex;gap:4px;font-size:11px}
-.sf-things>span{padding:1px 6px;border:1px solid #ffffff1f;border-radius:4px;background:#00000073;color:#c9c9c9}
+/* A keycard with a long name has the row to itself, and the next thing goes below it. */
+.sf-things{display:flex;flex-wrap:wrap;gap:3px 4px;font-size:11px}
+.sf-things>span{min-width:0;overflow:hidden;text-overflow:ellipsis;padding:1px 6px;border:1px solid #ffffff1f;border-radius:4px;background:#00000073;color:#c9c9c9}
 .sf-things>.sf-hand{border-color:#d4af3799;background:#151009c0;color:#e8c96a}`
 
 /** Icons in a plate's row before the rest is a number. */
@@ -52,13 +53,17 @@ export const modWords = (mods: Plate['mods'], tight: boolean): string[] => {
 const GAP = 12
 const APART = 8
 
+/** Up the sides in steps this much of a plate: a hand of cards at the foot of a small
+ * phone and the alarm lamps at the top leave room for one, but not at any height. */
+const RUNG = 1 / 4
+
 /** Where a plate may stand, best first: the bottom corners, the next place along the
  * bottom, then the sides, from the bottom up. */
 export const plateSpots = (glass: Box, { w, h }: { w: number; h: number }): Box[] => {
   const [left, right, low] = [glass.left + GAP, glass.right - GAP - w, glass.bottom - GAP - h]
   const at = (x: number, y: number): Box => ({ left: x, top: y, right: x + w, bottom: y + h })
   const spots = [at(right, low), at(left, low), at(right - w - APART, low), at(left + w + APART, low)]
-  for (let y = low - h - APART; y >= glass.top + GAP; y -= h + APART) spots.push(at(right, y), at(left, y))
+  for (let y = low - h - APART; y >= glass.top + GAP; y -= (h + APART) * RUNG) spots.push(at(right, y), at(left, y))
   return spots
 }
 

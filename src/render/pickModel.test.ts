@@ -87,7 +87,7 @@ describe('pick prompt (before committing)', () => {
   })
 })
 
-describe('progress ring — host path (exact channel on self)', () => {
+describe('progress ring (the channel on self)', () => {
   it('reads progress straight off the channel and suppresses the prompt while picking', () => {
     const self = player(1, 10, 10)
     const door = lockedDoor(2, 10.8, 10)
@@ -104,42 +104,16 @@ describe('progress ring — host path (exact channel on self)', () => {
     const t = createPickTracker()
     expect(t.update(view({ entities: [self], self })).ring).toBeUndefined()
   })
-})
 
-describe('progress ring — net-client path (event-tracked)', () => {
-  it('pickStart for SELF opens an estimated ring that advances by tick and clears on doorToggle', () => {
+  // A joiner's own is kept by their session: app/netOwnLock.test.ts.
+  it('news of a pick is not a pick: no channel on this body, no ring', () => {
     const self = player(1, 10, 10)
     const door = lockedDoor(2, 10.8, 10)
     const t = createPickTracker()
-    const start: SimEvent[] = [{ type: 'pickStart', entityId: 2, byId: 1, ticks: 60 }]
-    expect(t.update(view({ entities: [self, door], self, tick: 100, events: start })).ring?.progress).toBe(0)
-    const mid = t.update(view({ entities: [self, door], self, tick: 130 }))
-    expect(mid.ring?.progress).toBeCloseTo(0.5, 5)
-    // completion arrives as the authoritative doorToggle
-    door.door!.open = true
-    const done = t.update(
-      view({ entities: [self, door], self, tick: 160, events: [{ type: 'doorToggle', entityId: 2, open: true }] }),
-    )
-    expect(done.ring).toBeUndefined()
-  })
-
-  it("someone ELSE's pickStart draws nothing on my screen", () => {
-    const self = player(1, 10, 10)
-    const door = lockedDoor(2, 10.8, 10)
-    const t = createPickTracker()
-    const ui = t.update(
-      view({ entities: [self, door], self, tick: 5, events: [{ type: 'pickStart', entityId: 2, byId: 77, ticks: 60 }] }),
-    )
-    expect(ui.ring).toBeUndefined()
-  })
-
-  it('the estimate never shows full: it clamps shy of 1 until the real doorToggle lands', () => {
-    const self = player(1, 10, 10)
-    const door = lockedDoor(2, 10.8, 10)
-    const t = createPickTracker()
-    t.update(view({ entities: [self, door], self, tick: 0, events: [{ type: 'pickStart', entityId: 2, byId: 1, ticks: 60 }] }))
-    const late = t.update(view({ entities: [self, door], self, tick: 500 }))
-    expect(late.ring?.progress).toBeLessThan(1)
+    for (const byId of [1, 77]) {
+      const ui = t.update(view({ entities: [self, door], self, tick: 5 + byId, events: [{ type: 'pickStart', entityId: 2, byId, ticks: 60 }] }))
+      expect(ui.ring).toBeUndefined()
+    }
   })
 })
 
@@ -172,6 +146,13 @@ describe('cancel toast — a broken pick is never silent', () => {
       view({ entities: [self, door], self, tick: 1, events: [{ type: 'pickCancel', entityId: 2, byId: 1, reason: 'gone' }] }),
     )
     expect(gone.toast).toBeUndefined()
+  })
+
+  it("somebody else's broken pick is theirs to mourn", () => {
+    const self = player(1, 10, 10)
+    const door = lockedDoor(2, 10.8, 10)
+    const events: SimEvent[] = [{ type: 'pickCancel', entityId: 2, byId: 77, reason: 'hurt' }]
+    expect(createPickTracker().update(view({ entities: [self, door], self, tick: 9, events })).toast).toBeUndefined()
   })
 
   it('ADVERSARIAL: events are consumed once per tick — re-rendering the same tick does not restart the toast', () => {

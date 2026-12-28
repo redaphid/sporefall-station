@@ -5,6 +5,7 @@
  */
 
 import { clampFlags, defaultFlags } from './featureFlags'
+import { shelf } from './shelf'
 import { migrateLegacyKey } from './storageMigration'
 
 export type EffectsQuality = 'off' | 'low' | 'high'
@@ -97,9 +98,10 @@ export const clampSettings = (raw: unknown): GameSettings => {
 
 export const loadSettings = (): GameSettings => {
   try {
-    if (typeof localStorage === 'undefined') return defaultSettings()
-    migrateLegacyKey(localStorage, STORAGE_KEY, LEGACY_STORAGE_KEY)
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const store = shelf()
+    if (!store) return defaultSettings()
+    migrateLegacyKey(store, STORAGE_KEY, LEGACY_STORAGE_KEY)
+    const raw = store.getItem(STORAGE_KEY)
     if (!raw) return defaultSettings()
     return clampSettings(JSON.parse(raw))
   } catch {
@@ -109,8 +111,7 @@ export const loadSettings = (): GameSettings => {
 
 export const saveSettings = (s: GameSettings): void => {
   try {
-    if (typeof localStorage === 'undefined') return
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(clampSettings(s)))
+    shelf()?.setItem(STORAGE_KEY, JSON.stringify(clampSettings(s)))
   } catch {
     // Private-mode / quota failures are non-fatal; settings just won't persist.
   }

@@ -267,6 +267,8 @@ export type CheckOutcome =
   | 'staged'
   | 'incomplete'
   | 'already-staged'
+  /** Nobody to ask: a beta or the dev server, which come fresh with every load. */
+  | 'no-updater'
 
 export interface WebUpdater {
   /** Look for a new version. Never throws, never logs, never blocks the game. */

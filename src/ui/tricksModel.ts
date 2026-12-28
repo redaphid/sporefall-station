@@ -9,6 +9,7 @@
 // been done for real or has been said often enough. What was done is remembered on
 // this device, for these hands. The words are in tricks.ts.
 
+import { shelf } from '../app/shelf'
 import { NPCS } from '../game/data/npcs'
 import type { Entity } from '../game/entity'
 import { hasLineOfSight } from '../game/los'
@@ -193,7 +194,7 @@ export const parseTold = (raw: unknown): Told => {
 
 export const loadTold = (): Told => {
   try {
-    return parseTold(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null'))
+    return parseTold(JSON.parse(shelf()?.getItem(STORAGE_KEY) ?? 'null'))
   } catch {
     return nothingTold() // no storage, or not ours
   }
@@ -201,7 +202,7 @@ export const loadTold = (): Told => {
 
 export const saveTold = (told: Told): void => {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ v: 1, ...told }))
+    shelf()?.setItem(STORAGE_KEY, JSON.stringify({ v: 1, ...told }))
   } catch {
     // Private mode, quota: it will be said again next time, that is all.
   }

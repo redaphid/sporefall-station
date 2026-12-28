@@ -793,12 +793,10 @@ describe('pictures on a direct link: the friend says which have come', () => {
     await t.stop()
   })
 
-  it('neither session hears of receipts or questions', async () => {
+  it('neither session hears of receipts', async () => {
     const t = await met()
     const before = [dataOf(t.hostEvents).length, dataOf(t.clientEvents).length]
     await wait(6000)
-    expect(t.show()).toBe('held') // "how far is it?" goes first
-    await wait(150)
     expect(t.show()).toBe(true)
     await wait(150)
     expect([dataOf(t.hostEvents).length, dataOf(t.clientEvents).length]).toEqual([before[0], before[1] + 1])
@@ -811,6 +809,21 @@ describe('pictures on a direct link: the friend says which have come', () => {
     expect(t.show()).toBe('held')
     expect(t.host.sendDatagram(t.guest, new Uint8Array([3, 1]))).toBe(true)
     expect(t.host.sendDatagram(t.guest, new Uint8Array(MAX_DATAGRAM + 1), () => {})).toBe(false)
+    await t.stop()
+  })
+
+  it('nor does it take a picture\'s place: the friend asks "are you there?" each second, and the line is two seconds long', async () => {
+    const t = await met()
+    t.net.up.ms = 1000
+    const yes = (n: number): Uint8Array => new Uint8Array([3, ...new TextEncoder().encode(`{"yes":${n}}`)])
+    const before = t.shown()
+    for (let i = 0; i < 600; i++) {
+      if (i % 10 === 0) t.host.sendDatagram(t.guest, yes(i))
+      t.show()
+      await wait(100)
+    }
+    // Down to one at a time, and that one goes as soon as the last has been answered.
+    expect(t.shown() - before).toBeGreaterThan(25)
     await t.stop()
   })
 

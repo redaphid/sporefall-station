@@ -31,8 +31,9 @@ const STYLE = `${LIFE_BAR_STYLE}
 .sf-fell b{display:block;font:700 14px system-ui;color:#ff8a80}
 .sf-found{color:var(--who);font-weight:700}
 .sf-mods{font-size:14px;display:flex;flex-wrap:wrap;gap:0 5px}
-.sf-things{display:flex;gap:4px;font-size:11px}
-.sf-things>span{padding:1px 6px;border:1px solid #ffffff1f;border-radius:4px;background:#00000073;color:#c9c9c9}
+/* A keycard with a long name has the row to itself, and the next thing goes below it. */
+.sf-things{display:flex;flex-wrap:wrap;gap:3px 4px;font-size:11px}
+.sf-things>span{min-width:0;overflow:hidden;text-overflow:ellipsis;padding:1px 6px;border:1px solid #ffffff1f;border-radius:4px;background:#00000073;color:#c9c9c9}
 .sf-things>.sf-hand{border-color:#d4af3799;background:#151009c0;color:#e8c96a}`
 
 /** Icons in a plate's row before the rest is a number. */

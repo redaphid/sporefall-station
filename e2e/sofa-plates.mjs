@@ -4,6 +4,7 @@
 //
 //   • a plate for each friend, in their colour, with the health they really have
 //   • it touches no other HUD, no arrow, no other plate, and stays on the glass
+//   • a keycard with a long name does not push the grenade off the plate
 //   • whoever walks behind a plate shines through it
 //   • what somebody finds is named on their own plate, and stands there long enough to read
 //   • down, it says what became of them; up again, their things are back
@@ -127,7 +128,8 @@ const evening = (count) => async ({ page, wait, shot, walk }) => {
       Object.assign(e, { pos: { x: 30 + i * 2, y: 21.5 }, prevPos: { x: 30 + i * 2, y: 21.5 } })
       const { inventory, activeSlot } = e.loadout
       inventory[activeSlot].mods = mods.slice(0, [2, 3, 8, 0][i]).map((id, k) => ({ id, stacks: 1 + (k % 2) }))
-      if (i > 0) inventory.push({ itemId: 'grenade', qty: i })
+      // The longest name a keycard has, and something that wants to stand beside it.
+      if (i > 0) inventory.push({ itemId: 'keycard.wing1.company_infirmary', qty: 1 }, { itemId: 'grenade', qty: i })
     }
     window.slot(1).health.hp = 38
   }, count)
@@ -136,6 +138,11 @@ const evening = (count) => async ({ page, wait, shot, walk }) => {
   check('a plate for each friend', first.map((p) => p.who + 1), friends)
   check('all of them in sight', first.filter((p) => p.box).length, count - 1)
   check('with the health they have', await page.evaluate(() => window.plates().map((p) => Math.abs(Number(p.hp) - window.slot(p.who).health.hp) <= 5)), friends.map(() => true))
+  if (!(count > 2 && page.viewportSize().height < 480))
+    check('and what is in their pockets, to the last letter', await page.evaluate(() => [...document.querySelectorAll('.sf-things')].map((row) => {
+      const end = row.getBoundingClientRect().right
+      return [...row.children].filter((c) => c.scrollWidth > c.clientWidth || c.getBoundingClientRect().right > end + 0.5).map((c) => c.textContent)
+    })), friends.map(() => []))
   await shot('beside-each-other')
 
   // Something for everybody, all on one tick. The middle of the screen has player one's.

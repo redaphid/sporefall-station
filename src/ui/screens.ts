@@ -14,7 +14,7 @@ import { cardsAtTheFoot, hudBoxes, markGlassEdges, markHudBox, markLooseBox, NEW
 import { CARD_WIDTH, createLoadoutPanel, RUN_OVER_BOX, type WeaponThumb } from './loadoutPanel'
 import { createGunMemory } from './gunMemory'
 import { FOUND_TICKS } from './plateModel'
-import { SIM_RATE } from '../game/types'
+import { SIM_RATE, type EntityId } from '../game/types'
 import { buildLoadout, foundWords } from './loadoutModel'
 import { installGamepadMenuNav, MENU_CONFIRM_BUTTONS, PAD_A } from './gamepadMenu'
 import { onStage } from './orientation'
@@ -462,17 +462,26 @@ export const createScreens = (
   // The name of the floor. A crew that takes the stairs is dealt its cards in the
   // same breath, and "FLOOR 4" was said and gone underneath them. It is said to
   // whoever has put their cards down, and waits for news that is up already.
-  let floorToSay: { floor: number; words?: string; until?: number } | undefined
+  // On a friend's phone the news comes first, then the picture that says whether they are
+  // in the lift, and up to half a second later the number of the floor. Nobody is told how
+  // deep they got by hearsay (deepest.ts), so it waits for all three.
+  // `fresh`: it came with no cards, and goes over whatever is up.
+  let floorToSay: { floor: number; words?: string; until?: number; fresh?: boolean } | undefined
   let floorSign: { floor: number; words: string } | undefined
   let floorRun: number | undefined
-  const updateFloor = ({ tick }: RenderView, cards: boolean, covered: boolean): void => {
+  /** What each of this run's crew is called, also when they are not there any more: who
+   * shot whom is settled when everybody is dead. */
+  const crewOf = new Map<EntityId, string>()
+  const updateFloor = ({ tick, floor, self }: RenderView, cards: boolean, covered: boolean): void => {
     if (floorSign && (banner.style.opacity !== '1' || banner.textContent !== floorSign.words)) floorSign = undefined
     if (cards && floorSign) {
       hideBanner()
       floorToSay ??= floorSign
       floorSign = undefined
     }
-    if (!floorToSay || cards || covered) return
+    if (cards && floorToSay) floorToSay.fresh = false
+    if (!floorToSay || cards || covered || !self || floor < floorToSay.floor) return
+    if (floorToSay.fresh) return sayFloor(floorToSay)
     floorToSay.until ??= tick + STALE_FLOOR_TICKS
     if (tick > floorToSay.until) floorToSay = undefined
     else if (bossCard.style.opacity !== '1' && (banner.style.opacity !== '1' || waitSign?.words === banner.textContent)) sayFloor(floorToSay)
@@ -722,8 +731,12 @@ export const createScreens = (
       beneath = covered
       hourglass.frame(covered)
       depth?.see(view)
-      if (view.runEpoch !== floorRun) floorToSay = undefined
+      if (view.runEpoch !== floorRun) {
+        floorToSay = undefined
+        crewOf.clear()
+      }
       floorRun = view.runEpoch
+      for (const { id, playerCtl } of view.entities) if (playerCtl) crewOf.set(id, playerLabel(playerCtl.playerId))
       // Restart affordance: up at game-over AND the moment the local player is
       // downed/dead, so they can bail the level without waiting out the bleed-out.
       const affordance = restartAffordance(view)
@@ -749,10 +762,7 @@ export const createScreens = (
           if (ev.type === 'missionComplete' || ev.type === 'stationAlert' || ev.type === 'floorChange') hideBossCard()
           if (ev.type === 'missionComplete') tellFloor('MISSION COMPLETE')
           else if (ev.type === 'stationAlert') tellFloor('STATION ALERT — GET TO THE LAUNCH BAY')
-          else if (ev.type === 'floorChange') {
-            floorToSay = { floor: ev.floor }
-            if (!cards) sayFloor(floorToSay) // over whatever the last floor was saying
-          }
+          else if (ev.type === 'floorChange') floorToSay = { floor: ev.floor, fresh: true }
           else if (ev.type === 'doorsReleased') tellFloor(unsealedText(ev.count))
           else if (ev.type === 'lockdown') {
             // The third lamp and the lock are one moment. The lock has the middle of
@@ -793,10 +803,7 @@ export const createScreens = (
       whatGotYou.update(affordance.visible && !together ? fall : undefined, {
         nameOf: themeDisplayName,
         selfId: view.self?.id,
-        teammate: (id) => {
-          const mate = view.entities.find((e) => e.id === id)?.playerCtl
-          return mate && playerLabel(mate.playerId)
-        },
+        teammate: (id) => crewOf.get(id),
       })
       const bottom = affordance.reason ? TOAST_BOTTOM_RUN_OVER : view.watching ? TOAST_BOTTOM_SEATED : TOAST_BOTTOM
       if (bottom !== toastBottom) {
@@ -841,6 +848,7 @@ export const createScreens = (
         const top = strip ? `${modStrip.offsetTop + strip + 6}px` : RUN_OVER_TOP
         if (overlay.style.getPropertyValue('--sf-run-over-top') !== top) overlay.style.setProperty('--sf-run-over-top', top)
         loadout.fit()
+        whatGotYou.fit(middleRow.clientHeight)
         wentBefore.fit(overlay.clientHeight)
         crewLast.fit(overlay.clientWidth, overlay.clientHeight)
       }

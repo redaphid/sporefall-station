@@ -45,7 +45,7 @@ export const deepestLine = (floor: number): string | undefined => (floor > 1 ? `
 
 export interface DepthLog {
   /** Look at one frame. */
-  see(view: Pick<RenderView, 'runEpoch' | 'floor' | 'self' | 'mode'>): void
+  see(view: Pick<RenderView, 'runEpoch' | 'floor' | 'self' | 'standIn' | 'mode'>): void
   /** The name of a floor just reached. It says once in a run that nobody holding this
    * phone has been so deep. */
   nameOf(floor: number): string
@@ -62,11 +62,13 @@ export const createDepthLog = (mark: number, keep: (floor: number) => void): Dep
   let reached = 0
   let told = false
   return {
-    see({ runEpoch, floor, self, mode }) {
+    see({ runEpoch, floor, self, standIn, mode }) {
       if (runEpoch !== run) [run, before, reached, told] = [runEpoch, mark, 0, false]
       // Whoever is dead for good only watches the others go down. And where nobody
       // can lose, a floor is a walk.
-      if (!self || self.dead || mode === 'casual') return
+      // Two at one screen hold it together: it is down there with either of them.
+      const here = standIn ?? self
+      if (!here || here.dead || mode === 'casual') return
       reached = Math.max(reached, floor)
       if (reached > mark) keep((mark = reached))
     },

@@ -29,19 +29,22 @@ const stage = () => {
   me.health = { hp: 100, max: 100, iframes: 0 }
   me.playerCtl = { playerId: 1 } as Entity['playerCtl']
   let tick = 0
-  const draw = (waiting?: string, ...events: SimEvent[]): void =>
+  let floor = 1
+  const draw = (waiting?: string, ...events: SimEvent[]): void => {
+    for (const ev of events) if (ev.type === 'floorChange') floor = ev.floor
     screens.update({
       entities: [me],
       events,
       tick: ++tick,
       runEpoch: 1,
       level: { w: 40, h: 40, exit: { x: 5, y: 5 } },
-      floor: 1,
+      floor,
       missionText: 'Purge the Alpha',
       gameOver: false,
       self: me,
       ...(waiting ? { waiting } : {}),
     } as unknown as RenderView)
+  }
   /** What is up there now, if anything. */
   const up = (name: string): string | undefined => (role(name).style.opacity === '1' ? role(name).textContent! : undefined)
   const goDown = (down: boolean): void => {

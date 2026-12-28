@@ -653,7 +653,7 @@ export const createScreens = (
     // On the smallest phone the run-over screen leaves no other room than what it greys out.
     const lit = markers.length && shownReason ? hudBoxes(mount, undefined, true) : boxes
     const print = markers.length
-      ? [ownBody(eyes.pos, { ...cam, ...cameraRect(view.level, eyes.pos.x) }), ...['goal', 'choosing'].flatMap((who) => standsAt(mount, who) ?? [])]
+      ? [ownBody(eyes.pos, { ...cam, ...cameraRect(view.level, eyes.pos.x) }), ...['goal', 'mark', 'choosing'].flatMap((who) => standsAt(mount, who) ?? [])]
       : []
     const news = markers.length ? NEWS.flatMap((who) => standsAt(mount, who) ?? []) : []
     const key = markers

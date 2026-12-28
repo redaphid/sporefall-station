@@ -199,7 +199,6 @@ export const createPersister = (
     clear() {
       clearSave(store)
       down = false
-      over = false
       lastSavedTick = -Infinity
     },
   }

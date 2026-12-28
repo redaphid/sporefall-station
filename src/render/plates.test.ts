@@ -284,6 +284,7 @@ describe('which round it was, and whose', () => {
   it('the nearest one on its way there, seen just now', () => {
     const [near, far] = [round(4, 5, 14, 0), round(3.2, 5, 14, 0)]
     expect(roundThatStruck([far, near], 5, 5, 11)).toBe(near)
+    expect(roundThatStruck([near, far], 5, 5, 11)).toBe(near)
     expect(roundThatStruck([round(4, 5, 14, 0, 2)], 5, 5, 11)).toBeUndefined() // long ago
     expect(roundThatStruck([round(4, 5, -14, 0)], 5, 5, 11)).toBeUndefined() // going the other way
     expect(roundThatStruck([round(1, 5, 14, 0)], 5, 5, 11)).toBeUndefined() // still a way off

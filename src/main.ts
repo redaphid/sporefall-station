@@ -113,7 +113,7 @@ import { createPlatesWord, platesTold, savePlatesTold } from './ui/platesModel'
 import { createTricks, loadTold, saveTold, trickMoment } from './ui/tricksModel'
 import { createDepthLog, loadDeepest, saveDeepest } from './ui/deepest'
 import { createHands, createLessons, loadDone, saveDone, type Step } from './ui/firstStepsModel'
-import { markHudBox } from './ui/hudRoom'
+import { markHudBox, NEWS, standsAt } from './ui/hudRoom'
 import { createDebugLog } from './ui/debugLog'
 import {
   frameErrorBannerText,
@@ -1695,7 +1695,7 @@ const runLoop = (
             shown: lineShown,
           })
           const down = view.entities.filter((e) => e !== me && e.playerCtl?.downed && !e.dead).map((e) => e.pos)
-          ofTheHide = platesWord({ tick: view.tick, ...renderer.turnedMine(), free: playing && !say && down.length === 0, shown: lineShown })
+          ofTheHide = platesWord({ tick: view.tick, ...renderer.turnedMine(), free: playing && !say && down.length === 0 && !NEWS.some((who) => standsAt(uiMount, who)), shown: lineShown })
           lineShown = trickLine({ say, hands: able, words: ofTheHide, bodies: [me.pos, ...down], cam })
         }
         coop.update(view) // cache inventory so the pad can resolve weapon-cycle presses

@@ -8,7 +8,7 @@
 //   • thumbs, keys and a controller: after four skids the words stand there, clear of
 //     the HUD, of him and of the cards, and go by themselves
 //   • told once: not after a reload either
-//   • at a mutant: never a word
+//   • at a mutant: never a word; and not while the boss has the word
 //   • twelve of them struck on every tick, on a processor four times slower: what a
 //     frame costs, beside the same with round sparks
 //
@@ -65,6 +65,7 @@ const HELPERS = () => {
   if (!spot) throw new Error('no clear shot on this floor')
   for (const q of [p.pos, p.prevPos]) Object.assign(q, spot)
   window.rooted = []
+  window.ring = []
   /** One of them, `dx` tiles to the right, who stands there and takes it. */
   window.stand = (who, dx, dy = 0) => {
     const { x, y } = window.me().pos
@@ -92,6 +93,7 @@ const HELPERS = () => {
   game.tick = () => {
     for (const [e, at] of window.rooted) Object.assign(e.pos, at) // no blow pushes it out of the line of fire
     tick()
+    world.events.push(...window.ring.splice(0))
     window.hits += world.events.filter((e) => e.type === 'hit').length
   }
   window.told = []
@@ -201,6 +203,33 @@ await scene('thumbs 852x393', { viewport: { width: 852, height: 393 }, ...phone 
 await scene('thumbs 568x320', { viewport: { width: 568, height: 320 }, ...phone }, told)
 await scene('keys 1280x720', { viewport: { width: 1280, height: 720 } }, told)
 await scene('controller 1280x720', { viewport: { width: 1280, height: 720 }, pads: 1 }, told)
+
+await scene('the boss has the word 852x393', { viewport: { width: 852, height: 393 }, ...phone }, async ({ page, fire, says, shot }) => {
+  await page.evaluate(() => {
+    window.stand('brute', 4)
+    const id = window.stand('boss', 5, 3)
+    const card = document.querySelector('[data-role="boss-card"]')
+    window.card = { up: 0, both: 0 }
+    const see = () => {
+      if (card.style.opacity === '1') {
+        window.card.up++
+        if (window.said()) window.card.both++
+      }
+      requestAnimationFrame(see)
+    }
+    see()
+    const boss = world.entities.find((e) => e.id === id)
+    window.ring.push({ type: 'bossReveal', entityId: id, x: boss.pos.x, y: boss.pos.y, maxHp: 1000 })
+  })
+  await fire(true)
+  await page.waitForFunction(() => window.card.up > 0 && window.hits >= 6 && document.querySelector('[data-role="boss-card"]').style.opacity === '1', null, { timeout: 30000 })
+  await shot('his-name')
+  check('when his name is off the screen, it is said', await says(20000), true)
+  await fire(false)
+  const { up, both } = await page.evaluate(() => window.card)
+  check('his name was up', up, (n) => n > 10)
+  check('and not once beside it', both, 0)
+})
 
 await scene('a mutant 852x393', { viewport: { width: 852, height: 393 }, ...phone }, async ({ page, fire, shot }) => {
   await page.evaluate(() => void window.stand('mutant', 4))

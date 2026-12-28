@@ -23,7 +23,7 @@ export interface PlatesMoment {
   /** Your own shots that have been seen to skid, ever; and off whom, last. */
   times: number
   archetype?: string
-  /** On your feet, no cards, nobody down, and no other line up. */
+  /** On your feet, no cards, nobody down, no news on the screen and no other line up. */
   free: boolean
   /** What this answered with last time did find room on the screen. */
   shown: boolean

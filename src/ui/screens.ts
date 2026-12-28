@@ -9,7 +9,7 @@ import { BOSS_CARD_MS, bossBar, bossRevealName, latchBossId, playerOutOfFight } 
 import { arrowAnchor, boxAround, locatorMarkers, meets, ownBody, playerLabel, stepAside, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
 import { markUiChrome } from './chrome'
 import { createSeatBar } from './seatBar'
-import { hudBoxes, markGlassEdges, markHudBox, markLooseBox, NEWS, RUN_OVER_TEXT, RUN_OVER_TITLE, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
+import { cardsAtTheFoot, hudBoxes, markGlassEdges, markHudBox, markLooseBox, NEWS, RUN_OVER_TEXT, RUN_OVER_TITLE, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
 import { CARD_WIDTH, createLoadoutPanel, RUN_OVER_BOX, type WeaponThumb } from './loadoutPanel'
 import { buildLoadout, foundWords } from './loadoutModel'
 import { installGamepadMenuNav, MENU_CONFIRM_BUTTONS, PAD_A } from './gamepadMenu'
@@ -329,8 +329,8 @@ export const createScreens = (
     'width:max-content;max-width:calc(100% - 24px);text-wrap:balance'
   mount.appendChild(toast)
   /** Low and in the middle; where something is there already, a step aside, or over it,
-   * or, with no room under the player's feet, beside it, or over their head. Across
-   * somebody only if it is that or across the cards. Looked up once for each message. */
+   * or, with no room under the player's feet, beside it. With cards there, over their
+   * head, and across somebody sooner than across the cards. Looked up once for each. */
   const placeToast = (): void => {
     const put = (up: number, left = '50%', widest = 'calc(100% - 24px)'): void => {
       toast.style.setProperty('--sf-toast-up', `${up}px`)
@@ -351,7 +351,9 @@ export const createScreens = (
       put(0, '50%', `${gap.right - gap.left}px`)
       toast.style.left = `${middleIn(gap, toast.offsetWidth, w)}px`
     } else {
-      const { up, aside } = low ?? clearOf(words, w, taken, 0) ?? clearOf(words, w, hud, 0) ?? { up: 0, aside: 0 }
+      // Over their heads is where the news is said. Only cards at the foot send it up there.
+      const over = !low && cardsAtTheFoot(mount) ? (clearOf(words, w, taken, 0) ?? clearOf(words, w, hud, 0)) : undefined
+      const { up, aside } = low ?? over ?? { up: 0, aside: 0 }
       put(up, aside ? `${w / 2 + aside}px` : '50%')
     }
     standNews(toast, 'toast', 0)

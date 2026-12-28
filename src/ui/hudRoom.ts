@@ -25,6 +25,13 @@ export const markHudBox = (el: HTMLElement, group = ''): void => {
   el.dataset.hudBox = group
 }
 
+/** The strip of cards that friends still choose from, at the foot of a fight. */
+export const CARDS = 'cards'
+export const cardsAtTheFoot = (mount: HTMLElement): boolean => {
+  const el = mount.querySelector<HTMLElement>(`[data-hud-box="${CARDS}"]`)
+  return !!el && !!stageBox(el)
+}
+
 /** What the phone keeps for itself, a camera at one edge, a bar to swipe at another, is
  * no place for a mark either. Nothing shows; it only counts among the {@link hudBoxes}. */
 export const markGlassEdges = (mount: HTMLElement): void => {

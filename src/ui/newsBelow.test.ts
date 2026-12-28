@@ -105,14 +105,14 @@ describe('news of the floor, and YOU ARE DOWN', () => {
   it('the tick that gets you up is one of standing: the new floor is said in the middle', () => {
     const { frame, said } = stage()
     frame([], 'downed')
-    frame([{ type: 'floorChange', floor: 4 } as SimEvent], 'up')
+    frame([{ type: 'floorChange', floor: 4 } as SimEvent], 'up', { floor: 4 })
     expect(said()).toEqual(['FLOOR 4', undefined])
   })
 
   it('a floor that begins while you still lie there is said below', () => {
     const { frame, said } = stage()
     frame([], 'dead')
-    frame([{ type: 'floorChange', floor: 4 } as SimEvent], 'dead')
+    frame([{ type: 'floorChange', floor: 4 } as SimEvent], 'dead', { floor: 4 })
     expect(said()).toEqual([undefined, 'FLOOR 4'])
   })
 

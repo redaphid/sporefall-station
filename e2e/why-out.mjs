@@ -49,7 +49,7 @@ const readOn = async (page, name, says) => {
   }
   await page.setViewportSize(was)
   await sleep(700)
-  await page.locator('[data-role="pause-menu"] button', { hasText: 'Main menu' }).tap()
+  await page.locator('[data-role="pause-menu"] button', { hasText: 'Main menu' }).tap() // once: there is no run left to lose
   check(await page.waitForSelector('[data-role=start-menu]', { timeout: 15000 }).then(() => true, () => false), `${name}: and Main menu goes there`)
 }
 
@@ -65,6 +65,10 @@ await playAll({
   },
   'on another screen': async (name) => {
     const r = await room()
+    // Put away first and asleep a moment later, as a phone does: in between it lets go of
+    // his place, and the next screen can take it.
+    await r.page.evaluate(() => window.putBehind(true))
+    await sleep(500)
     const wake = await pocket(r)
     await sleep(3000)
     const second = await r.bram.open()

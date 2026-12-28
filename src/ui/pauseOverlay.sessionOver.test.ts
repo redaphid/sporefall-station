@@ -65,6 +65,45 @@ describe('pause overlay when the session is over', () => {
   })
 })
 
+describe('the way out', () => {
+  const quitting = (over: () => boolean) => {
+    let quits = 0
+    const overlay = createPauseOverlay(document.body, { onResume: () => {}, onMainMenu: () => quits++, title: () => 'DISCONNECTED', sessionOver: over, canResume: () => !over() })
+    const button = document.querySelector<HTMLButtonElement>('[data-role="pause-main-menu"]')!
+    return { show: () => overlay.update(true, viewOf('alive')), button, quits: () => quits }
+  }
+
+  it('is one press once there is no run left to lose', () => {
+    const { show, button, quits } = quitting(() => true)
+    show()
+    button.click()
+    expect(quits()).toBe(1)
+    expect(button.textContent).toBe('Main menu')
+  })
+
+  it('is still two while there is', () => {
+    const { show, button, quits } = quitting(() => false)
+    show()
+    button.click()
+    expect(quits()).toBe(0)
+    expect(button.textContent).toContain('Press again')
+    button.click()
+    expect(quits()).toBe(1)
+  })
+
+  it('asked once, and then the line went: the question is taken back, and one press does it', () => {
+    let over = false
+    const { show, button, quits } = quitting(() => over)
+    show()
+    button.click()
+    over = true
+    show()
+    expect(button.textContent).toBe('Main menu')
+    button.click()
+    expect(quits()).toBe(1)
+  })
+})
+
 describe('the reason the host gave', () => {
   const cardFor = (reason: () => string) => {
     const overlay = createPauseOverlay(document.body, { onResume: () => {}, onMainMenu: () => {}, title: () => 'DISCONNECTED', sessionOver: () => true, canResume: () => false, line: () => whyOver(reason()) })

@@ -312,6 +312,19 @@ describe('on the screen', () => {
       expect(name().top).toBeGreaterThanOrEqual(80)
     })
 
+    it('on the smallest phone there is room for one line, and that is his name; on any other he has his title', () => {
+      const [crew, him] = [[player(0, 100, 101)], boss(108, 97)]
+      for (const [w, h, title] of [[960, 540, true], [740, 360, true], [568, 320, false], [320, 568, false]] as const) {
+        vi.stubGlobal('innerWidth', w)
+        vi.stubGlobal('innerHeight', h)
+        enter(crew, him)
+        const { textContent, style } = el('boss-card')
+        expect([textContent!.replace('APEX PREDATOR', '') !== '', textContent!.includes('APEX PREDATOR'), style.font.includes('22px')], `${w}x${h}`).toEqual([true, title, !title])
+        vi.advanceTimersByTime(4000)
+      }
+      vi.unstubAllGlobals()
+    })
+
     it('then it stands still, and with him gone it is back where it belongs', () => {
       const [crew, him] = [[player(0, 100, 102)], boss(101, 97)]
       enter(crew, him)

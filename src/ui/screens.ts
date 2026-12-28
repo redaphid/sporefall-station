@@ -9,7 +9,7 @@ import { BOSS_CARD_MS, bossBar, bossRevealName, latchBossId, playerOutOfFight } 
 import { arrowAnchor, bossBody, boxAround, locatorMarkers, meets, ownBody, playerLabel, stepAside, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
 import { markUiChrome } from './chrome'
 import { createSeatBar } from './seatBar'
-import { cardsAtTheFoot, hudBoxes, markGlassEdges, markHudBox, markLooseBox, NEWS, RUN_OVER_TEXT, RUN_OVER_TITLE, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
+import { cardsAtTheFoot, hudBoxes, markGlassEdges, markHudBox, markLooseBox, NEWS, RUN_OVER_TEXT, RUN_OVER_TITLE, shortStage, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
 import { CARD_WIDTH, createLoadoutPanel, RUN_OVER_BOX, type WeaponThumb } from './loadoutPanel'
 import { buildLoadout, foundWords } from './loadoutModel'
 import { installGamepadMenuNav, MENU_CONFIRM_BUTTONS, PAD_A } from './gamepadMenu'
@@ -520,7 +520,6 @@ export const createScreens = (
     // Below the mission chip, which a boss's bar has pushed down: a small phone has
     // no third of the screen to spare above him.
     'position:absolute;top:calc(max(30%, calc(var(--sf-safe-top, 0px) + 112px)) + var(--sf-news-down, 0px));left:50%;transform:translate(-50%,-50%) scale(.85);color:#c98ae8;' +
-    `font:900 min(34px,${onStage('8vmin')}) system-ui;` +
     'letter-spacing:.04em;text-shadow:0 0 18px #a05ae0,0 3px 8px #000;pointer-events:none;' +
     'opacity:0;transition:opacity .35s,transform .35s;text-align:center;white-space:nowrap;z-index:70'
   mount.appendChild(bossCard)
@@ -532,7 +531,11 @@ export const createScreens = (
     stepPast(bossCard, 'boss-card', 0.5, [...peopleHere(), ...(cam && boss ? [bossBody(boss.pos, cam)] : [])])
   }
   const showBossCard = (name: string): void => {
-    bossCard.innerHTML = `${name}<div style="font:700 14px system-ui;letter-spacing:.28em;color:#e8d5f5;opacity:.85;margin-top:4px">APEX PREDATOR</div>`
+    // Between what hangs from the top of the smallest phone and the hair of whoever plays
+    // there is one line, and that one is his name.
+    const least = shortStage()
+    bossCard.style.font = least ? '900 22px/1.1 system-ui' : `900 min(34px,${onStage('8vmin')}) system-ui`
+    bossCard.innerHTML = name + (least ? '' : `<div style="font:700 14px system-ui;letter-spacing:.28em;color:#e8d5f5;opacity:.85;margin-top:4px">APEX PREDATOR</div>`)
     makeWay() // its door has just opened, and that is still being said
     bossCard.style.opacity = '1'
     bossCard.style.transform = 'translate(-50%,-50%) scale(1)'

@@ -469,10 +469,13 @@ export class NetClientSession implements Session {
     })
   }
 
-  /** Our direct link to the host died, and taps in flight on it are gone. The
-   * host folds each record once, so sending the unacked ones again is safe. */
+  /** Our direct link to the host died, and what was in flight on it is gone. Taps:
+   * the host folds each record once, so sending the unacked ones again is safe. And
+   * whoever stood at the door asks again, for a question that nobody has heard is not
+   * going to be answered. */
   private onPathChanged(path: LinkPath): void {
     if (path !== 'relay' || !this.queue) return
+    if (this.phase === 'reconnecting' || this.awaitingAdmission()) this.sendHello()
     this.sentTaps = this.sentTaps.filter((r) => r.cmd.seq > this.lastAckedSeq)
     if (this.sentTaps.length > 0) this.queue.queueReliable(encodeInputBundle(this.sentTaps))
   }

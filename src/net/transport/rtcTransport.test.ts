@@ -315,26 +315,27 @@ describe('RtcTransport', () => {
   })
 })
 
+const ups = (events: TransportEvent[]) => events.filter((e) => e.type !== 'data' && e.type !== 'room').map((e) => (e.type === 'peerDisconnected' ? `gone: ${e.reason}` : e.type))
+const paired = async (opts: Parameters<typeof setup>[0] = {}) => {
+  const t = await setup(opts)
+  await wait(opts.relayMs ? 400 : 20)
+  const guest = t.guest()
+  let n = 0
+  /** One word each way on both lanes; true if all four landed. */
+  const talk = async (): Promise<boolean> => {
+    n++
+    const before = [dataOf(t.hostEvents).length, dataOf(t.clientEvents).length]
+    await t.host.sendPacket(guest, new Uint8Array([1, n])).catch(() => {})
+    await t.client.sendPacket('host', new Uint8Array([2, n])).catch(() => {})
+    const direct = t.host.sendDatagram(guest, new Uint8Array([3, n])) && t.client.sendDatagram('host', new Uint8Array([4, n]))
+    await wait(5)
+    return direct && dataOf(t.hostEvents).length === before[0] + 2 && dataOf(t.clientEvents).length === before[1] + 2
+  }
+  return { ...t, guest, talk }
+}
+
 describe('the relay goes away and the direct link does not', () => {
   // The switchboard on the mainland burns a fuse. Two phones on one ferry deck go on talking.
-  const ups = (events: TransportEvent[]) => events.filter((e) => e.type !== 'data' && e.type !== 'room').map((e) => (e.type === 'peerDisconnected' ? `gone: ${e.reason}` : e.type))
-  const paired = async (opts: Parameters<typeof setup>[0] = {}) => {
-    const t = await setup(opts)
-    await wait(opts.relayMs ? 400 : 20)
-    const guest = t.guest()
-    let n = 0
-    /** One word each way on both lanes; true if all four landed. */
-    const talk = async (): Promise<boolean> => {
-      n++
-      const before = [dataOf(t.hostEvents).length, dataOf(t.clientEvents).length]
-      await t.host.sendPacket(guest, new Uint8Array([1, n])).catch(() => {})
-      await t.client.sendPacket('host', new Uint8Array([2, n])).catch(() => {})
-      const direct = t.host.sendDatagram(guest, new Uint8Array([3, n])) && t.client.sendDatagram('host', new Uint8Array([4, n]))
-      await wait(5)
-      return direct && dataOf(t.hostEvents).length === before[0] + 2 && dataOf(t.clientEvents).length === before[1] + 2
-    }
-    return { ...t, guest, talk }
-  }
   type Pair = Awaited<ReturnType<typeof paired>>
 
   const outages: [string, (t: Pair) => void][] = [
@@ -716,7 +717,7 @@ describe('the relay goes away and the direct link does not', () => {
         for (const p of t.host.peers()) t.host.sendPacket(p, say).catch(() => {})
         t.client.sendPacket('host', say).catch(() => {})
       }, 20)
-      await wait(200)
+      await wait([0, 25, 90, 200][luck % 4]) // some of it breaks before they have met
       const story: string[] = []
       for (let i = 0; i < 12; i++) {
         const what = roll(9)
@@ -762,6 +763,137 @@ describe('the relay goes away and the direct link does not', () => {
       await t.stop()
     }
   }, 60_000)
+})
+
+describe('the line breaks before a guest has met their host', () => {
+  /** Two walls between them: whether there is a direct link they learn by waiting for it. */
+  const halfIn = async (host: RtcOptions = {}) => {
+    const net = new FakeRtcNet()
+    net.blocked = true
+    const t = await setup({ net, host: { iceTimeoutMs: 3000, ...host }, client: { iceTimeoutMs: 3000 } })
+    await wait(1000)
+    expect(ups(t.clientEvents)).toEqual([])
+    return t
+  }
+
+  it('and is dialled again, with nobody asking: the session has heard of no host it could miss', async () => {
+    const t = await halfIn()
+    t.hub.breakLines('client')
+    await wait(4_000)
+    expect(ups(t.clientEvents)).toEqual(['peerConnected'])
+    expect([t.client.pathOf('host'), t.hub.count('client'), t.host.peers().length]).toEqual(['relay', 1, 1])
+    await t.client.sendPacket('host', new Uint8Array([7]))
+    await wait(10)
+    expect(dataOf(t.hostEvents).at(-1)).toEqual({ bytes: [7], datagram: false })
+    await t.stop()
+  })
+
+  it('and stays broken for a while: the first dial that comes through is the last', async () => {
+    const t = await halfIn()
+    t.hub.down = 'client'
+    t.hub.breakLines('client')
+    await wait(20_000)
+    expect([t.client.peers(), ups(t.clientEvents)]).toEqual([['host'], []])
+    t.hub.down = false
+    await wait(10_000)
+    expect(ups(t.clientEvents)).toEqual(['peerConnected'])
+    const dials = t.hub.dials.length
+    await wait(60_000)
+    expect([t.hub.dials.length, t.hub.count('client')]).toEqual([dials, 1])
+    await t.stop()
+  })
+
+  it('and nobody answers the old attempt any more: a direct link may still come of the next', async () => {
+    const t = await halfIn()
+    t.hub.breakLines('client')
+    t.net.blocked = false
+    await wait(1_000)
+    expect(ups(t.clientEvents)).toEqual(['peerConnected'])
+    expect([t.client.pathOf('host'), t.host.pathOf(t.host.peers()[0])]).toEqual(['p2p', 'p2p'])
+    await t.stop()
+  })
+
+  it('before the relay has said who is there', async () => {
+    const t = await setup({ relayMs: 40 })
+    t.hub.breakLines('client')
+    await wait(3_000)
+    expect(ups(t.clientEvents)).toEqual(['peerConnected'])
+    await t.stop()
+  })
+
+  it('with the word on it that the host has settled for the relay: they meet anew, and neither talks past the other', async () => {
+    const net = new FakeRtcNet()
+    net.blocked = true
+    const t = await setup({ net, relayMs: 40, host: { iceTimeoutMs: 400, retryDelaysMs: [60_000] }, client: { iceTimeoutMs: 3000 } })
+    while (!ups(t.hostEvents).length) await wait(5)
+    t.hub.breakLines('client', { unseen: true })
+    await wait(6_000)
+    expect([ups(t.clientEvents), t.client.pathOf('host')]).toEqual([['peerConnected'], 'relay'])
+    await t.host.sendPacket(t.host.peers()[0], new Uint8Array([5]))
+    await t.client.sendPacket('host', new Uint8Array([6]))
+    await wait(100)
+    expect([dataOf(t.clientEvents), dataOf(t.hostEvents)].map((d) => d.at(-1)?.bytes)).toEqual([[5], [6]])
+    await t.stop()
+  })
+
+  it('while the host was out themselves', async () => {
+    const t = await halfIn()
+    t.hub.down = 'host'
+    t.hub.breakLines('host')
+    await wait(500)
+    t.hub.breakLines('client')
+    await wait(500)
+    t.hub.down = false
+    await wait(12_000)
+    expect(ups(t.clientEvents)).toEqual(['peerConnected'])
+    await t.stop()
+  })
+
+  it('in the middle of a handshake, which then fails, as a browser\'s does: that is no reason to stop dialling', async () => {
+    const net = new FakeRtcNet()
+    const stuck = (config: RTCConfiguration): RTCPeerConnection => {
+      const pc = net.makePeerConnection(config)
+      const close = pc.close.bind(pc)
+      let fail = (_: Error): void => {}
+      pc.setRemoteDescription = () => new Promise((_, no) => (fail = no))
+      pc.close = () => (close(), fail(new Error('the connection was closed')))
+      return pc
+    }
+    const t = await setup({ net, host: { iceTimeoutMs: 3000 }, client: { iceTimeoutMs: 3000, makePeerConnection: stuck } })
+    await wait(1000)
+    t.hub.breakLines('client')
+    await wait(5_000)
+    expect([ups(t.clientEvents), t.client.pathOf('host')]).toEqual([['peerConnected'], 'relay'])
+    await t.stop()
+  })
+
+  it('and the host is gone when it is back: that is news, and it is told once their minute is over', async () => {
+    const t = await halfIn()
+    t.hub.breakLines('client')
+    t.hub.breakLines('host')
+    t.hub.down = 'host'
+    await wait(30_000)
+    expect(ups(t.clientEvents)).toEqual([])
+    await wait(40_000)
+    expect(ups(t.clientEvents)).toEqual(['gone: left'])
+    await t.stop()
+  })
+
+  it.each([
+    ['at the door', async () => halfIn()],
+    ['on a direct link', async () => paired()],
+  ])('and they go home, %s: nobody dials for them behind their back', async (_, begin) => {
+    const t = await begin()
+    t.hub.down = 'client'
+    t.hub.breakLines('client')
+    await wait(600)
+    await t.client.stop()
+    t.hub.down = false
+    const dials = t.hub.dials.length
+    await wait(60_000)
+    expect([t.hub.dials.length, t.hub.count('client')]).toEqual([dials, 0])
+    await t.host.stop()
+  })
 })
 
 describe('pictures on a direct link: the friend says which have come', () => {

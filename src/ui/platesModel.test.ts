@@ -72,7 +72,7 @@ describe('when it is said', () => {
   it('a hand of cards comes up in the middle: it waits, and after the fight it is too late', () => {
     const { skids, wait } = fight()
     skids(AFTER - 1)
-    skids(1, 1).length
+    skids(1, 1)
     wait(200, { free: false })
     expect(wait(100, { free: true }).filter(Boolean)).toEqual([])
   })

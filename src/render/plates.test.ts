@@ -48,7 +48,10 @@ const duel = (archetype: string, mods: string[] = []) => {
   session.world = worldFromRows(walledRoom(20, 10), { seed: 5 })
   const w = session.world
   const me = w.entities.find((e) => e.playerCtl) ?? session.self
-  if (!w.entities.includes(me)) (w.entities.push(me), w.byId.set(me.id, me))
+  if (!w.entities.includes(me)) {
+    w.entities.push(me)
+    w.byId.set(me.id, me)
+  }
   me.pos = { x: 5.5, y: 5.5 }
   me.prevPos = { ...me.pos }
   me.playerCtl!.draft = undefined
@@ -60,7 +63,7 @@ const duel = (archetype: string, mods: string[] = []) => {
     for (let i = 0; i < ticks && !foe.dead; i++) {
       Object.assign(cmd, { attack: true, ...over })
       Object.assign(foe.pos, { x: 9.5, y: 5.5 })
-      foe.combat && (foe.combat.cooldown = 99)
+      if (foe.combat) foe.combat.cooldown = 99
       session.tick()
       look(session.renderView())
     }

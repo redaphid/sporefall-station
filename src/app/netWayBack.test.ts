@@ -212,6 +212,63 @@ describe('the host loads the page again', () => {
     expect(f.host.world.tick - f.crew[1].me.renderView().snapshot!.tick).toBeLessThan(15)
   })
 
+  it.each([
+    ['on direct links', true, {}],
+    ['over the relay', false, {}],
+    ['over a relay that never saw the page go', false, { unseen: true }],
+  ])('the log was written upstairs, %s: everybody is upstairs again, and nobody walks into walls that are not there', async (_, direct, how) => {
+    const f = await crossing({ guests: 2, direct, makeWorld: () => createWorld(3, 1, 'normal') })
+    f.host.world.hostile = false
+    const [{ me, thumb }, cleo] = f.crew
+    f.write()
+    await f.sail(2_000)
+    const { exit } = f.host.world.level
+    f.host.world.mission.exitUnlocked = true
+    f.host.world.alarm = 2
+    Object.assign(f.host.self.pos, { x: exit.x + 0.5, y: exit.y + 0.5 })
+    await f.sail(1_000)
+    f.host.world.entities.find((e) => e.playerCtl?.playerId === cleo.me.slot)!.dead = true
+    await f.sail(1_000)
+    expect([f.host.world.floor, me.renderView().floor, cleo.me.renderView().self!.dead]).toEqual([2, 2, true])
+    const maps: number[] = []
+    me.onLevelChange = () => maps.push(me.renderView().floor)
+    f.die(how)
+    await f.sail(3_000)
+    await f.comeBack()
+    await f.sail(5_000)
+    expect(f.host.world.floor).toBe(1)
+    for (const { me } of f.crew) {
+      const [v, h] = [me.renderView(), f.host.renderView()]
+      expect([me.phase, v.floor, v.alarm, v.missionText]).toEqual(['playing', 1, h.alarm, h.missionText])
+      expect(v.level.solid).toEqual(h.level.solid)
+      const own = f.host.world.byId.get(f.host.peersBySlot.get(me.slot)!.entityId!)!
+      expect([v.self!.id, v.self!.dead ?? false]).toEqual([own.id, false])
+      expect(Math.hypot(v.self!.pos.x - own.pos.x, v.self!.pos.y - own.pos.y)).toBeLessThan(0.5)
+      expect(v.entities.every((e) => f.host.world.byId.get(e.id)?.archetype === e.archetype)).toBe(true)
+    }
+    expect(maps).toEqual([1])
+    // And the way down is as it always was.
+    f.host.world.mission.exitUnlocked = true
+    Object.assign(f.host.self.pos, { x: exit.x + 0.5, y: exit.y + 0.5 })
+    for (const pick of [f.wheel, thumb, cleo.thumb]) pick.pick(0)
+    await f.sail(2_000)
+    expect([me.renderView().floor, cleo.me.renderView().floor]).toEqual([2, 2])
+    expect(me.renderView().level.solid).toEqual(f.host.world.level.solid)
+    expect(maps).toHaveLength(2)
+  })
+
+  it('a host who is back where we are builds nobody a new station', async () => {
+    const f = await crossing()
+    const maps: number[] = []
+    f.crew[0].me.onLevelChange = () => maps.push(1)
+    f.reload()
+    await f.sail(2_000)
+    await f.comeBack()
+    await f.sail(4_000)
+    expect(f.crew[0].me.phase).toBe('playing')
+    expect(maps).toEqual([])
+  })
+
   it('"Run it back" afterwards starts the same station from the top, for everybody', async () => {
     const f = await crossing({ guests: 2 })
     f.host.restart(77)

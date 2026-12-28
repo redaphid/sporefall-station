@@ -12,7 +12,9 @@ export const SEE_AGAIN = '▶ See it again'
 export const REELING = 'data-reeling'
 export const REEL_SHOWS = 'data-reel-shows'
 
-/** A second tap so soon after the first is the first: some people press everything twice. */
+/** A second tap so soon after the first is the first: some people press everything twice.
+ * Told by when the finger came down (`timeStamp`), which on a slow phone is well before
+ * anybody here hears of it: it is threading the film. */
 const TWICE_MS = 350
 /** The click comes right behind the finger. It is let fall on the film, and not on the
  * button that is under it when the film is gone. */
@@ -85,7 +87,7 @@ export const createReelScreen = (
   const down = new Set<number>()
   let click: ReturnType<typeof setTimeout> | undefined
   el.addEventListener('pointerdown', (ev) => {
-    if (performance.now() - since >= TWICE_MS) down.add(ev.pointerId)
+    if (ev.timeStamp - since >= TWICE_MS) down.add(ev.pointerId)
   })
   el.addEventListener('pointerup', (ev) => {
     if (down.delete(ev.pointerId)) click ??= setTimeout(stop, CLICK_MS)

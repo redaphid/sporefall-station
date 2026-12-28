@@ -203,23 +203,31 @@ const scenes = {
   },
 
   'somebody taps everything twice': async () => {
-    const page = await open()
-    await trouble(page)
-    await over(page)
-    await offered(page)
-    await sleep(1000)
-    const { x, y, width, height } = await button(page).boundingBox()
-    for (let i = 0; i < 2; i++) {
-      await page.touchscreen.tap(x + width / 2, y + height / 2)
-      await sleep(90)
+    // On this machine, and on a phone six times as slow, which is still threading the film
+    // when the second tap comes down. The taps are the finger's: nobody waits for an answer.
+    for (const slow of [1, 6]) {
+      const who = slow > 1 ? 'a slow phone: ' : ''
+      const page = await open()
+      await trouble(page)
+      await over(page)
+      await offered(page)
+      await sleep(1000)
+      const { x, y, width, height } = await button(page).boundingBox()
+      const cdp = await page.context().newCDPSession(page)
+      const tap = () => [[{ x: x + width / 2, y: y + height / 2, id: 1 }], []].map((touchPoints) =>
+        cdp.send('Input.dispatchTouchEvent', { type: touchPoints.length ? 'touchStart' : 'touchEnd', touchPoints }))
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: slow })
+      const taps = tap()
+      await sleep(280)
+      await Promise.all([...taps, ...tap()])
+      await sleep(700)
+      check(await running(page), `${who}and sees the film`)
+      await Promise.all(tap())
+      await sleep(500 * slow)
+      check(!(await running(page)) && (await button(page).isVisible()), `${who}which one tap ends, on the very spot where the button is`)
+      await sleep(700)
+      check(!(await running(page)), `${who}and does not start again`)
     }
-    await sleep(700)
-    check(await running(page), 'and sees the film')
-    await page.touchscreen.tap(x + width / 2, y + height / 2)
-    await sleep(500)
-    check(!(await running(page)) && (await button(page).isVisible()), 'which one tap ends, on the very spot where the button is')
-    await sleep(700)
-    check(!(await running(page)), 'and does not start again')
   },
 
   // Deck three. The lights go out four seconds before the end, and are still out when

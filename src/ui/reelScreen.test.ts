@@ -166,6 +166,20 @@ describe('any press ends it', () => {
       expect(press(0, 70, ['pointerup', 'click'])).toBe(1)
     })
 
+    // The projector is slow to thread. Mara's second tap has been waiting on the glass.
+    it('and on a slow phone, that hears of the second tap long after it came down', () => {
+      const { fire, press, stop, $ } = hands()
+      vi.advanceTimersByTime(120)
+      const late = new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 1 })
+      vi.advanceTimersByTime(600)
+      $('')!.dispatchEvent(late)
+      fire('pointerup')
+      fire('click', { detail: 1 })
+      vi.advanceTimersByTime(500)
+      expect(stop).not.toHaveBeenCalled()
+      expect(press(0, 70, ['pointerup', 'click'])).toBe(1)
+    })
+
     it('a thumb that was there before, and one that the phone takes for itself, are none', () => {
       const { fire, press, stop } = hands()
       vi.advanceTimersByTime(1000)

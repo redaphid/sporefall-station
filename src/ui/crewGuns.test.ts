@@ -436,6 +436,30 @@ describe('a controller and its own chips', () => {
     expect(r.has(0)).toEqual(['pierce', 'homing', 'lifesteal', 'heavy'])
     expect(r.body(1).facing).toBe(2)
   })
+  it('dark with a chip in its hand: nobody else’s A sets it down, and a finger can', () => {
+    const r = sofa(['odile', 'bram', 'cass'])
+    const [odile, bram, cass] = r.all
+    r.press(odile, START)
+    r.press(bram, UP, A, RIGHT)
+    r.out(bram)
+    r.wait((BLINK + 5) * TICK)
+    for (const f of [odile, cass]) r.press(f, UP, A, RIGHT, A, A, DOWN)
+    expect(r.queues.of(1).pending()).toEqual([])
+    expect(r.at(1)).toBe(1)
+    r.chips(1)[2].click()
+    r.wait()
+    expect(r.seen(1)).toEqual(['shock', 'rapid', 'split'])
+    // And with the pause over it is in nobody's hand.
+    r.chips(1)[0].click()
+    r.press(odile, START)
+    r.wait(TICK * 3)
+    r.press(odile, START)
+    r.chips(1)[1].click()
+    r.wait()
+    expect(r.queues.of(1).pending()).toEqual([])
+    expect(r.has(1)).toEqual(['shock', 'rapid', 'split'])
+  })
+
 })
 
 describe('what they saw is what they get', () => {
@@ -468,21 +492,37 @@ describe('what they saw is what they get', () => {
     expect([0, 1, 2, 3].map((s) => [...r.has(s)].sort())).toEqual(GUNS.map(([, m]) => [...m].sort()))
   })
 
-  it('stopped again in the same breath, the rest waits for the next go', () => {
+  it.each([0, 1])('both have moved theirs, and controller %i stops it again in that very breath: the rest of both waits', (whose) => {
     const r = two()
-    const bram = r.all[1]
-    r.press(bram, START, UP, A, RIGHT, A, RIGHT, A, LEFT, LEFT, A)
-    const end = r.seen(1)
-    expect(r.queues.of(1).pending()).toHaveLength(2)
+    const [odile, bram] = r.all
+    r.press(odile, START)
+    for (const f of [odile, bram]) r.press(f, UP, A, RIGHT, A, RIGHT, A, LEFT, LEFT, A)
+    const end = [0, 1].map(r.seen)
+    expect([r.queues.own, r.queues.of(1)].map((q) => q.pending().length)).toEqual([2, 2])
     for (let i = 0; i < 6; i++) {
       // On, and off again as fast as a thumb can.
-      r.press(bram, START)
-      if (!r.session.isPaused) r.press(bram, START)
-      if (r.session.isPaused) expect(r.seen(1)).toEqual(end)
+      r.press(r.all[whose], START)
+      if (!r.session.isPaused) r.press(r.all[whose], START)
+      if (r.session.isPaused) expect([0, 1].map(r.seen), `go ${i}`).toEqual(end)
     }
-    expect(r.queues.of(1).pending()).toHaveLength(0)
+    expect([r.queues.own, r.queues.of(1)].flatMap((q) => q.pending())).toEqual([])
     if (!r.session.isPaused) r.stop()
-    expect(r.seen(1)).toEqual(end)
+    expect([0, 1].map(r.seen)).toEqual(end)
+    expect([0, 1].map(r.has)).toEqual(end)
+  })
+
+  it.each([0, 1])('one move each, and Start by controller %i on the very tick it would have gone', (whose) => {
+    const r = two()
+    r.stop()
+    r.queues.own.push(0, 1)
+    r.queues.of(1).push(0, 1)
+    r.session.isPaused = false
+    r.press(r.all[whose], START)
+    expect(r.session.isPaused).toBe(true)
+    expect([0, 1].map((slot) => r.queues.of(slot).pending().length)).toEqual([1, 1])
+    r.press(r.all[whose], START)
+    r.wait(TICK * 3)
+    expect([0, 1].map(r.has)).toEqual([['homing', 'heavy', 'lifesteal', 'pierce'], ['rapid', 'split', 'shock']])
   })
 
   it('the numbers on the card go with the order on it', () => {

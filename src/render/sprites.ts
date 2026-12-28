@@ -453,6 +453,16 @@ export class EntityViews {
     return out
   }
 
+  /** The top of a body's head (tiles), as big as it is drawn and where it is drawn, but
+   * without the bob of its walk: what hangs over it should not nod. Undefined for whatever
+   * has no head, and for whoever has left. */
+  headOf(id: number): { x: number; y: number } | undefined {
+    const v = this.views.get(id)
+    if (!v || !this.art.isCharacterSprite(v.archetype)) return undefined
+    const tall = headHeight(this.art.artKind(v.archetype)) * CHAR_PX * (ARCHETYPE_SCALE[v.archetype] ?? 1)
+    return { x: v.footX / TILE_PX, y: (v.footY - tall) / TILE_PX }
+  }
+
   setRoomClear(on: boolean): void {
     this.roomClear = on
   }

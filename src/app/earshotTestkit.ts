@@ -8,7 +8,7 @@
 import { emptyInput, SIM_DT, type InputCmd, type SimEvent } from '../game/types'
 import type { World } from '../game/world'
 import type { InputSource } from '../input/input'
-import type { Transport, TransportEvent } from '../net/types'
+import type { LinkMedium, Transport, TransportEvent } from '../net/types'
 import { createEventLog, type EventLog } from './eventLog'
 import { NetClientSession } from './netClient'
 import { NetHostSession } from './netHost'
@@ -130,6 +130,8 @@ export interface CoopRigOptions {
   /** A second lane for the snapshots, as online: it says which of them, by the
    * order they left in, are never heard of again. */
   loses?: (n: number) => boolean
+  /** What the two are told carries them. Default: `local`. */
+  medium?: LinkMedium
 }
 
 /** A host and one guest. Packets to the guest wait on the wire until `deliver`
@@ -144,7 +146,7 @@ export const coopRig = async (opts: CoopRigOptions = {}) => {
   let landed: (() => void) | undefined
   const transport = (role: 'host' | 'client'): Transport => ({
     role,
-    medium: 'local',
+    medium: opts.medium ?? 'local',
     maxPacket: opts.radio ?? 180,
     start: async () => {},
     stop: async () => {},

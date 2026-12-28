@@ -268,8 +268,14 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
       // On the words of an announcement it waits, as the arrows do, until they have gone,
       // and so it does while a "!" has the place over the head.
       caret.style.opacity = head?.taken || underNews(mount, at) ? '0' : '1'
+      // A friend's arrow goes round it. While it waits its place is kept, or the arrow
+      // would hop in and out of it.
+      stand(mount, 'mark', at)
     } else behind = false
-    if (!inView) caret.style.display = 'none'
+    if (!inView) {
+      caret.style.display = 'none'
+      stand(mount, 'mark')
+    }
     if (m && !inView) {
       const from = m.onScreen ? { x: m.sx, y: m.sy } : undefined
       const angle = from ? Math.atan2(from.y - cam!.screenH / 2, from.x - cam!.screenW / 2) : m.angle

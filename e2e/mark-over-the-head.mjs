@@ -114,17 +114,16 @@ for (const s of SCREENS.filter((s) => !process.env.ONLY || s.name === process.en
     fight.push(...(await page.evaluate((below) => watch(1500, below), least ? 2.4 : 0)))
     await shot(`boss-${n}`)
   }
-  // The world may be ahead of the picture, and a boss leaps: a frame may show him anywhere
-  // between the look before and this one.
-  const over = (f, i, all) => {
-    const [a, b] = [f.head, (all[i - 1] ?? f).head].sort((x, y) => x - y)
-    return Math.max(a - f.foot, f.foot - b, 0) / f.tile
-  }
+  // The picture may be a frame older than the look before this one, and a boss leaps: what
+  // is on the glass now may be him anywhere between the last three looks. (Four pictures a
+  // second on a television without a graphics chip, and he is a tile further in each.)
+  fight.forEach((f, i) => (f.heads = [f, fight[i - 1] ?? f, fight[i - 2] ?? f].map((g) => g.head)))
+  const over = (f) => Math.max(Math.min(...f.heads) - f.foot, f.foot - Math.max(...f.heads), 0) / f.tile
   const up = fight.filter((f) => f.shown)
-  const on = up.filter((f, i, all) => f.foot > f.head && over(f, i, all) > 0.5)
+  const on = up.filter((f) => f.foot > f.head && over(f) > 0.5)
   check(up.length > 5, 'the mark is up while you fight', `${up.length} of ${fight.length} frames`)
   check(!on.length, 'and never on the body', `${on.length} of ${up.length}${on.length ? `, ${Math.max(...on.map((f) => (f.foot - f.head) / f.tile)).toFixed(2)} tiles down the face` : ''}`)
-  const far = up.filter((f, i, all) => f.foot < f.head && over(f, i, all) > 0.9 && f.top > 2)
+  const far = up.filter((f) => f.foot < f.head && over(f) > 0.9 && f.top > 2)
   check(!far.length, 'nor out of its reach', far.length || '')
   check(up.every((f) => f.top > -2), 'and whole at the upper edge')
 
@@ -164,7 +163,7 @@ for (const s of SCREENS.filter((s) => !process.env.ONLY || s.name === process.en
 
   for (const [what, seed, floor, side] of [['node', 1, 5, -Math.PI / 2], ['canister', 1, 3, 0]]) {
     await drop(seed, floor)
-    await page.evaluate(([far, side]) => beside(far, side), least ? [2, side] : [3, 0])
+    await page.evaluate(([far, side]) => beside(far, side), s.touch ? [2, side] : [3, 0])
     await page.waitForTimeout(least ? 1500 : 700)
     const seen = (await page.evaluate(() => watch(700))).filter((f) => f.shown)
     await shot(what)

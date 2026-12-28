@@ -255,8 +255,10 @@ describe('persistence — throttled persister', () => {
     const w = liveWorld(1, 50)
     persister.maybeSave(w)
     expect(store.map.has(SAVE_KEY)).toBe(true)
+    expect(persister.down).toBe(true)
     persister.clear()
     expect(store.map.has(SAVE_KEY)).toBe(false)
+    expect(persister.down).toBe(false) // nothing to come back to
     // Throttle reset → the very next maybeSave writes again immediately.
     const set = vi.spyOn(store, 'setItem')
     persister.maybeSave(w)

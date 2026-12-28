@@ -5,13 +5,14 @@
 import type { CardLine } from '../app/controllerOff'
 import type { RenderView } from '../app/session'
 import type { ShareResult } from '../app/stateShare'
+import { weaponStack } from '../game/systems/inventory'
 import { previewSwaps, type ModSwapQueue, type SwapQueues } from '../input/modSwapQueue'
 import type { HeldWith } from '../input/useKey'
 import { markUiChrome } from './chrome'
 import { createCrewGuns, CREW_CSS } from './crewGuns'
 import { playerColor, playerLabel } from '../render/playerIdentity'
 import { createLoadoutPanel, onWidePage, WIDE_CARD_PX, type WeaponThumb } from './loadoutPanel'
-import { buildLoadout } from './loadoutModel'
+import { buildLoadout, inOrder } from './loadoutModel'
 import { buildSequence } from './sequenceModel'
 import { installGamepadMenuNav, PAD_A } from './gamepadMenu'
 import { createKeyRow, KEY_ROW_CSS } from './keyRow'
@@ -208,13 +209,21 @@ export const createPauseOverlay = (
   // taps them with A (see the controller nav below).
   const swaps = actions.modSwaps
   let lastView: RenderView | undefined
+  const order = <T>(mods: readonly T[]): T[] => previewSwaps(mods, swaps?.pending() ?? [])
+  let gunSaid = ''
+  /** The card above the strip, for the order the strip shows: what fires next, and how hard,
+   * is what somebody moves them about for. */
+  const paintGun = (): void => {
+    const gun = lastView?.self && inOrder(lastView.self, order)
+    const said = JSON.stringify([gun?.combat?.weapon, gun && weaponStack(gun)?.mods])
+    if (said === gunSaid) return
+    gunSaid = said
+    panel.update(buildLoadout(gun))
+  }
   const paintSeq = (): void => {
     const v = lastView
-    seq.update(
-      v && swaps
-        ? buildSequence(v.self, v.simTick ?? v.tick, (mods) => previewSwaps(mods, swaps.pending()))
-        : null,
-    )
+    seq.update(v && swaps ? buildSequence(v.self, v.simTick ?? v.tick, order) : null)
+    paintGun()
   }
   const seq = createSequenceStrip((a, b) => {
     swaps?.push(a, b)
@@ -445,12 +454,14 @@ export const createPauseOverlay = (
       // Opaque when it covers a death screen, so its "Waiting for the host…"
       // does not show through.
       el.style.background = over ? '#0b0b12' : '#0009'
-      if (show && !wasPaused) panel.update(buildLoadout(view.self)) // refresh on open
       if (!show || over) runEnders.disarmAll()
       leaving?.update(view, show)
       if (show) {
         lastView = view
-        if (!wasPaused) guns?.reset()
+        if (!wasPaused) {
+          gunSaid = '' // its numbers may be news though its mods are not
+          guns?.reset()
+        }
         if (!paintCrew(view)) paintSeq()
         const text = title()
         if (heading.textContent !== text) heading.textContent = text

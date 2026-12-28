@@ -1359,6 +1359,7 @@ const runLoop = (
         swaps?.clear() // meant for the gun of the run before
         persister?.clear()
         rebindDebug()
+        floorFrames = FLOOR_TRANSITION_FRAMES // a new build may come in here: nothing has happened yet
       }
     : undefined
   // "New Seed": read the run's CURRENT seed off the authoritative session, pick a
@@ -1373,6 +1374,7 @@ const runLoop = (
         swaps?.clear()
         persister?.clear()
         rebindDebug()
+        floorFrames = FLOOR_TRANSITION_FRAMES // a new build may come in here: nothing has happened yet
       }
     : undefined
   // Main menu (pause menu and run-over screen): throw the run away, close the

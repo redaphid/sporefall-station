@@ -197,6 +197,17 @@ describe('a message at the foot of the screen', () => {
     }
   })
 
+  it('a friend walks where it would clear the other one\u2019s health: across the friend, who walks on', () => {
+    // Player two is a step below the middle, and player three has the corner.
+    const [me, two] = [player(), player({ id: 2, pos: { x: 100, y: 102 }, playerCtl: { playerId: 1 } as Entity['playerCtl'] })]
+    const health = box(300, 256, 556, 308)
+    plate(health)
+    plate(box(12, 150, 150, 308))
+    show([{ type: 'modPickup', byId: 1, modId: 'frost', stacks: 5, maxed: true } as unknown as SimEvent], { self: me, entities: [me, two], sofa: [1] })
+    expect(meets(words(), health)).toBe(false)
+    expect(words().top).toBeGreaterThanOrEqual(H / 2 + 12)
+  })
+
   it('a hand of cards over the whole foot of the smallest phone: over their head, and clear of what is up there', () => {
     const cards = box(100, 150, 468, 320)
     hand(cards)

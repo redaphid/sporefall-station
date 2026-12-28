@@ -337,7 +337,8 @@ export const createScreens = (
   mount.appendChild(toast)
   /** Low and in the middle; where something is there already, a step aside, or over it,
    * or, with no room under the player's feet, beside it. With cards there, over their
-   * head, and across somebody sooner than across the cards. Looked up once for each. */
+   * head. Across somebody, who walks on, sooner than across a friend's health or the
+   * cards. Looked up once for each. */
   const placeToast = (): void => {
     const put = (up: number, left = '50%', widest = 'calc(100% - 24px)'): void => {
       toast.style.setProperty('--sf-toast-up', `${up}px`)
@@ -361,8 +362,8 @@ export const createScreens = (
     } else {
       // Over their heads is where the news is said. Only cards at the foot send it up there,
       // or the news itself, come down to their feet.
-      const over = !low && (cardsAtTheFoot(mount) || news.some((b) => b.top > h / 2)) ? (clearOf(words, w, taken, 0) ?? clearOf(words, w, hud, 0)) : undefined
-      const { up, aside } = low ?? over ?? { up: 0, aside: 0 }
+      const over = cardsAtTheFoot(mount) || news.some((b) => b.top > h / 2)
+      const { up, aside } = low ?? (over ? clearOf(words, w, taken, 0) : undefined) ?? clearOf(words, w, hud, over ? 0 : feet) ?? { up: 0, aside: 0 }
       put(up, aside ? `${w / 2 + aside}px` : '50%')
     }
     standNews(toast, 'toast', 0)

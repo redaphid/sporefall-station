@@ -46,6 +46,9 @@ const choose = async (p) => {
   await p.locator('.draft-card').nth(1).tap()
   await p.waitForFunction(() => !document.querySelector('.draft-card')?.offsetWidth)
   await sleep(900)
+  // "FLOOR 2" has waited for the cards to go, and small words step aside for it.
+  await p.waitForFunction(() => { const e = document.querySelector('[data-role="banner"]'); return !e?.offsetWidth || +getComputedStyle(e).opacity < 0.05 }, null, { timeout: 8000 })
+  await sleep(200)
 }
 /** The words over a friend's head on this phone, or nothing. */
 const words = (p) => p.evaluate(() => { const e = document.querySelector('[data-role="choosing-tag"]'); return e?.style.opacity === '1' ? e.textContent : '' })
@@ -163,7 +166,7 @@ await playAll({
     await dial(late, await r.page.evaluate(() => document.querySelector('[data-role="pause-room"] b').textContent))
     await late.waitForFunction(() => window.__sporefall?.phase === 'playing' && window.__sporefall.peekView().self, null, { timeout: 60000 })
     check(true, 'and a third comes aboard with it')
-    await r.host.close()
+    await r.host.evaluate(() => window.__sporefall.close()) // home, by the menu
     await r.page.waitForFunction(() => /LEFT|LOST|DISCONNECTED/.test(document.querySelector('[data-role="pause-title"]')?.textContent ?? ''), null, { timeout: 60000 })
     await sleep(300)
     check(await r.page.evaluate(() => !document.querySelector('[data-role="pause-room"]').offsetWidth), 'the host has gone: no code for a room that has closed')

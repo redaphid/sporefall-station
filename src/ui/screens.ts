@@ -4,16 +4,21 @@ import { forWhom, seatsHere } from '../app/sofa'
 import { cameraRect, onViewerStorey } from '../game/stairs'
 import { routToast } from '../render/groupBeatsModel'
 import { themeDisplayName } from '../render/themeState'
-import { downedText } from './downedModel'
+import { alarmNews } from './alarmNews'
+import { downedText, getsUp } from './downedModel'
 import { BOSS_CARD_MS, bossBar, bossRevealName, latchBossId, playerOutOfFight } from './bossModel'
 import { arrowAnchor, bossBody, boxAround, locatorMarkers, meets, ownBody, playerLabel, stepAside, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
 import { markUiChrome } from './chrome'
 import { createSeatBar } from './seatBar'
 import { cardsAtTheFoot, hudBoxes, markGlassEdges, markHudBox, markLooseBox, NEWS, RUN_OVER_TEXT, RUN_OVER_TITLE, shortStage, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
 import { CARD_WIDTH, createLoadoutPanel, RUN_OVER_BOX, type WeaponThumb } from './loadoutPanel'
+import { createGunMemory } from './gunMemory'
+import { FOUND_TICKS } from './plateModel'
+import { SIM_RATE, type EntityId } from '../game/types'
 import { buildLoadout, foundWords } from './loadoutModel'
 import { installGamepadMenuNav, MENU_CONFIRM_BUTTONS, PAD_A } from './gamepadMenu'
 import { onStage } from './orientation'
+import { menuMayOpen } from './pauseOverlay'
 import { clearOf, gapIn, middleIn } from './toastSpot'
 import { NEWS_BOTTOM, NEWS_LINE, NEWS_SIZE, NEWS_WIDTH, pastThem } from './bigNews'
 import { createReviveDial } from './reviveDial'
@@ -25,6 +30,7 @@ import { createSealHint } from './sealHintModel'
 import { createWorldHint } from './worldHintModel'
 import type { DepthLog } from './deepest'
 import { createFallReader } from './whatGotYou'
+import { createCrewLast, createStands } from './crewLast'
 import { createWhatGotYouPanel } from './whatGotYouPanel'
 import { createWentBeforePanel } from './wentBefore'
 import { unsealedText } from './missionModel'
@@ -74,6 +80,9 @@ const TOAST_BOTTOM_SEATED = `max(${TOAST_BOTTOM}, calc(var(--sf-safe-bottom, 0px
 
 /** Where the run-over screen starts: just below the one-line mission chip. */
 const RUN_OVER_TOP = 'calc(var(--sf-safe-top, 0px) + 62px)'
+
+/** The green of "go": whatever it is on, on this screen, is what to wait for or press. */
+const WAY_UP = '#7fd17f'
 
 /** Overlay heading per reason: game-over is terminal ("YOU GOT ROLLED"); a downed/
  * dead player gets a lighter prompt that a restart is available right now. */
@@ -144,7 +153,7 @@ export const createScreens = (
     `--sf-run-over-top:${RUN_OVER_TOP};padding:var(--sf-run-over-top) 8px calc(var(--sf-safe-bottom, 0px) + 36px)`
   overlay.innerHTML = `
     <div id="headline" style="flex:none;font:800 ${RUN_OVER_TITLE} system-ui;color:#e0483f">YOU GOT ROLLED</div>
-    <div id="stats" style="flex:none;font-size:${RUN_OVER_TEXT}"></div>
+    <div id="stats" style="flex:none;text-wrap:balance;font-size:${RUN_OVER_TEXT}"></div>
     <div id="loadoutHost" style="display:grid;grid-template:minmax(0,1fr) / minmax(130px,1fr) minmax(0,${CARD_WIDTH}) minmax(130px,1fr);
       column-gap:16px;width:100%;min-height:0"></div>
     <div id="btnRow" style="flex:none;display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
@@ -166,9 +175,11 @@ export const createScreens = (
 
   const reviveDial = createReviveDial()
   const readFall = createFallReader()
+  const readStands = createStands()
+  const crewLast = createCrewLast(weaponThumb, entityThumb)
   const whatGotYou = createWhatGotYouPanel(entityThumb)
   const wentBefore = createWentBeforePanel(entityThumb)
-  middleRow.append(reviveDial.el, wentBefore.el, loadout.el, whatGotYou.el)
+  middleRow.append(reviveDial.el, wentBefore.el, loadout.el, whatGotYou.el, crewLast.el)
 
   const stats = overlay.querySelector<HTMLElement>('#stats')!
   const btnRow = overlay.querySelector<HTMLElement>('#btnRow')!
@@ -202,6 +213,19 @@ export const createScreens = (
   const locatorEls = new Map<number, LocatorEl>()
 
   const restartBtn = overlay.querySelector<HTMLButtonElement>('#restart')!
+  /** You are down and will be up again. Then that is what is lit, the words and the dial,
+   * and no button: the green one looks like the way up, and it is the way out. */
+  let rising = false
+  const light = (up: boolean): void => {
+    if (up === rising) return
+    rising = up
+    stats.style.color = up ? WAY_UP : ''
+    stats.style.fontWeight = up ? '700' : ''
+    reviveDial.el.style.filter = up ? `drop-shadow(0 0 7px ${WAY_UP})` : ''
+    if (onRestart) Object.assign(restartBtn.style, up ? unlit : lit)
+  }
+  const look = ({ style: { background, color, border } }: HTMLElement) => ({ background, color, border })
+  const [lit, unlit] = [look(restartBtn), look(newseedBtn)]
   if (onRestart) {
     // Host/solo own "play again": rebuild the run in place — NO page reload, so a
     // co-op BLE connection survives and clients resume over the same link.
@@ -234,14 +258,18 @@ export const createScreens = (
   }
   const seat = createSeatBar(mount, btnRow, onNextFriend)
   /** The seat, while its bar is up. A friend on this very screen is playing with the
-   * controller; and Start opens the menu from there, so it must not press as well. */
+   * controller. */
   let seated: Watched | undefined
+  /** A menu lies over this screen, and has the controller to itself. */
+  let beneath = false
   installGamepadMenuNav(() => seated?.beside ? [] : [seat.next, restartBtn, newseedBtn, mainMenuBtn, ...startOver.answers], {
+    suppress: () => beneath,
     get confirmButtons() {
-      return seated ? [PAD_A] : MENU_CONFIRM_BUTTONS
+      return seen && menuMayOpen(seen) ? [PAD_A] : MENU_CONFIRM_BUTTONS
     },
     uninvited: () => true,
-    shy: (b) => b === mainMenuBtn,
+    // Nor on any of them for somebody who is about to get up: their thumb is still going.
+    shy: (b) => b === mainMenuBtn || (rising && (b === restartBtn || b === newseedBtn)),
   })
   // Each on its own, not as one group: on a small phone the room that is left for
   // a teammate's arrow is beside the buttons, under the ends of the long line.
@@ -435,6 +463,9 @@ export const createScreens = (
   let floorToSay: { floor: number; words?: string; until?: number } | undefined
   let floorSign: { floor: number; words: string } | undefined
   let floorRun: number | undefined
+  /** What each of this run's crew is called, also when they are not there any more: who
+   * shot whom is settled when everybody is dead. */
+  const crewOf = new Map<EntityId, string>()
   const updateFloor = ({ tick }: RenderView, cards: boolean, covered: boolean): void => {
     if (floorSign && (banner.style.opacity !== '1' || banner.textContent !== floorSign.words)) floorSign = undefined
     if (cards && floorSign) {
@@ -506,8 +537,9 @@ export const createScreens = (
     }
     const text = modifierStripText(view.modifier, now < modAnnounceUntil)
     if (modStrip.textContent !== text) modStrip.textContent = text
-    // The boss's name is written across it: it waits out his introduction.
-    modStrip.style.display = text && bossCard.style.opacity !== '1' ? 'block' : 'none'
+    // The boss's name is written across it: it waits out his introduction. And with the run
+    // over it troubles nobody any more, and the cards of the last screen need the room.
+    modStrip.style.display = text && !view.gameOver && bossCard.style.opacity !== '1' ? 'block' : 'none'
     // The big news only reaches it on a small phone, with a boss's bar above.
     modStrip.style.opacity = underBanner() ? '0' : '1'
   }
@@ -670,16 +702,23 @@ export const createScreens = (
   let toastBottom = TOAST_BOTTOM
   let lastEventTick = -1
   const readEvents = createEventReader()
+  const guns = createGunMemory()
   return {
     get asking() {
       return startOver.line !== undefined || mainMenuBtn.dataset.armed !== undefined
     },
     update(drawn: RenderView, covered = false, cards = false): void {
       const view: RenderView = { ...drawn, events: readEvents(drawn) }
+      guns.look(view)
       seen = view
+      beneath = covered
       depth?.see(view)
-      if (view.runEpoch !== floorRun) floorToSay = undefined
+      if (view.runEpoch !== floorRun) {
+        floorToSay = undefined
+        crewOf.clear()
+      }
       floorRun = view.runEpoch
+      for (const { id, playerCtl } of view.entities) if (playerCtl) crewOf.set(id, playerLabel(playerCtl.playerId))
       // Restart affordance: up at game-over AND the moment the local player is
       // downed/dead, so they can bail the level without waiting out the bleed-out.
       const affordance = restartAffordance(view)
@@ -694,6 +733,8 @@ export const createScreens = (
         // (z-index:70) would flash across your YOU DIED overlay.
         const revealed = bossRevealName(view.events, themeDisplayName('boss'))
         if (revealed !== undefined && !playerOutOfFight(view)) showBossCard(revealed)
+        const alarms = view.events.flatMap((ev) => alarmNews(ev, view) ?? [])
+        if (alarms.length) tellFloor(alarms.at(-1)!)
         for (const ev of view.events) {
           // `stationAlert` lands on the same tick as `missionComplete` and is
           // ordered after it, so the alert banner deliberately overwrites the
@@ -707,15 +748,21 @@ export const createScreens = (
             floorToSay = { floor: ev.floor }
             if (!cards) sayFloor(floorToSay) // over whatever the last floor was saying
           }
-          else if (ev.type === 'alarmRaised')
-            tellFloor(`ALARM ${ev.level}/3 — ${ev.cause === 'gunfire' ? 'THE CREW HEARD GUNFIRE' : 'THE CREW SAW THE ATTACK'}`)
           else if (ev.type === 'doorsReleased') tellFloor(unsealedText(ev.count))
-          else if (ev.type === 'lockdown') tellFloor('LOCKDOWN — THE LAUNCH BAY IS SEALED')
+          else if (ev.type === 'lockdown') {
+            // The third lamp and the lock are one moment. The lock has the middle of
+            // the screen, and what brought it down stands below, if that is free.
+            if (alarms.length) showToast(alarms.at(-1)!, 2200)
+            tellFloor('LOCKDOWN — THE LAUNCH BAY IS SEALED')
+          }
           else if (ev.type === 'lockdownLifted') tellFloor('LOCKDOWN LIFTED — LAUNCH BAY OPEN')
-          else if (ev.type === 'modPickup' && ev.byId === view.self?.id) {
+          else if ((ev.type === 'modPickup' || ev.type === 'draftPick') && ev.byId === view.self?.id) {
+            const gun = ev.maxed ? undefined : guns.before(view.self, ev.modId)
             // The others here read it on their own plates (plateModel.ts).
-            const { what, but } = foundWords(view.self, ev.modId, ev.maxed)
-            showToast(forWhom(view, view.self, but ? `${what} — ${but}` : `${what}!`))
+            if (ev.type === 'modPickup') {
+              const { what, but, does } = foundWords(view.self, ev.modId, ev.maxed, gun)
+              showToast(forWhom(view, view.self, but ? `${what} — ${but}` : does ? `${what}: ${does}` : `${what}!`), does ? (FOUND_TICKS * 1000) / SIM_RATE : undefined)
+            }
           }
           const modToast = modifierToast(ev)
           if (modToast) showToast(modToast)
@@ -733,15 +780,16 @@ export const createScreens = (
 
       reviveDial.update(view)
       const fall = readFall(view) // every frame: it counts the blows while you stand
-      whatGotYou.update(affordance.visible ? fall : undefined, {
+      const stands = readStands(view, fall)
+      wentBefore.update(view.gameOver && affordance.visible ? view.went : undefined, themeDisplayName)
+      // With more than one of you here, a card for each stands where these two would.
+      const together = crewLast.update(view.gameOver && affordance.visible ? stands : undefined, themeDisplayName, wentBefore.el.style.display === 'none')
+      loadout.el.style.display = together ? 'none' : ''
+      whatGotYou.update(affordance.visible && !together ? fall : undefined, {
         nameOf: themeDisplayName,
         selfId: view.self?.id,
-        teammate: (id) => {
-          const mate = view.entities.find((e) => e.id === id)?.playerCtl
-          return mate && playerLabel(mate.playerId)
-        },
+        teammate: (id) => crewOf.get(id),
       })
-      wentBefore.update(view.gameOver && affordance.visible ? view.went : undefined, themeDisplayName)
       const bottom = affordance.reason ? TOAST_BOTTOM_RUN_OVER : view.watching ? TOAST_BOTTOM_SEATED : TOAST_BOTTOM
       if (bottom !== toastBottom) {
         toast.style.setProperty('--sf-toast-bottom', (toastBottom = bottom))
@@ -775,15 +823,19 @@ export const createScreens = (
       if (affordance.visible) {
         // Every frame: the clock runs, and teammates come, go down and get up.
         // A host, or a solo player, has the seconds at first hand. They can restart.
+        light(getsUp(view))
         const next = view.gameOver ? undefined : downedText(view, onRestart ? view.self?.playerCtl?.downed?.bleedTicks : view.fallLeft)
-        const line = startOver.line ?? next ?? [`Made it to floor ${view.floor}`, `${view.self?.playerCtl?.cash ?? 0} scrip collected`, depth?.epitaph(view.floor) ?? []].flat().join(' · ')
+        const scrip = stands.reduce((sum, { body }) => sum + (body.playerCtl?.cash ?? 0), 0)
+        const line = startOver.line ?? next ?? [`Made it to floor ${view.floor}`, `${scrip} scrip collected`, depth?.epitaph(view.floor) ?? []].flat().join(' · ')
         if (stats.textContent !== line) stats.textContent = line
         // The strip may wrap, so it is measured.
         const strip = modStrip.offsetHeight
         const top = strip ? `${modStrip.offsetTop + strip + 6}px` : RUN_OVER_TOP
         if (overlay.style.getPropertyValue('--sf-run-over-top') !== top) overlay.style.setProperty('--sf-run-over-top', top)
         loadout.fit()
+        whatGotYou.fit(middleRow.clientHeight)
         wentBefore.fit(overlay.clientHeight)
+        crewLast.fit(overlay.clientWidth, overlay.clientHeight)
       }
     },
   }

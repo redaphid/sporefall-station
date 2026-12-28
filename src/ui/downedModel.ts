@@ -4,6 +4,8 @@
 
 import type { RenderView } from '../app/session'
 import type { Entity } from '../game/entity'
+import { itemClass } from '../game/data/items'
+import { PLAYER_START_WEAPON } from '../game/player'
 import { INTERACT_RANGE } from '../game/systems/interaction'
 import { SIM_RATE } from '../game/types'
 import { playerLabel } from '../render/playerIdentity'
@@ -12,11 +14,35 @@ type DownView = Pick<RenderView, 'mode' | 'self' | 'entities' | 'gone'>
 
 const upright = (e: Entity): boolean => !e.playerCtl!.downed
 const inReach = (e: Entity, of: Entity): boolean => Math.hypot(e.pos.x - of.pos.x, e.pos.y - of.pos.y) < INTERACT_RANGE
-const seconds = (bleedTicks: number): string => `${Math.ceil(bleedTicks / SIM_RATE)}s`
+export const seconds = (bleedTicks: number): string => `${Math.ceil(bleedTicks / SIM_RATE)}s`
 
 /** How long, if anybody has said. A guest counts by itself between two words from
  * the host, so its count can be through before the host's is. */
 const when = (left: number | undefined): string => (left === undefined || !Number.isFinite(left) ? '' : left > 0 ? ` in ${seconds(left)}` : ' soon')
+
+const isDown = (e: Entity | null | undefined): boolean => !!e && !e.dead && !!e.playerCtl?.downed
+
+/** Down, and going to be on their feet again whatever anybody does: the clock ends in
+ * that only while everybody else is upright (interaction.canSelfRecover). The dead are
+ * out of the world by the next tick, and stand in nobody's way. */
+export const getsUp = ({ self, entities, gameOver }: Pick<RenderView, 'self' | 'entities' | 'gameOver'>): boolean =>
+  !gameOver && isDown(self) && entities.every((e) => !e.playerCtl || e.id === self!.id || e.dead || upright(e))
+
+/** What getting up will take from them: everything but the starting gun and the keys
+ * (interaction.recover). By name, and only what there is. */
+const lossOf = (self: Entity): string => {
+  const things = self.loadout?.inventory ?? []
+  const some = (is: (id: string) => boolean): boolean => things.some((s) => is(s.itemId))
+  const guns = some((id) => ['ranged', 'melee'].includes(itemClass(id)) && id !== PLAYER_START_WEAPON)
+  const grenades = some((id) => itemClass(id) === 'throwable')
+  const lost = [
+    guns && grenades ? 'weapons' : guns ? 'guns' : grenades && 'grenades',
+    things.some((s) => s.mods?.length) && 'mods',
+    self.playerCtl!.cash > 0 && 'scrip',
+  ].filter((what) => what !== false)
+  const last = lost.pop()
+  return last ? `, minus ${lost.length ? `${lost.join(', ')} and ${last}` : last}` : ''
+}
 
 /** What to tell a player who is down or dead, or undefined on their feet. `left`:
  * the ticks they have, if this device knows them. */
@@ -28,7 +54,7 @@ export const downedText = ({ mode, self, entities, gone }: DownView, left: numbe
   if (!self || !downed) return undefined
   const team = entities.filter((e) => e.playerCtl && e.id !== self.id)
   const wait = when(left)
-  const cost = mode === 'casual' ? '' : ', minus guns and scrip'
+  const cost = mode === 'casual' ? '' : lossOf(self)
   if (team.some((e) => upright(e) && inReach(e, self))) return `A teammate is getting you up${cost}`
   // Somebody who said goodbye still has a body here, and the rules below go by bodies.
   // But no one should lie there waiting for it to come.

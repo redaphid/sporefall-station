@@ -1,6 +1,6 @@
 import { admit, CLOSE_REPLACED, type Conn, planClose, planFrame, planOpen } from '../../worker/roomRelay'
 import type { WsLike } from './wsTransport'
-import { CALLER_RE, CLOSE_BACK_SOON, MURMUR, MURMUR_BACK } from './wsWire'
+import { CALLER_RE, goodbyeOrBroken, MURMUR, MURMUR_BACK } from './wsWire'
 
 // In-memory relay harness: fake sockets wired through the SAME pure planner the
 // Durable Object uses (roomRelay.ts). This exercises the full WsTransport <-> relay
@@ -105,11 +105,12 @@ export class Hub {
   }
 
   /** Break every line of that role, with no close frame: a phone that lost its
-   * network. The relay notices, unless it is to go on counting them (`unseen`). */
-  breakLines(role: 'host' | 'client', { unseen = false } = {}): void {
+   * network. The relay notices, unless it is to go on counting them (`unseen`). With
+   * `code` 1001 the browser hangs up for a page that has died. */
+  breakLines(role: 'host' | 'client', { unseen = false, code = 1006 } = {}): void {
     for (const [sock, conn] of [...this.conns]) {
       if (conn.role !== role) continue
-      if (!unseen) this.onClose(sock, 1006)
+      if (!unseen) this.onClose(sock, code)
       sock.fall()
     }
   }
@@ -162,10 +163,10 @@ export class Hub {
     this.dispatch(planFrame(this.state(), conn.conn, frame))
   }
 
-  onClose(sock: FakeSocket, code?: number): void {
+  onClose(sock: FakeSocket, code = 1005): void {
     const conn = this.conns.get(sock)
     if (!conn || this.deaf) return
-    const reason = code === 1006 || code === CLOSE_BACK_SOON ? 'error' : 'remote'
+    const reason = goodbyeOrBroken(code, code !== 1006)
     if (conn.role === 'host') this.hostLeft = reason === 'remote'
     const actions = planClose(this.state(), conn.conn, reason)
     this.conns.delete(sock)
@@ -176,7 +177,7 @@ export class Hub {
     for (const a of actions) {
       const target = this.find(a.conn)
       if (a.kind === 'close') {
-        queueMicrotask(() => target?.close(a.code, a.reason))
+        if (target) this.inTurn(target, () => target.close(a.code, a.reason))
         continue
       }
       if (!target || target.readyState !== OPEN || this.deaf) continue
@@ -185,12 +186,16 @@ export class Hub {
   }
 
   private deliver(target: FakeSocket, data: ArrayBuffer | string): void {
-    const deliver = (): void => {
+    this.inTurn(target, () => {
       if (target.readyState === OPEN) target.onmessage?.({ data })
-    }
+    })
+  }
+
+  /** Words and the hang-up after them go down one line, and neither passes the other. */
+  private inTurn(target: FakeSocket, land: () => void): void {
     const ms = this.latencyMs + (this.conns.get(target)?.role === 'client' ? this.slow.wordMs : this.up.backMs)
-    if (ms > 0) setTimeout(deliver, ms)
-    else queueMicrotask(deliver)
+    if (ms > 0) setTimeout(land, ms)
+    else queueMicrotask(land)
   }
 }
 

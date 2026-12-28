@@ -332,6 +332,22 @@ describe('put down', () => {
   })
 })
 
+it('Run it back: the last blow of every run is felt, and nothing behind any last screen', () => {
+  const { a, clock, hands, hums, happens } = sofa()
+  for (let run = 1; run <= 3; run++) {
+    hums.hold(hands, false)
+    hums.hold(hands, true) // the frame that brings the last screen brings the blow
+    happens(hit(ODILE.id, 50))
+    expect(a.playEffect).toHaveBeenCalledTimes(run)
+    hums.hold(hands, true)
+    happens(hit(ODILE.id, 50))
+    clock.t += 5000
+    happens(hit(ODILE.id, 50))
+    expect(a.playEffect).toHaveBeenCalledTimes(run)
+  }
+  expect(a.reset).not.toHaveBeenCalled() // each rang out
+})
+
 describe('a motor that will not', () => {
   const broken: [string, object][] = [
     ['throws', { playEffect: vi.fn(() => { throw new TypeError('no such effect') }) }],

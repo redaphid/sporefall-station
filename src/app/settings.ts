@@ -5,6 +5,7 @@
  */
 
 import { clampFlags, defaultFlags } from './featureFlags'
+import { shelf } from './shelf'
 import { migrateLegacyKey } from './storageMigration'
 
 export type EffectsQuality = 'off' | 'low' | 'high'
@@ -41,6 +42,9 @@ export interface GameSettings {
   /** A picture that never shakes, stops, ripples or bobs. Absent: they never touched
    * the switch, and it is as their phone or computer was told (app/steady.ts). */
   steady?: boolean
+  /** The thumbs change places: walk with the right one, shoot with the left. Phone only,
+   * and only this one. */
+  leftHanded?: boolean
 }
 
 const STORAGE_KEY = 'sporefall.settings'
@@ -88,14 +92,16 @@ export const clampSettings = (raw: unknown): GameSettings => {
         : base.theme,
     fullscreen: typeof r.fullscreen === 'boolean' ? r.fullscreen : base.fullscreen,
     ...(typeof r.steady === 'boolean' && { steady: r.steady }),
+    ...(r.leftHanded === true && { leftHanded: true }),
   }
 }
 
 export const loadSettings = (): GameSettings => {
   try {
-    if (typeof localStorage === 'undefined') return defaultSettings()
-    migrateLegacyKey(localStorage, STORAGE_KEY, LEGACY_STORAGE_KEY)
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const store = shelf()
+    if (!store) return defaultSettings()
+    migrateLegacyKey(store, STORAGE_KEY, LEGACY_STORAGE_KEY)
+    const raw = store.getItem(STORAGE_KEY)
     if (!raw) return defaultSettings()
     return clampSettings(JSON.parse(raw))
   } catch {
@@ -105,8 +111,7 @@ export const loadSettings = (): GameSettings => {
 
 export const saveSettings = (s: GameSettings): void => {
   try {
-    if (typeof localStorage === 'undefined') return
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(clampSettings(s)))
+    shelf()?.setItem(STORAGE_KEY, JSON.stringify(clampSettings(s)))
   } catch {
     // Private-mode / quota failures are non-fatal; settings just won't persist.
   }

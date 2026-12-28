@@ -22,8 +22,8 @@ import { SIM_RATE } from '../game/types'
 import { playerColor, playerLabel } from '../render/playerIdentity'
 import { markUiChrome } from './chrome'
 import { CARDS, markHudBox, shortStage } from './hudRoom'
-import { cardSums, type CardSum } from './loadoutModel'
-import { arrow, arrowColor } from './loadoutPanel'
+import { arrow, cardSums, turnWords, type CardSum } from './loadoutModel'
+import { arrowColor } from './loadoutPanel'
 import type { Hands } from './firstStepsModel'
 
 const RARITY_COLOR: Record<DraftCard['rarity'], string> = {
@@ -62,8 +62,6 @@ interface HandCard extends DraftCard {
 /** A reason in as few words as fit beside somebody's name. */
 const inShort = (reason: string): string => reason.replace(/( on (this weapon|melee)|: .*)$/, '')
 
-const nth = (n: number): string => (n === 2 ? '2nd' : n === 3 ? '3rd' : `${n}th`)
-
 /** One row of cards, and everybody at this screen has a gun of their own: where
  * they would not all get the same out of a card, it says who would not. */
 const handCards = (offer: readonly string[], seats: readonly DraftSeat[]): HandCard[] => {
@@ -74,7 +72,7 @@ const handCards = (offer: readonly string[], seats: readonly DraftSeat[]): HandC
     each.forEach((cards, k) => {
       const v = cards[i].verdict
       const turn = turns[k]
-      const reason = !v ? undefined : v.kind !== 'live' ? v.reason : turn && `every ${nth(turn.every)} ${seats[k].gun!.weapon.kind === 'melee' ? 'swing' : 'shot'}`
+      const reason = !v ? undefined : v.kind !== 'live' ? v.reason : turn && turnWords(turn, seats[k].gun!.weapon)
       if (!reason) return
       const short = inShort(reason)
       // Two elements take turns, and that is no loss.
@@ -86,11 +84,13 @@ const handCards = (offer: readonly string[], seats: readonly DraftSeat[]): HandC
     // Everybody here has a gun of their own on the pause screen. One line of advice has
     // to be right for all of them.
     const [swap, ...others] = new Set(turns.map((t) => t?.swap))
+    const [harm, ...moreHarm] = new Set(each.map((cards) => cards[i].warn).filter(Boolean))
     const inWords = (short: string, who: string[], reasons: Set<string>): string =>
       who.length < seats.length ? `${short} for ${who.join(', ')}` : reasons.size > 1 ? short : [...reasons][0]
     return {
       ...card,
-      warn: each.map((cards) => cards[i].warn).find(Boolean),
+      // How much, if it is as much for everybody; if not, only that it does.
+      warn: moreHarm.length ? MODS[card.id].warn : harm,
       notes: [...notes].map(([short, { worse, who, reasons }]) => ({
         text: inWords(short, who, reasons).toUpperCase(),
         worse,
@@ -282,7 +282,9 @@ const SUM_FONT = 'font:700 12.5px/1.25 system-ui;color:#c3c8d4'
 const oneSum = (cards: readonly HandCard[]): boolean =>
   cards.every(({ sums }) => sums.every((s) => JSON.stringify(s) === JSON.stringify(sums[0])))
 
-export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) => void): DraftScreen => {
+/** `onPoint`: the mouse has come to this card. Not a finger, which takes what it lands
+ * on, and not an arrow that was lying there when the cards came up under it. */
+export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) => void, onPoint?: (index: number) => void): DraftScreen => {
   const root = document.createElement('div')
   root.className = 'draft-screen'
   root.dataset.role = 'draft-screen'
@@ -394,6 +396,9 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
       if (c.idle) card.dataset.inert = '1'
       card.appendChild(rar)
       card.onclick = () => onPick(i)
+      card.onpointermove = (e) => {
+        if (e.pointerType === 'mouse' && (e.movementX || e.movementY)) onPoint?.(i)
+      }
       row.appendChild(card)
       cardEls.push(card)
       chipRows.push(chips)

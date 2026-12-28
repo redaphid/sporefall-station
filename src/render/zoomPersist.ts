@@ -10,6 +10,7 @@
  * debounced so a held pad button / long pinch costs one write, not hundreds.
  */
 
+import { shelf } from '../app/shelf'
 import { clampZoom, ZOOM_DEFAULT, type ZoomSink } from './zoomModel'
 
 const STORAGE_KEY = 'sporefall.zoom'
@@ -31,8 +32,7 @@ export const parseStoredZoom = (raw: unknown): number => {
 
 export const loadZoom = (): number => {
   try {
-    if (typeof localStorage === 'undefined') return ZOOM_DEFAULT
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = shelf()?.getItem(STORAGE_KEY)
     if (!raw) return ZOOM_DEFAULT
     return parseStoredZoom(JSON.parse(raw))
   } catch {
@@ -42,8 +42,7 @@ export const loadZoom = (): number => {
 
 export const saveZoom = (z: number): void => {
   try {
-    if (typeof localStorage === 'undefined') return
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ v: 1, zoom: clampZoom(z) }))
+    shelf()?.setItem(STORAGE_KEY, JSON.stringify({ v: 1, zoom: clampZoom(z) }))
   } catch {
     // Private-mode / quota failures are non-fatal; the zoom just won't persist.
   }

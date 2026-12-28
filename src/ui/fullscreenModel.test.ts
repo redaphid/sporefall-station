@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  borrowKeys,
   canRequestFullscreen,
   enterFullscreen,
   exitFullscreen,
@@ -84,5 +85,32 @@ describe('Fullscreen API glue (feature-detected, injectable)', () => {
   it('exitFullscreen swallows a rejected exit', () => {
     const exit = vi.fn().mockRejectedValue(new Error('nope'))
     expect(() => exitFullscreen({ fullscreenElement: {} as Element, exitFullscreen: exit })).not.toThrow()
+  })
+})
+
+// Ctrl and W: a roll up the corridor, or the end of the tab.
+describe('the key on loan', () => {
+  const kb = () => ({ lock: vi.fn().mockResolvedValue(undefined), unlock: vi.fn() })
+
+  it('is W alone, and never Esc, which must go on leaving at one press', () => {
+    const keyboard = kb()
+    borrowKeys(true, { keyboard })
+    expect(keyboard.lock.mock.calls).toEqual([[['KeyW']]])
+    expect(keyboard.unlock).not.toHaveBeenCalled()
+  })
+
+  it('is handed back', () => {
+    const keyboard = kb()
+    borrowKeys(false, { keyboard })
+    expect(keyboard.unlock).toHaveBeenCalledOnce()
+    expect(keyboard.lock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['no keyboard to lend', {}],
+    ['a keyboard that cannot be lent', { keyboard: {} }],
+    ['a refusal', { keyboard: { lock: () => Promise.reject(new Error('not here')) } }],
+  ])('%s: the run goes on', (_, nav) => {
+    expect(() => [true, false, true].forEach((yes) => borrowKeys(yes, nav))).not.toThrow()
   })
 })

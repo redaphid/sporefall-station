@@ -47,6 +47,7 @@ import {
 } from './juice'
 import { createLocks } from './locks'
 import { hearingIn } from './hearing'
+import { createWhoWas } from './whoWas'
 import { drawPickRings } from './pickRing'
 import { feltBy } from './nearness'
 import { PlayerMarkerLayer } from './playerMarkerLayer'
@@ -57,6 +58,7 @@ import { EntityViews } from './sprites'
 import { DEATH_TUMBLE, WALL_SLAM } from './displayBody'
 import { WALL_HITS } from './wallHit'
 import { StatusFxLayer } from './statusShaders'
+import { Plates, skidBlocks } from './plates'
 import { SteamLayer } from './steamPuff'
 import { TilemapView } from './tilemap'
 import { hudBoxes, looseBoxes } from '../ui/hudRoom'
@@ -86,6 +88,9 @@ export interface GameRenderer {
    * a PNG data URL from the live theme's art. Cached; undefined when extraction
    * isn't possible (headless). Without the empty room round the art. */
   weaponThumb(weaponId: string): string | undefined
+  /** How many of the local player's own shots have been seen to skid off a hide, and
+   * whose it was last. */
+  turnedMine(): { times: number; archetype?: string }
   /** The top of a body's head as drawn (tiles), and whether a "!" or the like hangs there
    * already. Undefined for a thing that has no head. */
   overHead(id: number): { x: number; y: number; taken: boolean } | undefined
@@ -99,8 +104,9 @@ export interface GameRenderer {
    * only — the sim never sees them. */
   setReticles(reticles: readonly { x: number; y: number }[]): void
   /** The controllers that are in somebody's hands now, and hum for them (input/padsInHand.ts).
-   * Pass [] when there is nothing to feel: whatever still hums stops. */
-  setPads(pads: readonly PadInHand[]): void
+   * Pass [] when there is nothing to feel: whatever still hums stops. `over`: the run is,
+   * and its last blow rings out (padHaptics.ts). */
+  setPads(pads: readonly PadInHand[], over?: boolean): void
   /** The Use tags to draw this frame (ui/useSigns.ts), and the button that does Use in
    * each player's hands, for the signs at a lock. Pass [] to clear. */
   setUseSigns(signs: readonly UseSign[], keyOf?: (slot: number) => string | undefined): void
@@ -114,6 +120,8 @@ export interface GameRenderer {
    * `close`/`isOpen` let the menu keep exactly one gamepad navigator live at a
    * time. The in-game gear keeps its touch-only behavior. */
   settingsUi: { open(): void; close(): void; isOpen(): boolean }
+  /** The thumbs have changed places, as the settings have it this moment. */
+  leftHanded(): boolean
 }
 
 /** Canvas clear color when no theme palette provides one. */
@@ -234,6 +242,12 @@ export const createRenderer = async (
   // Fire meeting water on a body: the puff that says the fire was spent (#147).
   const steam = new SteamLayer()
   effects.root.addChild(steam.root)
+  // Where a hide turns a shot away, the shot is seen to go (plates.ts).
+  const plates = new Plates()
+  entities.shrugs = (e) => plates.shrugs(e)
+  const skids = new Graphics()
+  effects.root.addChild(skids)
+  let skidsDrawn = -1
   // #87 element verbs with no body look of their own: panic "!!" and a slashed
   // eye for spore blindness, over the head, above every sprite.
   const verbMarkers = new VerbMarkerLayer()
@@ -515,6 +529,7 @@ export const createRenderer = async (
   const shaderFx = (): ShaderFxMode => urlFx ?? (camera.steady ? 'off' : settings.shaderFx)
   const haptics = createHaptics(nativeHapticDriver(), () => settings)
   const padHaptics = createPadHaptics(() => settings)
+  const whoWas = createWhoWas()
 
   const viewRect = { x: 0, y: 0, w: 0, h: 0 }
   let levelW = 0
@@ -551,6 +566,7 @@ export const createRenderer = async (
     setTheme,
     entityThumb,
     weaponThumb,
+    turnedMine: () => plates.mine,
     overHead(id) {
       const head = entities.headOf(id)
       return head && { ...head, taken: verbMarkers.marked.has(id) }
@@ -560,6 +576,7 @@ export const createRenderer = async (
       close: () => settingsPanel.close(),
       isOpen: () => settingsPanel.isOpen(),
     },
+    leftHanded: () => settings.leftHanded === true,
     worldToScreen(wx: number, wy: number): { x: number; y: number } {
       // The live container transform — the rendered truth, no re-derived math.
       const p = world.toGlobal({ x: wx * TILE_PX, y: wy * TILE_PX })
@@ -626,12 +643,14 @@ export const createRenderer = async (
       let lost = 0
       // Event-driven juice: sparks/gibs, camera shake, hitstop, element tint, and
       // haptics. Draw runs every frame; new events come only with a new tick.
+      const spokenOf = whoWas(view)
       if (view.tick !== lastEventTick) {
         const ticks = view.tick - lastEventTick
         lastEventTick = view.tick
         const shakes: number[] = []
         const stops: number[] = []
-        const felt = feltBy(view, viewRect, onStorey)
+        const told = { ...view, entities: spokenOf }
+        const felt = feltBy(told, viewRect, onStorey)
         for (const ev of view.events) {
           // Another storey's sparks and shakes are not ours to see.
           if (multi && 'x' in ev && typeof ev.x === 'number' && !onStorey(ev.x)) continue
@@ -641,7 +660,8 @@ export const createRenderer = async (
               ('entityId' in ev && ev.entityId === view.self.id))
           // Spark/gib layer + element-flavoured recolour.
           if (ev.type === 'hit') {
-            effects.spawn('hit', ev.x, ev.y, view.tick)
+            const body = view.entities.find((e) => e.id === ev.targetId)
+            if (!plates.struck(body, ev, view.tick, view.self)) effects.spawn('hit', ev.x, ev.y, view.tick)
           } else if (ev.type === 'death') {
             effects.spawn('blood', ev.x, ev.y, view.tick)
           } else if (ev.type === 'explosion') {
@@ -688,8 +708,8 @@ export const createRenderer = async (
           const r = darkWing.rect
           darkLayer.rect(r.x * TILE_PX, r.y * TILE_PX, r.w * TILE_PX, r.h * TILE_PX).fill({ color: 0x02040a, alpha: DARK_ALPHA })
         }
-        sound.handle(view.events, hearingIn(view, viewRect, onStorey))
-        padHaptics.handle(view, (a, b) => multi && storeyOf(a) !== storeyOf(b))
+        sound.handle(view.events, hearingIn(told, viewRect, onStorey))
+        padHaptics.handle(told, (a, b) => multi && storeyOf(a) !== storeyOf(b))
         // One hit, one hum: whoever has it in their hands needs no second from the phone.
         if (!padHaptics.holds(view.self?.playerCtl?.playerId)) haptics.handle(view.events, view.self, felt)
         // Distortion primitives (backbuffer pipeline): expire, then spawn from
@@ -719,6 +739,12 @@ export const createRenderer = async (
         statusFx.update(shown, alpha, view.tick)
         bullets.update(shown, alpha, view.tick, view.entities)
         effects.update(view.tick, alpha)
+        const out = plates.frame(view.entities, view.tick)
+        if (skidsDrawn !== view.tick) {
+          skidsDrawn = view.tick
+          skids.clear()
+          for (const k of out) for (const b of skidBlocks(k, view.tick - k.tick, camera.steady)) skids.rect(b.x, b.y, b.w, b.h).fill({ color: b.color, alpha: b.alpha })
+        }
         steam.update(view.eventLog ?? [{ tick: view.tick, events: view.events }], view.entities, view.tick, onStorey)
       }
       // Outside the hitstop freeze: the tracker must see every tick's events.

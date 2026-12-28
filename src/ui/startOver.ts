@@ -1,15 +1,17 @@
 // "Run it back", "New Seed" and the host's "Main menu" end the run for everyone in
 // it, and the phone that owns them belongs to whoever made the room. When that player
 // falls first, the buttons come up under their thumb while the others are still
-// fighting. So with a friend on their feet it is a question; alone, or with everybody
-// down, it is not. Somebody who said goodbye does not count: their body stands about
-// for a while, like a coat left on a hook.
+// fighting. So with a friend on their feet it is a question. So it is alone, for as long
+// as you are going to get up again: that run is not over, however it looks from the floor.
+// With everybody down it is no question. Somebody who said goodbye does not count: their
+// body stands about for a while, like a coat left on a hook.
 //
 // The question is not twoPress.ts's "press again": a thumb that hammers would answer
 // that. Here the safe answer comes up over the button that was tapped, all of it.
 
 import type { RenderView } from '../app/session'
 import { playerLabel } from '../render/playerIdentity'
+import { getsUp, seconds } from './downedModel'
 
 type Crew = Pick<RenderView, 'entities' | 'self' | 'gameOver' | 'gone'>
 
@@ -20,6 +22,8 @@ interface Company {
   all: number
   /** You are on your own feet. */
   standing: boolean
+  /** The ticks until you are again, if nothing but time is needed. */
+  backIn?: number
 }
 
 /** Whose run it is besides your own. Once you have fallen, that is the friends still
@@ -28,13 +32,19 @@ const crewOf = ({ entities, self, gameOver, gone }: Crew): Company => {
   const friends = entities.filter((e) => e.playerCtl && e.id !== self?.id && !e.dead && !gone?.includes(e.playerCtl.playerId))
   const standing = !!self && !self.dead && !self.playerCtl?.downed
   const up = gameOver ? [] : friends.filter((e) => standing || !e.playerCtl!.downed).map((e) => e.playerCtl!.playerId)
-  return { up: up.sort((a, b) => a - b), all: friends.length + 1, standing }
+  const backIn = getsUp({ entities, self, gameOver }) ? self!.playerCtl!.downed!.bleedTicks : undefined
+  return { up: up.sort((a, b) => a - b), all: friends.length + 1, standing, backIn }
 }
+
+/** Is there a run to lose? Leaving is asked about for the friends' sake only: alone, a
+ * run that is left is kept. */
+const running = ({ up, backIn }: Company, leaving: boolean): boolean => up.length > 0 || (!leaving && backIn !== undefined)
 
 /** More names than this and it is a head count. */
 const NAMES = 3
 
-const question = ({ up, standing }: Company, leaving: boolean): string => {
+const question = ({ up, standing, backIn }: Company, leaving: boolean): string => {
+  if (up.length === 0) return `You're up again in ${seconds(backIn ?? 0)}. Start over anyway?`
   const names = up.map(playerLabel)
   const last = names.pop()!
   const who = up.length > NAMES ? `${up.length} friends are` : names.length ? `${names.join(', ')} and ${last} are` : `${last} is`
@@ -109,7 +119,7 @@ export const createStartOverAsk = (row: HTMLElement, line: HTMLElement, asking: 
 
   const paint = (): void => {
     const { all } = crew
-    const label = all === 2 ? 'End it for both' : `End it for all ${all}`
+    const label = all === 1 ? 'End the run' : all === 2 ? 'End it for both' : `End it for all ${all}`
     if (end.textContent === label) return
     end.textContent = label
     fit()
@@ -168,7 +178,7 @@ export const createStartOverAsk = (row: HTMLElement, line: HTMLElement, asking: 
       once(b)
       b.addEventListener('click', () => {
         if (performance.now() < deafUntil) return
-        if (crew.up.length > 0) ask(b, act, false)
+        if (running(crew, false)) ask(b, act, false)
         else act()
       })
     },
@@ -176,7 +186,7 @@ export const createStartOverAsk = (row: HTMLElement, line: HTMLElement, asking: 
       crew = crewOf(view)
       if (!open) return
       if (!shown) return close()
-      if (crew.up.length > 0) return paint()
+      if (running(crew, open.leaving)) return paint()
       deafUntil = performance.now() + DEAF_MS
       close()
     },

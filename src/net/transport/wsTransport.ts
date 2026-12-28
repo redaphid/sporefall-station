@@ -76,7 +76,6 @@ export class WsTransport implements Transport {
   /** Host: when to say that the room is shut, and whether we have. */
   private shutTimer: ReturnType<typeof setTimeout> | undefined
   private shut = false
-  private caller = newCaller()
   private murmur: ReturnType<typeof setInterval> | undefined
   /** Murmurs of ours since the line last carried anything our way. Counted only on
    * a relay that has answered one: an older one never does. */
@@ -92,6 +91,9 @@ export class WsTransport implements Transport {
     private room: string,
     private baseUrl: string,
     private makeSocket: (url: string) => WsLike = (url) => new WebSocket(url) as unknown as WsLike,
+    /** What we call ourselves at the door (wsWire.ts). A host who comes back for its
+     * room gives the name it had there. */
+    private caller = newCaller(),
   ) {}
 
   private url(): string {
@@ -230,8 +232,11 @@ export class WsTransport implements Transport {
     if (this.hostAwayTimer !== undefined) lost.push('host')
     this.stopWaiting()
     for (const peer of lost) this.emit({ type: 'peerDisconnected', peer, reason })
-    if (this.role !== 'host' || !opened || this.stopping) return
-    this.shutTimer = setTimeout(() => this.setShut(true), ROOM_SHUT_MS)
+    if (!opened || this.stopping) return
+    if (this.role === 'host') this.shutTimer = setTimeout(() => this.setShut(true), ROOM_SHUT_MS)
+    // A guest who has been told of a host is told of the loss, and calls again as they
+    // see fit. One who has not waits for a word that would now never come.
+    else if (this.metHost) return
     void this.comeBack()
   }
 
@@ -242,7 +247,7 @@ export class WsTransport implements Transport {
     this.emit({ type: 'room', open: !shut })
   }
 
-  /** Dial the room we host until it answers. A relay that still counts our old line
+  /** Dial the room until it answers. A relay that still counts our old line
    * knows us by name and puts that one away. */
   private async comeBack(): Promise<void> {
     for (let i = 0; ; i++) {
@@ -350,16 +355,24 @@ export class WsTransport implements Transport {
     await this.open(DIAL_MS)
   }
 
-  async stop(): Promise<void> {
+  stepOut(): void {
+    this.hangUp(CLOSE_BACK_SOON)
+  }
+
+  private hangUp(code: number, why?: string): void {
     this.stopping = true
     clearInterval(this.murmur)
     clearTimeout(this.shutTimer)
     this.stopWaiting()
     try {
-      this.socket?.close(1000, 'client stop')
+      this.socket?.close(code, why)
     } catch {
       /* already closing */
     }
+  }
+
+  async stop(): Promise<void> {
+    this.hangUp(1000, 'client stop')
     // If the socket never opened / already closed, onClose won't fire — flush now.
     if (this.socket === null && this.connected.size > 0) {
       for (const peer of this.connected) this.emit({ type: 'peerDisconnected', peer, reason: 'local' })

@@ -12,6 +12,7 @@ import { emptyInput, SIM_RATE, type InputCmd } from '../types'
 import type { World } from '../world'
 import { applyModPickup, weaponStack } from './inventory'
 import { modVerdict, STOWED_VERDICT, type ModVerdict } from './modEffect'
+import { resolveWeapon } from './resolveWeapon'
 
 /** Rarity weights for the weighted draw (ROUNDS gates power by rarity tier). */
 const RARITY_WEIGHT: Record<ModRarity, number> = { common: 6, rare: 3, legendary: 1 }
@@ -20,7 +21,7 @@ export interface DraftCard {
   id: string
   name: string
   blurb: string
-  /** How it can hurt whoever takes it (ModDef.warn). */
+  /** How it can hurt whoever takes it, and how much (ModDef.warn). */
   warn?: string
   icon: string
   rarity: ModRarity
@@ -72,13 +73,15 @@ export const floorDraftOffer = (seed: number, floor: number, count = 3): string[
 export interface DraftLoadout {
   weapon: WeaponDef
   mods: readonly WeaponMod[]
+  /** A whole bar of the player's health, where it is known. */
+  health?: number
 }
 
 /** The gun this player would build on: what the cards are judged by, on the screen
  * and at the deal. */
 export const draftLoadout = (e: Entity | undefined): DraftLoadout | undefined => {
   const weapon = e?.combat && WEAPONS[e.combat.weapon]
-  return weapon && { weapon, mods: weaponStack(e)?.mods ?? [] }
+  return weapon && { weapon, mods: weaponStack(e)?.mods ?? [], health: e.health?.max }
 }
 
 /** What picking `id` would do to `loadout`'s weapon. A mod already at its stack
@@ -87,6 +90,15 @@ const draftVerdict = (loadout: DraftLoadout, id: string): ModVerdict => {
   const held = loadout.mods.find((m) => m.id === id)
   if (held && held.stacks >= modMaxStacks(id)) return { kind: 'inert', reason: 'already maxed' }
   return modVerdict(loadout.weapon, loadout.mods, id)
+}
+
+/** What a mod with a blast in it takes from the one holding it, as a share of their
+ * health: with the pick on the gun, and all of its kind that are there already. */
+const ownHarm = (d: ModDef, { weapon, mods, health }: DraftLoadout): string | undefined => {
+  const stacks = (mods.find((m) => m.id === d.id)?.stacks ?? 0) + 1
+  const { behavior, triggers } = resolveWeapon(weapon, [{ id: d.id, stacks }])
+  const blast = behavior.explodeDamage + triggers.reduce((sum, t) => sum + (t.explode?.damage ?? 0), 0)
+  return blast > 0 && health ? `Up close you lose ${Math.min(100, Math.round((blast / health) * 100))}% health` : d.warn
 }
 
 /** Presentation data for a set of offered mod ids (kid-readable blurbs/icons),
@@ -101,7 +113,7 @@ export const draftCards = (ids: readonly string[], loadout?: DraftLoadout): Draf
       // What does nothing on your weapon does nothing to you. A stowed one can be swapped in.
       const v = card.verdict
       const idle = v !== undefined && v.kind !== 'live' && v.reason !== STOWED_VERDICT.reason
-      if (d.warn && !idle) card.warn = d.warn
+      if (d.warn && !idle) card.warn = loadout ? ownHarm(d, loadout) : d.warn
       return card
     })
 

@@ -9,6 +9,7 @@ import {
 } from './webUpdate'
 import { APP_VERSION } from './version'
 import { betaSlugFromBase } from './betaSlug'
+import { goOwnWay } from './ownWay'
 
 // Offline-first for the WEB build (browser tab + "Add to Home Screen" install).
 //
@@ -130,7 +131,7 @@ export const registerPwa = (): WebUpdater | null => {
     },
     waiting: () => updateWaiting(registration),
     precacheEntries: readPrecache,
-    reload: () => location.reload(),
+    reload: () => goOwnWay(() => location.reload()),
     appVersion: APP_VERSION,
   })
 

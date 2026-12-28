@@ -19,7 +19,7 @@ pnpm install
 pnpm run dev            # http://localhost:5173
 ```
 
-- **Move** WASD/arrows · **Attack** J/Space or left mouse button (the mouse aims, unless you have joined with a controller; the right button tells you what it is) · **Interact** K/E · **Ability** L/Shift
+- **Move** WASD/arrows · **Attack** J/Space or left mouse button (the mouse aims, unless you have joined with a controller; the right button tells you what it is) · **Roll** F/left Ctrl · **Interact** K/E · **Grenade** L/Shift · **Throw what you carry** Q/G
 - URL params skip menus: `?mode=solo&seed=7`
 - **Local co-op test**: open two tabs — `?mode=host&room=x` and
   `?mode=join&room=x&transport=tabs` (BroadcastChannel transport with fake latency).

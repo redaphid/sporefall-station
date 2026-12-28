@@ -13,6 +13,7 @@
 //   • the goal in plain view with the news right over it: its mark gives way, then
 //     comes back
 //
+// LEFT=1: the same for the left-handed, the thumbs and the buttons the other way round.
 // Run: ./e2e/run-words-apart.sh   Pictures land in $E2E_OUT/words-apart/.
 // The same film on an older build shows what it was like (it fails there).
 
@@ -87,7 +88,9 @@ for (const { label, safe, ...ctxOpts } of SCREENS) {
   if (only && !label.includes(only)) continue
   console.log(label)
   const { width: w, height: h } = ctxOpts.viewport
-  const page = await (await browser.newContext(ctxOpts)).newPage()
+  const ctx = await browser.newContext(ctxOpts)
+  if (process.env.LEFT) await ctx.addInitScript(() => localStorage.setItem('sporefall.settings', '{"leftHanded":true}'))
+  const page = await ctx.newPage()
   const errs = []
   page.on('pageerror', (e) => errs.push(String(e)))
   await page.goto(`${BASE}/?mode=solo&seed=7&draft=off&debug`, { waitUntil: 'commit' })
@@ -195,6 +198,10 @@ for (const { label, safe, ...ctxOpts } of SCREENS) {
     { type: 'lockdown' },
     { type: 'lockdownLifted' },
     { type: 'alarmRaised', level: 2, cause: 'gunfire' },
+    { type: 'alarmBlame', level: 2, cause: 'warden', wardens: 2, sight: true },
+    { type: 'alarmBlame', level: 1, cause: 'hatch' },
+    // The third lamp is the lock: two lines at once, one of them below.
+    { type: 'lockdown', over: { type: 'alarmBlame', level: 3, cause: 'warden', wardens: 3 } },
     { type: 'doorsReleased', count: 14, x: 1, y: 1 },
     { type: 'missionComplete' },
     { type: 'floorChange', floor: 12 },
@@ -205,21 +212,25 @@ for (const { label, safe, ...ctxOpts } of SCREENS) {
   for (const bar of [0, 24]) {
     await page.evaluate((d) => document.querySelector('#ui').style.setProperty('--sf-boss-drop', `${d}px`), bar)
     for (const e of NEWS) {
-      await page.evaluate((x) => floorSays(x), e)
+      await page.evaluate(({ over, ...x }) => {
+        const byId = world.entities.find((b) => b.playerCtl).id
+        if (over) floorSays({ ...over, byId })
+        floorSays({ byId, ...x })
+      }, e)
       await page.waitForTimeout(750)
       const words = await page.evaluate(WORDS)
-      const said = words.filter((x) => x.name === 'big words')
-      const at = `${e.type}${bar ? ', a boss’s bar up' : ''}`
-      if (!said.length) covered.push(`${at}: never said`)
+      const said = words.filter((x) => x.name === 'big words' || (e.over && x.name === 'toast'))
+      const at = `${e.type}${e.over ? ' and who told' : e.cause ? ` (${e.cause})` : ''}${bar ? ', a boss’s bar up' : ''}`
+      if (!said.some((x) => x.name === 'big words') || (e.over && !said.some((x) => x.name === 'toast'))) covered.push(`${at}: never said`)
       for (const line of said) if (over(line, crew)) covered.push(`${at}: on the player`)
-      covered.push(...clashes(words).filter((c) => c.includes('big words')).map((c) => `${at}: ${c}`))
+      covered.push(...clashes(words).filter((c) => c.includes('big words') || (e.over && c.includes('toast'))).map((c) => `${at}: ${c}`))
       const inTheWay = await page.evaluate(() =>
         [...document.querySelectorAll('[data-hud-box]')]
           .filter((el) => el.dataset.role !== 'floor-modifier' && !el.matches('[data-mission-chip]') && el.offsetWidth)
           .map((el) => ({ what: el.dataset.role || el.textContent.trim().slice(0, 12), ...JSON.parse(JSON.stringify(el.getBoundingClientRect())) })),
       )
       for (const b of inTheWay) if (said.some((x) => over(x, { l: b.left, r: b.right, t: b.top, b: b.bottom }))) covered.push(`${at}: on "${b.what}"`)
-      if (e.type === 'lockdown') await shot(`news${bar ? '-boss-bar' : ''}`)
+      if (e.type === 'lockdown') await shot(`news${e.over ? '-and-why' : ''}${bar ? '-boss-bar' : ''}`)
       await page.waitForTimeout(2100)
     }
   }

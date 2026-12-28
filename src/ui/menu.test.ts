@@ -34,6 +34,19 @@ const fakeSettings = (): SettingsControl & { open: ReturnType<typeof vi.fn>; clo
 const menuButtons = (root: HTMLElement): HTMLButtonElement[] =>
   Array.from(root.querySelectorAll<HTMLButtonElement>('button'))
 
+// "What is this?" said whoever was handed the phone. "2497," said the phone.
+describe('pickMode — what this is', () => {
+  it('says its name, with the build beside it, in one line under the buttons', () => {
+    const root = mount()
+    void pickMode(root, undefined, fakeSettings())
+    const name = root.querySelector('.sf-start__name')!
+    const ver = name.querySelector('.sf-start__ver')!
+    expect(name.textContent).toBe(`Sporefall Station ${ver.textContent}`)
+    expect(ver.textContent).toMatch(/\d/)
+    expect(name.previousElementSibling).toBe(menuButtons(root)[0].parentElement)
+  })
+})
+
 describe('pickMode — the Settings entry', () => {
   it('without a settings control there are exactly the four mode buttons and Test scenarios (no dead entry)', () => {
     const root = mount()
@@ -76,6 +89,42 @@ describe('pickMode — the Settings entry', () => {
     expect(onPick).toHaveBeenCalledWith('solo')
     expect(settings.close).toHaveBeenCalled()
     expect(root.querySelector('button')).toBeNull() // overlay gone
+  })
+})
+
+describe('pickMode, on a phone that was hosting', () => {
+  const LINE = 'Room DAKY, floor 3, with Bram'
+
+  it('the way back comes first, says where to, and is the one that lights up', async () => {
+    const root = mount()
+    const onPick = vi.fn()
+    let picked: string | null = null
+    void pickMode(root, onPick, undefined, { wayBack: LINE }).then((m) => (picked = m))
+    const [first, second] = menuButtons(root)
+    expect(first!.textContent).toBe(`Back to your game ${LINE}`)
+    expect(first!.classList).toContain('sf-start__btn--back')
+    expect(second!.textContent).toContain('Solo run')
+    expect(second!.classList).not.toContain('sf-start__btn--back')
+    first!.click()
+    await flush()
+    expect(picked).toBe('back')
+    expect(onPick).toHaveBeenCalledWith('host') // a gesture like any other: full screen
+    expect(root.querySelector('button')).toBeNull()
+  })
+
+  it('without a run to go back to there is no such button', () => {
+    const root = mount()
+    void pickMode(root, undefined, undefined, { wayBack: undefined })
+    expect(menuButtons(root)).toHaveLength(5)
+    expect(root.textContent).not.toContain('Back to your game')
+  })
+
+  it('a friend may be called anything, and it stays a name', () => {
+    const root = mount()
+    const name = 'Room DAKY, floor 1, with <img src=x onerror=alert(1)>'
+    void pickMode(root, undefined, undefined, { wayBack: name })
+    expect(root.querySelector('img')).toBeNull()
+    expect(menuButtons(root)[0]!.textContent).toContain(name)
   })
 })
 

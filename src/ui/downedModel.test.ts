@@ -10,7 +10,7 @@ import { kill } from '../game/systems/combat'
 import { nextFloor } from '../game/systems/missions'
 import { runTicks, walledRoom, worldFromRows } from '../game/testkit'
 import type { World } from '../game/world'
-import { downedText, fallOf } from './downedModel'
+import { downedText, fallOf, getsUp } from './downedModel'
 
 /** An empty room and `n` people in it, far apart, with something to lose. */
 const party = (n: number, mode: World['mode'] = 'normal'): { w: World; people: Entity[] } => {
@@ -54,6 +54,101 @@ describe('nobody else is here', () => {
     expect(read(w, me)).toBeUndefined()
     expect(me.playerCtl!.cash).toBe(70)
     expect(guns(me)).toContain('scatterFunnel')
+  })
+})
+
+// "Minus guns and scrip," it said, to somebody who then stood up with their gun in their
+// hand and all of its mods gone.
+describe('the price it names is the price', () => {
+  const HAD = {
+    guns: (p: Entity) => p.loadout!.inventory.push({ itemId: 'scatterFunnel', qty: 1 }),
+    mods: (p: Entity) => (p.loadout!.inventory[0].mods = [{ id: 'rapid', stacks: 2 }]),
+    grenades: (p: Entity) => p.loadout!.inventory.push({ itemId: 'grenade', qty: 3 }),
+    scrip: (p: Entity) => (p.playerCtl!.cash = 7),
+  }
+  type Thing = keyof typeof HAD
+  const THINGS = Object.keys(HAD) as Thing[]
+  const has = (p: Entity): Thing[] => {
+    const all = p.loadout!.inventory
+    const there: Record<Thing, boolean> = {
+      guns: all.some((s) => s.itemId === 'scatterFunnel'),
+      mods: all.some((s) => s.mods?.length),
+      grenades: all.some((s) => s.itemId === 'grenade'),
+      scrip: p.playerCtl!.cash > 0,
+    }
+    return THINGS.filter((t) => there[t])
+  }
+  const every = Array.from({ length: 16 }, (_, n) => THINGS.filter((_, i) => n & (1 << i)))
+
+  it.each(every.map((had) => [had.join(', ') || 'nothing', had] as const))('with %s', (_, had) => {
+    for (const helped of [false, true]) {
+      const { w, people: [me, mate] } = party(2)
+      me.playerCtl!.cash = 0
+      me.loadout!.inventory = me.loadout!.inventory.slice(0, 1)
+      me.loadout!.inventory.push({ itemId: 'keycard.wing2', qty: 1 }) // the one thing you do keep
+      for (const thing of had) HAD[thing](me)
+      down(w, me)
+      if (helped) beside(mate, me)
+      const said = read(w, me)!
+      const words = said.split(', minus ')[1]?.split(/, | and /) ?? []
+      const named = THINGS.filter((t) => words.includes(t) || ((t === 'guns' || t === 'grenades') && words.includes('weapons')))
+      runTicks(w, new Map(), helped ? 90 : 900)
+      expect(me.playerCtl!.downed).toBeUndefined()
+      expect(named).toEqual(had.filter((t) => !has(me).includes(t)))
+      expect(has(me)).toEqual([])
+      expect(guns(me)).toEqual([PLAYER_START_WEAPON, 'keycard.wing2'])
+    }
+  })
+
+  it('a ram is a gun to whoever loses it', () => {
+    const { w, people: [me] } = party(1)
+    me.playerCtl!.cash = 0
+    me.loadout!.inventory.splice(1, 1, { itemId: 'cageRam', qty: 1, mods: [] }) // and nothing on it
+    down(w, me)
+    expect(read(w, me)).toBe("You'll get up on your own in 30s, minus guns")
+    runTicks(w, new Map(), 900)
+    expect(guns(me)).toEqual([PLAYER_START_WEAPON])
+  })
+
+  it('says it like a person', () => {
+    const { w, people: [me] } = party(1)
+    HAD.mods(me)
+    HAD.grenades(me)
+    down(w, me)
+    expect(read(w, me)).toBe("You'll get up on your own in 30s, minus weapons, mods and scrip")
+  })
+})
+
+describe('who gets up whatever anybody does', () => {
+  type How = 'up' | 'down' | 'dead'
+  const HOW: How[] = ['up', 'down', 'dead']
+  const crews: How[][] = [[], ...HOW.map((a) => [a]), ...HOW.flatMap((a) => HOW.map((b) => [a, b]))]
+
+  it.each(crews.map((c) => [c.join(' and ') || 'nobody', c] as const))('you are down, and with you is %s', (_, crew) => {
+    const { w, people: [me, ...mates] } = party(1 + crew.length)
+    down(w, me)
+    crew.forEach((how, i) => {
+      if (how === 'down') {
+        down(w, mates[i])
+        mates[i].playerCtl!.downed!.bleedTicks = 2000
+      }
+      if (how === 'dead') mates[i].dead = true
+    })
+    const promised = getsUp({ self: me, entities: w.entities, gameOver: w.gameOver })
+    runTicks(w, new Map(), 901)
+    expect(!me.dead && !me.playerCtl!.downed, `promised ${promised}`).toBe(promised)
+  })
+
+  it('nobody on their feet, nobody dead, and nobody once the run is over', () => {
+    const { w, people: [me] } = party(1)
+    const view = { self: me, entities: w.entities, gameOver: false }
+    expect(getsUp(view)).toBe(false)
+    down(w, me)
+    expect(getsUp(view)).toBe(true)
+    expect(getsUp({ ...view, gameOver: true })).toBe(false)
+    expect(getsUp({ ...view, self: null as never })).toBe(false)
+    me.dead = true
+    expect(getsUp(view)).toBe(false)
   })
 })
 

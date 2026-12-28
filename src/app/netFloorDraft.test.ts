@@ -3,6 +3,7 @@
 // an input. The client never touches its own loadout.
 
 import { describe, expect, it, vi } from 'vitest'
+import type { DraftHand } from '../game/entity'
 import { emptyInput, type InputCmd } from '../game/types'
 import { weaponStack } from '../game/systems/inventory'
 import { DRAFT_TICKS, floorDraftOffer, OPENING_DRAFT_STREAM } from '../game/systems/draft'
@@ -185,6 +186,23 @@ describe('choosing a card by stick, over the link', () => {
     }
   })
 
+  it('a mouse on the last card of a friend`s phone brings the ring there, on both', async () => {
+    for (let phase = 0; phase < 15; phase++) {
+      let seen: () => DraftHand | undefined = () => undefined
+      const picks = withDraftPicks(makeInput().source, () => seen())
+      const { host, bob, avatar } = await startPair(picks)
+      seen = () => bob.session.peekView().self?.playerCtl?.draft
+      await step(host, bob, 3)
+      descend(host)
+      await step(host, bob, 16 + phase)
+      picks.point(2)
+      await step(host, bob, 6)
+      expect([avatar.playerCtl!.draft!.cursor, shownTo(bob)], `phase ${phase}`).toEqual([2, 2])
+      await step(host, bob, 30)
+      expect(avatar.playerCtl!.draft!.cursor, `phase ${phase}`).toBe(2)
+    }
+  })
+
   it('the hand opens and closes at once too', async () => {
     const input = makeInput()
     const { host, bob } = await startPair(input.source)
@@ -222,11 +240,14 @@ describe('choosing a card by stick, over the link', () => {
     const { queue } = host.peersBySlot.get(1)!
     const say = vi.spyOn(queue, 'queueReliable')
     const states = (): number => say.mock.calls.filter(([m]) => m[0] === MsgType.State).length
-    await step(host, bob, 60)
-    expect(states()).toBe(4)
+    // Nothing new: once in 45 ticks, in case the last one was lost.
+    await step(host, bob, 90)
+    expect(states()).toBe(2)
     input.set({ moveX: 1 })
-    await step(host, bob, 60)
-    expect(states()).toBe(4 + 4 + 1)
+    await step(host, bob, 2)
+    expect(states()).toBe(2 + 1)
+    await step(host, bob, 88)
+    expect(states()).toBe(2 + 1 + 2)
   })
 })
 

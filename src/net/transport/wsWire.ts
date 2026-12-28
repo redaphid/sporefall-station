@@ -80,8 +80,15 @@ const dec = new TextDecoder()
 /** WS close code for a client the host refused (it sent a `drop`). */
 export const CLOSE_REJECTED = 4003
 /** WS close code from a caller who hangs up only to dial again: the line is dead, or
- * has nothing to say. Any other close frame is a goodbye. */
+ * has nothing to say. */
 export const CLOSE_BACK_SOON = 4005
+/** What a browser sends for a page that is no more. A page of ours that leaves says so
+ * itself, with a code of its own: this one crashed, or the phone needed the room. */
+const CLOSE_GOING_AWAY = 1001
+
+/** Any other close frame is a goodbye, and no frame at all is a line that broke. */
+export const goodbyeOrBroken = (code: number, wasClean: boolean): 'remote' | 'error' =>
+  wasClean && code !== CLOSE_BACK_SOON && code !== CLOSE_GOING_AWAY ? 'remote' : 'error'
 
 /** Longest peer id the 1-byte length header can carry. */
 export const MAX_PEER_ID_LEN = 255

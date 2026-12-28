@@ -12,6 +12,7 @@ import { SPECIAL_NAME } from '../game/player'
 import { SIM_RATE } from '../game/types'
 import { fallOf, outForGood, type Fall } from './downedModel'
 import { hotbarSlots } from './hotbarModel'
+import { createGunMemory } from './gunMemory'
 import { foundWords, type Found } from './loadoutModel'
 
 /** Things carried that a plate has room for, before the rest is a number. */
@@ -80,7 +81,7 @@ const plateOf = (view: RenderView, e: Entity): Plate => {
 }
 
 /** How long a find stands on the plate. */
-export const FOUND_TICKS = 2 * SIM_RATE
+export const FOUND_TICKS = 2.8 * SIM_RATE
 
 export interface Plates {
   /** Everybody else on this screen (`view.sofa`), by slot. */
@@ -94,16 +95,19 @@ export const createPlateReader = (): Plates => {
   const met = new Set<number>()
   const finds = new Map<number, Found & { until: number }>()
   const readEvents = createEventReader()
+  const guns = createGunMemory()
   let read = -1
   const hear = (view: RenderView): void => {
+    guns.look(view)
     const news = readEvents(view)
     // With no log the same tick's events are there on every frame.
     if (!view.eventLog && view.tick === read) return
     read = view.tick
     for (const ev of news) {
-      if (ev.type !== 'modPickup') continue
+      if (ev.type !== 'modPickup' && ev.type !== 'draftPick') continue
       const who = view.entities.find((e) => e.id === ev.byId)
-      if (who?.playerCtl) finds.set(who.playerCtl.playerId, { ...foundWords(who, ev.modId, ev.maxed), until: view.tick + FOUND_TICKS })
+      const gun = who && !ev.maxed ? guns.before(who, ev.modId) : undefined
+      if (who?.playerCtl && ev.type === 'modPickup') finds.set(who.playerCtl.playerId, { ...foundWords(who, ev.modId, ev.maxed, gun), until: view.tick + FOUND_TICKS })
     }
   }
   return {

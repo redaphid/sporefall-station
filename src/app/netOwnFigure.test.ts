@@ -99,7 +99,16 @@ const corridor = async (line: Line, keys: (tick: number) => Partial<InputCmd> = 
   const lastTrain = [0, 0]
   let toHost: (e: TransportEvent) => void = () => {}
   let toFriend: (e: TransportEvent) => void = () => {}
+  /** The limits here were measured with a letter on the state of things every half
+   * second. Now it goes when there is something to say. The die is thrown for it all the
+   * same, or the weather would be another one from the first letter that stays at home. */
+  let told = false
+  const weather = (): void => {
+    if (running && !told && host.world.tick % 15 === 0) roll()
+    told = false
+  }
   const post = (up: boolean, bytes: Uint8Array, datagram: boolean): void => {
+    told ||= new TextDecoder().decode(bytes).includes('"missionText"')
     if (datagram && running && (dead || roll() < line.loss)) return
     let at = now + (running ? line.lag + Math.floor(roll() * (line.jitter + 1)) : 0)
     if (!datagram) at = lastTrain[+up] = Math.max(at, lastTrain[+up])
@@ -165,7 +174,10 @@ const corridor = async (line: Line, keys: (tick: number) => Partial<InputCmd> = 
   const play = async (ticks: number, each?: () => void): Promise<void> => {
     for (let i = 0; i < ticks * 2; i++) {
       now++
-      if (i % 2 === 1) host.tick()
+      if (i % 2 === 1) {
+        host.tick()
+        weather()
+      }
       await deliver()
       if (i % 2 === 0 && stalled-- <= 0) {
         friend.tick()

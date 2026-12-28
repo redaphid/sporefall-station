@@ -410,7 +410,7 @@ describe('whoever goes on hammering after the fall', () => {
   }
 
   it('and a button held down since the fight is not a rest', () => {
-    const did = fall(true, gale({ downed: true }))
+    const did = fall(true, gale({ downed: true }), { gameOver: true })
     buttons.add(ROLL)
     wait(3000)
     buttons.delete(ROLL)
@@ -432,11 +432,25 @@ describe('whoever goes on hammering after the fall', () => {
 })
 
 describe('whoever has stopped, and read it', () => {
-  it('alone: one press runs it back, by key or by controller', () => {
+  it('alone, and about to get up: no press of any kind starts over by itself, however rested', () => {
     for (const press of [() => key('Space'), () => key('Enter'), () => tap(A)]) {
       mount.replaceChildren()
       frames.clear()
       const did = fall(true, gale({ downed: true }))
+      wait(REST_MS + 40)
+      expect(ringed()).toEqual([])
+      for (let i = 0; i < 4; i++) press()
+      expect(did).toEqual([])
+      tap(RIGHT) // the way to the buttons is one push away
+      expect(ringed()).toEqual(['Run it back'])
+    }
+  })
+
+  it('alone, and the run is over: one press runs it back, by key or by controller', () => {
+    for (const press of [() => key('Space'), () => key('Enter'), () => tap(A)]) {
+      mount.replaceChildren()
+      frames.clear()
+      const did = fall(true, gale({ downed: true }), { gameOver: true })
       for (let i = 0; i < 5; i++) key('Space')
       wait(REST_MS + 40)
       press()

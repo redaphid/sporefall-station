@@ -63,3 +63,20 @@ export const exitFullscreen = (doc: FsDoc = document): void => {
   if (!isFullscreen(doc)) return
   void doc.exitFullscreen?.()?.catch(() => {})
 }
+
+/** `navigator`, where it has a keyboard to lend (Chromium, over https). */
+interface FsNav {
+  keyboard?: { lock?: (codes: string[]) => Promise<void>; unlock?: () => void }
+}
+
+/** A browser keeps a few shortcuts to itself, full screen or not, and one of them is a
+ * roll up the corridor: Ctrl and W. A page that fills the screen may borrow that key. Esc
+ * is not asked for, so it still leaves full screen at one press. */
+const ON_LOAN = ['KeyW']
+
+/** Borrow them while a run is played, and hand them back for a pause card. It counts only
+ * while the page fills the screen, and may be asked at any time. */
+export const borrowKeys = (yes: boolean, nav: FsNav = navigator as FsNav): void => {
+  if (yes) void nav.keyboard?.lock?.(ON_LOAN)?.catch(() => {})
+  else nav.keyboard?.unlock?.()
+}

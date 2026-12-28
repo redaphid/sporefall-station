@@ -55,9 +55,11 @@ const START_MENU_CSS = `
 .sf-start__btn{box-sizing:border-box;width:100%;min-height:48px;margin:0;text-align:left;cursor:pointer;
   font:600 clamp(15px,4.4cqh,17px)/1.2 system-ui;padding:clamp(7px,2.6cqh,14px) clamp(12px,3cqw,18px);
   border-radius:10px;border:2px solid #ffffff2e;background:#ffffff10;color:#eee;touch-action:manipulation}
+.sf-start__btn--back{grid-column:1/-1;border-color:#7fd17f;background:#7fd17f24}
 .sf-start__blurb{display:block;opacity:.6;font-weight:400;font-size:clamp(11px,3.4cqh,13px)}
-.sf-start__ver{margin-top:clamp(4px,4.5cqh,26px);font:800 clamp(16px,5.5cqh,22px) system-ui;letter-spacing:1px;
-  color:#7fd17f;text-align:center;overflow-wrap:anywhere}
+.sf-start__name{margin-top:clamp(4px,4.5cqh,26px);font:800 clamp(16px,5.5cqh,22px) system-ui;letter-spacing:1px;
+  text-align:center;overflow-wrap:anywhere}
+.sf-start__ver{margin-left:.35em;color:#7fd17f}
 .sf-start__deepest{font:600 clamp(12px,3.6cqh,14px)/1.35 system-ui;color:#ffd76a;text-align:center}
 .sf-start__notes{display:flex;flex-direction:column;align-items:center;gap:2px;max-width:min(320px,100%);
   font:400 clamp(11px,3.2cqh,12px)/1.35 system-ui;color:#ffffff80;text-align:center}
@@ -88,9 +90,10 @@ export const pickMode = (
   mount: HTMLElement,
   onPick?: (mode: GameMode) => void,
   settings?: SettingsControl,
-  /** `openScenarios`: open the Test scenarios page at once (back from one). */
-  opts: { openScenarios?: boolean } = {},
-): Promise<GameMode> =>
+  /** `openScenarios`: open the Test scenarios page at once (back from one).
+   * `wayBack`: this phone was hosting a run that can be taken up again. */
+  opts: { openScenarios?: boolean; wayBack?: string } = {},
+): Promise<GameMode | 'back'> =>
   new Promise((resolve) => {
     installStartMenuStyle()
     const overlay = document.createElement('div')
@@ -103,7 +106,7 @@ export const pickMode = (
     buttonsBox.className = 'sf-start__buttons'
     inner.appendChild(buttonsBox)
     overlay.appendChild(inner)
-    const options: [GameMode, string, string][] = [
+    const options: [GameMode | 'back', string, string][] = [
       ['solo', 'Solo run', 'Just you vs the spores'],
       ['host', 'Host co-op', 'Nearby players join over Bluetooth'],
       ['join', 'Join co-op', 'Find a nearby host'],
@@ -121,11 +124,18 @@ export const pickMode = (
     }
     const blurbed = (label: string, blurb: string): string =>
       `${label} <span class="sf-start__blurb">${blurb}</span>`
+    if (opts.wayBack) options.unshift(['back', 'Back to your game', ''])
     for (const [mode, label, blurb] of options) {
-      menuButton(blurbed(label, blurb)).addEventListener('click', () => {
+      const b = menuButton(blurbed(label, blurb))
+      if (mode === 'back') {
+        // Friends type their own names, so this is text and no markup.
+        b.lastElementChild!.textContent = opts.wayBack!
+        b.classList.add('sf-start__btn--back')
+      }
+      b.addEventListener('click', () => {
         stopNav()
         settings?.close() // never carry the panel (and its navigator) into the lobby
-        onPick?.(mode) // gesture-live: fullscreen request happens here
+        onPick?.(mode === 'back' ? 'host' : mode) // gesture-live: fullscreen request happens here
         overlay.remove()
         resolve(mode)
       })
@@ -168,12 +178,15 @@ export const pickMode = (
       // Out of a run and still pressing: that starts no other one.
       uninvited: () => !used,
     })
-    // Big version readout under the mode picker so you can tell at a glance which
-    // build a phone is on (esp. after an OTA update) before starting a game.
-    const ver = document.createElement('div')
+    // What this is, for whoever was handed the phone, and big beside it which build is
+    // on it (esp. after an OTA update). One line, so the buttons stay where they are.
+    const name = document.createElement('div')
+    name.className = 'sf-start__name'
+    const ver = document.createElement('span')
     ver.className = 'sf-start__ver'
     ver.textContent = APP_VERSION
-    inner.appendChild(ver)
+    name.append('Sporefall Station ', ver)
+    inner.appendChild(name)
     void otaBundleVersion().then((b) => {
       if (b && b !== APP_VERSION) ver.textContent = `${APP_VERSION} · ota ${b}`
     })

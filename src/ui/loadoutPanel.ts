@@ -9,7 +9,7 @@
 // bullet-behaviour badges (pierce/explosive/element…) sit below. Responsive:
 // fixed max-width, its own vertical scroll so it never overflows a portrait body.
 
-import { pullWords, type LoadoutModel, type LoadoutStat } from './loadoutModel'
+import { arrow, pullWords, type LoadoutModel, type LoadoutStat } from './loadoutModel'
 import { markUiChrome } from './chrome'
 import { FINGER_SCROLL, onStage } from './orientation'
 
@@ -28,7 +28,6 @@ export type WeaponThumb = (weaponId: string) => string | undefined
 const ACCENT = '#7fd17f'
 const GOLD = '#ffd76a'
 
-export const arrow = (dir: -1 | 0 | 1): string => (dir > 0 ? '▲' : dir < 0 ? '▼' : '')
 export const arrowColor = (dir: -1 | 0 | 1): string => (dir > 0 ? ACCENT : dir < 0 ? '#e0704f' : '#8b8b96')
 
 /** One "Damage  14 → 35 ▲" stat row. */
@@ -81,7 +80,7 @@ export const inShort = ({ stats, pull, statsScope }: LoadoutModel): string => {
   return [
     number(of('damage')!, `${pullWords(pull)} dmg`),
     number(of('fireRate')!),
-    ...(statsScope === 'next shot' ? ['<span style="color:#8b8b96;font-weight:600">next shot</span>'] : []),
+    ...(statsScope === 'every shot' ? [] : [`<span style="color:#8b8b96;font-weight:600">${statsScope}</span>`]),
   ].join('')
 }
 
@@ -200,7 +199,7 @@ export const createLoadoutPanel = (weaponThumb?: WeaponThumb, brief = false): Lo
           : `<div class="sf-gun-mods" style="margin-bottom:12px;font-size:12px;color:#7a7f8c;font-style:italic">No mods installed — clean build.</div>`}
       </div><div class="sf-gun-more">
 
-      <div style="font-size:10px;letter-spacing:1.5px;color:#7a7f8c;text-transform:uppercase;margin-bottom:6px">Stats${model.statsScope === 'next shot' ? ' · next shot' : ''}</div>
+      <div style="font-size:10px;letter-spacing:1.5px;color:#7a7f8c;text-transform:uppercase;margin-bottom:6px">Stats${model.statsScope === 'every shot' ? '' : ` · ${model.statsScope}`}</div>
       <div style="display:flex;flex-direction:column;gap:4px">${model.stats.map(statRow).join('')}</div>
 
       ${model.behaviors.length > 0

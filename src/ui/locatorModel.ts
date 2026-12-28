@@ -308,7 +308,7 @@ export const stepAside = (
   const inside = (b: Box, x: number, y: number): boolean => x > b.left && x < b.right && y > b.top && y < b.bottom
   const others = taken.map(grown(ARROW_GAP))
   if (!others.some((b) => inside(b, at.x, at.y))) return at
-  const all = [...others, ...hud.map(grown(0))]
+  const all = [...others, ...hud.map(grown(1))] // it is put down on a whole px
   const [mx, my] = [half.w + GLASS_GAP, half.h + GLASS_GAP]
   const fits = (x: number, y: number): boolean => x >= mx && x <= screenW - mx && y >= my && y <= screenH - my && !all.some((b) => inside(b, x, y))
   const [cos, sin] = [Math.cos(angle), Math.sin(angle)]

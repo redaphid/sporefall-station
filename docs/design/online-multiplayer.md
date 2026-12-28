@@ -132,8 +132,45 @@ snapshots come through:
 
 The friends on the relay share the host's one line to it, so they wait together and get the
 same rounds. A friend whose own line down is slow is another matter: their snapshots wait
-at the relay, and nobody else's do. On a direct link each friend has a line of their own, and
-a datagram is dropped once 64 KB (`MAX_BUFFERED`) wait ahead of it.
+at the relay, and nobody else's do.
+
+**On a direct link** there is no relay to echo, so the friend's phone does it: every datagram
+but a heartbeat is answered with a receipt, a zero and its first eight bytes (no message type
+is 0). The host sends nothing extra, counts for each friend apart, by the same rule, and the
+receipt also tells of the friend's own line down. What differs is that things get lost there
+and may overtake each other. So a receipt speaks for everything that went before it, and when
+none comes for half a second longer than the last one took, one snapshot goes all the same:
+its receipt may be the one that gets through. Nor does one go while the browser still has the
+one before (`bufferedAmount`). An older page sends no receipts and is sent
+everything as before; an older host makes nothing of them.
+
+Two things that hold on the relay do not hold here. The answer to a friend's ping (`Pong`) goes
+past the snapshots and is not counted: once the line is two seconds long there are always one
+or two of those on their way, and with room for one round no snapshot went for up to 11 s. And
+nobody stops to ask how far the friend is, for on this line the news fills the modem by itself
+and it never runs empty. The next snapshot is the question.
+
+The reliable channel had the same fault, for a data channel takes whatever it is given too:
+with 110 KB of news and long snapshots waiting in it, a friend was 15 s behind. Now the
+`SendQueue` asks for room (`hasRoom`), and there is none while the channel holds more than 2 KB
+(`CTL_FULL`). The rest waits in the queue, where small news travels together and a newer
+snapshot replaces an older. A goodbye asks for no room and goes past all of it (`lastWord`), so
+"Main menu" takes half a second at the most (`LAST_WORD_MS`), however dark a friend's phone.
+
+The same four pages, three direct links 60 ms there and back, and a modem that holds two
+seconds:
+
+| Host's upload | Before | Now |
+|---|---|---|
+| 100 kbit/s | 7 to 15 s, one of three thrown back to the relay | 1.3 to 2.4 s, 1 in 6; 3 to 7 s in a big fight |
+| 180 kbit/s | 4 to 21 s | 0.5 s, 1 in 2 |
+| 300 kbit/s | 2.4 s, 7 in 10 | 0.3 s, all |
+
+At 100 kbit/s the news and the packets' own headers took 90 of them. Most of that news was
+none: of 300 letters on how the run stands (`State`, 545 bytes, twice a second to each
+friend) 288 said the same as the one before. It still goes twice a second when something has
+changed, and otherwise every 1.5 s, in case one was lost with a line; a friend who hears
+nothing for two seconds would think the host has gone quiet (`STATE_REPEAT` in `netHost.ts`).
 
 `maxPacket` is 64 KiB on the WebSocket, so framing almost never splits a frame.
 
@@ -240,11 +277,12 @@ The behaviour below is measured by `e2e/ws-online-reliability.mjs`, which puts
 - **The way back.** Each transport makes up a name of 128 random bits
   (`newCaller`) and says it on every dial. With it the relay gives a caller its own
   old seat back even while it still counts the old line, which on a changed network
-  can take minutes to die; anybody else gets the 409. The name stays in the page's
-  memory and on the relay's side of the line, and goes with them. The host knows a
+  can take minutes to die; anybody else gets the 409. A guest's name stays in the
+  page's memory and on the relay's side of the line, and goes with them; a host's
+  also stands in the captain's log, below. The host knows a
   guest by a digest of theirs, which is the same from line to line. (It is part of
   the address, so it does stand in the Worker's own request log, beside the room
-  code. It is of no use once the page has closed.) A host dials its own room again by
+  code. It is of no use once the page, or the log, is gone.) A host dials its own room again by
   itself, for as long as it hosts: after 0.25, 0.5, 1 and 2 s, then every 5 s. Once
   the code has opened nothing for two seconds, the lobby and the menu say so.
 - **Lines fall.** Measured on the live site on 2026-12-27, from behind our own proxy,
@@ -259,6 +297,32 @@ The behaviour below is measured by `e2e/ws-online-reliability.mjs`, which puts
   also how a dead line is found out: three murmurs unanswered, on a relay that has
   answered before and with the page awake all the while, and the line is left for a
   new one (close code 4005, which says that it is no goodbye).
+- **The captain's log.** The run is in the host's page and nowhere else, so a reload
+  used to end it for everybody. The host of a coded room now writes it down on their
+  own phone (`src/app/captainsLog.ts`): the world, every seat with its secret, the
+  code, and the page's name at the relay. It is written every 10 s and on a new floor
+  or a new friend, between two frames, and once more as the page goes. A page that got
+  that last line down hangs up with 4005 and not with a goodbye, so the crew waits its
+  minute. The start menu then offers "Back to your game" first, and says which room,
+  which floor, with whom and how long ago. Back in, the host asks for the old code twice before
+  trying another; everybody's seat is kept for the 90 s that any lost player gets.
+  - *When there is no way back:* the run is over; the host chose Main menu; an hour has
+    passed; the log is from a game with another `SAVE_VERSION`, `PROTOCOL_VERSION` or
+    level generator (the checksum); or another page on this phone hosts right now. A
+    Web Lock says so. It is taken when the button is pressed, before the room is
+    opened, so of two pages with the button on them one has the run and the other is
+    back at its menu. A beta keeps a log of its own, as it has rooms of its own.
+  - *A full phone:* then there is no log, and a page that goes says goodbye as before.
+  - *What is in it that is secret:* the page's name at the relay and the seats' tokens.
+    They are in this phone's storage and in no link, dump or snapshot.
+  - *What it cannot do:* bring back the moments after the last line, when the page dies
+    without a word. The crew then sees the station jump back by up to 12 s: ten between
+    two lines, and two that a line waits for a quiet moment.
+- **A page that is no more has not said goodbye.** When a page crashes, or the phone
+  takes it for the room, Chrome hangs up in its name with code 1001. The relay took that
+  for a goodbye, and the crew read HOST LEFT a fifth of a second after the crash. It is a
+  broken line now, with its minute (`goodbyeOrBroken`). Our own pages say goodbye with
+  1000, and the ones from before that with no code at all.
 - **An update never catches both sides at once.** A page from before the names, or a
   relay from before them, plays as it did: the guest's blink costs a rejoin, and a
   host is let back in as soon as the relay has seen the old line go. An older relay

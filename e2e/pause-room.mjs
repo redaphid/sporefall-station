@@ -10,6 +10,8 @@
 //   • the title, the gun's card, the wand strip and the buttons keep off each
 //     other and off the mission chip, which stays in reach
 //   • nothing of the HUD is painted over any of them
+//   • the row that says which button does what is there for keys and controllers, not
+//     for thumbs, and gives way on the lowest phone
 //   • the card opens on the gun's name, and a finger brings up its last line
 // and the start menu's scenario list, the longest there is, follows a finger too.
 //
@@ -19,6 +21,7 @@
 import { chromium } from 'playwright'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { PADS } from './pads.mjs'
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:4983'
 const OUT = join(process.env.E2E_OUT ?? 'e2e/output', 'pause-room')
@@ -32,7 +35,10 @@ const SCREENS = [
   { label: 'phone-844x390-notch', viewport: { width: 844, height: 390 }, ...phone, safe: { left: 47, right: 47, bottom: 21 } },
   { label: 'portrait-360x740-turned', viewport: { width: 360, height: 740 }, ...phone },
   { label: 'tablet-1024x768', viewport: { width: 1024, height: 768 }, ...phone },
-  { label: 'desktop-1280x720', viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 },
+  { label: 'desktop-1280x720', viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2, row: /^WASD walk .* E use$/ },
+  { label: 'controller-568x320', viewport: { width: 568, height: 320 }, ...phone, pad: true },
+  { label: 'controller-667x375', viewport: { width: 667, height: 375 }, ...phone, pad: true, row: /^A shoot .* B use$/ },
+  { label: 'controller-852x393', viewport: { width: 852, height: 393 }, ...phone, pad: true, row: /^A shoot .* B use$/ },
 ]
 const only = process.env.ONLY
 const MODS = ['overload', 'rapid', 'frost', 'incendiary', 'shock', 'bounce', 'homing', 'explosive', 'split', 'splinterShot', 'lifesteal', 'detonator']
@@ -60,12 +66,15 @@ const faults = () => {
   for (const b of buttons) parts[b.textContent] = b
   const link = menu.querySelector('[data-role="share-url"]')
   if (link) parts.link = link
-  // Words under the buttons (a long refusal, an old link under a boss bar) are more than
+  const keys = menu.querySelector('[data-role="pause-keys"]')
+  if (keys?.getClientRects().length) parts.keys = keys
+  // Words under the buttons (a long refusal, an old link, the row of keys) are more than
   // the smallest phone holds: they, and only they, may wait below, if the column scrolls to them.
   const column = menu.querySelector('.sf-pause__side')
   const last = column && [...column.children].findLast((e) => e.getClientRects().length > 0)
   if (last && column.scrollHeight > column.clientHeight + 1) {
     delete parts.link
+    delete parts.keys
     last.scrollIntoView({ block: 'end', inline: 'end' })
     const [l, c] = [last.getBoundingClientRect(), column.getBoundingClientRect()]
     if (l.left < c.left - 1 || l.top < c.top - 1 || l.right > c.right + 1 || l.bottom > c.bottom + 1) bad.push('what is under the buttons cannot be scrolled to')
@@ -161,10 +170,11 @@ const readToTheEnd = async (page, touch) => {
 }
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM })
-for (const { label, safe, ...opts } of SCREENS) {
+for (const { label, safe, pad, row, ...opts } of SCREENS) {
   if (only && !label.includes(only)) continue
   console.log(`\n${label}`)
   const context = await browser.newContext({ ...opts, permissions: ['clipboard-read', 'clipboard-write'] })
+  if (pad) await context.addInitScript(PADS)
   const page = await context.newPage()
   page.on('pageerror', (e) => failures.push(`${label}: ${e}`) && console.error(`  FAIL — ${e}`))
   await page.goto(`${BASE}/?mode=solo&seed=424242&debug&draft=off`, { waitUntil: 'load' })
@@ -176,6 +186,13 @@ for (const { label, safe, ...opts } of SCREENS) {
     window.me = () => world.entities.find((e) => e.playerCtl)
     for (const e of world.entities) if (e.ai) sporefall.verb(`kill ${e.id}`)
   })
+  if (pad) {
+    await page.evaluate(() => window.plugIn(1))
+    for (const down of [true, false]) {
+      await page.evaluate((on) => window.press(0, 0, on), down)
+      await page.waitForTimeout(300)
+    }
+  }
   // This menu's buttons only: the run-over screen has a "Run it back" too, and it does not ask twice.
   const press = (text) =>
     page.evaluate((t) => {
@@ -191,6 +208,11 @@ for (const { label, safe, ...opts } of SCREENS) {
     // A menu opens at the top of the card. Within one visit it stays where the finger left it.
     if (sameVisit) await page.evaluate(() => ((document.querySelector('.sf-pause__card') ?? {}).scrollTop = 0))
     const bad = await page.evaluate(faults)
+    const said = await page.evaluate(() => {
+      const k = document.querySelector('[data-role="pause-keys"]')
+      return k?.getClientRects().length ? k.innerText.replace(/\s+/g, ' ').trim() : ''
+    })
+    if (row ? !row.test(said) : said) bad.push(`the row of keys says "${said}"`)
     await page.screenshot({ path: join(OUT, `${label}-${state}.png`) })
     report(`${label}, ${state}`, [...bad, ...(await readToTheEnd(page, !!opts.hasTouch))])
   }

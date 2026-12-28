@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
   isAvailable: vi.fn(async () => ({ available: true })),
   isEnabled: vi.fn(async () => ({ enabled: true })),
   initialize: vi.fn(async () => {}),
+  stopAdvertising: vi.fn(async () => {}),
+  removeGattService: vi.fn(async () => {}),
   addGattService: vi.fn(async () => {}),
   addListener: vi.fn(async () => ({ remove: async () => {} })),
   startAdvertising: vi.fn<(options: AdvertiseCall) => Promise<void>>(async () => {}),

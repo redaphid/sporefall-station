@@ -10,6 +10,8 @@ export interface OnlineLobby {
   offerBack(message: string): Promise<void>
 }
 
+const ASK_AGAIN_MS = 1_000
+
 export const HOSTING_STATUS = 'Friends join with this code from Play online'
 
 /**
@@ -25,13 +27,27 @@ export const hostOnline = async <S>(deps: {
   lobby: OnlineLobby
   backToMenu: () => void
   fresh?: () => RoomCode
+  /** We come back to a room that is ours, and the crew waits there and nowhere else. */
+  again?: boolean
+  wait?: (ms: number) => Promise<void>
 }): Promise<{ code: RoomCode; session: S } | null> => {
+  const { again, wait = (ms) => new Promise((r) => setTimeout(r, ms)) } = deps
   const fresh = deps.fresh ?? newRoomCode
   let first = deps.firstCode
+  // The first no may be a hiccup of our own network. Another code would strand them.
+  const goLive = async (code: RoomCode): Promise<S> => {
+    if (!again || code !== deps.firstCode) return deps.goLive(code)
+    try {
+      return await deps.goLive(code)
+    } catch {
+      await wait(ASK_AGAIN_MS)
+      return deps.goLive(code)
+    }
+  }
   for (;;) {
     deps.lobby.setStatus('Opening an online room…')
     try {
-      const room = await claimRoom(first, deps.goLive, fresh)
+      const room = await claimRoom(first, goLive, fresh)
       deps.lobby.setRoomCode(room.code)
       deps.lobby.setStatus(HOSTING_STATUS)
       return { code: room.code, session: room.value }
@@ -40,7 +56,7 @@ export const hostOnline = async <S>(deps: {
         deps.backToMenu()
         return null
       }
-      first = fresh()
+      first = again ? deps.firstCode : fresh()
     }
   }
 }

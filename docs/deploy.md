@@ -38,14 +38,48 @@ keeps a rolling `latest` prerelease. Tagged releases are handled only by
 - **OTA** — `/ota/check` is a Worker route (`src/worker/ota.ts`), ported from the
   old Pages Function.
 
+### The light art (one download on a first visit)
+
+Every sprite carries the ComfyUI flow that made it, and keeps it: the owner's rule
+(`docs/cast-walks/RUNBOOK.md`, "Every image carries its flow"). That text is seven
+eighths of the bytes. So the build adds one file per theme and changes none:
+
+- `scripts/light-art.ts` (a Vite plugin) copies the pixels of every picture a theme
+  can ask for into `dist/assets/art-<hash>.bin`, one for each theme in
+  `public/themes/index.json`: ~2.8 MB for the default theme's 1,033 files of 16.7 MB,
+  ~1.2 MB for the plain one's 902. It reads each back, compares every picture pixel for pixel,
+  and checks that every art file ships as it lies in `public/`. Any difference fails
+  the build.
+- `src/render/lightArt.ts` opens the pack of the theme in use, and reads it as it
+  downloads. Anything it cannot give (the
+  file is missing, cut off, garbled, silent for 8 s, or does not hold that picture)
+  comes from the art file, as before.
+- The phone app does not use it: its files are on the phone already. `deploy-web.yml`
+  leaves it out of the OTA zip and `build-apk.sh` out of the APK.
+- New art needs nothing: put the file in the theme and name it in its manifest. A new
+  theme needs its line in `index.json`, and its two in `src/app/swConfig.ts` (what the
+  offline copy keeps, and what the runtime rule leaves alone).
+
+`./e2e/run-light-art.sh` checks all of this in a real browser against a server that
+misbehaves. `pnpm dev` has no pack and loads the files.
+
 ### Offline (the web service worker)
 
 The browser/home-screen install is offline-first: `vite-plugin-pwa` (configured in
 `vite.config.ts`) generates `dist/sw.js` at build time, precaching the app shell,
-every hashed JS/CSS chunk, the icons and the **default theme chain**
-(`swampspace-hires` + its `swampspace` fallback) — ~1.5 MB. `public/sprites/**`
-(7 MB, only the legacy `city` theme and the asset-showcase page) is deliberately
-left out of the precache and picked up on demand by a `CacheFirst` runtime rule.
+every hashed JS/CSS chunk, the icons and the art of both themes (`swampspace-hires`
+and `swampspace`) — 49 files, ~7 MB. `public/sprites/**` (7 MB, only the legacy `city`
+theme and the asset-showcase page) is deliberately left out of the precache and picked
+up on demand by a `CacheFirst` runtime rule.
+
+The art is in there as the light packs above and not as its 1,900 files, which were
+36 MB of every first visitor's phone plan. The files still ship, but offline the pack
+is all there is, so a pack that goes bad in the copy is put right: the page that finds
+it broken loads the files, then fetches a whole pack, checks it against the hash in its
+name and puts it in the bad one's place (`src/render/lightMend.ts`). With no network
+the game starts on what is left of it, and draws the rest in code.
+`./e2e/run-offline-copy.sh` cuts the line and plays, spoils the pack, and takes a
+player from the big copy to the small one.
 
 Three rules that are easy to break:
 

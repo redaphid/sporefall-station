@@ -47,24 +47,22 @@ export const addHitstop = (current: number, frames: number): number =>
 /** Consume one frame of freeze; never goes negative. */
 export const tickHitstop = (current: number): number => Math.max(0, current - 1)
 
-// --- Damage vignette + low-health pulse (screen-space red overlay alpha) ------
+// --- Low-health pulse (how red the edges of the screen are: hurtEdge.ts) ------
 
-export const VIGNETTE_MAX = 0.5
-const VIGNETTE_FADE = 1.4 // alpha/sec
+export const VIGNETTE_MAX = 0.65
 /** Below this fraction the player "feels" the danger via a pulsing red edge. */
 export const LOW_HP = 0.3
-const PULSE_HZ = 3
+/** A heart, at a run. Three a second is as fast as a whole screen may ever blink. */
+const PULSE_HZ = 2
+/** Seconds from one beat to the next. It is at its reddest halfway. */
+export const HEARTBEAT = 1 / PULSE_HZ
 
-/** Fade a one-shot damage flash toward zero. */
-export const decayVignette = (alpha: number, dt: number): number =>
-  Math.max(0, alpha - dt * VIGNETTE_FADE)
-
-/** Pulsing red intensity when hurt; exactly 0 at or above LOW_HP. `tSec` drives
- * the sine so the caller controls phase. Result is in [0, VIGNETTE_MAX]. */
+/** Pulsing red intensity when hurt; exactly 0 at or above LOW_HP. `tSec` is how
+ * long it has been beating: it starts from nothing. Result is in [0, VIGNETTE_MAX]. */
 export const lowHealthPulse = (hpFrac: number, tSec: number): number => {
   if (hpFrac >= LOW_HP || hpFrac < 0) return 0
   const severity = 1 - hpFrac / LOW_HP // 0 at threshold → 1 at death's door
-  const wave = 0.5 + 0.5 * Math.sin(tSec * PULSE_HZ * Math.PI * 2)
+  const wave = 0.5 - 0.5 * Math.cos(tSec * PULSE_HZ * Math.PI * 2)
   return severity * wave * VIGNETTE_MAX
 }
 
@@ -97,9 +95,9 @@ export const lowHealthVignette = (
 
 // --- Station alert wash (the escape run is on) -------------------------------
 
-/** Peak alpha of the alert wash. Deliberately well under `VIGNETTE_MAX` (0.5):
- * it must read unmistakably as "the station is screaming" without burying the
- * low-health warning, which shares the same red overlay and wins via `Math.max`. */
+/** Peak alpha of the alert wash. Deliberately well under `VIGNETTE_MAX`: it must
+ * read unmistakably as "the station is screaming" without burying your own blood,
+ * which is redder and stays at the edges. The station's alarm is the whole room's. */
 export const ALERT_WASH_MAX = 0.22
 /** Sweeps per second — a slow rotating-beacon rhythm, not a strobe. */
 const ALERT_HZ = 0.8
@@ -126,6 +124,11 @@ const TINT_FADE = 1.2 // intensity/sec
 
 export const decayTint = (v: number, dt: number): number => Math.max(0, v - dt * TINT_FADE)
 
+/** How far a blast colours the whole screen. It was 0.8, four times the light on
+ * every pixel at once, and a grenade cluster was a strobe. The blast shows itself
+ * now (blast.ts); this is only its light on the walls. */
+export const BLAST_WASH = 0.2
+
 /** Warm (fire) vs cold (frost) intensity an event contributes, 0 if neither.
  * Explosions/fire-DOT hits warm the scene; shatter/shock chill it, and so does
  * a blast that freezes or electrifies. */
@@ -133,7 +136,7 @@ export const tintForEvent = (ev: SimEvent): { warm: number; cold: number } => {
   switch (ev.type) {
     case 'explosion': {
       const status = ev.element ? MODS[ev.element]?.onHit?.status : undefined
-      return status === 'frozen' || status === 'electrified' ? { warm: 0, cold: 0.8 } : { warm: 0.8, cold: 0 }
+      return status === 'frozen' || status === 'electrified' ? { warm: 0, cold: BLAST_WASH } : { warm: BLAST_WASH, cold: 0 }
     }
     case 'shatter':
       return { warm: 0, cold: 0.7 }

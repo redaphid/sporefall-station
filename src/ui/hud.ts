@@ -1,13 +1,17 @@
 import { SPECIAL_NAME } from '../game/player'
+import { playerColor, playerLabel } from '../render/playerIdentity'
 import { CONSUMABLES, WEAPONS } from '../game/data/items'
 import type { RenderView } from '../app/session'
 import { createAlarmMark } from './alarmMark'
+import { fallOf } from './downedModel'
 import { createHealFlash } from './healFlash'
-import { hotbarSlots, modBadge } from './hotbarModel'
-import { markHudBox, TOP_COLUMN_WIDTH } from './hudRoom'
+import { hotbarSlots } from './hotbarModel'
+import { BUTTONS_LEFT, markHudBox, markVeiled, TOP_COLUMN_WIDTH } from './hudRoom'
+import { points } from './plateModel'
 import { reviveBadge, type ReviveBadge } from './reviveModel'
 import { buildSequence } from './sequenceModel'
 import { createSequenceStrip } from './sequenceStrip'
+import { say } from './say'
 
 const REVIVE_COLOR: Record<ReviveBadge['tone'], string> = { plenty: '#c9c9c9', low: '#ffd166', last: '#ff8a80' }
 
@@ -35,60 +39,110 @@ export const createHud = (mount: HTMLElement, onModSwap?: (a: number, b: number)
     // phone the weapon line is long enough to run under it.
     `max-width:max(96px, calc(50% - ${TOP_COLUMN_WIDTH} / 2 - var(--sf-safe-left, 0px) - 20px))`
   markHudBox(root)
+  markVeiled(root)
   root.innerHTML = `
-    <div style="width:160px;height:14px;background:#3338;border:1px solid #000;border-radius:3px;overflow:hidden">
-      <div id="hp" style="width:100%;height:100%;background:linear-gradient(#7fd17f,#4a9a4a);transition:width .15s"></div>
+    <div style="display:flex;gap:2px">
+      <b data-role="whose" style="display:none;box-sizing:border-box;height:16px;padding:0 5px;border-radius:3px;color:#14161c;font:800 12px/16px system-ui;text-shadow:none"></b>
+      <div style="position:relative;flex:none;width:160px;height:14px;background:#3338;border:1px solid #000;border-radius:3px;overflow:hidden">
+        <div id="hp" style="width:100%;height:100%;background:linear-gradient(#7fd17f,#4a9a4a);transform-origin:0 0;transition:transform .15s"></div>
+        <b data-role="points" style="position:absolute;right:5px;top:0;display:none;font:800 12px/14px system-ui;text-shadow:0 1px 2px #000,0 0 3px #000"></b>
+      </div>
     </div>
-    <div id="info" style="margin-top:4px;opacity:.9"></div>
+    <div data-role="fall" style="display:none;margin-top:4px;text-wrap:balance"><b style="display:block;font:700 15px system-ui;color:#ff8a80"></b><span></span></div>
+    <div id="kit">
+    <div id="info" style="margin-top:4px;opacity:.9"><span id="purse"></span><span id="special" style="display:var(--sf-hud-items, inline)"></span></div>
     <div id="revives" data-role="revives" style="display:none;width:fit-content;margin-top:2px;font:700 12px system-ui"></div>
-    <div id="hotbar" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px"></div>
+    <div id="hotbar" style="display:var(--sf-hud-items, flex);flex-wrap:wrap;gap:4px;margin-top:6px"></div>
+    </div>
   `
   mount.appendChild(root)
   const hpBar = root.querySelector<HTMLElement>('#hp')!
+  // The bar does not wrap: on a narrow phone it reaches past the block it heads.
+  markHudBox(hpBar.parentElement!)
+  // Beside other people the bar needs a name, and a number to compare (plates.ts). In
+  // white, like the ring round one's own feet.
+  const whose = root.querySelector<HTMLElement>('[data-role="whose"]')!
+  const myPoints = root.querySelector<HTMLElement>('[data-role="points"]')!
   const healFlash = createHealFlash(hpBar.parentElement!, hpBar)
-  const info = root.querySelector<HTMLElement>('#info')!
+  /** What they have, and in its place, while they lie there and a friend beside them
+   * plays on, what has become of them. With nobody beside them the card says it. */
+  const kit = root.querySelector<HTMLElement>('#kit')!
+  const fall = root.querySelector<HTMLElement>('[data-role="fall"]')!
+  const [fallHead, fallTail] = [...fall.children] as HTMLElement[]
+  const purse = root.querySelector<HTMLElement>('#purse')!
+  const special = root.querySelector<HTMLElement>('#special')!
   const revives = root.querySelector<HTMLElement>('#revives')!
   const hotbar = root.querySelector<HTMLElement>('#hotbar')!
   // The sequence strip is the one interactive piece of the HUD (the root stays
   // click-through); it only appears while the weapon carries mods.
   const seq = createSequenceStrip(onModSwap ?? (() => {}), { compact: true })
-  root.insertBefore(seq.el, hotbar)
+  kit.insertBefore(seq.el, hotbar)
+  // Where it goes while the four buttons stand on this side (input/touch.ts): over to
+  // where they were, under the alarm and its words. Below the health bar a long run's
+  // cards would lie on them, and a thumb meant for THROW would pick up a card.
+  const across = document.createElement('div')
+  across.dataset.role = 'cards-across'
+  across.style.cssText =
+    'position:absolute;right:calc(var(--sf-safe-right, 0px) + 12px);top:calc(var(--sf-safe-top, 0px) + 112px);' +
+    'max-width:174px;color:#eee;font:14px system-ui;text-shadow:0 1px 2px #000;pointer-events:none'
+  markHudBox(across)
+  markVeiled(across)
+  root.after(across)
   const alarm = createAlarmMark(mount)
 
   let lastHp = -1
-  let lastInfo = ''
   let lastRevives = ''
   let lastHotbar = ''
   return {
     update(view: RenderView): void {
       alarm.update(view)
       const self = view.self
+      // Whoever is watching a friend has no health, no gun and no grenade.
+      const display = view.watching && !view.gameOver ? 'none' : ''
+      if (root.style.display !== display) root.style.display = display
+      const away = mount.hasAttribute(BUTTONS_LEFT)
+      if (seq.el.parentElement !== (away ? across : kit)) {
+        if (away) across.append(seq.el)
+        else kit.insertBefore(seq.el, hotbar)
+      }
+      if (display && across.style.display !== display) across.style.display = display
       if (!self) return
       const hp = self.health ? Math.max(0, self.health.hp) / self.health.max : 0
       if (hp !== lastHp) {
         lastHp = hp
-        hpBar.style.width = `${hp * 100}%`
+        // Stretched and not widened: a width lays the whole page out again on every hit.
+        hpBar.style.transform = `scaleX(${hp.toFixed(4)})`
         hpBar.style.background = hp > 0.35 ? 'linear-gradient(#7fd17f,#4a9a4a)' : 'linear-gradient(#d17f7f,#9a4a4a)'
       }
       healFlash.update(view)
+      const named = view.sofa?.length ? '' : 'none'
+      if (whose.style.display !== named) whose.style.display = myPoints.style.display = named
+      if (view.sofa?.length && self.playerCtl) {
+        const slot = self.playerCtl.playerId
+        say(whose, playerLabel(slot))
+        const color = playerColor(slot)
+        if (whose.dataset.color !== color) whose.style.background = whose.dataset.color = color
+        say(myPoints, view.standIn ? '' : String(points(self)))
+      }
+      const fell = view.standIn && fallOf(view, self)
+      const [showFall, showKit] = fell ? ['', 'none'] : ['none', '']
+      if (fall.style.display !== showFall) [fall.style.display, kit.style.display] = [showFall, showKit]
+      if (!display && across.style.display !== showKit) across.style.display = showKit
+      if (fell) {
+        say(fallHead, fell.head)
+        say(fallTail, fell.tail)
+        return
+      }
       const weaponId = self.combat?.weapon ?? 'fists'
       const weapon = WEAPONS[weaponId]?.name ?? '—'
-      // The permanent weapon has no hotbar slot any more (hotbarSlots hides
-      // weapons), so its MOD badge would have nowhere to show. Mods are the whole
-      // progression — hang the badge off the weapon name here instead, which is
-      // the one place the weapon is still named.
-      const weaponSlot = self.loadout?.inventory.find((s) => s.itemId === weaponId)
-      const weaponMods = weaponSlot ? modBadge(weaponSlot) : ''
       const cash = self.playerCtl?.cash ?? 0
       const bandages = self.loadout?.inventory.filter((s) => CONSUMABLES[s.itemId]).reduce((n, s) => n + s.qty, 0) ?? 0
       const cd = self.playerCtl?.abilityCooldown ?? 0
-      const ability = self.playerCtl ? `${SEP}${SPECIAL_NAME}${cd > 0 ? `\u00a0${Math.ceil(cd / 30)}s` : '\u00a0✓'}` : ''
       const canister = self.loadout?.inventory.some((s) => s.itemId === 'canister') ? `${SEP}🧪` : ''
-      const text = `${weapon}${weaponMods ? ` ${weaponMods}` : ''}${SEP}${cash}\u00a0scrip${bandages > 0 ? `${SEP}${bandages}🩹` : ''}${ability}${canister}`
-      if (text !== lastInfo) {
-        lastInfo = text
-        info.textContent = text
-      }
+      // The mods are the strip below, and only that. The grenade is by the thumb,
+      // countdown and all, wherever there is a thumb (input/touch.ts).
+      say(purse, `${weapon}${SEP}${cash}\u00a0scrip${bandages > 0 ? `${SEP}${bandages}🩹` : ''}${canister}`)
+      say(special, self.playerCtl ? `${SEP}${SPECIAL_NAME}${cd > 0 ? `\u00a0${Math.ceil(cd / 30)}s` : '\u00a0✓'}` : '')
 
       const badge = reviveBadge(view)
       const reviveText = badge?.text ?? ''

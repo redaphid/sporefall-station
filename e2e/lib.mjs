@@ -21,7 +21,8 @@ const WANT_WEBM = process.env.E2E_VIDEO === 'webm'
  * The browser these recordings drive.
  *
  * Default (CI, and any box with a working display-less setup): a headless
- * chromium Playwright launches itself, exactly as before.
+ * chromium Playwright launches itself, exactly as before. `E2E_CHROMIUM` (or
+ * `PW_CHROME`) names one already on the box.
  *
  * `E2E_HEADFUL=1` launches the SAME chromium headed — the real compositor path,
  * which is what a human actually sees. It needs a display; on a box whose
@@ -39,7 +40,7 @@ export const acquireBrowser = async () => {
     sharedBrowser ??= await chromium.connectOverCDP(process.env.E2E_CDP)
     return { browser: sharedBrowser, shared: true }
   }
-  return { browser: await chromium.launch({ headless: process.env.E2E_HEADFUL !== '1' }), shared: false }
+  return { browser: await chromium.launch({ headless: process.env.E2E_HEADFUL !== '1', executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined }), shared: false }
 }
 
 /** Release a browser acquired above; shared (CDP) connections outlive the run. */
@@ -81,6 +82,15 @@ export const muxVideo = (name, videoDir) => {
   return { mp4, bytes: statSync(mp4).size }
 }
 
+/** An error on the console, unless it is somebody else's: the live site carries a
+ * visitor counter, and where that cannot be reached the game is none the worse. Told by
+ * the address it came from; what the game's own address fails to serve is a fault. */
+export const isFault = (message, base = BASE) => {
+  if (message.type() !== 'error') return false
+  const from = message.location().url
+  return !URL.canParse(from) || new URL(from).origin === new URL(base).origin
+}
+
 /**
  * Deterministic e2e recording. Drives the real pixi build with a scripted input
  * timeline (?script=…), snaps labelled stills at fixed SIM TICKS (not wall-clock),
@@ -112,7 +122,7 @@ export const record = async (spec) => {
   const page = await context.newPage()
   const errs = []
   page.on('pageerror', (e) => errs.push(String(e)))
-  page.on('console', (m) => m.type() === 'error' && !spec.ignoreConsole?.test(m.text()) && errs.push(`console: ${m.text()}`))
+  page.on('console', (m) => isFault(m) && !spec.ignoreConsole?.test(m.text()) && errs.push(`console: ${m.text()}`))
 
   const tick = () => page.evaluate(() => window.__world?.tick ?? 0)
   await page.goto(url, { waitUntil: 'networkidle' })

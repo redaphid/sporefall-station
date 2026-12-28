@@ -7,6 +7,9 @@ import { anchoredCenter, clampZoom, smoothZoom, ZOOM_DEFAULT } from './zoomModel
 /** How long (s) a zoom gesture pauses player-follow so the anchored world point
  * really stays under the finger/cursor instead of being lerped away mid-gesture. */
 const FOLLOW_HOLD_S = 0.3
+/** A steady picture walks with you, and never travels: what it is to look at next is
+ * farther off than this (tiles), so it is there at once. Nobody runs away from it. */
+const GLIDE_MAX = 3
 
 /** Camera in world (tile) coordinates, applied as a container translation. */
 export class Camera {
@@ -15,10 +18,18 @@ export class Camera {
 
   x = 0
   y = 0
-  /** View-only magnification (1 = native). Scales the world container; the sim
-   * is untouched. Interpolates toward `target` each frame (see zoomModel). */
+  /** View-only magnification (1 = native), as drawn. Scales the world container; the
+   * sim is untouched. Interpolates toward `target` each frame (see zoomModel). */
   zoom = 1
   private target = 1
+  /** No closer than this, whatever they chose: it has stepped back to hold everybody
+   * who plays on this screen (couchCamera.ts). */
+  private closest = Infinity
+  /** How large a zoom of 1 is drawn: less than 1 where the whole page is drawn larger
+   * and the world is not to come closer with it (bigScreen.ts). */
+  unit = 1
+  /** Never shakes, and cuts where it would have flown (app/steady.ts). */
+  steady = false
   /** Screen-px anchor the current zoom change pivots around (null = screen centre). */
   private anchorX: number | null = null
   private anchorY = 0
@@ -56,8 +67,14 @@ export class Camera {
 
   /** Jump straight to a zoom level (boot-time `?zoom=`, test hooks). */
   snapZoom(z: number): void {
-    this.zoom = this.target = clampZoom(z)
+    this.target = clampZoom(z)
+    this.zoom = this.target * this.unit
     this.anchorX = null
+  }
+
+  /** Step back to this zoom at least, or (absent) be as close as they chose. */
+  stepBack(closest = Infinity): void {
+    this.closest = closest
   }
 
   resetZoom(): void {
@@ -71,7 +88,7 @@ export class Camera {
     // An in-flight anchored zoom owns the camera; player-follow resumes after.
     if (this.followHold > 0) return
     // Framerate-independent exponential lerp
-    const k = 1 - Math.exp(-rate * dt)
+    const k = this.steady && Math.hypot(tx - this.x, ty - this.y) > GLIDE_MAX ? 1 : 1 - Math.exp(-rate * dt)
     this.x += (tx - this.x) * k
     this.y += (ty - this.y) * k
   }
@@ -85,6 +102,7 @@ export class Camera {
   update(dt: number): void {
     this.zoomDt = dt
     this.followHold = Math.max(0, this.followHold - dt)
+    if (this.steady) this.shakeMag = 0
     if (this.shakeMag > 0) {
       // Render-side randomness is fine — this is not the sim.
       this.shakeX = (Math.random() * 2 - 1) * this.shakeMag
@@ -96,11 +114,18 @@ export class Camera {
     }
   }
 
+  /** See `unit`. The picture changes at once: the page it is drawn on just did. */
+  setUnit(unit: number): void {
+    this.zoom *= unit / this.unit
+    this.unit = unit
+  }
+
   /** Position the world container so the camera point sits at screen center. */
   apply(world: Container, screenW: number, screenH: number, levelW: number, levelH: number, levelX0 = 0, levelY0 = 0): void {
     // Step the zoom interpolation here (screen dims are needed for anchoring).
-    if (this.zoom !== this.target) {
-      const z1 = smoothZoom(this.zoom, this.target, this.zoomDt)
+    const goal = Math.min(this.target, this.closest) * this.unit
+    if (this.zoom !== goal) {
+      const z1 = smoothZoom(this.zoom, goal, this.zoomDt)
       if (this.anchorX !== null) {
         const c = anchoredCenter(this.x, this.y, this.zoom, z1, this.anchorX, this.anchorY, screenW, screenH)
         this.x = c.x

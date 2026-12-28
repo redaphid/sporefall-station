@@ -6,19 +6,22 @@
 //            (one draw call for everything), with a tinted-sprite fallback when
 //            the shader can't compile;
 //   flecks — tiny orbiting shards for splinter builds.
+// A round nobody in the party fired has a body of its own in place of the core
+// (foeRound.ts), with the same energy and flecks round it: an armed
+// station and an armed player carry the same mods.
 //
 // Determinism: all animation runs off sim view-time (tick + alpha) and a hash
 // of the ENTITY ID — no Math.random, no world RNG — so the same shot renders
-// identically on host, client and replay. NPC bullets carry no mods and render
-// exactly the vanilla gold tracer, so enemy fire is never confusable with a
-// modded player build.
+// identically on host, client and replay.
 
-import { Container, Sprite } from 'pixi.js'
+import { Container, Sprite, type Texture } from 'pixi.js'
 import type { Entity } from '../game/entity'
+import { isFoeRound } from '../game/whoseShot'
 import { beltY } from './anim'
 import { TILE_PX, type ArtRegistry } from './art'
 import { EnergyFieldMesh } from './bulletShader'
 import { composeBulletTraits, TRAIL_CAP, type BulletTraits } from './bulletVisuals'
+import { FoeRound } from './foeRound'
 
 /** Vanilla core radius in px (matches the pre-feature 4px tracer disc). */
 const CORE_PX = 4
@@ -37,7 +40,9 @@ const hash01 = (id: number, frame: number): number => {
 }
 
 interface BulletView {
-  core: Sprite
+  /** The party's round, or the station's. Which it is does not change in flight,
+   * even if whoever fired it is gone by the time it lands. */
+  core: Sprite | FoeRound
   /** True when the core shows the theme's bullet base art (docs/themes.md
    * `projectile` key) — traits then compose ON TOP (tint/stretch/energy);
    * false = the procedural white disc carries the tint alone. */
@@ -68,20 +73,24 @@ export class BulletLayer {
     this.root.addChild(this.fallbackLayer, this.coreLayer, this.fleckLayer)
   }
 
-  private makeView(e: Entity): BulletView {
-    const themedTex = this.art.themedBullet()
-    const core = new Sprite(themedTex ?? this.art.bulletCore())
-    core.anchor.set(0.5)
-    this.coreLayer.addChild(core)
+  private makeView(e: Entity, everyone: readonly Entity[]): BulletView {
     const mods = e.projectile?.mods
+    const themedTex = this.art.themedBullet()
     return {
-      core,
+      core: isFoeRound(e, (id) => everyone.find((o) => o.id === id)) ? new FoeRound(this.coreLayer) : this.makeCore(themedTex),
       themed: themedTex !== undefined,
       traits: composeBulletTraits(mods),
       modsKey: JSON.stringify(mods ?? null),
       history: [],
       seen: true,
     }
+  }
+
+  private makeCore(themedTex: Texture | undefined): Sprite {
+    const core = new Sprite(themedTex ?? this.art.bulletCore())
+    core.anchor.set(0.5)
+    this.coreLayer.addChild(core)
+    return core
   }
 
   /** Drop every pooled view so the next update() rebuilds against the (possibly
@@ -91,7 +100,8 @@ export class BulletLayer {
     this.views.clear()
   }
 
-  update(entities: readonly Entity[], alpha: number, tick: number): void {
+  /** `everyone`: the bodies on every storey, to look up who fired a round. */
+  update(entities: readonly Entity[], alpha: number, tick: number, everyone = entities): void {
     const t = tick + alpha // sim view-time: deterministic on every peer/replay
     for (const v of this.views.values()) v.seen = false
     this.energy.begin()
@@ -100,7 +110,7 @@ export class BulletLayer {
       if (e.dead || e.kind !== 'projectile' || e.archetype !== 'projectile') continue
       let view = this.views.get(e.id)
       if (!view) {
-        view = this.makeView(e)
+        view = this.makeView(e, everyone)
         this.views.set(e.id, view)
       } else {
         // Mods are immutable over a bullet's life, but a client id could in
@@ -125,15 +135,18 @@ export class BulletLayer {
       const jx = tr.jitter * 2.2 * (hash01(e.id, Math.floor(t)) - 0.5)
       const jy = tr.jitter * 2.2 * (hash01(e.id ^ 0x5bd1, Math.floor(t)) - 0.5)
       const core = view.core
-      core.position.set(wx + jx, wy + jy)
-      core.rotation = e.facing
-      // Themed base art keeps its own colors when vanilla; mod traits tint on
-      // top when present (docs/themes.md `projectile` composition rule). The
-      // procedural white disc always carries the composed tint (vanilla=gold).
-      core.tint = view.themed && tr.power === 0 ? 0xffffff : tr.color
-      const s = (view.themed ? 1 : CORE_PX / CORE_TEX_R) * tr.size * pulse
-      core.scale.set(s * tr.length, s)
-      core.zIndex = wy
+      if (core instanceof FoeRound) core.place(wx + jx, wy + jy, e.facing, tr, pulse)
+      else {
+        core.position.set(wx + jx, wy + jy)
+        core.rotation = e.facing
+        // Themed base art keeps its own colors when vanilla; mod traits tint on
+        // top when present (docs/themes.md `projectile` composition rule). The
+        // procedural white disc always carries the composed tint (vanilla=gold).
+        core.tint = view.themed && tr.power === 0 ? 0xffffff : tr.color
+        const s = (view.themed ? 1 : CORE_PX / CORE_TEX_R) * tr.size * pulse
+        core.scale.set(s * tr.length, s)
+        core.zIndex = wy
+      }
 
       // --- Energy field: halo + chroma via the batched shader (or sprite fallback).
       // Radius and intensity are CAPPED well below screen scale: many pellets
@@ -253,7 +266,6 @@ export class BulletLayer {
   }
 
   private destroyView(view: BulletView): void {
-    this.coreLayer.removeChild(view.core)
     view.core.destroy()
     if (view.glow) {
       this.fallbackLayer.removeChild(view.glow)

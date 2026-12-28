@@ -535,24 +535,27 @@ describe('divergence hunt — seed mismatch', () => {
     expect(formatDivergence(report)).toBe(`no divergence at tick ${host.world.tick}`)
   })
 
-  it('a re-seed clears the ghost table — which is the ONLY thing blocking the wrong-map rejoin', async () => {
-    // This is the load-bearing host-side invariant behind the reproducer below.
-    // `restart(seed)` clears `ghosts`, so a client that reconnects after a
-    // re-seed is REFUSED rather than admitted onto a stale map. If a future
-    // change makes rejoin survive "play again" (a very natural feature request),
-    // that refusal disappears and the next test's scenario becomes reachable.
+  it('a re-seed keeps the seat of whoever is away, and never the body', async () => {
+    // The host-side half of the reproducer below. `restart(seed)` used to clear
+    // `ghosts`, and that refusal was all that kept a returning client off a stale
+    // map. The client rebuilds from the new seed now, so the seat may stay
+    // (netNextRun.test.ts plays that to the end). What must not stay is the body's
+    // number: in the new world it is whatever the generator handed it to.
     const { host, bob } = await startPair(6002)
     await step(host, [bob], 12)
     expect(bob.session.slot).toBe(1)
 
     bob.drop() // mid-game drop → the host parks a ghost
     await flush()
-    const ghosts = (host as unknown as { ghosts: Map<number, unknown> }).ghosts
-    expect(ghosts.size, 'the drop should have parked a reclaimable ghost').toBe(1)
+    const ghosts = (host as unknown as { ghosts: Map<number, { entityId: number }> }).ghosts
+    expect(host.world.byId.get(ghosts.get(1)!.entityId)?.playerCtl?.playerId).toBe(1)
 
-    host.restart(0xc0ffee) // "New Seed" while the client is away
-    await flush()
-    expect(ghosts.size, 'a re-seed must not leave a reclaimable ghost behind').toBe(0)
+    for (const seed of [0xc0ffee, undefined]) {
+      host.restart(seed) // "New Seed", then "Run it back", while the client is away
+      await flush()
+      expect([...ghosts.keys()]).toEqual([1])
+      expect(host.world.byId.has(ghosts.get(1)!.entityId)).toBe(false)
+    }
   })
 
   it('rebuilds from the NEW seed when a GameStart re-seeds the run during `reconnecting`', async () => {
@@ -700,14 +703,20 @@ describe('divergence hunt — seed mismatch', () => {
     expect(formatDivergence(settled)).toBe(`no divergence at tick ${host.world.tick}`)
   })
 
-  it('measures how long a client keeps playing after the party has already wiped', async () => {
+  it.each([
+    // A fall is told at once, and the word that it was the last one goes with it.
+    { end: 'the last of them falls', soonest: 0, latest: 0 },
+    // The dead leave no fall to tell of: gameOver waits for the 2 Hz StateMsg.
+    { end: 'the last of them dies for good', soonest: 1, latest: 15 },
+  ])('measures how long a client keeps playing after the party has already wiped: $end', async ({ end, soonest, latest }) => {
     const { host, bob } = await startPair(6200)
     await step(host, [bob], 18)
     expect(check(host, bob).diverged).toBe(false)
 
     for (const e of host.world.entities.filter((p) => p.playerCtl)) {
       e.health!.hp = 0
-      e.playerCtl!.downed = { bleedTicks: 900, reviveProgress: 0 }
+      if (end.includes('dies')) e.dead = true
+      else e.playerCtl!.downed = { bleedTicks: 900, reviveProgress: 0 }
     }
     await step(host, [bob], 1)
     expect(host.world.gameOver).toBe(true)
@@ -719,8 +728,8 @@ describe('divergence hunt — seed mismatch', () => {
     }
     console.log(`[game-over propagation] client learned the run ended ${lag} ticks (~${(lag / 30).toFixed(2)}s) late`)
     expect(bob.session.renderView().gameOver).toBe(true)
-    expect(lag).toBeGreaterThan(0) // it is NOT immediate — gameOver rides the 2 Hz StateMsg
-    expect(lag).toBeLessThanOrEqual(15)
+    expect(lag).toBeGreaterThanOrEqual(soonest)
+    expect(lag).toBeLessThanOrEqual(latest)
   })
 })
 

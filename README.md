@@ -19,7 +19,7 @@ pnpm install
 pnpm run dev            # http://localhost:5173
 ```
 
-- **Move** WASD/arrows · **Attack** J/Space · **Interact** K/E · **Ability** L/Shift
+- **Move** WASD/arrows · **Attack** J/Space or left mouse button (the mouse aims, unless you have joined with a controller; the right button tells you what it is) · **Roll** F/left Ctrl · **Interact** K/E · **Grenade** L/Shift · **Throw what you carry** Q/G
 - URL params skip menus: `?mode=solo&seed=7`
 - **Local co-op test**: open two tabs — `?mode=host&room=x` and
   `?mode=join&room=x&transport=tabs` (BroadcastChannel transport with fake latency).
@@ -128,6 +128,14 @@ auto-reconnects (`transport.reconnect()` on all three client transports) and
 re-Hellos with `{slot, token}` to reclaim the same avatar mid-run. Proven
 end-to-end by `scripts/test/reconnect-smoke.ts` (simulated drop over the dev
 transport). Real-radio behavior still needs on-phone testing.
+
+Closing the game and joining again works the same way: the phone keeps its slot
+and token in storage (`src/app/keptPlace.ts`), one tab at a time, so the same
+friend gets their own body back (`e2e/ws-come-back.mjs`).
+
+The crew is told, once: a phone silent for four seconds "went quiet", one that quit
+"left the run", and either "is back" when it is (`src/app/crewWatch.ts`,
+`e2e/ws-crew-news.mjs`).
 
 ## Known gaps / next up
 

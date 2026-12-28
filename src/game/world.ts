@@ -24,6 +24,7 @@ import { statusFxSystem } from './systems/statusFx'
 import { stairSystem } from './systems/stairs'
 import { draftSystem } from './systems/draft'
 import type { Annotation, EntityId, InputCmd, SimEvent, Vec2 } from './types'
+import type { Went } from './went'
 
 export interface MissionState {
   /** `steal`/`assassinate`/`reach` are the classic objectives. Sporefall adds:
@@ -202,6 +203,10 @@ export interface World {
    * seed+floor. Absent on a clean floor and serialized only when present, so
    * every clean-floor snapshot is byte-identical. */
   modifier?: FloorModifier
+  /** Who has fallen in this run, by kind (went.ts). Absent in a world that did not
+   * count from its first tick, as every one saved before there was a count: half a
+   * number would pass for a whole one. */
+  went?: Went
 }
 
 /**
@@ -258,6 +263,7 @@ export const worldFromState = (init: WorldInit): World => {
     revivesLeft: REVIVES_PER_RUN,
     hostile: init.hostile ?? true,
     annotations: [],
+    went: {},
   }
 }
 

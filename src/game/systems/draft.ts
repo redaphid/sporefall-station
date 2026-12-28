@@ -5,13 +5,14 @@
 // one shared hand per floor, everyone drafts together (no loser-shaming for kids).
 
 import { MODS, modMaxStacks, stackMod, type ModDef, type ModRarity } from '../data/mods'
-import type { WeaponDef } from '../data/items'
+import { WEAPONS, type WeaponDef } from '../data/items'
 import { SPAWN_GRACE_TICKS, type Entity, type ItemStack, type WeaponMod } from '../entity'
 import { hashLabel, mulberry32, type Rng } from '../rng'
 import { emptyInput, SIM_RATE, type InputCmd } from '../types'
 import type { World } from '../world'
-import { applyModPickup } from './inventory'
-import { modVerdict, type ModVerdict } from './modEffect'
+import { applyModPickup, weaponStack } from './inventory'
+import { modVerdict, STOWED_VERDICT, type ModVerdict } from './modEffect'
+import { resolveWeapon } from './resolveWeapon'
 
 /** Rarity weights for the weighted draw (ROUNDS gates power by rarity tier). */
 const RARITY_WEIGHT: Record<ModRarity, number> = { common: 6, rare: 3, legendary: 1 }
@@ -20,6 +21,8 @@ export interface DraftCard {
   id: string
   name: string
   blurb: string
+  /** How it can hurt whoever takes it, and how much (ModDef.warn). */
+  warn?: string
   icon: string
   rarity: ModRarity
   /** What the pick would do on the drafting player's weapon. */
@@ -70,6 +73,15 @@ export const floorDraftOffer = (seed: number, floor: number, count = 3): string[
 export interface DraftLoadout {
   weapon: WeaponDef
   mods: readonly WeaponMod[]
+  /** A whole bar of the player's health, where it is known. */
+  health?: number
+}
+
+/** The gun this player would build on: what the cards are judged by, on the screen
+ * and at the deal. */
+export const draftLoadout = (e: Entity | undefined): DraftLoadout | undefined => {
+  const weapon = e?.combat && WEAPONS[e.combat.weapon]
+  return weapon && { weapon, mods: weaponStack(e)?.mods ?? [], health: e.health?.max }
 }
 
 /** What picking `id` would do to `loadout`'s weapon. A mod already at its stack
@@ -78,6 +90,15 @@ const draftVerdict = (loadout: DraftLoadout, id: string): ModVerdict => {
   const held = loadout.mods.find((m) => m.id === id)
   if (held && held.stacks >= modMaxStacks(id)) return { kind: 'inert', reason: 'already maxed' }
   return modVerdict(loadout.weapon, loadout.mods, id)
+}
+
+/** What a mod with a blast in it takes from the one holding it, as a share of their
+ * health: with the pick on the gun, and all of its kind that are there already. */
+const ownHarm = (d: ModDef, { weapon, mods, health }: DraftLoadout): string | undefined => {
+  const stacks = (mods.find((m) => m.id === d.id)?.stacks ?? 0) + 1
+  const { behavior, triggers } = resolveWeapon(weapon, [{ id: d.id, stacks }])
+  const blast = behavior.explodeDamage + triggers.reduce((sum, t) => sum + (t.explode?.damage ?? 0), 0)
+  return blast > 0 && health ? `Up close you lose ${Math.min(100, Math.round((blast / health) * 100))}% health` : d.warn
 }
 
 /** Presentation data for a set of offered mod ids (kid-readable blurbs/icons),
@@ -89,8 +110,26 @@ export const draftCards = (ids: readonly string[], loadout?: DraftLoadout): Draf
       const d = MODS[id]
       const card: DraftCard = { id: d.id, name: d.name, blurb: d.blurb, icon: d.icon, rarity: d.rarity }
       if (loadout) card.verdict = draftVerdict(loadout, id)
+      // What does nothing on your weapon does nothing to you. A stowed one can be swapped in.
+      const v = card.verdict
+      const idle = v !== undefined && v.kind !== 'live' && v.reason !== STOWED_VERDICT.reason
+      if (d.warn && !idle) card.warn = loadout ? ownHarm(d, loadout) : d.warn
       return card
     })
+
+/** How gladly somebody who never looked up would have a card. A stowed one can be
+ * swapped in; one that only makes the gun worse is left lying before a dud is. */
+const worth = (v: ModVerdict): number => (v.kind === 'live' ? 3 : v.kind === 'penalty' ? 0 : v.reason === STOWED_VERDICT.reason ? 2 : 1)
+
+/** Where the cursor lies when a hand is dealt: on the first card that does
+ * something for this player, for the hand takes the card under it when time runs
+ * out, or a friend takes the stairs. The cards and their order are everybody's. */
+const firstGood = (e: Entity, offer: readonly string[]): number => {
+  const loadout = draftLoadout(e)
+  if (!loadout) return 0
+  const worths = offer.map((id) => worth(draftVerdict(loadout, id)))
+  return worths.indexOf(Math.max(...worths))
+}
 
 /** Append a picked mod onto a weapon's stack, stacking an existing one up to its
  * cap. Mutates and returns the stack's mod list. The single write path shared by
@@ -133,7 +172,7 @@ export const dealFloorDraft = (w: World, clearedFloor: number): void => {
     if (!e.playerCtl || e.dead) continue
     // A teammate took the exit before this player chose: keep what they were pointing at.
     if (e.playerCtl.draft) takeCard(w, e, e.playerCtl.draft.cursor, true)
-    e.playerCtl.draft = { offer: [...offer], cursor: 0, until: w.tick + DRAFT_TICKS, held: PREV | NEXT | CONFIRM }
+    e.playerCtl.draft = { offer: [...offer], cursor: firstGood(e, offer), until: w.tick + DRAFT_TICKS, held: PREV | NEXT | CONFIRM }
   }
 }
 
@@ -151,7 +190,7 @@ export const dealOpeningHand = (w: World, e: Entity): boolean => {
   if (!e.playerCtl || e.dead || e.playerCtl.draft) return false
   const offer = floorDraftOffer(w.seed, OPENING_DRAFT_STREAM)
   if (offer.length === 0) return false
-  e.playerCtl.draft = { offer, cursor: 0, until: DRAFT_TICKS, held: PREV | NEXT | CONFIRM, opening: true }
+  e.playerCtl.draft = { offer, cursor: firstGood(e, offer), until: DRAFT_TICKS, held: PREV | NEXT | CONFIRM, opening: true }
   return true
 }
 

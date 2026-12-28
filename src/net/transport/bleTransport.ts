@@ -116,6 +116,12 @@ export class BleHostTransport implements Transport {
     await assertRadioReady() // fails with words the player can act on, before anything else
     this.log('host: initialize(peripheral)')
     await BluetoothLowEnergy.initialize({ mode: 'peripheral' })
+    // The radio outlives the page. One that died hosting left its service standing, which
+    // the plugin will not add twice, and its call on the air, which would go on for good.
+    await Promise.allSettled([
+      BluetoothLowEnergy.stopAdvertising(),
+      BluetoothLowEnergy.removeGattService({ service: BLE_SERVICE_UUID }),
+    ]) // mostly there is nothing to clear away, and the plugin says so by refusing
     this.log('host: addGattService')
     await BluetoothLowEnergy.addGattService({
       service: BLE_SERVICE_UUID,
@@ -179,13 +185,12 @@ export class BleHostTransport implements Transport {
   }
 
   async stop(): Promise<void> {
-    try {
-      await BluetoothLowEnergy.stopAdvertising()
-      await BluetoothLowEnergy.removeGattService({ service: BLE_SERVICE_UUID })
-      await BluetoothLowEnergy.removeAllListeners()
-    } catch {
-      // teardown best-effort
-    }
+    // All at once, not each after the last: on `pagehide` there may be no later.
+    await Promise.allSettled([
+      BluetoothLowEnergy.stopAdvertising(),
+      BluetoothLowEnergy.removeGattService({ service: BLE_SERVICE_UUID }),
+      BluetoothLowEnergy.removeAllListeners(),
+    ]) // teardown best-effort
     for (const peer of this.connected) this.emit({ type: 'peerDisconnected', peer, reason: 'local' })
     this.connected.clear()
   }
@@ -255,12 +260,18 @@ export class BleClientTransport implements Transport {
       onFound({ deviceId: ev.device.deviceId, name })
     })
     this.log(`join: scanning for svc=${BLE_SERVICE_UUID.slice(0, 8)}…`)
+    this.scanning = true
     await BluetoothLowEnergy.startScan({ services: [BLE_SERVICE_UUID] })
     return async () => {
+      this.scanning = false
       await listener.remove()
       await BluetoothLowEnergy.stopScan()
     }
   }
+
+  private scanning = false
+  /** The host being called, from the first ring until the line is up or given up. */
+  private calling: string | null = null
 
   private lastDeviceId: string | null = null
   private listenersAdded = false
@@ -306,6 +317,7 @@ export class BleClientTransport implements Transport {
 
   async connect(deviceId: string): Promise<void> {
     this.lastDeviceId = deviceId
+    this.calling = deviceId
     await this.ensureListeners()
     this.log(`join: connect ${deviceId}`)
     // Two independent ways out of a connect that would otherwise hang forever:
@@ -324,6 +336,7 @@ export class BleClientTransport implements Transport {
       // Leave no half-open GATT client behind: Android keeps the connection
       // attempt alive and will silently refuse the next one otherwise.
       await BluetoothLowEnergy.disconnect({ deviceId }).catch(() => {})
+      this.calling = null
       const reason = err instanceof Error ? err.message : String(err)
       throw new Error(`couldn't connect to the host — ${reason}`, { cause: err })
     } finally {
@@ -353,6 +366,7 @@ export class BleClientTransport implements Transport {
       characteristic: BLE_DATA_H2C_UUID,
     })
     this.hostDeviceId = deviceId
+    this.calling = null
     this.log('join: connected — sending Hello')
     this.emit({ type: 'peerConnected', peer: 'host' })
   }
@@ -363,13 +377,24 @@ export class BleClientTransport implements Transport {
     await this.connect(this.lastDeviceId)
   }
 
+  /**
+   * Put the radio down, whatever it was in the middle of. A guest can walk away while
+   * it is still scanning or still calling, and neither ends by itself when the page
+   * goes: the scan listens on for nobody, and Android refuses the next connect while
+   * the last one is half open.
+   *
+   * All of it is asked for at once: on `pagehide` there may be no later.
+   */
   async stop(): Promise<void> {
-    try {
-      if (this.hostDeviceId) await BluetoothLowEnergy.disconnect({ deviceId: this.hostDeviceId })
-      await BluetoothLowEnergy.removeAllListeners()
-    } catch {
-      // teardown best-effort
-    }
+    const deviceId = this.hostDeviceId ?? this.calling
+    const asked = [
+      ...(this.scanning ? [BluetoothLowEnergy.stopScan()] : []),
+      ...(deviceId ? [BluetoothLowEnergy.disconnect({ deviceId })] : []),
+      BluetoothLowEnergy.removeAllListeners(),
+    ]
+    this.scanning = false
+    this.calling = null
+    await Promise.allSettled(asked) // teardown best-effort
   }
 
   async sendPacket(_peer: PeerId, bytes: Uint8Array): Promise<void> {

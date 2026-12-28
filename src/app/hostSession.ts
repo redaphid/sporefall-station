@@ -5,13 +5,16 @@ import { spawnPlayer } from '../game/player'
 import { dealOpeningDraft, dealOpeningHand } from '../game/systems/draft'
 import { playerSpawnPoint } from '../game/spawnPlacement'
 import { startRun } from '../game/runStart'
+import { farewell } from '../game/went'
 import { lockdownView } from '../game/systems/alarm'
 import { stationAlerted, tickWorld, type RunMode, type World } from '../game/world'
 import type { InputCmd } from '../game/types'
 import type { InputSource } from '../input/input'
 import type { CoopSample } from '../input/gamepadCoop'
 import { mergeCmd } from '../input/mergeCmd'
-import { missionText } from './missionText'
+import { createSpentPresses, createStartIsFree } from '../input/spentPresses'
+import { createHandRest } from './handRest'
+import { bloomView, missionText } from './missionText'
 import type { RenderView, Session } from './session'
 
 /** Local co-op provider: one sample() of every joined pad's player input. */
@@ -34,12 +37,24 @@ export class HostSession implements Session {
   self!: Entity
   private runEpoch = 0
   private inputs = new Map<number, InputCmd>()
+  private readonly hands = createHandRest()
+  private readonly spend = createSpentPresses()
+  private readonly startIsFree = createStartIsFree()
   /** M5: net layer deposits latest per-player commands here. */
   readonly remoteInputs = new Map<number, InputCmd>()
 
   private joined = new Set<number>()
   private authored?: () => World
-  isPaused = false
+  private stopped = false
+  /** Whose controller stopped the run, while it is stopped by one. */
+  pausedBy?: number
+  get isPaused(): boolean {
+    return this.stopped
+  }
+  set isPaused(stopped: boolean) {
+    this.stopped = stopped
+    this.pausedBy = undefined
+  }
   /** Debug harness hook: sees the composed slot→command map right before it is
    * fed to `tickWorld` — the ground-truth input for record/replay. */
   onTickInputs?: (inputs: Map<number, InputCmd>) => void
@@ -78,8 +93,9 @@ export class HostSession implements Session {
   }
 
   /** Play again from a game-over: rebuild the run in place. (Solo has no
-   * transport; joined co-op pads re-press to rejoin.) A `seed` argument starts a
-   * FRESH run from a new seed ("New Seed"); omitted replays the current seed. */
+   * transport; everybody who holds a controller lands with the next tick.) A `seed`
+   * argument starts a FRESH run from a new seed ("New Seed"); omitted replays the
+   * current seed. */
   restart(seed?: number): void {
     if (seed !== undefined) {
       this.seed = seed >>> 0
@@ -90,16 +106,34 @@ export class HostSession implements Session {
     this.isPaused = false
   }
 
+  /** Pick a saved run up again. Whoever was out of it for good is not in the save, and
+   * the first hand on a controller or the keys is always player one's. So those who are
+   * left move up, in the order they sat in; else whoever opens it steers an empty seat. */
+  resume(saved: World): void {
+    const crew = saved.entities.filter((e) => e.playerCtl).sort((a, b) => a.playerCtl!.playerId - b.playerCtl!.playerId)
+    for (const [seat, e] of crew.entries()) e.playerCtl!.playerId = seat
+    this.world = saved
+    this.self = crew.length > 0 ? crew[0] : this.self
+  }
+
   /** The current run's seed — the app layer reads it to choose a DIFFERENT one
    * for "New Seed". */
   get currentSeed(): number {
     return this.seed
   }
 
+  /** Whoever has sat down beside the first player in this run. One whose controller has
+   * gone dark still sits there. */
+  get beside(): readonly number[] {
+    return [...this.joined]
+  }
+
   private spawnJoined(slot: number): void {
     if (slot === 0) return // player 0 already exists (self)
     if (this.joined.has(slot)) return
     this.joined.add(slot)
+    // A saved run comes back with everybody who was in it.
+    if (this.world.entities.some((e) => e.playerCtl?.playerId === slot)) return
     const at = playerSpawnPoint(this.world.level, slot)
     const joiner = spawnPlayer(this.world, slot, at.x, at.y)
     if (this.opening && !this.authored) dealOpeningHand(this.world, joiner)
@@ -107,18 +141,29 @@ export class HostSession implements Session {
 
   tick(): void {
     this.inputs.clear()
+    // Start is heard before anything is asked of the first player: what waits for a live
+    // command (modSwapQueue.ts) must not go out on the one that Start throws away.
+    const sample = this.coop?.sample()
+    if (this.startIsFree(this.world.gameOver) && sample && sample.pauses.length > 0) {
+      this.isPaused = !this.isPaused
+      if (this.isPaused) this.pausedBy = sample.pauses[0]
+    }
     this.inputs.set(0, this.localInput.sample())
-    if (this.coop) {
-      const sample = this.coop.sample()
-      if (sample.pauses.length > 0) this.isPaused = !this.isPaused
-      for (const slot of sample.joins) this.spawnJoined(slot)
+    if (sample) {
+      // A controller joins once and keeps its place, while runs end and others begin:
+      // whoever plays and has had nobody in this one yet gets somebody.
+      for (const slot of [...sample.joins, ...sample.inputs.keys()]) this.spawnJoined(slot)
       for (const [slot, cmd] of sample.inputs) {
         const existing = this.inputs.get(slot)
         this.inputs.set(slot, existing ? mergeCmd(existing, cmd) : cmd)
       }
     }
+    // A menu, or the last screen: what closes either is not the first thing done after it.
+    const menu = this.isPaused || this.world.gameOver
+    for (const [slot, cmd] of this.inputs) this.inputs.set(slot, this.spend(slot, cmd, menu))
     if (this.isPaused) return
     for (const [playerId, cmd] of this.remoteInputs) this.inputs.set(playerId, cmd)
+    this.hands.calm(this.world, this.inputs)
     this.onTickInputs?.(this.inputs)
     tickWorld(this.world, this.inputs)
   }
@@ -143,10 +188,13 @@ export class HostSession implements Session {
       gameOver: this.world.gameOver,
       alert: stationAlerted(this.world),
       lockdown: lockdownView(this.world),
+      bloom: bloomView(this.world.mission, this.world.tick),
       alarm: this.world.alarm,
       mode: this.world.mode,
       revivesLeft: this.world.revivesLeft,
       ...(this.world.modifier ? { modifier: modifierView(this.world.modifier, this.world.tick) } : {}),
+      restless: this.hands.restless(),
+      ...farewell(this.world),
       self: this.self,
       annotations: this.world.annotations,
     }

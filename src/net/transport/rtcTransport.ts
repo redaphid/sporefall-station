@@ -1,5 +1,6 @@
 import type { DropReason, LinkPath, PeerId, Transport, TransportEvent } from '../types'
-import { resolveWsBaseUrl, WsTransport } from './wsTransport'
+import { Pace } from './pace'
+import { REDIAL_MS, resolveWsBaseUrl, WsTransport } from './wsTransport'
 
 /**
  * Online play, peer to peer where the network allows it.
@@ -29,7 +30,12 @@ import { resolveWsBaseUrl, WsTransport } from './wsTransport'
  * frame, as it moves its stream to `ctl`, and the other side holds that peer's
  * `ctl` messages until the marker lands.
  *
- * The relay stays the session's anchor: a relay drop is a peer drop.
+ * The relay is where two peers find each other, and what they fall back on. It is not
+ * what holds them together: while a direct link lives, a relay that goes away (its own
+ * restart, a phone changing networks) is nobody's news. The link is `adrift` until the
+ * relay has both of them again, and only if it dies in the meantime is the peer gone.
+ * The peer is known by the same id when it returns, so each side can tell its old link
+ * from a new one, and a side that has lost its end says so (`new`).
  */
 
 /** First byte of every frame this transport puts on the relay. */
@@ -40,6 +46,11 @@ const TAG_SIGNAL = 1
  * game has nothing to say (the lobby). No message type is 0. */
 const HEARTBEAT = new Uint8Array([0])
 
+/** So much of a datagram names it: its kind and its tick. A friend's phone sends that
+ * back behind a zero, and the host knows that it is there. */
+const NAME_BYTES = 8
+const nameOf = (msg: Uint8Array): string => String(msg.subarray(0, NAME_BYTES))
+
 /**
  * Largest message `sendDatagram` takes. SCTP over DTLS carries about 1170 bytes
  * of user data per UDP packet in Chrome; a larger message is split, and losing
@@ -47,9 +58,19 @@ const HEARTBEAT = new Uint8Array([0])
  */
 export const MAX_DATAGRAM = 1100
 
-/** Queued bytes past which a datagram is dropped rather than queued: it is
- * newest-wins state, and the next one is already on its way. */
+/** How long whoever leaves waits at the most for the last word to be out. On a line
+ * that is well it takes one round trip. */
+const LAST_WORD_MS = 500
+
+/** How long a host reads on over the direct link of a friend who has left. */
+const HEAR_OUT_MS = 250
+
+/** Queued bytes past which a datagram is dropped rather than queued. Where the far end
+ * sends receipts, pictures are held back long before (`pace`). */
 const MAX_BUFFERED = 64 * 1024
+
+/** The same on the reliable channel, about two packets: past it the next one waits. */
+export const CTL_FULL = 2000
 
 /** A direct link that lasts this long has proved itself, and the next retry
  * after it drops starts from the shortest delay again. */
@@ -66,6 +87,15 @@ type Signal =
   | { t: 'relay'; off?: true }
   /** The sender's stream moves to `ctl` after this; nothing more follows on the relay. */
   | { t: 'p2p' }
+  /** The sender has just met this peer. The first thing it says to it: whatever the
+   * receiver heard from it earlier, or still holds, belongs to a link that is no more. */
+  | { t: 'new' }
+
+/** After a dial that came through, the relay gets this long to say who is there, and
+ * twice as long after every one on which it did not: on a slow road the word is on its
+ * way, and hanging up throws it out. */
+const SETTLE_MS = 2000
+const SETTLE_MOST_MS = 32_000
 
 export interface RtcOptions {
   /** False plays every peer over the relay (`?p2p=0`). */
@@ -124,6 +154,24 @@ interface Link {
   directSince: number
   lastRx: number
   lastTx: number
+  /** Silent, and about to be listened for once more. */
+  doubted?: boolean
+  /** The relay has lost this peer, or we have lost the relay, and the direct link
+   * plays on alone: what the relay said, for the day that it dies too. */
+  adrift?: DropReason
+  /** How often that happened: only the latest `holdLine` goes on. */
+  drifts: number
+  /** The relay has brought us something from this peer. */
+  heard?: boolean
+  /** The host said no. The link goes when the relay hangs up on them. */
+  refused?: boolean
+  /** How many pictures may be on their way to this friend, on this direct link. (The
+   * host sends no receipts, so what a friend says is never held.) */
+  pace?: Pace
+  /** Their next picture waits for the pace. */
+  again?: () => void
+  /** Their next packet waits until `ctl` has room again. */
+  onward?: () => void
 }
 
 const enc = new TextEncoder()
@@ -141,7 +189,7 @@ const parseSignal = (bytes: Uint8Array): Signal | null => {
     const s = JSON.parse(dec.decode(bytes)) as Signal
     if (s && (s.t === 'offer' || s.t === 'answer') && typeof s.sdp === 'string') return s
     if (s && s.t === 'ice' && s.c && typeof s.c === 'object') return s
-    if (s && (s.t === 'relay' || s.t === 'p2p')) return s
+    if (s && (s.t === 'relay' || s.t === 'p2p' || s.t === 'new')) return s
     return null
   } catch {
     return null
@@ -157,6 +205,13 @@ export class RtcTransport implements Transport {
   private heartbeat: ReturnType<typeof setInterval> | null = null
   private beats = 0
   private unsub: (() => void) | null = null
+  /** The session was told that the host left. Whoever takes the room now is no
+   * business of a run that has ended. */
+  private hostLeft = false
+  /** A client's session that has had its host wants to know what keeps them, also
+   * while it has no link to lose. */
+  private leaving = false
+  private hadHost = false
   private readonly opts: Required<Omit<RtcOptions, 'makePeerConnection' | 'log'>> &
     Pick<RtcOptions, 'makePeerConnection' | 'log'>
 
@@ -184,24 +239,66 @@ export class RtcTransport implements Transport {
   }
 
   async start(): Promise<void> {
+    this.leaving = false
     this.unsub ??= this.relay.on((e) => this.onRelay(e))
     this.heartbeat ??= setInterval(() => this.beat(), this.opts.heartbeatMs)
     await this.relay.start()
   }
 
-  async stop(): Promise<void> {
+  async stop(now = false): Promise<void> {
     if (this.heartbeat) clearInterval(this.heartbeat)
     this.heartbeat = null
-    for (const link of this.links.values()) this.forget(link)
-    await this.relay.stop()
+    this.leaving = true
+    const links = [...this.links.values()]
+    const out = this.seeOut(links)
+    // The relay hangs up last, or it tells them we are gone before we have said so.
+    if (!now) await out
+    const hungUp = this.relay.stop()
+    await out
+    for (const link of links) this.forget(link)
+    await hungUp
   }
 
-  async reconnect(): Promise<void> {
+  stepOut(): void {
+    if (this.heartbeat) clearInterval(this.heartbeat)
+    this.heartbeat = null
+    this.leaving = true
+    const links = [...this.links.values()] // the relay strikes them off as it goes
+    this.relay.stepOut?.()
+    for (const link of links) this.forget(link)
+  }
+
+  /**
+   * A connection that is closed throws away what it has not sent yet, and the last
+   * word is usually a goodbye. A channel that is closed sends it first, and is closed
+   * once the far end has agreed. So: the channels, then the connections. Nobody
+   * waits long for an end that does not answer.
+   */
+  private async seeOut(links: readonly Link[]): Promise<void> {
+    const partings = links.flatMap(({ ctl }) =>
+      ctl?.readyState === 'open' ? [new Promise<unknown>((parted) => ((ctl.onclose = parted), ctl.close()))] : [],
+    )
+    if (!partings.length) return
+    let limit: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([Promise.all(partings), new Promise((r) => (limit = setTimeout(r, LAST_WORD_MS)))])
+    clearTimeout(limit)
+  }
+
+  /** The session has given up on its link, whatever we think of it: start clean. */
+  async reconnect(asNew?: boolean): Promise<void> {
     if (!this.relay.reconnect) throw new Error('this relay does not reconnect')
-    await this.relay.reconnect()
+    for (const link of this.links.values()) this.forget(link)
+    this.links.clear()
+    await this.relay.reconnect(asNew)
   }
 
-  async drop(peer: PeerId): Promise<void> {
+  /** It is the relay that hangs up, and on a direct link it may be quicker than the word why.
+   * So that word goes by the relay too, right ahead of it. */
+  async drop(peer: PeerId, why?: Uint8Array): Promise<void> {
+    const link = this.links.get(peer)
+    if (link) link.refused = true
+    if (link?.adrift) return this.onPeerGone(peer, link.adrift) // no relay to hang up for us
+    if (why && link?.phase === 'p2p') await this.relay.sendPacket(peer, tagged(TAG_STREAM, why)).catch(() => {})
     await this.relay.drop?.(peer)
   }
 
@@ -241,14 +338,39 @@ export class RtcTransport implements Transport {
     await this.relay.sendPacket(peer, tagged(TAG_STREAM, bytes))
   }
 
-  sendDatagram(peer: PeerId, msg: Uint8Array): boolean {
+  /** What the channel has no room for waits with whoever sends it: there small news can
+   * still travel together, a goodbye goes past it, and what has not gone by the time the
+   * link dies goes over the relay. */
+  hasRoom(peer: PeerId, again: () => void): boolean {
+    const link = this.links.get(peer)
+    const { ctl } = link ?? {}
+    if (!link || !ctl || link.phase !== 'p2p' || ctl.bufferedAmount <= CTL_FULL) return true
+    ctl.bufferedAmountLowThreshold = CTL_FULL
+    ctl.onbufferedamountlow = link.onward = again
+    return false
+  }
+
+  /** On a direct link a friend waits for nobody else's pictures (`sendDatagram`). */
+  mayShow(peer: PeerId, again: () => void): boolean {
+    return this.pathOf(peer) !== 'relay' || (this.relay.mayShow?.(peer, again) ?? true)
+  }
+
+  sendDatagram(peer: PeerId, msg: Uint8Array, again?: () => void): boolean | 'held' {
     const link = this.links.get(peer)
     if (!link || link.phase !== 'p2p' || link.fast?.readyState !== 'open') return false
     if (msg.length > MAX_DATAGRAM) return false
+    if (again) {
+      // What the browser has not sent yet is no newer for one more behind it.
+      const held = link.fast.bufferedAmount > 0 || link.pace?.mayGo(this.opts.now()) === false
+      link.again = held ? again : undefined
+      if (held) return 'held'
+    }
     if (link.fast.bufferedAmount <= MAX_BUFFERED) {
       try {
         link.fast.send(msg as Uint8Array<ArrayBuffer>)
         link.lastTx = this.opts.now()
+        // The answer to a ping goes past the pictures, and takes no place from them.
+        if (again) link.pace?.sent(link.lastTx, nameOf(msg))
       } catch {
         this.toRelay(peer, link, 'fast send failed')
         return false
@@ -267,13 +389,19 @@ export class RtcTransport implements Transport {
 
   private onRelay(e: TransportEvent): void {
     if (e.type === 'peerConnected') this.onPeerJoined(e.peer)
-    else if (e.type === 'peerDisconnected') this.onPeerGone(e.peer, e.reason)
+    else if (e.type === 'peerDisconnected') this.onPeerLost(e.peer, e.reason)
+    else if (e.type === 'room') this.emit(e)
     else if (e.type === 'data') {
       const link = this.links.get(e.peer)
       if (!link || e.bytes.length === 0) return
+      const first = !link.heard
+      link.heard = true
       if (e.bytes[0] === TAG_SIGNAL) {
+        if (this.leaving) return // no new link for somebody with a hand on the door
         const sig = parseSignal(e.bytes.subarray(1))
-        if (sig) void this.onSignal(e.peer, link, sig)
+        if (sig?.t === 'new') {
+          if (!first) this.meetAnew(e.peer)
+        } else if (sig) void this.onSignal(e.peer, link, sig)
       } else if (e.bytes[0] === TAG_STREAM && link.announced) {
         this.emit({ type: 'data', peer: e.peer, bytes: e.bytes.subarray(1) })
       }
@@ -281,10 +409,21 @@ export class RtcTransport implements Transport {
   }
 
   private onPeerJoined(peer: PeerId): void {
+    if (this.hostLeft) return
     const old = this.links.get(peer)
+    if (old?.adrift && old.phase === 'p2p') {
+      old.adrift = undefined
+      this.log(`${peer} back in the room, still on the direct link`)
+      return
+    }
     if (old) this.forget(old)
+    this.signal(peer, { t: 'new' })
+    this.meet(peer)
+  }
+
+  private newLink(): Link {
     const now = this.opts.now()
-    const link: Link = {
+    return {
       phase: 'negotiating',
       announced: false,
       remoteSet: false,
@@ -293,6 +432,7 @@ export class RtcTransport implements Transport {
       held: null,
       peerMarked: false,
       retries: 0,
+      drifts: 0,
       declined: false,
       pair: null,
       born: now,
@@ -300,6 +440,10 @@ export class RtcTransport implements Transport {
       lastRx: now,
       lastTx: now,
     }
+  }
+
+  private meet(peer: PeerId): void {
+    const link = this.newLink()
     this.links.set(peer, link)
     this.log(`${peer} joined the room`)
     if (!this.opts.p2p) {
@@ -309,12 +453,83 @@ export class RtcTransport implements Transport {
     this.attempt(peer, link)
   }
 
+  /** The relay has lost this peer. If it only broke off, and we still have another way
+   * to it, nothing has happened. One already adrift can say goodbye itself: the relay
+   * may only have tired of waiting for it. While `held`, the stream is still moving over
+   * from the relay, and what was on it then is lost: that one starts over. */
+  private onPeerLost(peer: PeerId, reason: DropReason): void {
+    const link = this.links.get(peer)
+    if (reason === 'error' && this.role === 'client' && !this.hadHost) {
+      if (link) this.forget(link)
+      this.dialAgain(peer)
+      return
+    }
+    const brokeOff = reason === 'error' || reason === 'away' || link?.adrift !== undefined
+    const unread = this.role === 'host' && reason === 'remote' // see `hearOut`
+    if (link?.phase !== 'p2p' || link.held || link.refused || !(brokeOff || unread)) {
+      this.onPeerGone(peer, reason)
+      return
+    }
+    const already = link.adrift
+    link.adrift = reason
+    if (already) return
+    if (unread) return this.hearOut(peer, link)
+    this.log(`${peer} lost by the relay (${reason}), the direct link plays on`)
+    if (this.role === 'client') void this.holdLine(peer, link)
+  }
+
+  /** Our line broke before the session heard of its host. It knows of nobody it could
+   * miss, so nobody else is going to dial. */
+  private dialAgain(peer: PeerId): void {
+    this.log(`${peer} lost before we had met`)
+    const link: Link = { ...this.newLink(), adrift: 'error' }
+    this.links.set(peer, link)
+    void this.holdLine(peer, link)
+  }
+
+  /** They have left, says the relay. On a busy phone that is read in one go with
+   * whatever came over the direct link, and in any order, so their goodbye may still
+   * lie there. Their end of the link closes right behind it; that ends this. */
+  private hearOut(peer: PeerId, link: Link): void {
+    setTimeout(() => {
+      if (link.adrift === 'remote' && this.links.get(peer) === link) this.onPeerGone(peer, 'remote')
+    }, HEAR_OUT_MS)
+  }
+
   private onPeerGone(peer: PeerId, reason: DropReason): void {
     const link = this.links.get(peer)
-    if (!link) return
     this.links.delete(peer)
-    this.forget(link)
-    if (link.announced) this.emit({ type: 'peerDisconnected', peer, reason })
+    if (link && !this.leaving) this.forget(link) // else `stop` does, once the last word is out
+    if (reason === 'left') this.hostLeft = true
+    if (link?.announced || this.hadHost || reason === 'left') this.emit({ type: 'peerDisconnected', peer, reason })
+  }
+
+  /** A guest whose session notices nothing, or has not met anybody yet, sees to the
+   * line itself, until the relay has the host again or there is no direct link left to
+   * do it for. A host's line
+   * comes back by itself (WsTransport). */
+  private async holdLine(peer: PeerId, link: Link): Promise<void> {
+    const drift = ++link.drifts
+    const needed = (): boolean => !this.leaving && link.adrift !== undefined && link.drifts === drift && this.links.get(peer) === link
+    for (let i = 0; ; i++) {
+      await new Promise((r) => setTimeout(r, REDIAL_MS[Math.min(i, REDIAL_MS.length - 1)]))
+      if (!needed()) return
+      try {
+        await this.relay.reconnect?.()
+        await new Promise((r) => setTimeout(r, Math.min(SETTLE_MS * 2 ** i, SETTLE_MOST_MS)))
+      } catch {
+        // no network yet: try again
+      }
+    }
+  }
+
+  /** The peer has met us anew, and what we have of it is from before that. */
+  private meetAnew(peer: PeerId): void {
+    this.log(`${peer} starts over`)
+    const link = this.links.get(peer)
+    if (link?.announced) this.onPeerGone(peer, 'error')
+    else if (link) this.forget(link)
+    this.meet(peer)
   }
 
   private forget(link: Link): void {
@@ -405,7 +620,7 @@ export class RtcTransport implements Transport {
     else if (link.phase === 'relay') this.giveUpAttempt(peer, link, why)
   }
 
-  private async onSignal(peer: PeerId, link: Link, sig: Signal): Promise<void> {
+  private async onSignal(peer: PeerId, link: Link, sig: Exclude<Signal, { t: 'new' }>): Promise<void> {
     if (sig.t === 'relay') {
       if (sig.off) {
         link.declined = true
@@ -468,7 +683,11 @@ export class RtcTransport implements Transport {
       if (!current()) return
       link.lastRx = this.opts.now()
       const bytes = new Uint8Array(ev.data as ArrayBuffer)
-      if (datagram && bytes.length === 1 && bytes[0] === 0) return
+      if (datagram && this.role === 'client' && bytes.length > 1) this.receipt(ch, bytes)
+      if (datagram && bytes[0] === 0) {
+        if (bytes.length > 1 && link.pace) this.arrived(link, bytes)
+        return
+      }
       if (!datagram && link.held) {
         link.held.push(bytes)
         return
@@ -486,6 +705,30 @@ export class RtcTransport implements Transport {
     if (ch.readyState === 'open') this.maybeOpen(peer, link)
   }
 
+  /** Tell the host that this one is here. */
+  private receipt(fast: RTCDataChannel, msg: Uint8Array): void {
+    const name = msg.subarray(0, NAME_BYTES)
+    const receipt = new Uint8Array(1 + name.length)
+    receipt.set(name, 1)
+    try {
+      fast.send(receipt)
+    } catch {
+      /* the channel is closing: the host will hear of that */
+    }
+  }
+
+  private arrived(link: Link, receipt: Uint8Array): void {
+    link.pace!.echo(this.opts.now(), nameOf(receipt.subarray(1)))
+    this.room(link)
+  }
+
+  /** There may be room for the picture that waits. */
+  private room(link: Link): void {
+    const { again } = link
+    link.again = undefined
+    again?.()
+  }
+
   private maybeOpen(peer: PeerId, link: Link): void {
     if (link.phase === 'p2p' || this.links.get(peer) !== link) return
     if (link.ctl?.readyState !== 'open' || link.fast?.readyState !== 'open') return
@@ -494,6 +737,8 @@ export class RtcTransport implements Transport {
     clearTimeout(link.retry)
     link.retry = undefined
     link.phase = 'p2p'
+    link.pace = new Pace()
+    link.fast.onbufferedamountlow = () => this.room(link)
     link.directSince = link.lastRx = link.lastTx = this.opts.now()
     this.log(upgrade ? `${peer} back on a direct link` : `${peer} direct after ${Math.round(link.directSince - link.born)} ms`)
     if (upgrade) {
@@ -532,14 +777,21 @@ export class RtcTransport implements Transport {
       return
     }
     link.announced = true
+    this.hadHost = this.role === 'client'
     this.emit({ type: 'peerConnected', peer })
     for (const e of link.early.splice(0)) this.emit(e)
   }
 
   /** Stop using the direct link to `peer`, tell the peer to do the same, carry
-   * on over the relay, and (host) try for a direct link again later. */
+   * on over the relay, and (host) try for a direct link again later. Without a
+   * relay there is nothing to carry on over. */
   private toRelay(peer: PeerId, link: Link, why: string, tellPeer = true): void {
-    if (link.phase === 'relay' || this.links.get(peer) !== link) return
+    if (this.leaving || link.phase === 'relay' || this.links.get(peer) !== link) return
+    if (link.adrift) {
+      this.log(`${peer} gone: ${why}, and no relay`)
+      this.onPeerGone(peer, link.adrift)
+      return
+    }
     if (link.phase === 'p2p' && this.opts.now() - link.directSince >= HEALTHY_MS) link.retries = 0
     link.phase = 'relay'
     this.log(`${peer} on the relay: ${why}`)
@@ -558,8 +810,10 @@ export class RtcTransport implements Transport {
     const pc = link.pc
     link.pc = undefined
     for (const ch of [link.ctl, link.fast]) {
-      if (ch) ch.onmessage = ch.onopen = ch.onclose = null
+      if (ch) ch.onmessage = ch.onopen = ch.onclose = ch.onbufferedamountlow = null
     }
+    // Not at once: that the stream goes by the relay is to be said ahead of it.
+    if (link.onward) queueMicrotask(link.onward)
     link.ctl = link.fast = undefined
     if (pc) {
       pc.onicecandidate = pc.onconnectionstatechange = pc.ondatachannel = null
@@ -603,6 +857,18 @@ export class RtcTransport implements Transport {
     }
   }
 
+  /** A busy page hears late, and this timer may have pushed in front of what the peer
+   * had to say. Whatever is still silent once that has been let in, is silent. */
+  private lastLook(peer: PeerId, link: Link): void {
+    if (link.doubted) return
+    link.doubted = true
+    setTimeout(() => {
+      link.doubted = false
+      const silent = this.opts.now() - link.lastRx
+      if (this.links.get(peer) === link && link.phase === 'p2p' && silent >= this.opts.silenceMs) this.toRelay(peer, link, `silent for ${Math.round(silent)} ms`)
+    })
+  }
+
   /** Keep each direct link's silence clock fed, give up on one that went quiet,
    * and refresh the candidate pairs about once a second. */
   private beat(): void {
@@ -611,7 +877,7 @@ export class RtcTransport implements Transport {
     for (const [peer, link] of this.links) {
       if (link.phase !== 'p2p') continue
       if (now - link.lastRx >= this.opts.silenceMs) {
-        this.toRelay(peer, link, `silent for ${Math.round(now - link.lastRx)} ms`)
+        this.lastLook(peer, link)
         continue
       }
       if (now - link.lastTx >= this.opts.heartbeatMs) this.sendDatagram(peer, HEARTBEAT)
@@ -623,8 +889,14 @@ export class RtcTransport implements Transport {
 /** An online transport for the relay room `room`: peer to peer where it can be,
  * the relay where it can't. `?ws=` points at another relay, `?p2p=0` keeps
  * every peer on the relay. */
-export const onlineTransport = (role: 'host' | 'client', room: string, search: string, log?: (msg: string) => void): RtcTransport =>
-  new RtcTransport(new WsTransport(role, room, resolveWsBaseUrl(search)), {
+export const onlineTransport = (
+  role: 'host' | 'client',
+  room: string,
+  search: string,
+  log?: (msg: string) => void,
+  caller?: string,
+): RtcTransport =>
+  new RtcTransport(new WsTransport(role, room, resolveWsBaseUrl(search), undefined, caller), {
     p2p: new URLSearchParams(search).get('p2p') !== '0',
     log,
   })

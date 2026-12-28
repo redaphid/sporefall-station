@@ -68,6 +68,6 @@ describe('freshen keeps to its time limit', () => {
     web({ probe: () => Promise.reject(new TypeError('Failed to fetch')) })
     expect(await answerBy(0)).toBe('unavailable')
     vi.mocked(registerPwa).mockReturnValue(null)
-    expect(await answerBy(0)).toBe('unavailable')
+    expect(await answerBy(0)).toBe('no-updater')
   })
 })

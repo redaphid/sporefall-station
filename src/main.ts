@@ -1,12 +1,20 @@
-import { HostSession } from './app/hostSession'
+import { HostSession, type CoopSource } from './app/hostSession'
 import { cameraRect } from './game/stairs'
+import { createMailFirst } from './app/mailFirst'
 import { createEventLog } from './app/eventLog'
 import { createInspect, installInspect, type Inspect } from './app/inspect'
+import { lostRunMenu } from './app/lostRunMenu'
+import { controllerLine, watchControllers } from './app/controllerOff'
+import { playedByHand, watchSight } from './app/outOfSight'
+import { openKeptPlace, type KeptPlace } from './app/keptPlace'
+import { keepLog, openLog, readLog, wayBackLine, type CaptainsLog, type LogDeps, type LogEntry } from './app/captainsLog'
 import { NetClientSession } from './app/netClient'
 import { NetHostSession } from './app/netHost'
 import type { RenderView, Session } from './app/session'
+import { createSeat } from './app/seat'
+import { standInFor } from './app/sofa'
 import { pickNewSeed } from './app/newSeed'
-import { markUiChrome } from './ui/chrome'
+import { CORNER_REACH, markUiChrome, widenTap } from './ui/chrome'
 import { hostFailureMessage } from './app/hostError'
 import { joinFailureMessage } from './app/joinError'
 import { openJoinTransport } from './app/openJoinTransport'
@@ -16,6 +24,7 @@ import { LINK_COPY } from './app/linkHealth'
 import { installLinkChip } from './ui/linkChip'
 import { pickOnline } from './ui/onlineMenu'
 import { keepScreenAwake } from './app/wakeLock'
+import { whyNot, whyOver } from './app/whyOver'
 import { APP_VERSION } from './app/version'
 import { createDebugApi } from './game/debug'
 import type { DebugLink } from './debug/channel'
@@ -30,6 +39,7 @@ import {
   DEEP_LINK_FRESHEN_MS,
   DEEP_LINK_RELOAD_GRACE_MS,
   opensOnDraft,
+  ownRun,
   persistsRun,
   readDeepLink,
   resumesSave,
@@ -44,22 +54,27 @@ import { findPlayable, PLAYABLES } from './playable/registry'
 import { buildPlayWorld } from './playable/start'
 import { deserializeWorld, serializeWorld, type WorldJson } from './game/serialize'
 import type { World } from './game/world'
-import { createPersister, readSave, type KeyValueStore, type Persister } from './app/persistence'
+import { createPersister, readSave, type Persister } from './app/persistence'
+import { shelf } from './app/shelf'
 import { loadSettings } from './app/settings'
-import { createModSwapQueue, withModSwaps, type ModSwapQueue } from './input/modSwapQueue'
-import { createPauseOverlay } from './ui/pauseOverlay'
+import { createSwapQueues, withCoopSwaps, withModSwaps, type SwapQueues } from './input/modSwapQueue'
+import { createPauseOverlay, menuShows } from './ui/pauseOverlay'
+import { createPlates } from './ui/plates'
 import { createQuitToMenu } from './app/quitToMenu'
+import { goesOwnWay, goOwnWay } from './app/ownWay'
 import {
   canRequestFullscreen,
   enterFullscreen,
   fullscreenSupported,
   isFullscreen,
-  shouldHideCursor,
+  borrowKeys,
 } from './ui/fullscreenModel'
-import { emptyInput, SIM_DT, SIM_RATE, type InputCmd } from './game/types'
+import { emptyInput, SIM_DT, type InputCmd } from './game/types'
 import { padAimReticles, pointerAim, type Aim, type ReticleAnchor } from './input/aim'
 import { anyPadActive, createGamepadCoop } from './input/gamepadCoop'
+import { createInHand } from './input/padsInHand'
 import { withSharedPads } from './input/sharedPads'
+import { withMenu } from './input/spentPresses'
 import {
   anyPadProducing,
   detectTouchCaps,
@@ -69,9 +84,11 @@ import {
 } from './input/stickVisibility'
 import { createControllersOverlay } from './input/controllersOverlay'
 import { createKeyboard } from './input/keyboard'
+import { createMouse, type Mouse } from './input/mouse'
+import { createAimRing } from './ui/aimRing'
 import { createScriptedInput, scriptTicks, SCRIPTS } from './input/scripted'
 import { createTouch, mergeInputs, type TouchInput } from './input/touch'
-import { useKey } from './input/useKey'
+import { buttonsOf, heldWith, padUseKey, takeButton, useKey } from './input/useKey'
 import type { InputSource } from './input/input'
 import { Capacitor } from '@capacitor/core'
 import { notifyOtaReady } from './app/ota'
@@ -82,9 +99,11 @@ import { BleClientTransport, BleHostTransport } from './net/transport/bleTranspo
 import { BroadcastChannelTransport } from './net/transport/broadcastChannelTransport'
 import { WebBluetoothClientTransport } from './net/transport/webBluetoothTransport'
 import { onlineTransport, RtcTransport } from './net/transport/rtcTransport'
+import { newCaller } from './net/transport/wsWire'
 import { betaSlugFromBase, namespaceRoom } from './app/betaSlug'
 import type { Transport } from './net/types'
 import { beltY } from './render/anim'
+import { createCouchCamera, crowd, type Seen, type Spot } from './render/couchCamera'
 import { createRenderer, type GameRenderer } from './render/renderer'
 import type { ZoomSink } from './render/zoomModel'
 import { loadZoom, persistZoomSink } from './render/zoomPersist'
@@ -92,8 +111,14 @@ import { wireWheelZoom } from './input/wheelZoom'
 import { createPadZoom, type PadZoom } from './input/padZoom'
 import { bootProgress } from './ui/bootProgress'
 import { createHud } from './ui/hud'
-import { createUseHint } from './ui/useHintModel'
-import { markHudBox } from './ui/hudRoom'
+import { createUseSigns } from './ui/useSigns'
+import { createFirstSteps } from './ui/firstSteps'
+import { createTrickLine, trickKey } from './ui/tricks'
+import { createPlatesWord, platesTold, savePlatesTold } from './ui/platesModel'
+import { createTricks, loadTold, saveTold, trickMoment } from './ui/tricksModel'
+import { createDepthLog, loadDeepest, saveDeepest } from './ui/deepest'
+import { createHands, createLessons, loadDone, saveDone, type Step } from './ui/firstStepsModel'
+import { markHudBox, NEWS, standsAt } from './ui/hudRoom'
 import { createDebugLog } from './ui/debugLog'
 import {
   frameErrorBannerText,
@@ -105,18 +130,26 @@ import {
 } from './ui/frameErrorModel'
 import { createLobbyUi, pickHost, pickMode, type GameMode } from './ui/menu'
 import { TEST_SCENARIOS_HASH } from './ui/testScenarios'
+import { createLids } from './ui/seatBar'
 import { createScreens, restartAffordance } from './ui/screens'
 import { createOverlay } from './ui/overlay'
-import { installStage, lockLandscape, toStage } from './ui/orientation'
+import { currentScale, installStage, lockLandscape } from './ui/orientation'
 import { createMissionPanel } from './ui/missionPanel'
 import { resolveLink } from './ui/missionModel'
 import { focusCameraTarget, focusPanRate, startFocus, tickFocus, type FocusState } from './ui/focusModel'
 import { projectToScreen } from './ui/locatorModel'
-import { createAnsweredHand, createDraftScreen, localDraft } from './ui/draftScreen'
-import type { DraftLoadout } from './game/systems/draft'
+import { createChoosingTag } from './ui/choosingTag'
+import { cardHands, cardHint, createAnsweredHand, createDraftScreen, createHandTitle, handSecondsLeft, localDraft } from './ui/draftScreen'
 import { withDraftPicks, type DraftPickSource } from './input/draftPick'
-import { weaponStack } from './game/systems/inventory'
-import { WEAPONS } from './game/data/items'
+
+/** What the local player's own hands are asking for, as last sampled. */
+interface OwnHands {
+  walking: boolean
+  firing: boolean
+  /** A run is being played, and nothing is over it. As of the last frame. */
+  inRun: boolean
+  mouse?: Mouse
+}
 
 /** The rewind ring, plus the single action the pause menu needs from it. Both
  * live on one object because they are one feature: the ring is only worth
@@ -131,6 +164,12 @@ interface StateSharing {
 
 /** The loading line from index.html, up until the menu, an error or the first frame. */
 const loading = bootProgress(document)
+/** What index.html does about a start that fails. It is there before any script is. */
+const starting = window as unknown as {
+  __bootRetry(script: string): void
+  __bootAnew(giveUp: () => void): void
+  __bootAllIn(): void
+}
 
 const boot = async (): Promise<void> => {
   // Confirm this bundle booted so the native OTA layer keeps it (and applies any
@@ -161,10 +200,17 @@ const boot = async (): Promise<void> => {
   // UI chrome (settings gear/panel) mounts on #ui: it must hit-test ABOVE the
   // touch layer's stick zones (also on #ui) — chrome on #app is unreachable by
   // touch (see src/ui/chrome.ts).
-  const renderer = await createRenderer(mount, uiMount, loading.files)
+  // Everything a run will ask for comes in here, while the loading line is up. A page
+  // may sit at the menu for an hour, and a deploy in that hour takes the rest away.
+  const [renderer, sharing, replaying] = await Promise.all([
+    createRenderer(mount, uiMount, loading.files),
+    import('./app/stateShare'),
+    new URLSearchParams(location.search).has('state') ? import('./app/stateReplay') : undefined,
+  ])
+  starting.__bootAllIn()
   // A portrait↔landscape flip changes the stage box; pixi's own resize observer
   // would catch it a frame later, so nudge it in the same turn as the transform.
-  stage.onChange = (): void => renderer.app.resize()
+  stage.onChange = (): void => renderer.resize()
 
   const params = new URLSearchParams(location.search)
   const link = readDeepLink(params)
@@ -260,15 +306,33 @@ const boot = async (): Promise<void> => {
   // The third argument adds the Settings entry (opens the panel over the menu
   // with controller navigation armed) — the pad-only player's route to button
   // remapping, e.g. binding the zoom buttons.
-  const startMenu = (): Promise<GameMode> =>
-    pickMode(uiMount, requestFullscreenOnGesture, renderer.settingsUi, {
+  /** The room this phone was hosting when its page went, if the player goes back to it,
+   * and the log it stood in. From the press on, no other page can have either. */
+  let back: LogEntry | undefined
+  let log: CaptainsLog | undefined
+  const startMenu = async (): Promise<GameMode> => {
+    const kept = await readLog(logDeps())
+    const pick = await pickMode(uiMount, requestFullscreenOnGesture, renderer.settingsUi, {
       // Main menu from a test scenario lands back on its list.
       openScenarios: location.hash === TEST_SCENARIOS_HASH,
+      wayBack: kept && wayBackLine(kept),
     })
-  let mode = (params.get('mode') as GameMode | null) ?? (exactWorld ? 'solo' : await startMenu())
+    if (pick !== 'back') return pick
+    log = await openLog(logDeps())
+    back = log?.read()
+    if (back) {
+      online = back.room
+      return 'host'
+    }
+    // Another page was quicker, or that run is over by now.
+    log?.letGo()
+    log = undefined
+    return startMenu()
+  }
   // "Play online" settles into hosting or joining a coded room on the relay;
   // backing out of it returns to the start menu.
   let online: RoomCode | undefined
+  let mode = (params.get('mode') as GameMode | null) ?? (exactWorld ? 'solo' : await startMenu())
   while (mode === 'online') {
     const pick = await pickOnline(uiMount)
     if (!pick) {
@@ -314,32 +378,30 @@ const boot = async (): Promise<void> => {
   // keyboard a provider that turns it into a CONTINUOUS aim vector from the local
   // player toward the cursor — so a keyboard player's bullet follows the mouse to
   // any angle instead of snapping to one of the 8 WASD headings. Mouse pointers
-  // only; touch keeps its own on-screen aim stick. The provider reads the live
+  // only, and only while the mouse is what moves (input/mouse.ts); touch keeps its
+  // own on-screen aim stick. The provider reads the live
   // container transform via renderer.worldToScreen, so it agrees pixel-for-pixel
   // with what's drawn. Nothing here touches the sim — aimX/aimY already ride the
   // InputCmd (and the wire) as a continuous heading.
-  let pointerScreen: { x: number; y: number } | null = null
-  window.addEventListener('pointermove', (ev) => {
-    if (ev.pointerType === 'touch') return
-    // STAGE coordinates — the same space renderer.worldToScreen reports in
-    // (pixi globals are canvas-local, and the canvas fills the stage). Using
-    // the canvas's bounding rect would be the ROTATED element's axis-aligned
-    // box, which is not the origin we want. See ui/orientation.ts.
-    pointerScreen = toStage(ev.clientX, ev.clientY)
-  })
+  // STAGE coordinates — the same space renderer.worldToScreen reports in (pixi
+  // globals are canvas-local, and the canvas fills the stage). Using the canvas's
+  // bounding rect would be the ROTATED element's axis-aligned box, which is not the
+  // origin we want. See ui/orientation.ts.
+  const mouse = script || demoBot ? undefined : createMouse()
+  const own: OwnHands = { walking: false, firing: false, inRun: false, mouse }
   const readPointerAim = (): Aim | null => {
-    if (!pointerScreen) return null
-    const self = session?.peekView().self
+    const pointer = mouse?.at()
+    const self = pointer && session?.peekView().self
     if (!self) return null
     const ps = renderer.worldToScreen(self.pos.x, beltY(self.pos.y))
-    return pointerAim(ps.x, ps.y, pointerScreen.x, pointerScreen.y)
+    return pointerAim(ps.x, ps.y, pointer.x, pointer.y)
   }
   let touch: TouchInput | undefined
   let input: InputSource = script
     ? createScriptedInput(script)
     : demoBot
       ? { sample: () => (session instanceof HostSession ? demoBot(session.world) : emptyInput()) }
-      : createKeyboard(readPointerAim)
+      : createKeyboard(readPointerAim, mouse?.trigger, () => own.inRun && !goesOwnWay())
   if (!script && !demoBot && navigator.maxTouchPoints > 0) {
     touch = createTouch(uiMount, zoomSink)
     input = mergeInputs(input, touch)
@@ -347,39 +409,56 @@ const boot = async (): Promise<void> => {
   // Mod reorder requests from the HUD strip / pause menu ride out on the local
   // player's next command (see input/modSwapQueue.ts). `paused` is bound to the
   // session once it exists: a paused session samples and drops commands.
-  const modSwaps = createModSwapQueue()
+  const swaps = createSwapQueues()
   let paused = (): boolean => false
-  input = withModSwaps(input, modSwaps, () => !paused())
-  const draftPicks = withDraftPicks(input)
+  input = withModSwaps(input, swaps.own, () => !paused())
+  const draftPicks = withDraftPicks(input, () => session?.peekView().self?.playerCtl?.draft)
   input = draftPicks
   // A net session's menu opens over a sim it cannot stop. While it is up, the
   // local player stands still rather than acting on presses meant for the menu.
-  const menuGate = { open: false }
+  /** `seated`: they are dead for good and watch a friend (app/seat.ts), or one beside
+   * them plays on (app/sofa.ts), and there is no card in the way of the menu. */
+  const menuGate = { open: false, seated: false }
   // Solo and couch play hand the pads to the session, one player each. A shared
   // game has one player per phone, so there they join this phone's own input.
   const shared = mode !== 'solo'
   const coop = createGamepadCoop(undefined, shared)
-  if (shared)
-    input = withSharedPads(input, coop, () => {
+  if (shared) {
+    const last = (): boolean => {
       const view = session?.peekView()
-      if (!view || view.gameOver || view.self?.dead) return // as Escape, in runLoop
-      menuGate.open = !menuGate.open
-    })
+      return !view || view.gameOver || (!!view.self?.dead && !menuGate.seated) // as Escape, in runLoop
+    }
+    input = withSharedPads(input, coop, () => (menuGate.open = !menuGate.open), last)
+  }
   const ungated = input
-  input = {
+  // What this player's own hands are doing. A script's or a demo's are nobody's.
+  const played = !script && !demoBot
+  const hands: InputSource = {
     sample: () => {
-      const cmd = ungated.sample() // still drained, so edges pressed in the menu do not fire after it
-      return menuGate.open ? emptyInput() : cmd
+      const cmd = ungated.sample()
+      own.walking = played && Math.hypot(cmd.moveX, cmd.moveY) > 0.3
+      own.firing = played && cmd.attack
+      return cmd
     },
   }
+  input = withMenu(hands, () => menuGate.open)
 
+  /** What our page is called at the relay, as host of a coded room. */
+  const caller = back?.caller ?? newCaller()
+  /** The page is going: true if it has written down where to come back to. */
+  let leavesWayBack = (): boolean => false
   const session = await createSession(mode, {
     seed,
+    caller,
+    back,
+    leavesWayBack: () => leavesWayBack(),
     room: online ? onlineRelayRoom(online) : room,
     online,
+    onRoomOpen: (code) => (online = code),
     name,
     input,
-    coop,
+    // Everybody else's come off their controllers, and so do their reorders.
+    coop: withCoopSwaps(coop, swaps, () => !paused()),
     uiMount,
     renderer,
     opening: opensOnDraft(link),
@@ -397,18 +476,29 @@ const boot = async (): Promise<void> => {
   // (`?scenario=`, `?state=`, `?world=`, `?seed=`, `?script=`) takes precedence over the
   // save AND never writes to it: no persister at all, so neither the autosave
   // nor a restart/death `clear()` can touch the player's real run.
-  const store = browserStore()
-  const persister: Persister | undefined =
+  const store = shelf()
+  let persister: Persister | undefined =
     store && session instanceof HostSession && persistsRun(link) ? createPersister(store) : undefined
+  // Whoever hosts a coded room keeps a log instead (app/captainsLog.ts): the run is
+  // everybody's, and it is taken up from the start menu, not by itself.
+  const hosting = session instanceof NetHostSession ? session : undefined
+  if (online && hosting) {
+    log ??= await openLog(logDeps())
+    if (log) {
+      const kept = keepLog(log, { room: online, caller }, () => hosting.onPaper(), { news: () => `${hosting.world.floor}:${[...hosting.peersBySlot.keys()].join()}` })
+      persister = kept
+      leavesWayBack = kept.flush
+    }
+  }
   const scenario = link.scenario
-  let resumed = false
+  // Words for a run that did not begin just now. A new code has to be passed on.
+  let resumed = back && `${online === back.room ? 'Back in room' : `Room ${back.room} was taken. Your code now is`} ${online}`
   if (persister && store && session instanceof HostSession && resumesSave(link)) {
     const saved = readSave(store) // null on no/corrupt/version-mismatched save → fresh game
     if (saved) {
-      session.world = saved
-      session.self = saved.entities.find((e) => e.playerCtl) ?? session.self
+      session.resume(saved)
       renderer.setLevel(saved.level)
-      resumed = true
+      resumed = 'Resumed your run'
       console.log(`sporefall: resumed in-progress run (floor ${saved.floor}, tick ${saved.tick})`)
     }
   }
@@ -466,22 +556,19 @@ const boot = async (): Promise<void> => {
   // is deliberately not attempted here. A friend who opens the link plays the
   // captured world solo, which is what reproducing a bug needs.
   //
-  // The import is DYNAMIC so the share/compress code never lands in the boot
-  // chunk of a normal player, and any failure is reported loudly rather than
-  // silently dropping the player into a fresh, wrong world.
+  // Any failure is reported loudly rather than silently dropping the player into
+  // a fresh, wrong world.
   const stateParam = sharedState
   let stateReplay: StateReplay | undefined
-  if (stateParam && injectWorld && session instanceof HostSession) {
+  if (stateParam && replaying && injectWorld && session instanceof HostSession) {
     const host = session
-    const { fetchState } = await import('./app/stateShare')
-    const { startStateReplay } = await import('./app/stateReplay')
-    const payload = await fetchState(stateParam)
+    const payload = await sharing.fetchState(stateParam)
     // Load the world from ~1 s BEFORE the moment when there is run-up to play,
     // so the viewer watches the bug happen; the frame loop below drives the
     // recorded inputs forward and hands control over at the captured frame.
     // With no rewind (sender had no ring armed) we land on the captured frame.
     injectWorld(payload.rewind?.world ?? payload.world)
-    stateReplay = startStateReplay(payload, () => host.world, uiMount)
+    stateReplay = replaying.startStateReplay(payload, () => host.world, uiMount)
     const { note, build } = payload.meta
     console.log(
       `sporefall: loaded shared state ${stateParam} ` +
@@ -558,14 +645,23 @@ const boot = async (): Promise<void> => {
       }
       // Project a world tile to a screen pixel via the LIVE camera, so an e2e can
       // click exactly on an entity (mirrors the overlay's own projection).
-      ;(window as unknown as { __project: (wx: number, wy: number) => { x: number; y: number } }).__project = (wx, wy) =>
-        projectToScreen(wx, wy, {
+      ;(window as unknown as { __project: (wx: number, wy: number) => { x: number; y: number } }).__project = (wx, wy) => {
+        const at = projectToScreen(wx, wy, {
           x: renderer.camera.x,
           y: renderer.camera.y,
           zoom: renderer.camera.zoom,
           screenW: renderer.app.screen.width,
           screenH: renderer.app.screen.height,
           ...cameraRect(hostWorld.level, hostWorld.entities.find((e) => e.playerCtl)?.pos.x ?? renderer.camera.x),
+        })
+        // Where a click lands: on the glass, not on the page that is drawn larger on it.
+        return { x: at.x * currentScale(), y: at.y * currentScale() }
+      }
+      // The words painted on the canvas, which no selector can find, on the glass.
+      ;(window as unknown as { __signs: () => unknown }).__signs = () =>
+        renderer.signsNow().map(({ sign, box }) => {
+          const [l, t, r, b] = [box.left, box.top, box.right, box.bottom].map((px) => Math.round(px * currentScale()))
+          return { words: [...sign.keys, sign.text].join(' '), by: sign.readers, box: { l, t, r, b } }
         })
       // GROUND TRUTH projection: where the world container ACTUALLY drew a
       // world point this frame (post edge-clamp + shake). e2es assert the DOM
@@ -623,8 +719,7 @@ const boot = async (): Promise<void> => {
   // plus two `WorldJson` held in memory and, per tick, two ints and a clone of a
   // small input map. Arming on first tap would have been cheaper still, but it
   // hands the FIRST share — the one taken seconds after the bug, the only one
-  // that matters — zero run-up. The module is still a DYNAMIC import, so the
-  // compressor/uploader stay out of the initial parse.
+  // that matters — zero run-up.
   //
   // Host/solo only: `NetClientSession` does not own the world it would upload.
   // An online or Bluetooth HOST does: its ring records every player's commands,
@@ -636,7 +731,7 @@ const boot = async (): Promise<void> => {
   if (sharingHost) {
     const host = sharingHost
     const netHost = session instanceof NetHostSession
-    const { StateRing, shareState } = await arrives(import('./app/stateShare'))
+    const { StateRing, shareState } = sharing
     let ring = new StateRing(host.world)
     // ORDER MATTERS, and getting it wrong is exactly the bug this feature is
     // built to catch. `onTickInputs` fires BEFORE `tickWorld`, so it can only
@@ -720,20 +815,22 @@ const boot = async (): Promise<void> => {
     stateReplay,
     stateRing,
     padZoom,
-    modSwaps,
+    swaps,
     draftPicks,
     menuGate,
+    played ? own : undefined,
+    online,
+    playedByHand(params),
   )
 }
 
-/** localStorage as a `KeyValueStore`, or `undefined` where it is unavailable
- * (SSR / privacy-locked WebView) — persistence then silently no-ops. */
-const browserStore = (): KeyValueStore | undefined => {
-  try {
-    return typeof localStorage !== 'undefined' ? localStorage : undefined
-  } catch {
-    return undefined // access itself can throw in locked-down webviews
-  }
+/** The place this phone may have left in the run on `transport`. Bluetooth hosts
+ * have no room name, but the secret fits only the host that gave it out. Tabs on
+ * one computer are each their own player. */
+const placeIn = (transport: Transport, room: string): Promise<KeptPlace> | undefined => {
+  const store = shelf()
+  if (!store || transport.medium === 'local') return undefined
+  return openKeptPlace(transport.medium === 'online' ? room : transport.medium, { store, locks: navigator.locks, page: document })
 }
 
 /** The relay room for an online code, inside this build's beta namespace. */
@@ -744,17 +841,29 @@ const onlineRelayRoom = (code: RoomCode): string =>
 const backToStartMenu = (): void => {
   const menu = new URL(location.href)
   menu.searchParams.delete('mode')
-  location.assign(menu)
+  goOwnWay(() => location.assign(menu))
 }
+
+/** Where a host's log is kept. Without storage or locks there is none. */
+const logDeps = (): LogDeps => ({
+  store: shelf(),
+  locks: navigator.locks as LockManager | undefined,
+  beta: betaSlugFromBase(import.meta.env.BASE_URL),
+})
 
 interface SessionDeps {
   seed: number
+  caller: string
+  back?: LogEntry
+  leavesWayBack: () => boolean
   room: string
   /** Set when the player picked "Play online": the code of the relay room. */
   online?: RoomCode
+  /** Told the code the room opened under. Somebody may have held the first one tried. */
+  onRoomOpen: (code: RoomCode) => void
   name: string
   input: InputSource
-  coop: ReturnType<typeof createGamepadCoop>
+  coop: CoopSource
   uiMount: HTMLElement
   renderer: GameRenderer
   /** Open the run on a card pick (`opensOnDraft`). */
@@ -776,16 +885,13 @@ interface SessionDeps {
  * mobile WebViews (and it fires for bfcache/backgrounding too, which is the case
  * that matters on a phone).
  */
-const stopTransportOnPagehide = (transport: Transport): void => {
-  window.addEventListener('pagehide', () => void transport.stop().catch(() => {}), { once: true })
-}
-
-/** The local player's gun as the draft cards judge it, so a pick that would do
- * nothing on it reads as dead before it is taken. */
-const draftLoadout = (view: RenderView): DraftLoadout | undefined => {
-  const weapon = view.self?.combat && WEAPONS[view.self.combat.weapon]
-  if (!weapon || !view.self) return undefined
-  return { weapon, mods: weaponStack(view.self)?.mods ?? [] }
+const stopTransportOnPagehide = (transport: Transport, goodbye?: () => void, comesBack = (): boolean => false): void => {
+  const leave = (): void => {
+    if (transport.stepOut && comesBack()) return transport.stepOut()
+    goodbye?.()
+    void transport.stop(true).catch(() => {})
+  }
+  window.addEventListener('pagehide', leave, { once: true })
 }
 
 /** The online transport of this page's session, for `sporefall.session().pairs`:
@@ -814,11 +920,22 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
     // themselves — see toHostLabel — which needs no advertisement bytes and works
     // against hosts running older builds too.
     dbg.log(`host: mode start, native=${native}, name="${deps.name}"`)
-    const lobby = createLobbyUi(deps.uiMount, true)
+    // Who is on the air. "Stop hosting" says goodbye before it hangs up, as the
+    // main menu does in a run.
+    let onAir: NetHostSession | undefined
+    const stopHosting = createQuitToMenu({
+      abandonRun: () => {},
+      closeNet: () => onAir?.close() ?? Promise.resolve(),
+      goToMenu: backToStartMenu,
+      wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    })
+    const lobby = createLobbyUi(deps.uiMount, true, () => void stopHosting())
     // Bring a host session up on `transport`. Start is only offered once this
     // succeeds, so a host that is not on the air never looks like one.
     const goLive = async (transport: Transport): Promise<NetHostSession> => {
       const session = new NetHostSession(deps.seed, deps.name, deps.input, transport, 'normal', undefined, undefined, deps.opening)
+      // Before anybody is at the door: the crew comes for its seats.
+      if (deps.back) session.takeUp(deps.back.run)
       try {
         await session.start()
       } catch (err) {
@@ -827,19 +944,22 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
         await transport.stop().catch(() => {})
         throw err
       }
-      stopTransportOnPagehide(transport)
+      stopTransportOnPagehide(transport, () => session.sayBye(), deps.leavesWayBack)
       watchLinkPairs(transport)
+      onAir = session
       return session
     }
     let session: NetHostSession
     if (deps.online) {
       const hosted = await hostOnline({
         firstCode: deps.online,
-        goLive: (code) => goLive(onlineTransport('host', onlineRelayRoom(code), location.search, dbg.log)),
+        goLive: (code) => goLive(onlineTransport('host', onlineRelayRoom(code), location.search, dbg.log, deps.caller)),
         lobby,
         backToMenu: backToStartMenu,
+        again: deps.back !== undefined,
       })
       if (!hosted) return null
+      deps.onRoomOpen(hosted.code)
       session = hosted.session
     } else {
       // `?transport=ws&room=` is the dev path onto the relay under a named room.
@@ -856,7 +976,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
       try {
         session = await goLive(transport)
       } catch (err) {
-        lobby.setStatus(hostFailureMessage(err))
+        void lobby.offerBack(hostFailureMessage(err)).then(backToStartMenu)
         return null
       }
       lobby.setStatus('Waiting for players…')
@@ -866,8 +986,11 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
       dbg.log(`host: lobby now ${players.length} player(s)`)
       lobby.setPlayers(players)
     }
-    await lobby.waitForStart()
-    session.beginGame()
+    session.onRoomShut = lobby.setRoomShut
+    if (!session.started) {
+      await lobby.waitForStart()
+      session.beginGame()
+    }
     lobby.close()
     deps.renderer.setLevel(session.world.level)
     return session
@@ -886,9 +1009,9 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
     backToMenu: backToStartMenu,
   })
   if (!transport) return null
-  stopTransportOnPagehide(transport)
+  const session = new NetClientSession(deps.name, deps.input, transport, undefined, await placeIn(transport, deps.room))
+  stopTransportOnPagehide(transport, () => session.sayBye())
   watchLinkPairs(transport)
-  const session = new NetClientSession(deps.name, deps.input, transport)
 
   // The lobby is built BEFORE the connect attempt, not after it.
   //
@@ -902,7 +1025,9 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
   // Ordering is safe: both are opaque `inset:0` overlays in the same mount, so the
   // later-appended pick-a-host screen paints ON TOP of this one and hands over to
   // it when it removes itself.
-  const lobby = createLobbyUi(deps.uiMount, false)
+  const lobby = createLobbyUi(deps.uiMount, false, backToStartMenu)
+  /** The end of the road: say why, and hand over the way back. */
+  const giveUp = (why: string): void => void lobby.offerBack(why).then(backToStartMenu)
 
   if (transport instanceof BleClientTransport) {
     // BLE needs an explicit pick-a-host step before the lobby.
@@ -929,14 +1054,14 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
             dbg.log(`join: SCAN FAILED — ${err instanceof Error ? err.message : String(err)}`)
             onError(joinFailureMessage(err))
           })
-      })
+      }, backToStartMenu)
       await scanCtl.stop?.()
       lobby.setStatus('Connecting over Bluetooth…')
       await transport.connect(deviceId)
     } catch (err) {
       console.error('join: start/connect failed', err)
       dbg.log(`join: JOIN FAILED — ${err instanceof Error ? err.message : String(err)}`)
-      lobby.setStatus(joinFailureMessage(err))
+      giveUp(joinFailureMessage(err))
       // Hand the radio back: a failed join must not leave us scanning forever.
       await scanCtl.stop?.().catch(() => {})
       await transport.stop().catch(() => {})
@@ -952,7 +1077,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
       await transport.connect()
     } catch (err) {
       console.error(err)
-      lobby.setStatus('Bluetooth connection failed — reload to retry')
+      giveUp('Bluetooth connection failed — move closer and join again')
       return null
     }
   }
@@ -960,24 +1085,27 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
   if (deps.online) watchForHost({ transport, lobby, backToMenu: backToStartMenu })
   session.onLobbyChange = (msg) => lobby.setPlayers(msg.players)
   session.onLevelChange = (level) => deps.renderer.setLevel(level)
+  const sayLine = (): void => lobby.setStatus(session.lineWords())
+  session.onLooking = sayLine
   const ready = new Promise<boolean>((resolve) => {
     session.onPhaseChange = (phase) => {
       dbg.log(`join: phase → ${phase}`)
       if (phase === 'lobby') lobby.setStatus('Connected — waiting for host to start')
+      else if (phase === 'reconnecting') sayLine()
       else if (phase === 'starting') lobby.setStatus('Surfacing the colony…')
       else if (phase === 'playing') resolve(true)
       else if (phase === 'rejected') {
-        lobby.setStatus(`Rejected: ${session.rejectReason}`)
+        giveUp(whyNot(session.rejectReason))
         resolve(false)
       } else if (phase === 'ended') {
-        lobby.setStatus(session.hostLeft ? 'Host left' : 'Host disconnected')
+        giveUp(session.hostLeft ? 'Host left' : LINK_COPY[transport.medium].lost)
         resolve(false)
       } else if (phase === 'unreachable') {
         // The join handshake is retried now (netClient.ts), but a retry that
         // never lands must still END somewhere the player can see. This is the
         // Bluetooth link being up while the host never answers — the case that
         // used to sit on "Looking for a host…" until the phone was force-quit.
-        lobby.setStatus(LINK_COPY[transport.medium].unreachable)
+        giveUp(LINK_COPY[transport.medium].unreachable)
         resolve(false)
       }
     }
@@ -987,7 +1115,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
   } catch (err) {
     console.error('join: start failed', err)
     dbg.log(`join: START FAILED — ${err instanceof Error ? err.message : String(err)}`)
-    lobby.setStatus(joinFailureMessage(err))
+    giveUp(joinFailureMessage(err))
     return null
   }
   const ok = await ready
@@ -1044,14 +1172,6 @@ const createFrameErrorBanner = (mount: HTMLElement): ((text: string | null) => v
   }
 }
 
-/** Every run loads one more script after the menu, where no loading line is up
- * to offer a retry. One that never answers becomes a boot error. */
-const arrives = <T>(part: Promise<T>): Promise<T> =>
-  Promise.race([
-    part,
-    new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Part of it never arrived.')), 20_000)),
-  ])
-
 /** A blocking, visible boot error (e.g. an unknown `?scenario=`). No run is
  * started behind it, so there is nothing to fall back to by accident. */
 const showBootError = (mount: HTMLElement, text: string, onRetry?: () => void): void => {
@@ -1067,7 +1187,7 @@ const showBootError = (mount: HTMLElement, text: string, onRetry?: () => void): 
   msg.style.maxWidth = '640px'
   msg.textContent = text
   const home = document.createElement('a')
-  home.href = '/'
+  home.href = import.meta.env.BASE_URL // a beta has a menu of its own
   home.textContent = 'Go to the main menu'
   home.style.cssText = 'color:#8fd;font-weight:700;font-size:16px;padding:10px 16px'
   el.append(msg)
@@ -1085,18 +1205,23 @@ const showBootError = (mount: HTMLElement, text: string, onRetry?: () => void): 
   mount.appendChild(el)
 }
 
-/** Subtle, self-dismissing "resumed" confirmation shown once when an
- * in-progress run is restored from localStorage. Presentation only. */
-const showResumedToast = (mount: HTMLElement): void => {
+/** Subtle, self-dismissing confirmation shown once when an in-progress run is
+ * restored from localStorage. Presentation only. */
+const showResumedToast = (mount: HTMLElement, text: string): void => {
   const el = document.createElement('div')
-  el.textContent = 'Resumed your run'
+  el.textContent = text
   el.style.cssText =
     'position:absolute;bottom:24px;left:50%;transform:translateX(-50%);z-index:56;' +
     'font:600 13px system-ui;color:#fff;background:#000a;padding:6px 14px;border-radius:9px;' +
     'pointer-events:none;white-space:nowrap;transition:opacity .5s;opacity:1'
   mount.appendChild(el)
-  setTimeout(() => (el.style.opacity = '0'), 2200)
-  setTimeout(() => el.remove(), 2800)
+  // The first picture of a run can take a slow phone longer than these words stay.
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      setTimeout(() => (el.style.opacity = '0'), 3200)
+      setTimeout(() => el.remove(), 3800)
+    }),
+  )
 }
 
 const runLoop = (
@@ -1109,7 +1234,7 @@ const runLoop = (
   touch?: TouchInput,
   debug?: DebugLink,
   persister?: Persister,
-  resumed = false,
+  resumed?: string,
   /** Non-undefined only for a `?state=` link: drives the recorded run-up. */
   stateReplay?: StateReplay,
   /** Rewind ring + capture, fed after each live tick. Host/solo only. */
@@ -1117,36 +1242,52 @@ const runLoop = (
   /** Controller zoom poller (view-only) — stepped once per render frame. */
   padZoom?: PadZoom,
   /** Sequenced-mods reorder queue shared by the HUD strip and the pause menu. */
-  modSwaps?: ModSwapQueue,
+  swaps?: SwapQueues,
   /** Tapped floor-draft cards, queued onto the local player's next command. */
   draftPicks?: DraftPickSource,
   /** Open while a net session's menu is up; the local input reads it (boot). */
-  menuGate: { open: boolean } = { open: false },
+  menuGate: { open: boolean; seated: boolean } = { open: false, seated: false },
+  /** What the local player's hands are doing. Absent when nobody holds the game. */
+  own?: OwnHands,
+  /** The code of the online room this run is played in. */
+  room?: RoomCode,
+  /** Somebody's own run, not one a link, a script or a debugger drives. */
+  byHand = false,
 ): void => {
-  const hud = createHud(uiMount, modSwaps ? (a, b) => modSwaps.push(a, b) : undefined)
+  const lessons = createLessons(loadDone())
+  const firstSteps = createFirstSteps(uiMount, lessons.done)
+  const tricks = createTricks(loadTold(), saveTold)
+  const trickLine = createTrickLine(uiMount)
+  const platesWord = createPlatesWord(platesTold(), savePlatesTold)
+  let ofTheHide: string | undefined
+  let lineShown = false
+  const hud = createHud(uiMount, swaps ? (a, b) => swaps.own.push(a, b) : undefined)
+  const plates = createPlates(uiMount)
   // A net client hears its hand closed only on the next 2 Hz state message, so
   // after a tap the local seat is hidden until then (createAnsweredHand).
   const answered = createAnsweredHand()
+  const handTitle = createHandTitle()
+  const choosingTag = createChoosingTag(uiMount)
   const draftScreen = createDraftScreen(uiMount, (index) => {
     const view = session.peekView()
     const hand = view.self?.playerCtl?.draft
     if (!hand || !draftPicks) return
     answered.mark(hand.until, view.runEpoch, view.tick)
     draftPicks.pick(index)
-  })
-  // Hide the OS cursor during ACTIVE play so it never obscures the view. CSS
-  // only (`cursor: none` on the canvas) — mouse AIM reads the cursor's ABSOLUTE
-  // position (the window `pointermove` tracker → aim.pointerAim), so we must NOT
-  // use Pointer Lock (relative deltas would break aiming). The cursor returns on
-  // pause / death / game-over (their buttons must stay clickable) and it's a
-  // harmless no-op on touch/gamepad, which have no OS cursor. Overlays live on
-  // #ui (a sibling of the canvas), so their own cursor is unaffected.
-  const canvas = renderer.app.canvas
+  }, (index) => draftPicks?.point(index))
+  // The OS cursor is hidden over the canvas while they can shoot, and a ring marks
+  // the spot instead (ui/aimRing.ts). It is back whenever there is something to
+  // click: a menu, a hand of cards, the end of the run. Overlays live on #ui (a
+  // sibling of the canvas) and keep their own. CSS only: mouse aim reads the cursor's
+  // ABSOLUTE position (input/mouse.ts), and Pointer Lock would give relative deltas.
+  // Set on the canvas's parent, for pixi writes "inherit" on the canvas itself when
+  // the mouse first moves, and the arrow lay over the fight again.
   let cursorHidden = false
   // Save-game plumbing (solo/host only — `persister` is undefined otherwise).
   // The authoritative world lives on the HostSession and is REPLACED wholesale
   // by restart(); read it fresh each call so we always persist the current run.
-  const hostWorld = (): World | undefined => (session instanceof HostSession ? session.world : undefined)
+  const hostWorld = (): World | undefined =>
+    session instanceof HostSession || session instanceof NetHostSession ? session.world : undefined
   // Set by Main menu: the run was thrown away, so nothing may write it back.
   let abandoned = false
   if (persister) {
@@ -1165,7 +1306,10 @@ const runLoop = (
       if (document.visibilityState === 'hidden') flush()
     })
   }
-  if (resumed) showResumedToast(uiMount)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') session.letGo?.()
+  })
+  if (resumed) showResumedToast(uiMount, resumed)
   // Host/solo can restart in place (transport preserved); a client has no
   // restart() and instead waits for the host's fresh GameStart over the link.
   // Feed the teammate locator read-only camera/screen state so it can project
@@ -1191,6 +1335,7 @@ const runLoop = (
   const onRestart = session.restart
     ? () => {
         session.restart!()
+        swaps?.clear() // meant for the gun of the run before
         persister?.clear()
         rebindDebug()
       }
@@ -1204,6 +1349,7 @@ const runLoop = (
   const onNewSeed = session.restart
     ? () => {
         session.restart!(pickNewSeed(seedOf()))
+        swaps?.clear()
         persister?.clear()
         rebindDebug()
       }
@@ -1213,20 +1359,26 @@ const runLoop = (
   const quitToMenu = createQuitToMenu({
     abandonRun: () => {
       abandoned = true
-      persister?.clear()
+      persister?.clear(true)
     },
     closeNet: () => session.close?.() ?? Promise.resolve(),
     // Out of a test scenario, back to the Test scenarios list.
     goToMenu: () =>
-      location.replace(import.meta.env.BASE_URL + (new URLSearchParams(location.search).has('play') ? TEST_SCENARIOS_HASH : '')),
+      goOwnWay(() =>
+        location.replace(import.meta.env.BASE_URL + (new URLSearchParams(location.search).has('play') ? TEST_SCENARIOS_HASH : '')),
+      ),
     wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   })
   const onMainMenu = (): void => void quitToMenu()
-  const screens = createScreens(uiMount, onRestart, cameraSource, onNewSeed, renderer.weaponThumb, onMainMenu, renderer.entityThumb)
+  /** Whose shoulder a player who is dead for good looks over. */
+  const seat = createSeat()
+  const lids = createLids(uiMount)
+  const screens = createScreens(uiMount, onRestart, cameraSource, onNewSeed, renderer.weaponThumb, onMainMenu, renderer.entityThumb, seat.next, ownRun(new URLSearchParams(location.search)) ? createDepthLog(loadDeepest(), saveDeepest) : undefined)
   // Mission panel + objective hyperlinks: tapping a linked objective row starts a
   // VIEW-ONLY camera focus (focusModel.ts) — an animated glide to the target and
   // back. Nothing here writes sim state; determinism is untouched.
   let focus: FocusState | undefined
+  const couch = createCouchCamera()
   const beginFocus = (link: { targetId?: number; x?: number; y?: number }): void => {
     const self = session.peekView().self
     if (self) focus = startFocus(link, self.pos)
@@ -1235,6 +1387,7 @@ const runLoop = (
     cameraSource,
     onFocus: beginFocus,
     focusSource: () => focus?.target,
+    overHead: renderer.overHead,
   })
   // Annotation + inspect overlay. Pointer listeners live on the canvas container
   // (#app — receives desktop clicks and, when a controller hides the touch
@@ -1244,10 +1397,12 @@ const runLoop = (
   // hit-test) ABOVE the stick zones. The card's mission-locate action reuses the
   // mission panel's beginFocus — one camera-focus machinery, no duplication.
   const appMount = (renderer.app.canvas.parentElement as HTMLElement | null) ?? uiMount
+  const aimRing = createAimRing(appMount)
   const commOverlay = createOverlay(appMount, cameraSource, {
     cardMount: uiMount,
     onFocus: beginFocus,
     thumbnail: (artKey) => renderer.entityThumb(artKey),
+    mouseShoots: !!own?.mouse,
   })
   touch?.setInspectHandler((mode, x, y) => commOverlay.inspectAt(mode === 'tap' ? 'chip' : 'card', x, y))
   const overlay = createControllersOverlay(uiMount)
@@ -1259,7 +1414,7 @@ const runLoop = (
   //
   // A net session cannot stop a sim other players share, so its menu opens over
   // the live game (menuGate holds the local player still) and offers only
-  // Resume and Main menu. A client whose host leaves gets that menu by itself.
+  // Resume and Main menu. A client who loses the run gets that menu by itself.
   const canPause = session instanceof HostSession
   const menuOpen = (): boolean => (session instanceof HostSession ? (session.isPaused ?? false) : menuGate.open)
   const setPaused = (p: boolean): void => {
@@ -1268,11 +1423,23 @@ const runLoop = (
   }
   if (session instanceof NetClientSession) {
     const announce = session.onPhaseChange
+    const lostRun = lostRunMenu(menuGate)
     session.onPhaseChange = (phase) => {
       announce?.(phase)
-      if (phase === 'ended') setPaused(true)
+      lostRun(phase, session.over)
     }
   }
+  /** The death screen and the end of the run own the moment. */
+  const noMenuNow = (): boolean => {
+    const view = session.peekView()
+    return view.gameOver || (!!view.self?.dead && !menuGate.seated)
+  }
+  const pauseItself = (): void => {
+    if (canPause && byHand && !noMenuNow()) setPaused(true)
+  }
+  const sight = watchSight(document, pauseItself)
+  const batteries = watchControllers(() => [...(navigator.getGamepads?.() ?? [])].map((p) => p?.id ?? '').join('|'), pauseItself)
+  let crew: ReadonlySet<number> = new Set()
   const netMenuTitle = (): string => (session instanceof NetClientSession ? session.menuTitle() : 'MENU')
   // `const` (not the parameter) so TypeScript keeps the narrowing inside the
   // closure below.
@@ -1295,28 +1462,42 @@ const runLoop = (
       running: APP_VERSION,
       show,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-      goToMenu: () => location.replace(import.meta.env.BASE_URL),
+      goToMenu: () => goOwnWay(() => location.replace(import.meta.env.BASE_URL)),
     })
   }
+  const crewCards =
+    session instanceof HostSession && swaps
+      ? {
+          queues: swaps,
+          beside: () => session.beside,
+          openedBy: () => session.pausedBy,
+          playerOf: (pad: number) => coop.debug().find((p) => p.padIndex === pad)?.slot,
+        }
+      : undefined
+  const sessionOver = (): boolean => session instanceof NetClientSession && session.over
   const pauseOverlay = createPauseOverlay(uiMount, {
     onResume: () => setPaused(false),
     onMainMenu,
     // A net menu has no wand strip: its swaps would ride a command the gate drops.
     ...(canPause
-      ? { onNewSeed, onRestart, onRefresh, onShare: sharing ? (note?: string) => sharing.share(note) : undefined, modSwaps }
+      ? { onNewSeed, onRestart, onRefresh, onShare: sharing ? (note?: string) => sharing.share(note) : undefined, modSwaps: swaps?.own, crew: crewCards }
       : {
           title: netMenuTitle,
           // Once a client's session has ended there is no run to go back to.
-          canResume: () => !(session instanceof NetClientSession && session.phase === 'ended'),
-          sessionOver: () => session instanceof NetClientSession && session.phase === 'ended',
+          canResume: () => !(session instanceof NetClientSession && session.over),
+          sessionOver,
+          room,
+          roomShut: () => session instanceof NetHostSession && session.roomShut,
+          ownsRoom: session instanceof NetHostSession,
         }),
     weaponThumb: renderer.weaponThumb,
+    heldWith: (view) => heldWith(vis, caps, coop.debug(), view.self?.playerCtl?.playerId),
+    back: () => sight.back + batteries.visit(),
+    line: () => (session instanceof NetClientSession && session.over ? whyOver(session.rejectReason) : controllerLine(batteries.words, crew.size < 2)),
   })
   window.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape') return
-    const view = session.peekView()
-    if (view.gameOver || view.self?.dead) return // death screen owns the moment
-    setPaused(!menuOpen())
+    if (!noMenuNow()) setPaused(!menuOpen())
   })
   // ⏸ — THE ONLY WAY INTO THE PAUSE MENU FROM A PHONE.
   //
@@ -1341,9 +1522,10 @@ const runLoop = (
   markUiChrome(pauseBtn)
   markHudBox(pauseBtn, 'corner')
   pauseBtn.style.cssText =
-    'position:absolute;right:52px;top:10px;z-index:74;width:34px;height:34px;border-radius:8px;' +
+    'position:absolute;right:calc(var(--sf-safe-right, 0px) + 52px);top:calc(var(--sf-safe-top, 0px) + 10px);z-index:74;width:34px;height:34px;border-radius:8px;' +
     'border:1px solid #0008;background:#222c;color:#eee;font-size:16px;cursor:pointer;pointer-events:auto;' +
     'touch-action:manipulation'
+  widenTap(pauseBtn, CORNER_REACH.pause)
   pauseBtn.addEventListener('click', () => setPaused(true))
   uiMount.appendChild(pauseBtn)
   const showPadHint = createPadHint(uiMount)
@@ -1355,8 +1537,10 @@ const runLoop = (
   // are untouched; it only notes "a finger touched the screen" so hidden
   // controls can come back on a shared couch device.
   const caps = detectTouchCaps(navigator, (q) => window.matchMedia(q))
-  const useHint = createUseHint()
+  const useSigns = createUseSigns()
   let vis = initialVisibility()
+  const whoseHands = createHands(caps)
+  const inHand = createInHand()
   let touchSeen = false
   window.addEventListener(
     'pointerdown',
@@ -1383,6 +1567,12 @@ const runLoop = (
 
   let acc = 0
   let last = performance.now()
+  // Alone, there is no post to wait for: the browser gives the turns, and Pixi draws in a
+  // loop of its own. With friends there is one loop, for Pixi's would go on drawing in
+  // the turns we give to the post.
+  if (networked) renderer.app.ticker.stop()
+  const nextFrame = networked ? createMailFirst() : requestAnimationFrame
+  const draw = networked ? () => renderer.app.render() : undefined
   const showFrameError = createFrameErrorBanner(uiMount)
   let frameErrors = initialFrameErrors()
   const frame = (now: number): void => {
@@ -1397,7 +1587,7 @@ const runLoop = (
     //
     // Nothing is swallowed: every failure is counted, reported to the console
     // (throttled, never muted — see ui/frameErrorModel.ts) and put on screen.
-    guardFrame(
+    const whole = guardFrame(
       () => {
         const dt = Math.min((now - last) / 1000, 0.25)
         acc += dt
@@ -1428,17 +1618,42 @@ const runLoop = (
         const alpha = acc / SIM_DT
         const drawn = session.renderView()
         if (!simWorld()) eventLog.frame(drawn.tick, drawn.events)
-        const view: RenderView = { ...drawn, eventLog: eventLog.entries }
+        const pads = coop.debug()
+        const padIds: ReadonlySet<number> = new Set(pads.flatMap((p) => (p.slot === null ? [] : [p.slot])))
+        const watching = seat.look(drawn, dt, padIds, screens.asking)
+        session.watch?.(seat.asks)
+        // Knocked down, with somebody beside them who is not: the picture is that one's.
+        const standIn = standInFor(drawn, padIds)
+        const sofa = [...padIds].filter((slot) => slot !== drawn.self?.playerCtl?.playerId)
+        const view: RenderView = {
+          ...drawn,
+          eventLog: eventLog.entries,
+          ...(watching && { watching }),
+          ...(standIn && { standIn }),
+          ...(sofa.length > 0 && { sofa }),
+        }
+        menuGate.seated = !!watching || !!standIn
+        // A menu that was open when the run ended is not open in the next one.
+        if (view.gameOver && !sessionOver()) menuGate.open = false
         inspect.frame(view) // cache the view for sporefall reads (+ client event harvest)
         if (view.level !== currentLevel) {
           currentLevel = view.level
           renderer.setLevel(view.level)
         }
+        const localIds = new Set(padIds)
+        if (view.self?.playerCtl) localIds.add(view.self.playerCtl.playerId)
         if (view.self) {
-          const px = view.self.prevPos.x + (view.self.pos.x - view.self.prevPos.x) * alpha
-          const py = view.self.prevPos.y + (view.self.pos.y - view.self.prevPos.y) * alpha
+          const { lead, others, here } = crowd(view.entities, localIds, view.self, watching, standIn)
+          const at = ({ id, pos, prevPos }: Seen): Spot => ({ id, x: prevPos.x + (pos.x - prevPos.x) * alpha, y: prevPos.y + (pos.y - prevPos.y) * alpha })
+          const { unit, zoomTarget } = renderer.camera
+          const glass = { w: renderer.app.screen.width / unit, h: renderer.app.screen.height / unit, zoom: zoomTarget }
+          const { x: px, y: py, zoom } = couch.look(at(lead), others.map(at), glass, dt, renderer.camera.steady)
+          renderer.camera.stepBack(zoom)
+          lids.show(here ? 0 : seat.dark)
+          if (seat.cut && !here) renderer.camera.snapTo(px, py)
           // Objective focus: while live, the camera glides to the link target and
-          // back (focusPanRate < normal → an animated pan, never a cut). The focus
+          // back (focusPanRate < normal → an animated pan, and a cut only for whoever
+          // asked for a steady picture). The focus
           // dies on its own timer, when the player moves, or if the target despawns.
           const focusPos = focus ? resolveLink(focus.target, view.entities) : undefined
           focus = tickFocus(focus, dt, view.self.pos, focusPos)
@@ -1454,53 +1669,113 @@ const runLoop = (
         // centre-anchored). Before draw so this frame's camera already eases
         // toward the new target.
         padZoom?.update(dt)
-        const use = useHint.update(view, menuOpen() || renderer.settingsUi.isOpen())
-        renderer.setUseTag(use.tag, useKey(vis, caps, coop.debug(), view.self?.playerCtl?.playerId))
+        plates.update(view, cameraSource()) // before anybody writes: it has to look at the page
+        const followed = view.self?.playerCtl?.playerId
+        const useBy = (slot: number): string | undefined => (slot === followed ? useKey(vis, caps, pads, slot) : padUseKey())
+        const use = useSigns.update(view, useBy, menuOpen() || renderer.settingsUi.isOpen())
+        renderer.setUseSigns(use.signs, useBy)
         renderer.draw(view, alpha, dt)
         hud.update(view)
-        const pads = coop.debug()
+        vis = stepVisibility(vis, {
+          padJoined: anyPadActive(pads),
+          padActivity: anyPadProducing(pads),
+          touchActivity: touchSeen,
+          mouseActivity: own?.mouse?.stirred(),
+        })
+        const touched = touchSeen
+        touchSeen = false
+        // Whose hands hold the game, for hints they can use.
+        const me = view.self
+        const leftHanded = renderer.leftHanded()
+        touch?.setLeftHanded(leftHanded)
+        const held = touch?.held() ?? { walk: false, shoot: false }
+        const covered = menuOpen() || renderer.settingsUi.isOpen() || stateReplay?.active
+        const inRun = !covered && !view.gameOver
+        if (own && own.inRun !== inRun) borrowKeys((own.inRun = inRun))
+        const upright = inRun && !!me && !me.dead && !me.playerCtl?.downed
+        const handsFree = upright && !!own && ((own.walking && !held.walk) || (own.firing && !held.shoot))
+        const hands = whoseHands({ tick: view.tick, vis, touched, handsFree })
         // Floor draft: one card row shared by every LOCAL player still holding a
         // hand (the keyboard/touch player plus joined pads); remote peers pick on
         // their own screens.
-        const localIds = new Set(pads.flatMap((p) => (p.slot === null ? [] : [p.slot])))
-        if (view.self?.playerCtl) localIds.add(view.self.playerCtl.playerId)
-        const draft = localDraft(view.entities, localIds, view.self, answered.until(view.runEpoch, view.tick))
+        const draft = localDraft(view.entities, localIds, view.self, answered.until(view.runEpoch, view.tick), view.restless)
         // The menu and the run-over screen own the moment: cards over either would
         // bury the only buttons that work (a paused sim takes no pick).
         draftScreen.update(
           menuOpen() || view.gameOver ? null : draft.offer,
           draft.seats,
-          Math.ceil((draft.until - view.tick) / SIM_RATE),
+          handSecondsLeft(draft.until, view),
           draft.inPlay ? 'strip' : 'full',
-          draftLoadout(view),
-          draft.opening,
+          handTitle(view, localIds, draft.opening),
+          cardHint(cardHands(draft.seats, me?.playerCtl?.playerId, padIds, hands), takeButton()),
         )
+        // Their hand is on a mouse only while nothing covers the fight and they have not
+        // joined with a controller: then its button is a trigger, and a ring marks its aim.
+        const playing = upright && !me.playerCtl?.draft
+        const mySlot = me?.playerCtl?.playerId
+        own?.mouse?.frame(playing, mySlot !== undefined && pads.some((p) => p.slot === mySlot))
+        aimRing.update(playing ? own?.mouse?.sight() : undefined)
+        choosingTag.update(view, localIds, menuOpen() || renderer.settingsUi.isOpen() ? undefined : cameraSource())
         // Twin-stick aim reticles: one per joined pad with a deflected right stick,
         // anchored to that pad's player entity. Presentation only.
         const anchors: ReticleAnchor[] = []
         for (const e of view.entities)
           if (e.playerCtl) anchors.push({ pos: e.pos, playerId: e.playerCtl.playerId, dead: e.dead })
         renderer.setReticles(padAimReticles(pads, anchors))
+        const feels = !covered && !document.hidden
+        renderer.setPads(feels ? inHand(pads, navigator.getGamepads?.() ?? [], { slot: mySlot, busy: !!own && (own.walking || own.firing) }) : [], view.gameOver)
         // Exposed-but-unjoined pad: nudge the player that any input joins.
         showPadHint(pads.some((p) => p.slot === null))
-        vis = stepVisibility(vis, {
-          padJoined: anyPadActive(pads),
-          padActivity: anyPadProducing(pads),
-          touchActivity: touchSeen,
-        })
-        touchSeen = false
-        touch?.setVisible(sticksVisible(vis, caps))
+        touch?.setVisible(sticksVisible(vis, caps) && !watching)
         touch?.update(view, use.intent)
+        // Nobody can walk until they have found out how: show it until they have.
+        if (own && me) {
+          const { x, y } = me.pos
+          const mine = hands === 'thumbs' ? held : { walk: true, shoot: true }
+          const cooldown = simWorld() ? me.combat?.cooldown : undefined // a guest's is always 0
+          const news = lessons.see({
+            tick: view.tick,
+            hands,
+            playing,
+            walking: own.walking && mine.walk,
+            firing: own.firing && mine.shoot,
+            x,
+            y,
+            cooldown,
+          })
+          if (news) saveDone(lessons.done)
+          const picture = (step: Step): string | undefined =>
+            step === 'walk' ? renderer.entityThumb('player') : me.combat && renderer.weaponThumb(me.combat.weapon)
+          const cam = { ...cameraSource(), ...cameraRect(view.level, x) }
+          firstSteps.update({ hands, playing, held, leftHanded, picture, at: me.pos, cam })
+          // Then what else they can do: not while they still learn to walk, and not to
+          // thumbs, who have a button for each.
+          const on = buttonsOf(vis, caps, pads, mySlot)
+          const able = on === 'pad' || (on === 'keys' && lessons.done.keys.walk && lessons.done.keys.shoot) ? on : undefined
+          const say = tricks.see({
+            ...trickMoment(me, view.tick, view.entities, view.level),
+            hands: able,
+            playing,
+            can: (trick) => !ofTheHide && !!able && trickKey(trick, able) !== undefined,
+            shown: lineShown,
+          })
+          const down = view.entities.filter((e) => e !== me && e.playerCtl?.downed && !e.dead).map((e) => e.pos)
+          ofTheHide = platesWord({ tick: view.tick, ...renderer.turnedMine(), free: playing && !say && down.length === 0 && !NEWS.some((who) => standsAt(uiMount, who)), shown: lineShown })
+          lineShown = trickLine({ say, hands: able, words: ofTheHide, bodies: [me.pos, ...down], cam })
+        }
         coop.update(view) // cache inventory so the pad can resolve weapon-cycle presses
-        screens.update(view)
+        screens.update(view, menuShows(menuOpen(), view, sessionOver()), !view.gameOver && !!draft.offer && !draft.inPlay)
         missionPanel.update(view)
         commOverlay.update(view)
         overlay.update(pads)
         const paused = menuOpen()
+        sight.frame(paused)
+        crew = new Set(view.entities.flatMap((e) => (e.playerCtl && !e.dead ? [e.playerCtl.playerId] : [])))
+        if (canPause && byHand) batteries.frame(coop.dark(), crew, paused)
         pauseOverlay.update(paused, view)
         // Same visibility rule as the overlay itself: gone while the pause menu
         // is up (Resume owns that), gone on death/game-over (that screen does).
-        pauseBtn.style.display = paused || view.gameOver || view.self?.dead ? 'none' : 'block'
+        pauseBtn.style.display = paused || view.gameOver || (view.self?.dead && !menuGate.seated) ? 'none' : 'block'
         // Tell the updater where the player is, so a downloaded build can swap
         // itself in at a moment that costs nothing (src/app/updatePolicy.ts). The
         // floor-change window is held open for the length of the "FLOOR n" banner
@@ -1522,12 +1797,11 @@ const runLoop = (
           }),
           networked ? Math.max(0, anchors.length - 1) : 0,
         )
-        const hide = shouldHideCursor({ paused, gameOver: view.gameOver, selfDead: !!view.self?.dead })
+        const hide = playing && !own?.mouse?.arrow()
         if (hide !== cursorHidden) {
-          canvas.style.cursor = hide ? 'none' : ''
+          appMount.style.cursor = hide ? 'none' : ''
           cursorHidden = hide
         }
-        frameErrors = noteFrameOk(frameErrors)
       },
       (err) => {
         const noted = noteFrameError(frameErrors, frameErrorMessage(err))
@@ -1541,8 +1815,10 @@ const runLoop = (
         // real. Losing the skipped time is the cheaper failure.
         acc = 0
       },
-      () => requestAnimationFrame(frame),
+      () => nextFrame(frame),
+      draw,
     )
+    if (whole) frameErrors = noteFrameOk(frameErrors)
   }
   requestAnimationFrame(frame)
 }
@@ -1553,8 +1829,9 @@ void boot().catch((err: unknown) => {
   // A part of the game that would not import: a deploy removed it, or the
   // browser kept the page the host answered in its place.
   const script = /imported module|module script/i.test(why) ? `${location.origin}${import.meta.env.BASE_URL}assets/` : ''
-  showBootError(document.getElementById('ui')!, `The game could not start. ${why}`, () =>
-    (window as unknown as { __bootRetry(script: string): void }).__bootRetry(script),
-  )
+  const say = (): void =>
+    showBootError(document.getElementById('ui')!, `The game could not start. ${why}`, () => starting.__bootRetry(script))
+  if (script) starting.__bootAnew(say)
+  else say()
   throw err
 })

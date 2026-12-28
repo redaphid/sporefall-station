@@ -58,6 +58,12 @@ export interface ModDef {
   name: string
   /** Kid-readable one-liner shown on the draft card + tap-inspect (#41/#51). */
   blurb: string
+  /** The same in as few words as fit over a friend's health, for a mod that moves no
+   * number of the gun it goes on. */
+  brief?: string
+  /** How it can hurt the one holding it, in a few words. Every place that shows
+   * the blurb shows this too (`modSays`), and ownHarm.test.ts asks the sim. */
+  warn?: string
   /** Single-glyph badge for the hotbar + card. */
   icon: string
   category: ModCategory
@@ -108,6 +114,7 @@ export const MODS: Record<string, ModDef> = {
   choke: {
     id: 'choke', name: 'Choke', icon: '🎯', category: 'stat', rarity: 'common',
     blurb: 'Tightens the spread — pellets fly straight and true.',
+    brief: 'tightens the spread',
     mul: { spread: 0.6 },
   },
   velocity: {
@@ -127,18 +134,22 @@ export const MODS: Record<string, ModDef> = {
     id: 'frost', name: 'Cryo Rounds', icon: '❄️', category: 'behavior', rarity: 'rare',
     maxStacks: 1,
     blurb: 'Freezes what it hits — and a solid hit shatters the ice.',
+    brief: 'freezes what it hits',
     onHit: { status: 'frozen', ticks: 120 },
   },
   incendiary: {
     id: 'incendiary', name: 'Incendiary', icon: '🔥', category: 'behavior', rarity: 'rare',
     maxStacks: 1,
     blurb: 'Sets enemies on fire — a wet one steams dry first.',
+    brief: 'sets enemies on fire',
     onHit: { status: 'burning', ticks: 240 },
   },
   shock: {
     id: 'shock', name: 'Tesla Rounds', icon: '🌩️', category: 'behavior', rarity: 'rare',
     maxStacks: 1,
     blurb: 'Zaps and stuns — arcs through anything wet.',
+    brief: 'zaps and stuns',
+    warn: 'If you are wet, it zaps you too',
     onHit: { status: 'electrified', ticks: 45 },
   },
 
@@ -146,11 +157,13 @@ export const MODS: Record<string, ModDef> = {
   bounce: {
     id: 'bounce', name: 'Bouncy', icon: '🪃', category: 'behavior', rarity: 'rare',
     blurb: 'Shots ricochet off walls.',
+    brief: 'bounces off walls',
     behavior: { bounce: 2 },
   },
   pierce: {
     id: 'pierce', name: 'Piercing', icon: '🏹', category: 'behavior', rarity: 'common',
     blurb: 'Shots punch clean through enemies.',
+    brief: 'goes through enemies',
     behavior: { pierce: 1 },
   },
   homing: {
@@ -160,18 +173,22 @@ export const MODS: Record<string, ModDef> = {
     // only chases enemies it can SEE, ahead of it — see projectiles.homeToward.
     // Stacks sharpen the turn AND widen the seek cone.
     blurb: 'Smart shots — they chase enemies they can see.',
+    brief: 'chases what it can see',
     behavior: { homing: 0.10 },
   },
   explosive: {
     id: 'explosive', name: 'Explosive', icon: '💣', category: 'behavior', rarity: 'rare',
     maxStacks: 3,
     blurb: 'Shots blow up on impact.',
+    brief: 'blows up on impact',
+    warn: 'Up close it hurts you too',
     behavior: { explodeRadius: 1.6, explodeDamage: 14 },
   },
   split: {
     id: 'split', name: 'Splinter', icon: '✳️', category: 'behavior', rarity: 'rare',
     maxStacks: 3,
     blurb: 'Shots burst into shards on a hit.',
+    brief: 'bursts into shards',
     behavior: { split: 2 },
   },
   splinterShot: {
@@ -181,11 +198,13 @@ export const MODS: Record<string, ModDef> = {
     // makes the round SHATTER into a radial spray of short-range shrapnel wherever
     // it dies — a wall, ttl expiry, or an enemy. Great for corners and crowds.
     blurb: 'Shatters into a burst of shrapnel wherever it lands.',
+    brief: 'shrapnel where it lands',
     behavior: { splinter: 4 },
   },
   lifesteal: {
     id: 'lifesteal', name: 'Vampiric', icon: '🩸', category: 'behavior', rarity: 'rare',
     blurb: 'Heals you a little for every hit.',
+    brief: 'heals you when it hits',
     // Hyperbolic accumulation in resolve keeps this below 100% at any stack.
     behavior: { lifestealFrac: 0.15 },
   },
@@ -195,9 +214,14 @@ export const MODS: Record<string, ModDef> = {
     id: 'detonator', name: 'Detonator', icon: '☠️', category: 'trigger', rarity: 'legendary',
     maxStacks: 3,
     blurb: 'Enemies explode when they die — chain the carnage.',
+    brief: 'what it kills explodes',
+    warn: 'Up close it hurts you too',
     trigger: { event: 'kill', explode: { radius: 2, damage: 24 } },
   },
 }
+
+/** The whole of what a mod says for itself, where there is room for one line. */
+export const modSays = (mod: ModDef): string => (mod.warn ? `${mod.blurb} ${mod.warn}.` : mod.blurb)
 
 /** A registry-checked mod id (used by the addMod verb + draft). */
 export const isModId = (id: string): id is keyof typeof MODS => Object.prototype.hasOwnProperty.call(MODS, id)

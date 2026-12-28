@@ -59,6 +59,17 @@ const run = async () => {
   const boot = async () => {
     await page.goto(`${BASE}/?mode=solo&draft=off&seed=7&e2e`, { waitUntil: 'networkidle' })
     await page.waitForFunction(() => window.__world?.tick > 5)
+    // Every bullet the player ever fired, by id. Most hit a wall within half a
+    // second, so counting those in the air now and then called a working button dead.
+    await page.evaluate(() => {
+      const me = window.__world.entities.find((e) => e.playerCtl).id
+      window.__fired = new Set()
+      const watch = () => {
+        for (const e of window.__world.entities) if (e.projectile?.ownerId === me) window.__fired.add(e.id)
+        requestAnimationFrame(watch)
+      }
+      watch()
+    })
   }
   const setPad = (over) => page.evaluate((o) => window.__setPad(o), over)
   const settle = (ms = 300) => page.waitForTimeout(ms)
@@ -66,7 +77,15 @@ const run = async () => {
     await page.screenshot({ path: join(OUT, `remap-${label}.png`) })
     shots.push(`remap-${label}.png`)
   }
-  const projectiles = () => page.evaluate(() => window.__world.entities.filter((e) => e.kind === 'projectile').length)
+  /** Bullets fired from the moment the button goes down until it is let go. */
+  const shotsFrom = async (button, ms = 600) => {
+    await page.evaluate(() => window.__fired.clear())
+    await setPad({ pressed: [button] })
+    await settle(ms)
+    const n = await page.evaluate(() => window.__fired.size)
+    await setPad({})
+    return n
+  }
   const bindText = (action) =>
     page.evaluate((a) => document.querySelector(`[data-remap-action="${a}"]`)?.textContent, action)
   const clickBind = (action) => page.click(`[data-remap-action="${action}"]`)
@@ -80,10 +99,7 @@ const run = async () => {
   await settle()
 
   // Sanity: default layout — A fires.
-  await setPad({ pressed: [0] })
-  await settle(600)
-  const defShots = await projectiles()
-  await setPad({})
+  const defShots = await shotsFrom(0)
   await settle(600)
   defShots > 0 ? ok(`default layout: A fires (${defShots} projectiles)`) : fail('default layout: A did not fire')
 
@@ -91,7 +107,7 @@ const run = async () => {
   await page.click(gear)
   await settle()
   const rows = await page.evaluate(() => document.querySelectorAll('[data-remap-action]').length)
-  rows === 8 ? ok('Controller section shows all 8 action rows') : fail(`expected 8 remap rows, got ${rows}`)
+  rows === 10 ? ok('Controller section shows all 10 action rows') : fail(`expected 10 remap rows, got ${rows}`)
   const attackDefault = await bindText('attack')
   attackDefault === 'A · RB · L2 · R2'
     ? ok('attack row names its default buttons canonically')
@@ -106,12 +122,8 @@ const run = async () => {
   await shots_('capture-mode')
 
   // The captured press must be INERT in gameplay.
-  const before = await projectiles()
-  await setPad({ pressed: [1] }) // press B while capturing
-  await settle(500)
-  const during = await projectiles()
-  during === before ? ok('captured press fired nothing (inert)') : fail(`capture leaked: ${before} -> ${during} projectiles`)
-  await setPad({})
+  const during = await shotsFrom(1, 500) // press B while capturing
+  during === 0 ? ok('captured press fired nothing (inert)') : fail(`capture leaked: ${during} projectiles`)
   await settle(150)
 
   const attackNow = await bindText('attack')
@@ -130,17 +142,11 @@ const run = async () => {
   await page.click(gear)
   await settle(600) // let old projectiles die out
 
-  await setPad({ pressed: [1] })
-  await settle(600)
-  const bShots = await projectiles()
-  await setPad({})
+  const bShots = await shotsFrom(1)
   await settle(700)
   bShots > 0 ? ok(`B now fires (${bShots} projectiles)`) : fail('B did not fire after rebind')
 
-  await setPad({ pressed: [0] })
-  await settle(600)
-  const aShots = await projectiles()
-  await setPad({})
+  const aShots = await shotsFrom(0)
   await settle(600)
   aShots === 0 ? ok('A no longer fires (attack moved off it)') : fail(`A still fires: ${aShots} projectiles`)
 
@@ -150,16 +156,10 @@ const run = async () => {
   await settle()
   await setPad({})
   await settle(600)
-  await setPad({ pressed: [1] })
-  await settle(600)
-  const bAfterReload = await projectiles()
-  await setPad({})
+  const bAfterReload = await shotsFrom(1)
   await settle(700)
   bAfterReload > 0 ? ok(`remap survives reload: B fires (${bAfterReload})`) : fail('after reload B did not fire')
-  await setPad({ pressed: [0] })
-  await settle(600)
-  const aAfterReload = await projectiles()
-  await setPad({})
+  const aAfterReload = await shotsFrom(0)
   await settle(600)
   aAfterReload === 0 ? ok('after reload A still does not fire') : fail(`after reload A fires: ${aAfterReload}`)
 
@@ -197,10 +197,7 @@ const run = async () => {
   await settle()
   await setPad({})
   await settle(400)
-  await setPad({ pressed: [0] })
-  await settle(600)
-  const aRestored = await projectiles()
-  await setPad({})
+  const aRestored = await shotsFrom(0)
   aRestored > 0 ? ok(`after reset A fires again (${aRestored})`) : fail('after reset A does not fire')
 
   await browser.close()

@@ -3,8 +3,8 @@
 
 import type { Texture } from 'pixi.js'
 import { describe, expect, it } from 'vitest'
-import type { ArtRegistry, CharSet } from './art'
-import { portraitCrop, portraitTexture } from './portrait'
+import type { ArtRegistry, CharSet, HeldWeaponArt } from './art'
+import { portraitCrop, portraitTexture, weaponPicture } from './portrait'
 
 const tex = (name: string): Texture => ({ name }) as unknown as Texture
 const ball = tex('ball')
@@ -48,6 +48,33 @@ describe('portraitTexture', () => {
 
   it('a crate is a crate', () => {
     expect(portraitTexture(wardrobe(), 'crate')).toBe(ball)
+  })
+})
+
+describe('weaponPicture', () => {
+  const view = (...idle: string[]) => ({ idle: idle.map(tex), attack: [], grip: [0, 0], muzzle: [0, 0] })
+  const rack = (held: Record<string, unknown>, deck: Record<string, Texture>): Pick<ArtRegistry, 'heldWeapon' | 'itemIcon'> => ({
+    heldWeapon: (id) => held[id] as HeldWeaponArt | undefined,
+    itemIcon: (id) => deck[id],
+  })
+  const lying = tex('on the deck')
+
+  it('as it is held, from the side, else turned as little as its art allows', () => {
+    const every = { e: view('e', 'e2'), se: view('se'), s: view('s') }
+    expect(weaponPicture(rack({ rivetDriver: every }, { rivetDriver: lying }), 'rivetDriver')).toEqual(tex('e'))
+    expect(weaponPicture(rack({ rivetDriver: { ...every, e: undefined } }, {}), 'rivetDriver')).toEqual(tex('se'))
+    expect(weaponPicture(rack({ rivetDriver: { s: every.s } }, {}), 'rivetDriver')).toEqual(tex('s'))
+  })
+
+  it('in nobody’s hands yet, or drawn only from behind or without a frame: as it lies on the deck', () => {
+    expect(weaponPicture(rack({}, { coilRepeater: lying }), 'coilRepeater')).toBe(lying)
+    expect(weaponPicture(rack({ coilRepeater: { n: view('n') } }, { coilRepeater: lying }), 'coilRepeater')).toBe(lying)
+    expect(weaponPicture(rack({ coilRepeater: { e: view() } }, { coilRepeater: lying }), 'coilRepeater')).toBe(lying)
+  })
+
+  it('fists and claws have none, and borrow none', () => {
+    const all = rack({}, { coilRepeater: lying, medkit: tex('medkit') })
+    for (const id of ['fists', 'grappleArms', '']) expect(weaponPicture(all, id)).toBeUndefined()
   })
 })
 

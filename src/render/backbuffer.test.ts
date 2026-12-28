@@ -8,8 +8,10 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Container, RenderTexture, Shader } from 'pixi.js'
-import { BackbufferPipeline, mixRgb, paletteRamp, type PipelineRenderer } from './backbuffer'
+import { BackbufferPipeline, mixRgb, OFF_THE_HALF, paletteRamp, type PipelineRenderer } from './backbuffer'
+import { farthest } from './couchCamera'
 import { MAX_PRIMS } from './distortion'
+import { wheelZoomFactor, ZOOM_MAX, ZOOM_MIN } from './zoomModel'
 
 interface Call {
   container: Container
@@ -85,6 +87,126 @@ describe('BackbufferPipeline — pass structure', () => {
     pipe.render(2, 0)
     expect(rt.width).toBe(640)
     expect(rt.height).toBe(480)
+  })
+
+  it('on a page drawn larger, the same picture is made of that many more pixels, from the next frame on', () => {
+    const r = fakeRenderer(960, 540)
+    const pipe = new BackbufferPipeline(r, new Container(), { mode: 'full', scale: 0.75 })
+    const made = (): number[][] => {
+      r.calls.length = 0
+      pipe.render(1, 0)
+      pipe.render(2, 0) // the other of the pair
+      return r.calls.map(({ target: t }) => [t.width, t.height, t.source.pixelWidth, t.source.pixelHeight])
+    }
+    expect(made()).toEqual(Array(4).fill([960, 540, 720, 405]))
+    pipe.setDensity(2)
+    expect(made()).toEqual(Array(4).fill([960, 540, 1440, 810]))
+    pipe.setDensity(1)
+    expect(made()).toEqual(Array(4).fill([960, 540, 720, 405]))
+  })
+
+  // Phones as they are sold, and the stages of a TV and a laptop.
+  const GLASS = [[640, 360], [667, 375], [740, 360], [780, 360], [800, 360], [844, 390], [852, 393], [896, 414], [915, 412], [932, 430], [360, 740], [960, 540], [961, 540]] as const
+
+  it.each(GLASS)('%ix%i: the picture has whole px, covers the glass, and is shown at its own size', (w, h) => {
+    for (const density of [1, 4 / 3, 1366 / 960, 1.6, 2]) {
+      const r = fakeRenderer(w, h)
+      const pipe = new BackbufferPipeline(r, new Container(), { mode: 'full' })
+      pipe.setDensity(density)
+      const px = 1 / (0.75 * density)
+      for (const time of [1, 2]) {
+        r.calls.length = 0
+        pipe.render(time, 0)
+        const [scene, composite] = r.calls
+        for (const { target: t } of r.calls)
+          for (const [side, have, made] of [[w, t.width, t.source.pixelWidth], [h, t.height, t.source.pixelHeight]]) {
+            expect(have).toBeGreaterThanOrEqual(side - 1e-3)
+            expect(have, 'not one px too many').toBeLessThan(side + px - 1e-3)
+            expect(have / px, 'whole px').toBeCloseTo(made, 6)
+          }
+        const sheet = composite.container.children[0]
+        expect([sheet.scale.x, sheet.scale.y], 'filled to the last row').toEqual([scene.target.width, scene.target.height])
+        const shown = pipe.view.children[0]
+        expect([shown.width, shown.height], 'neither squeezed nor stretched').toEqual([composite.target.width, composite.target.height])
+      }
+    }
+  })
+
+  // Odile stood dead centre on the first tile of deck four and swore the floor had
+  // been ruled with a pencil. One step to the left and it was a floor.
+  describe('wherever on a tile somebody stands, the floor has no lines', () => {
+    /** The edges of sixty tiles across the glass in px of the picture, which way each
+     * is rounded being the float's own affair. Neighbours share an edge, and its rounding. */
+    const widths = (side: number, density: number, zoom: number, place: number, aside: number, slip: (t: number) => number): number[] => {
+      const px = 0.75 * density
+      const tile = (32 * zoom) / density // the world does not come closer with the page (bigScreen.ts)
+      const edges = Array.from({ length: 61 }, (_, t) => Math.floor((side / 2 + (t - 30 - place) * tile + aside) * px + slip(t) + 0.5))
+      return edges.slice(1).map((e, t) => e - edges[t])
+    }
+    const SLIPS = [() => 1e-3, () => -1e-3, (t: number) => (t % 2 ? 1e-3 : -1e-3), (t: number) => (t % 2 ? -1e-3 : 1e-3)]
+    const PAGES = [...GLASS.map(([w, h]) => [w, h, 1] as const), [960, 540, 4 / 3], [960, 540, 2], [961, 540, 1366 / 960]] as const
+    const PLACES = Array.from({ length: 16 }, (_, i) => i / 16)
+    const asideOf = (): number => {
+      const root = new Container()
+      new BackbufferPipeline(fakeRenderer(), root, { mode: 'full' })
+      expect(root.position.x).toBe(root.position.y)
+      return root.position.x
+    }
+    const uneven = (aside: number, zooms: readonly number[]): string[] =>
+      PAGES.flatMap(([w, h, density]) =>
+        zooms.flatMap((zoom) =>
+          PLACES.flatMap((place) =>
+            [w, h].flatMap((side) => {
+              // Exactly so wide, or, where a tile is no whole number of px, one of the two it lies between.
+              const wide = 24 * zoom
+              const [least, most] = Math.abs(wide - Math.round(wide)) < 1e-9 ? [Math.round(wide), Math.round(wide)] : [Math.floor(wide), Math.ceil(wide)]
+              return SLIPS.flatMap((slip) => (widths(side, density, zoom, place, aside, slip).some((n) => n < least || n > most) ? [`${side} x${density}, zoom ${zoom}, ${place} across`] : []))
+            }),
+          ),
+        ),
+      )
+    /** From the farthest out to the closest, all at which one tile is as wide as the next. */
+    const WHOLE = Array.from({ length: 24 * (ZOOM_MAX - ZOOM_MIN) + 1 }, (_, i) => ZOOM_MIN + i / 24)
+
+    it('at every zoom that makes all tiles alike, they are', () => {
+      expect(WHOLE).toContain(1)
+      expect(uneven(asideOf(), WHOLE)).toEqual([])
+    })
+    it('nor at the others it comes to rest at: notches of the wheel, and the step back for two on a sofa', () => {
+      const notches = Array.from({ length: 25 }, (_, i) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, wheelZoomFactor(100) ** (i - 12))))
+      const back = PAGES.flatMap(([w, h]) => [0.5, 1, 1.5].map((zoom) => farthest({ w, h, zoom })))
+      expect(uneven(asideOf(), [...notches, ...back])).toEqual([])
+    })
+    it('and without that step aside there were lines, on 740, 844 and 852 px, not on 640 or 800', () => {
+      const lines = uneven(0, [1])
+      const at = (side: number): boolean => lines.some((l) => l.startsWith(`${side} x1, zoom 1, 0.5 `))
+      expect([640, 740, 800, 844, 852].map(at)).toEqual([false, true, false, true, true])
+    })
+  })
+
+  it('nobody can see how far aside it stands, and it stays there in every mode', () => {
+    expect(OFF_THE_HALF).toBeLessThan(0.05)
+    const root = new Container()
+    const pipe = new BackbufferPipeline(fakeRenderer(), root, { mode: 'off' })
+    for (const mode of ['off', 'full', 'reduced', 'off'] as const) {
+      pipe.setMode(mode)
+      pipe.render(1, 0)
+      expect([root.position.x, root.position.y]).toEqual([OFF_THE_HALF, OFF_THE_HALF])
+    }
+  })
+
+  it('told the same size every frame, it makes no new pictures', () => {
+    const r = fakeRenderer(960, 540)
+    const pipe = new BackbufferPipeline(r, new Container(), { mode: 'full' })
+    const frame = (): void => {
+      pipe.setDensity(2)
+      pipe.render(1, 0)
+    }
+    frame()
+    frame()
+    const measured = r.calls.map(({ target }) => vi.spyOn(target, 'resize'))
+    for (let i = 0; i < 30; i++) frame()
+    for (const resize of measured) expect(resize).not.toHaveBeenCalled()
   })
 
   it('uniform arrays are stable identities sized for the shader loop', () => {

@@ -1,0 +1,264 @@
+{
+  "v": 1,
+  "seed": 1106,
+  "floor": 4,
+  "tick": 0,
+  "nextId": 4,
+  "alarm": 0,
+  "gameOver": false,
+  "mission": {
+    "template": "reach",
+    "complete": true,
+    "exitUnlocked": true,
+    "description": "Reach the Launch Bay"
+  },
+  "noises": [
+    {
+      "x": 18.5,
+      "y": 5.5,
+      "expires": 90
+    }
+  ],
+  "events": [
+    {
+      "type": "raidArrive",
+      "groupId": 1,
+      "strategy": "siege",
+      "x": 18.5,
+      "y": 5.5,
+      "count": 2,
+      "targetId": 1
+    }
+  ],
+  "rng": 1735418831,
+  "baseRng": 1106,
+  "level": {
+    "rows": [
+      "##############################",
+      "#............................#",
+      "#............................#",
+      "#............................#",
+      "#............................#",
+      "#............................#",
+      "#............................#",
+      "#............#...............#",
+      "#............#...............#",
+      "#............#...............#",
+      "#............#...............#",
+      "#............#...............#",
+      "#............#...............#",
+      "#............#...............#",
+      "#............................#",
+      "#............................#",
+      "##############################"
+    ],
+    "spawn": {
+      "x": 8.5,
+      "y": 8.5
+    },
+    "exit": {
+      "x": -1,
+      "y": -1
+    }
+  },
+  "entities": [
+    {
+      "id": 1,
+      "kind": "player",
+      "archetype": "player",
+      "pos": {
+        "x": 8.5,
+        "y": 8.5
+      },
+      "prevPos": {
+        "x": 8.5,
+        "y": 8.5
+      },
+      "vel": {
+        "x": 0,
+        "y": 0
+      },
+      "intent": {
+        "x": 0,
+        "y": 0
+      },
+      "speed": 4.5,
+      "radius": 0.35,
+      "facing": 0,
+      "health": {
+        "hp": 240,
+        "max": 240,
+        "iframes": 0
+      },
+      "combat": {
+        "weapon": "rivetDriver",
+        "cooldown": 0
+      },
+      "status": {
+        "stun": 0,
+        "sleep": 0,
+        "hitFlashUntil": 0,
+        "cloakUntil": 0
+      },
+      "loadout": {
+        "inventory": [
+          {
+            "itemId": "rivetDriver",
+            "qty": 1,
+            "mods": []
+          }
+        ],
+        "activeSlot": 0
+      },
+      "playerCtl": {
+        "playerId": 0,
+        "abilityCooldown": 0,
+        "cash": 0,
+        "misdeedUntilTick": 0
+      }
+    },
+    {
+      "id": 2,
+      "kind": "npc",
+      "archetype": "lobber",
+      "pos": {
+        "x": 17.5,
+        "y": 4.5
+      },
+      "prevPos": {
+        "x": 18.5,
+        "y": 5.5
+      },
+      "vel": {
+        "x": 0,
+        "y": 0
+      },
+      "intent": {
+        "x": 0,
+        "y": 0
+      },
+      "speed": 2.4,
+      "radius": 0.35,
+      "facing": 3.141592653589793,
+      "health": {
+        "hp": 84,
+        "max": 84,
+        "iframes": 0
+      },
+      "combat": {
+        "weapon": "fists",
+        "cooldown": 0
+      },
+      "resist": {
+        "spore": 0,
+        "poisoned": 0.5,
+        "burning": 1.3
+      },
+      "status": {
+        "stun": 0,
+        "sleep": 0,
+        "hitFlashUntil": 0,
+        "cloakUntil": 0
+      },
+      "ai": {
+        "mode": "idle",
+        "faction": "rootcult",
+        "home": {
+          "x": 18.5,
+          "y": 5.5
+        },
+        "thinkAt": 0,
+        "sightRange": 11,
+        "behavior": "mortar",
+        "group": {
+          "id": 1,
+          "role": "artillery"
+        },
+        "lobAt": 40
+      }
+    },
+    {
+      "id": 3,
+      "kind": "npc",
+      "archetype": "lobber",
+      "pos": {
+        "x": 16.5,
+        "y": 10.5
+      },
+      "prevPos": {
+        "x": 19.5,
+        "y": 5.5
+      },
+      "vel": {
+        "x": 0,
+        "y": 0
+      },
+      "intent": {
+        "x": 0,
+        "y": 0
+      },
+      "speed": 2.4,
+      "radius": 0.35,
+      "facing": 3.141592653589793,
+      "health": {
+        "hp": 84,
+        "max": 84,
+        "iframes": 0
+      },
+      "combat": {
+        "weapon": "fists",
+        "cooldown": 0
+      },
+      "resist": {
+        "spore": 0,
+        "poisoned": 0.5,
+        "burning": 1.3
+      },
+      "status": {
+        "stun": 0,
+        "sleep": 0,
+        "hitFlashUntil": 0,
+        "cloakUntil": 0
+      },
+      "ai": {
+        "mode": "idle",
+        "faction": "rootcult",
+        "home": {
+          "x": 19.5,
+          "y": 5.5
+        },
+        "thinkAt": 0,
+        "sightRange": 11,
+        "behavior": "mortar",
+        "group": {
+          "id": 1,
+          "role": "artillery"
+        },
+        "lobAt": 56
+      }
+    }
+  ],
+  "groups": {
+    "seq": 1,
+    "list": [
+      {
+        "id": 1,
+        "kind": "raid",
+        "strategy": "siege",
+        "phase": "siege",
+        "since": 0,
+        "size": 2,
+        "rally": {
+          "x": 18.5,
+          "y": 5.5
+        },
+        "targetId": 1,
+        "mark": {
+          "x": 8.5,
+          "y": 8.5
+        },
+        "markAt": 0
+      }
+    ]
+  }
+}

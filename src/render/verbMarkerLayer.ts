@@ -24,6 +24,8 @@ export class VerbMarkerLayer {
   readonly root = new Container()
   private readonly g = new Graphics()
   private readonly shouts = createShouts()
+  /** Whoever has a mark over the head in this picture. */
+  readonly marked = new Set<number>()
 
   constructor() {
     this.root.eventMode = 'none'
@@ -50,6 +52,7 @@ export class VerbMarkerLayer {
     const byId = new Map<number, Entity>()
     for (const e of entities) byId.set(e.id, e)
     const marks = verbMarks(entities, minds)
+    this.marked.clear()
     // Two marks on one body sit side by side.
     const count = new Map<number, number>()
     for (const m of marks) count.set(m.id, (count.get(m.id) ?? 0) + 1)
@@ -64,10 +67,12 @@ export class VerbMarkerLayer {
       const cx = (x + (i - (n - 1) / 2) * 0.5) * TILE_PX
       const cy = (beltY(y) - HEAD_RISE) * TILE_PX
       this.draw(m.verb, cx, cy, tick)
+      this.marked.add(m.id)
     }
     for (const s of this.shouts.update(startled, tick, you)) {
       if (count.has(s.id)) continue // already wearing a verb
       const { scale, alpha: fade } = shoutPop(s.at, tick + alpha)
+      this.marked.add(s.id)
       this.bang(s.head.x * TILE_PX, (s.head.y - 0.1) * TILE_PX, 1.6 * scale, NOTICED, fade)
     }
   }

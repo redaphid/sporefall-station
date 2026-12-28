@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
   emptyNavMemory,
   FOCUS_SHADOW,
@@ -237,6 +237,262 @@ describe('installGamepadMenuNav (DOM driver)', () => {
     expect(a.style.boxShadow).toBe(glow)
   })
 
+  // Cleo is dead and watching. The stairs load, for a moment there is no other friend
+  // to watch, and the one button left on the bar is the way out. She presses A.
+  it('a place of their own: what a controller presses there never reaches the cursor they share', () => {
+    const { a, b } = setup()
+    const clicked: string[] = []
+    a.addEventListener('click', () => clicked.push('a'))
+    b.addEventListener('click', () => clicked.push('b'))
+    const clock = makeClock()
+    const pads: (PadLike | null)[] = [pad([]), null, pad([])]
+    const orig = navigator.getGamepads
+    ;(navigator as unknown as { getGamepads: () => (PadLike | null)[] }).getGamepads = () => pads
+    const heard: string[] = []
+    let theirs = true
+    const teardown = installGamepadMenuNav(() => [a, b], {
+      schedule: clock.schedule,
+      cancel: clock.cancel,
+      own: (who, pressed) => {
+        heard.push(`${who}:${Object.entries(pressed).flatMap(([k, on]) => (on ? [k] : [])).join('+')}`)
+        return who === 2 && theirs
+      },
+    })
+    const press = (who: number, ...buttons: number[]): void => {
+      pads[who] = pad(buttons)
+      clock.tick()
+      clock.tick() // held: said once
+      pads[who] = pad([])
+      clock.tick()
+    }
+    try {
+      clock.tick()
+      press(2, 15)
+      press(2, 0, 13)
+      expect(heard).toEqual(['2:right', '2:down+confirm'])
+      expect(clicked).toEqual([])
+      expect(a.style.boxShadow).toBe(FOCUS_SHADOW)
+      press(0, 15)
+      press(0, 0)
+      expect(clicked).toEqual(['b'])
+      // Both in one breath: one is for the menu, one is not.
+      pads[0] = pad([14])
+      press(2, 0)
+      pads[0] = pad([])
+      clock.tick()
+      expect(clicked).toEqual(['b'])
+      expect(a.style.boxShadow).toBe(FOCUS_SHADOW)
+      theirs = false
+      press(2, 0)
+      expect(clicked).toEqual(['b', 'a'])
+      heard.length = 0
+      for (let i = 0; i < 5; i++) clock.tick()
+      expect(heard).toEqual([])
+    } finally {
+      teardown()
+      ;(navigator as unknown as { getGamepads: typeof orig }).getGamepads = orig
+    }
+  })
+
+  describe('a button that goes away for a moment', () => {
+    const bar = () => {
+      const { a, b } = setup()
+      const c = document.createElement('button')
+      document.body.appendChild(c)
+      Object.defineProperty(c, 'offsetParent', { value: document.body, configurable: true })
+      const clock = makeClock()
+      const pads: (PadLike | null)[] = [null]
+      vi.stubGlobal('navigator', { getGamepads: () => pads })
+      let live = [a, b, c]
+      const stop = installGamepadMenuNav(() => live, { schedule: clock.schedule, cancel: clock.cancel })
+      /** What is on the bar, and what is held, for three frames. */
+      const go = (now: HTMLButtonElement[], down: number[] | null = null): HTMLButtonElement | undefined => {
+        // A browser takes real focus off what it no longer shows.
+        if (!now.includes(document.activeElement as HTMLButtonElement)) (document.activeElement as HTMLElement).blur()
+        live = now
+        pads[0] = down && pad(down)
+        for (let i = 0; i < 3; i++) clock.tick()
+        return [a, b, c].find((el) => el.style.boxShadow !== '')
+      }
+      onTestFinished(() => {
+        stop()
+        vi.unstubAllGlobals()
+      })
+      return { a, b, c, go }
+    }
+
+    it.each([['a controller in hand', []], ['only thumbs', null]] as const)('takes the ring with it when it comes back: %s', (_, idle) => {
+      const { a, b, c, go } = bar()
+      const held = idle && [...idle]
+      expect(go([a, b, c], held)).toBe(a)
+      expect(go([b, c], held)).toBe(b)
+      expect(go([a, b, c], held)).toBe(a)
+      expect(document.activeElement).toBe(a)
+      expect(go([c], held)).toBe(c)
+      expect(go([b, c], held), 'b is not where the ring was left').toBe(c)
+      expect(go([a, b, c], held)).toBe(a)
+    })
+
+    it('but not from a player who has moved it, pressed there or tapped elsewhere since', () => {
+      const moved = bar()
+      moved.go([moved.a, moved.b, moved.c], [])
+      moved.go([moved.b, moved.c], [])
+      expect(moved.go([moved.b, moved.c], [15])).toBe(moved.c)
+      expect(moved.go([moved.a, moved.b, moved.c], [])).toBe(moved.c)
+
+      const pressed = bar()
+      pressed.go([pressed.a, pressed.b], [])
+      pressed.go([pressed.b], [])
+      pressed.go([pressed.b], [0])
+      expect(pressed.go([pressed.a, pressed.b], [])).toBe(pressed.b)
+
+      const tapped = bar()
+      tapped.go([tapped.a, tapped.b, tapped.c])
+      tapped.go([tapped.b, tapped.c])
+      tapped.c.focus()
+      expect(tapped.go([tapped.b, tapped.c])).toBe(tapped.c)
+      expect(tapped.go([tapped.a, tapped.b, tapped.c])).toBe(tapped.c)
+    })
+
+    it('ADVERSARIAL: the press that was down while it was away does not press it on its return, and a menu closed meanwhile starts afresh', () => {
+      const { a, b, go } = bar()
+      const clicks: string[] = []
+      a.addEventListener('click', () => clicks.push('a'))
+      b.addEventListener('click', () => clicks.push('b'))
+      go([a, b], [])
+      go([b], [])
+      go([b], [0])
+      go([a, b], [0])
+      expect(clicks).toEqual(['b'])
+
+      go([a, b], [])
+      expect(go([a, b], [14])).toBe(a)
+      go([b], [])
+      expect(go([], [])).toBeUndefined()
+      b.focus()
+      expect(go([a, b], []), 'the page was put up anew: real focus says where').toBe(b)
+    })
+  })
+
+  // The night the crew could host online and never join: one press of A chose
+  // "Play online" and, still down a frame later, "Host online game" under it.
+  describe('a press belongs to the screen it began on', () => {
+    const rig = (rows: () => HTMLButtonElement[], options: object = {}) => {
+      const clock = makeClock()
+      const pads: (PadLike | null)[] = [null]
+      const orig = navigator.getGamepads
+      ;(navigator as unknown as { getGamepads: () => (PadLike | null)[] }).getGamepads = () => pads
+      /** Hold these buttons for that many frames; null is no pad at all. */
+      const hold = (down: number[] | null, frames = 1): void => {
+        pads[0] = down && pad(down)
+        for (let i = 0; i < frames; i++) clock.tick()
+      }
+      let stop: () => void = () => {}
+      const open = (): void => void (stop = installGamepadMenuNav(rows, { schedule: clock.schedule, cancel: clock.cancel, ...options }))
+      const done = (): void => {
+        stop()
+        ;(navigator as unknown as { getGamepads?: typeof orig }).getGamepads = orig
+      }
+      return { hold, open, done, pads }
+    }
+    const counted = (b: HTMLButtonElement): (() => number) => {
+      let n = 0
+      b.addEventListener('click', () => n++)
+      return () => n
+    }
+
+    it.each([0, 1, 2, 3, 9])('button %i held since before the menu came up presses nothing until it is let go', (btn) => {
+      const { a, b } = setup()
+      const clicks = counted(a)
+      const { hold, open, done, pads } = rig(() => [a, b])
+      try {
+        pads[0] = pad([btn])
+        open()
+        hold([btn], 30)
+        expect(clicks()).toBe(0)
+        expect(document.activeElement).toBe(a) // the cursor shows all the same
+        hold([])
+        hold([btn], 30)
+        expect(clicks()).toBe(1)
+      } finally {
+        done()
+      }
+    })
+
+    it('nor does a held direction walk it', () => {
+      const { a, b } = setup()
+      const { hold, open, done } = rig(() => [a, b])
+      try {
+        open()
+        hold([13], 10)
+        expect(document.activeElement).toBe(a)
+        hold([])
+        hold([13], 10)
+        expect(document.activeElement).toBe(b)
+      } finally {
+        done()
+      }
+    })
+
+    it('the same for a menu that was there, with nothing on it to press until now', () => {
+      const { a } = setup()
+      const clicks = counted(a)
+      let live: HTMLButtonElement[] = []
+      const { hold, open, done } = rig(() => live)
+      try {
+        open()
+        hold([], 5)
+        hold([0]) // the last shot of a run, and then the run is over
+        live = [a]
+        hold([0], 10)
+        expect(clicks()).toBe(0)
+        hold([])
+        live = []
+        hold([], 3)
+        hold([0], 3) // a second run, a second last shot
+        live = [a]
+        hold([0], 3)
+        expect(clicks()).toBe(0)
+        hold([])
+        hold([0])
+        expect(clicks()).toBe(1)
+      } finally {
+        done()
+      }
+    })
+
+    it("a pad's first press counts, though the browser shows the pad only once it is pressed", () => {
+      const { a } = setup()
+      const clicks = counted(a)
+      const { hold, open, done } = rig(() => [a])
+      try {
+        open()
+        hold(null, 3)
+        hold([0], 5)
+        expect(clicks()).toBe(1)
+      } finally {
+        done()
+      }
+    })
+
+    it('back works while there is nothing to confirm, once a press, and never for one held from before', () => {
+      let backs = 0
+      const { hold, open, done, pads } = rig(() => [], { confirmButtons: [0], back: { buttons: [1], run: () => backs++ } })
+      try {
+        pads[0] = pad([1])
+        open()
+        hold([1], 5)
+        expect(backs).toBe(0)
+        hold([0], 5)
+        expect(backs).toBe(0)
+        hold([1], 5)
+        expect(backs).toBe(1)
+      } finally {
+        done()
+      }
+    })
+  })
+
   it('a custom activate receives the focused control instead of .click()', () => {
     const { a, b } = setup()
     let clicks = 0
@@ -253,6 +509,7 @@ describe('installGamepadMenuNav (DOM driver)', () => {
       activate: (el) => activated.push(el),
     })
     try {
+      clock.tick() // up, with nothing held
       pads[0] = pad([13]) // down → focus b
       clock.tick()
       pads[0] = pad([])
@@ -281,6 +538,7 @@ describe('installGamepadMenuNav (DOM driver)', () => {
 
     const teardown = installGamepadMenuNav(() => [a, b], { schedule: clock.schedule, cancel: clock.cancel })
     try {
+      clock.tick() // up, with nothing held
       pads[0] = pad([13]) // down → focus b
       clock.tick()
       pads[0] = pad([]) // release

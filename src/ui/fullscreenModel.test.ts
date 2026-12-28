@@ -1,43 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  borrowKeys,
   canRequestFullscreen,
   enterFullscreen,
   exitFullscreen,
   fullscreenSupported,
   isFullscreen,
-  shouldHideCursor,
-  type CursorState,
   type FullscreenGate,
 } from './fullscreenModel'
-
-describe('shouldHideCursor', () => {
-  const state = (over: Partial<CursorState> = {}): CursorState => ({
-    paused: false,
-    gameOver: false,
-    selfDead: false,
-    ...over,
-  })
-
-  it('hides the cursor during active play', () => {
-    expect(shouldHideCursor(state())).toBe(true)
-  })
-
-  it('shows the cursor while paused (so the pause buttons are clickable)', () => {
-    expect(shouldHideCursor(state({ paused: true }))).toBe(false)
-  })
-
-  it('shows the cursor on the game-over screen', () => {
-    expect(shouldHideCursor(state({ gameOver: true }))).toBe(false)
-  })
-
-  it('shows the cursor when the local player is dead (death screen owns the moment)', () => {
-    expect(shouldHideCursor(state({ selfDead: true }))).toBe(false)
-  })
-
-  it('any non-play condition wins over the others', () => {
-    expect(shouldHideCursor(state({ paused: true, gameOver: true, selfDead: true }))).toBe(false)
-  })
-})
 
 describe('canRequestFullscreen', () => {
   const gate = (over: Partial<FullscreenGate> = {}): FullscreenGate => ({
@@ -115,5 +85,32 @@ describe('Fullscreen API glue (feature-detected, injectable)', () => {
   it('exitFullscreen swallows a rejected exit', () => {
     const exit = vi.fn().mockRejectedValue(new Error('nope'))
     expect(() => exitFullscreen({ fullscreenElement: {} as Element, exitFullscreen: exit })).not.toThrow()
+  })
+})
+
+// Ctrl and W: a roll up the corridor, or the end of the tab.
+describe('the key on loan', () => {
+  const kb = () => ({ lock: vi.fn().mockResolvedValue(undefined), unlock: vi.fn() })
+
+  it('is W alone, and never Esc, which must go on leaving at one press', () => {
+    const keyboard = kb()
+    borrowKeys(true, { keyboard })
+    expect(keyboard.lock.mock.calls).toEqual([[['KeyW']]])
+    expect(keyboard.unlock).not.toHaveBeenCalled()
+  })
+
+  it('is handed back', () => {
+    const keyboard = kb()
+    borrowKeys(false, { keyboard })
+    expect(keyboard.unlock).toHaveBeenCalledOnce()
+    expect(keyboard.lock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['no keyboard to lend', {}],
+    ['a keyboard that cannot be lent', { keyboard: {} }],
+    ['a refusal', { keyboard: { lock: () => Promise.reject(new Error('not here')) } }],
+  ])('%s: the run goes on', (_, nav) => {
+    expect(() => [true, false, true].forEach((yes) => borrowKeys(yes, nav))).not.toThrow()
   })
 })

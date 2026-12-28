@@ -6,7 +6,7 @@
 // the continuous aimX/aimY — this proves the keyboard now FEEDS it a continuous
 // aim rather than a compass-quantized one.
 
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createKeyboard } from './keyboard'
 import type { Aim } from './aim'
 
@@ -69,5 +69,51 @@ describe('keyboard aim', () => {
     const kb = createKeyboard(() => null)
     press('KeyW')
     expect(aimDeg(kb.sample())).toBeCloseTo(270, 5) // north = -90° = 270°
+  })
+})
+
+describe('the screen goes dark with a key held', () => {
+  it('wakes with nothing held, and the next press counts', () => {
+    const kb = createKeyboard()
+    press('KeyD')
+    press('Space')
+    expect(kb.sample()).toMatchObject({ moveX: 1, attack: true })
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+    vi.restoreAllMocks()
+    expect(kb.sample()).toMatchObject({ moveX: 0, attack: false })
+    document.dispatchEvent(new Event('visibilitychange'))
+    press('KeyA')
+    expect(kb.sample().moveX).toBe(-1)
+    release('KeyA')
+    release('Space')
+  })
+})
+
+describe('Space, with a button under it', () => {
+  // The panel is shut with the key that also fires. Somebody across the room was standing
+  // quite innocently in the way.
+  const on = (html: string, code: string): ReturnType<ReturnType<typeof createKeyboard>['sample']> => {
+    document.body.innerHTML = html
+    const kb = createKeyboard()
+    ;(document.querySelector('[data-at]') ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { code, bubbles: true }))
+    const cmd = kb.sample()
+    release(code)
+    return cmd
+  }
+  it.each([
+    ['a button', '<button data-at>Close</button>'],
+    ['what is written on a button', '<button><b data-at>Close</b></button>'],
+    ['a tick box', '<input type="checkbox" data-at>'],
+    ['a list', '<select data-at></select>'],
+    ['a name being typed', '<input data-at>'],
+    ['a link', '<a href="/x" data-at>x</a>'],
+  ])('on %s it is not a shot', (_, html) => {
+    expect(on(html, 'Space').attack).toBe(false)
+    expect(on(html, 'KeyJ').attack).toBe(true) // which presses nothing
+    expect(on(html, 'KeyD').moveX).toBe(1)
+  })
+  it('anywhere else it is one', () => {
+    for (const html of ['', '<div data-at></div>', '<a data-at>not a link</a>']) expect(on(html, 'Space').attack).toBe(true)
   })
 })

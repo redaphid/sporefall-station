@@ -6,9 +6,9 @@
 //     pins/arrows/circles/text banners. Text is legible by construction (measured,
 //     clamped fully on-screen, de-overlapped, backed + shadowed — see
 //     annotationLayout.ts, which is unit-tested).
-//   • Inspect: the player clicks (desktop) or taps/long-presses (touch) an
+//   • Inspect: the player right-clicks (mouse) or taps/long-presses (touch) an
 //     entity to pop up information on it. A quick tap opens a compact CHIP
-//     (name + one line); a long-press — or a desktop click, or tapping the
+//     (name + one line); a long-press — or a right-click, or tapping the
 //     chip — opens the full CARD (hp bar, per-kind rows from inspectModel's
 //     buildInfoCard, mission locate action). The card anchors BESIDE the
 //     entity, clamped fully on-screen (cardAnchor), follows it as it moves,
@@ -25,7 +25,7 @@
 // All positions come from the read-only camera projection (locatorModel.ts);
 // the renderer's draw code is untouched.
 
-import type { RenderView } from '../app/session'
+import { eyesOf, type RenderView } from '../app/session'
 import { cameraRect } from '../game/stairs'
 import type { Annotation } from '../game/types'
 import { visibleAnnotations } from '../game/annotations'
@@ -76,6 +76,8 @@ export interface OverlayOpts {
    * affordances would be unreachable under them. Defaults to `mount`. Both
    * mounts are full-viewport fixed layers, so coordinates line up 1:1. */
   cardMount?: HTMLElement
+  /** Somebody plays with this mouse, so its left button shoots and never asks. */
+  mouseShoots?: boolean
 }
 
 const DEFAULT_COLOR = '#ffd76a'
@@ -161,7 +163,7 @@ export const createOverlay = (mount: HTMLElement, cameraSource?: CameraSource, o
 
   const camState = (view: RenderView): CameraState | undefined => {
     const cam = cameraSource?.()
-    return cam ? { ...cam, ...cameraRect(view.level, view.self?.pos.x ?? cam.x) } : undefined
+    return cam ? { ...cam, ...cameraRect(view.level, eyesOf(view)?.pos.x ?? cam.x) } : undefined
   }
 
   const close = (): void => {
@@ -210,16 +212,31 @@ export const createOverlay = (mount: HTMLElement, cameraSource?: CameraSource, o
     openOn(hit.id, mode, view.tick)
   }
 
+  // The mouse asks with its right button, which is the one event every machine
+  // sends for it: also for Ctrl and a click, or two fingers, on a Mac. The browser's
+  // own menu has no business over the game, but a link or a field keeps it.
+  let pressedBy = ''
+  document.addEventListener('pointerdown', (ev) => void (pressedBy = ev.pointerType), true)
+  document.addEventListener('contextmenu', (ev) => {
+    if (!(ev.target instanceof Element && ev.target.closest('a, input, textarea'))) ev.preventDefault()
+    // A thumb held down has asked already, below.
+    if (pressedBy !== 'mouse' || isUiChrome(ev.target)) return
+    const p = toStage(ev.clientX, ev.clientY)
+    inspectAt('card', p.x, p.y)
+  })
+
   // --- pointer wiring on the canvas mount. On phones the touch layer's stick
   // zones sit above this mount and forward neutral presses via inspectAt(); this
-  // path serves the desktop mouse and the controller-active case (touch controls
-  // hidden → taps land here). Same pure press discrimination (pressModel.ts).
+  // path serves the controller-active case (touch controls hidden → taps land here)
+  // and the left mouse button where nobody plays with it. Same pure press discrimination (pressModel.ts).
   const press = createPressTracker()
   let pressTimer: ReturnType<typeof setTimeout> | undefined
   mount.addEventListener('pointerdown', (ev) => {
     // Presses on interactive UI chrome (settings gear/panel, …) belong to the
     // chrome, never to inspect (chrome.ts) — structural, not per-widget.
     if (isUiChrome(ev.target)) return
+    // The mouse's left button is a trigger wherever somebody plays with it.
+    if (ev.pointerType === 'mouse' && (ev.button !== 0 || opts.mouseShoots)) return
     // Stage coordinates at the boundary (ui/orientation.ts), so the press
     // tracker's origin — which becomes the inspect point — is already correct
     // on a rotated stage.
@@ -243,7 +260,7 @@ export const createOverlay = (mount: HTMLElement, cameraSource?: CameraSource, o
     const outcome = press.up(ev.pointerId, performance.now())
     if (outcome === null) return
     const p = toStage(ev.clientX, ev.clientY)
-    // Desktop click = the full card straight away; a touch tap opens the chip,
+    // A mouse click = the full card straight away; a touch tap opens the chip,
     // a threshold-crossing release (late timer) still opens the card.
     if (ev.pointerType === 'mouse') inspectAt('card', p.x, p.y)
     else inspectAt(outcome === 'longpress' ? 'card' : 'chip', p.x, p.y)
@@ -297,12 +314,15 @@ export const createOverlay = (mount: HTMLElement, cameraSource?: CameraSource, o
     header.appendChild(titleBox)
     if (mode === 'card') {
       // ✕ — one of the popup's few interactive spots; the rest passes through.
+      // The mark is small, the button is a thumb wide: it fills the card's corner,
+      // and lies over the end of the name rather than taking room from it.
       const x = document.createElement('button')
       x.dataset.inspectClose = ''
       x.textContent = '✕'
       x.style.cssText =
         'pointer-events:auto;appearance:none;border:0;background:transparent;color:#eee;opacity:.7;' +
-        'font:700 14px system-ui;cursor:pointer;padding:2px 4px;flex:0 0 auto;align-self:flex-start'
+        'font:700 14px system-ui;cursor:pointer;padding:0;width:44px;height:44px;margin:-8px -10px -12px -14px;' +
+        'flex:0 0 auto;align-self:flex-start;touch-action:manipulation'
       x.addEventListener('pointerdown', (ev) => ev.stopPropagation())
       x.addEventListener('click', close)
       header.appendChild(x)
@@ -352,7 +372,7 @@ export const createOverlay = (mount: HTMLElement, cameraSource?: CameraSource, o
         m.style.cssText =
           'pointer-events:auto;appearance:none;display:block;width:100%;margin-top:6px;border-radius:7px;' +
           'border:1px solid var(--theme-accent, #ffd76a);background:transparent;color:var(--theme-accent, #ffd76a);' +
-          'font:700 12px system-ui;padding:4px 6px;cursor:pointer'
+          'font:700 12px system-ui;padding:4px 6px;min-height:44px;cursor:pointer;touch-action:manipulation'
         const targetId = c.mission.targetId
         m.addEventListener('pointerdown', (ev) => ev.stopPropagation())
         m.addEventListener('click', () => opts.onFocus?.({ targetId }))

@@ -58,7 +58,120 @@ the connection, or holds frames. The harness and proxy are out-of-tree scratch.
 | NAT | Not an issue. Every peer dials out to the Worker over `wss`, so no inbound port or hole punching is needed. |
 
 The snapshot budget was sized for BLE (`SNAPSHOT_ENTITY_CAP = 48`, 10 Hz,
-latest-wins lane), and it is far below what the internet path can carry.
+latest-wins lane), and it is far below what the internet path can carry. So online a
+friend is sent more: 96 things (`ONLINE_ENTITY_CAP`, which with its extras still fits
+one datagram of a direct link) out of 24 by 16 tiles each way, a laptop's screen and a
+little. Over
+either line what moves or burns goes before what stands still. Measured on 96 floors,
+at every place where a creature stands:
+
+| Creatures on the friend's screen they are not told of | 48 nearest things | Now |
+|---|---|---|
+| Phone, 740 x 360, over Bluetooth | 11.0% | 0.1% |
+| Phone, 740 x 360, online | 11.0% | 0.0% |
+| Phone zoomed all the way out, online | 49.3% | 0.2% |
+| Laptop, 1440 x 900, online | 56.5% | 0.2% |
+
+What gives way is furniture at the rim. Online a phone lacks 2.4% of what it shows
+(from 13%) and a laptop 30% (from 60%), and at 99 places in 100 the nearest of it is nine
+tiles off. Over Bluetooth, where the number stays 48, a phone now lacks 22% (from 13%),
+and at 9 places in 10 none of it is within six tiles. A friend online is sent 86 things
+on average instead of 43.
+
+The list is made anew for every snapshot, and a thing that is not on it is gone from the
+friend's screen. So what was on it last time counts as a fifth nearer, or the last places
+change hands ten times a second. Over 24 floors of walking and fighting, things that
+vanish a minute though they are there, and how many of them are back within a second:
+
+| | Before | Now, without that fifth | Now |
+|---|---|---|---|
+| Phone, online | 148, 44 | 59, 22 | 24, 2 |
+| Laptop, online | 496, 138 | 417, 135 | 260, 21 |
+| Phone, over Bluetooth | 148, 44 | 153, 50 | 92, 12 |
+
+| Bytes in a snapshot | middle | 99th in 100 | most |
+|---|---|---|---|
+| Before | 499 | 529 | 562 |
+| Over Bluetooth now | 499 | 536 | 570 |
+| Online now | 980 | 1025 | 1061 |
+
+If everybody burns, aims and shoots at once, the host leaves out the farthest until it is
+`MAX_DATAGRAM` (1100) again; the crew and the mission's target stand first in the list and
+are never what goes. For one friend that is 10 KB a second, for a host with three of them
+some 245 kbit/s up instead of 126.
+
+### A host whose line up is thinner than that
+
+A socket takes whatever it is given, and what the line cannot carry waits in the browser,
+the phone and the modem. Until 28 Dec a host on 100 kbit/s showed three friends a room
+that was half a minute gone, and older by the minute. Now the snapshots over the relay
+are paced by its echo (`src/net/transport/pace.ts`). The relay answers a `ping` by
+itself, in its turn, without waking up and free of charge; the host sends one behind every
+round of snapshots, and the `pong` says that the round is out of the house. While the
+rounds on their way are as many as the line takes, the next snapshot waits in the capacity-1
+slot, where a newer one replaces it. Everything else goes past it and is never held back.
+
+How many rounds that is follows from the echoes: up to ten; one fewer for each echo that
+comes 350 ms later than the distance explains, one more for each that comes within 250 ms
+of it (a slow phone reads its mail only once a frame). Roads have holes, so a round may
+be out for half a second longer than the distance before the next one waits for it. The
+distance is the quickest echo so far. It may have grown since: when no echo has come within
+those 250 ms for five seconds, the line is let run empty and asked anew. A relay that does
+not echo for ten seconds, or never did, is sent everything as before.
+
+Four pages, the host's upload held at so many kbit/s, a minute later
+(`e2e/thin-line.mjs`), the age of the picture on the friends' screens and how many of the
+snapshots come through:
+
+| Host's upload | Relay, there and back | Before | Now |
+|---|---|---|---|
+| 100 kbit/s | 60 ms | 32.5 s and growing | 0.7 s, 3 in 10 |
+| 180 kbit/s | 60 ms | 16.8 s and growing | 0.4 s, 6 in 10 |
+| 300 kbit/s | 60 ms | 0.2 s, all | 0.3 s, all |
+| 300 kbit/s | 300 ms | 0.5 s, all | 0.5 s, all |
+
+The friends on the relay share the host's one line to it, so they wait together and get the
+same rounds. A friend whose own line down is slow is another matter: their snapshots wait
+at the relay, and nobody else's do.
+
+**On a direct link** there is no relay to echo, so the friend's phone does it: every datagram
+but a heartbeat is answered with a receipt, a zero and its first eight bytes (no message type
+is 0). The host sends nothing extra, counts for each friend apart, by the same rule, and the
+receipt also tells of the friend's own line down. What differs is that things get lost there
+and may overtake each other. So a receipt speaks for everything that went before it, and when
+none comes for half a second longer than the last one took, one snapshot goes all the same:
+its receipt may be the one that gets through. Nor does one go while the browser still has the
+one before (`bufferedAmount`). An older page sends no receipts and is sent
+everything as before; an older host makes nothing of them.
+
+Two things that hold on the relay do not hold here. The answer to a friend's ping (`Pong`) goes
+past the snapshots and is not counted: once the line is two seconds long there are always one
+or two of those on their way, and with room for one round no snapshot went for up to 11 s. And
+nobody stops to ask how far the friend is, for on this line the news fills the modem by itself
+and it never runs empty. The next snapshot is the question.
+
+The reliable channel had the same fault, for a data channel takes whatever it is given too:
+with 110 KB of news and long snapshots waiting in it, a friend was 15 s behind. Now the
+`SendQueue` asks for room (`hasRoom`), and there is none while the channel holds more than 2 KB
+(`CTL_FULL`). The rest waits in the queue, where small news travels together and a newer
+snapshot replaces an older. A goodbye asks for no room and goes past all of it (`lastWord`), so
+"Main menu" takes half a second at the most (`LAST_WORD_MS`), however dark a friend's phone.
+
+The same four pages, three direct links 60 ms there and back, and a modem that holds two
+seconds:
+
+| Host's upload | Before | Now |
+|---|---|---|
+| 100 kbit/s | 7 to 15 s, one of three thrown back to the relay | 1.3 to 2.4 s, 1 in 6; 3 to 7 s in a big fight |
+| 180 kbit/s | 4 to 21 s | 0.5 s, 1 in 2 |
+| 300 kbit/s | 2.4 s, 7 in 10 | 0.3 s, all |
+
+At 100 kbit/s the news and the packets' own headers took 90 of them. Most of that news was
+none: of 300 letters on how the run stands (`State`, 545 bytes, twice a second to each
+friend) 288 said the same as the one before. It still goes twice a second when something has
+changed, and otherwise every 1.5 s, in case one was lost with a line; a friend who hears
+nothing for two seconds would think the host has gone quiet (`STATE_REPEAT` in `netHost.ts`).
+
 `maxPacket` is 64 KiB on the WebSocket, so framing almost never splits a frame.
 
 ## Recommendation: keep the WebSocket relay, (a)
@@ -131,15 +244,22 @@ The behaviour below is measured by `e2e/ws-online-reliability.mjs`, which puts
   and reads "Weak connection", "Reconnecting…" or "Disconnected" when those
   apply. The host's chip shows its worst player's round trip, which each guest
   reports in its Ping.
-- **Host left.** The relay's `host-` now reaches the session as a `left` drop
-  and goes to the HOST LEFT menu from #145, the same menu its Bye uses. A host
-  whose network vanished with no Bye and no close frame showed HOST LEFT on the
-  guest within 0.5 s. A client that reconnects to a room with no host gets
-  an explicit `nohost` frame from the relay and ends on HOST LEFT too. A slow
-  or lost frame never ends the run: without `nohost` the guest keeps
-  retrying. A host the relay still
-  lists but that never answers gives up after 60 s as CONNECTION LOST. No
-  online text says Bluetooth: `LINK_COPY` words each message per medium.
+- **Host left, or only the line.** A door closed and a line that broke are two
+  things, and the relay says which (`host-` with `remote` or `error`). A host who
+  closed it has left: HOST LEFT at once, the same menu their Bye uses. One whose
+  line broke gets a minute to come back (`HOST_AWAY_MS`), and the guest reads
+  "The host dropped out — waiting…" meanwhile. The relay may be long in noticing: a
+  phone that goes into a lift says nothing. So a guest who has dialled again, was let
+  in, and then got no answer for two seconds reads the same. Said once, it stands until the
+  game goes on or the guest's own line breaks: a host who is back at the door has not
+  answered yet. A guest whose own line was down at
+  the moment the host left is told on the next dial (`nohost` with `left`). A slow
+  or lost frame never ends the run. A host the relay still lists but that never
+  answers gives up after 90 s as CONNECTION LOST, in the lobby ("Lost the connection to
+  the host") as in the run. The lobby says whose line it is in the same words as the run. Over Bluetooth a Hello can go unheard, so a guest who is back on the line says
+  it again every two seconds, nine times at most. Online it is said once: nothing gets
+  lost there, and a host who wakes up need not answer nine. No online text says Bluetooth:
+  `LINK_COPY` words each message per medium.
 - **Room codes.** `hostOnline` (`src/app/onlineSession.ts`) tries up to three
   codes, because a held code and a dropped network fail the same way in the
   browser. Only after every attempt fails does it show the reason with Retry and
@@ -153,6 +273,60 @@ The behaviour below is measured by `e2e/ws-online-reliability.mjs`, which puts
   player (version, full lobby, expired rejoin) sends `drop`, and the relay
   closes that socket with 4003. `e2e/ws-relay.mjs` checks each of these against
   the real Durable Object.
+
+- **The way back.** Each transport makes up a name of 128 random bits
+  (`newCaller`) and says it on every dial. With it the relay gives a caller its own
+  old seat back even while it still counts the old line, which on a changed network
+  can take minutes to die; anybody else gets the 409. A guest's name stays in the
+  page's memory and on the relay's side of the line, and goes with them; a host's
+  also stands in the captain's log, below. The host knows a
+  guest by a digest of theirs, which is the same from line to line. (It is part of
+  the address, so it does stand in the Worker's own request log, beside the room
+  code. It is of no use once the page, or the log, is gone.) A host dials its own room again by
+  itself, for as long as it hosts: after 0.25, 0.5, 1 and 2 s, then every 5 s. Once
+  the code has opened nothing for two seconds, the lobby and the menu say so.
+- **Lines fall.** Measured on the live site on 2026-12-27, from behind our own proxy,
+  so we do not know how often a phone's road does it. A line on which nobody speaks
+  went after 300 s, ten times out of ten. Lines in full use went too: two rooms with
+  traffic every second lost theirs after 43 and 45 minutes, with no update near. So
+  the way back is the cure, and the murmur only makes the need for it rarer.
+- **The murmur.** A game on direct links has nothing to say to the relay, nor has a
+  host alone in a lobby. So both ends send `ping` every 25 s, and the Durable Object's
+  auto-response answers `pong` without waking up. It is the answer that counts: a line
+  that only spoke and was never spoken to fell like the silent ones, only later. It is
+  also how a dead line is found out: three murmurs unanswered, on a relay that has
+  answered before and with the page awake all the while, and the line is left for a
+  new one (close code 4005, which says that it is no goodbye).
+- **The captain's log.** The run is in the host's page and nowhere else, so a reload
+  used to end it for everybody. The host of a coded room now writes it down on their
+  own phone (`src/app/captainsLog.ts`): the world, every seat with its secret, the
+  code, and the page's name at the relay. It is written every 10 s and on a new floor
+  or a new friend, between two frames, and once more as the page goes. A page that got
+  that last line down hangs up with 4005 and not with a goodbye, so the crew waits its
+  minute. The start menu then offers "Back to your game" first, and says which room,
+  which floor, with whom and how long ago. Back in, the host asks for the old code twice before
+  trying another; everybody's seat is kept for the 90 s that any lost player gets.
+  - *When there is no way back:* the run is over; the host chose Main menu; an hour has
+    passed; the log is from a game with another `SAVE_VERSION`, `PROTOCOL_VERSION` or
+    level generator (the checksum); or another page on this phone hosts right now. A
+    Web Lock says so. It is taken when the button is pressed, before the room is
+    opened, so of two pages with the button on them one has the run and the other is
+    back at its menu. A beta keeps a log of its own, as it has rooms of its own.
+  - *A full phone:* then there is no log, and a page that goes says goodbye as before.
+  - *What is in it that is secret:* the page's name at the relay and the seats' tokens.
+    They are in this phone's storage and in no link, dump or snapshot.
+  - *What it cannot do:* bring back the moments after the last line, when the page dies
+    without a word. The crew then sees the station jump back by up to 12 s: ten between
+    two lines, and two that a line waits for a quiet moment.
+- **A page that is no more has not said goodbye.** When a page crashes, or the phone
+  takes it for the room, Chrome hangs up in its name with code 1001. The relay took that
+  for a goodbye, and the crew read HOST LEFT a fifth of a second after the crash. It is a
+  broken line now, with its minute (`goodbyeOrBroken`). Our own pages say goodbye with
+  1000, and the ones from before that with no code at all.
+- **An update never catches both sides at once.** A page from before the names, or a
+  relay from before them, plays as it did: the guest's blink costs a rejoin, and a
+  host is let back in as soon as the relay has seen the old line go. An older relay
+  never answers a murmur and is not left for that.
 
 - **Sharing online moments.** An online host arms the `?state=` ring like a
   solo run. Its ring records every player's commands, so the guest replays as
@@ -203,6 +377,21 @@ fallback (`src/net/transport/rtcTransport.ts`, #155).
   session does not drop: the peer keeps its slot and avatar, and both sides
   stop using the link. `?p2p=0` on the host keeps every peer on the relay; on a guest it keeps that
   guest there, and the host stops offering it a direct link.
+- **The relay may go.** A direct link does not need the relay any more. When either
+  end's line to it breaks, or the relay is started again, the sessions hear nothing
+  of it: the link is `adrift`, the host's transport and the guest's each see to their
+  own line, and a peer that comes back into the room under the same id is moored to
+  the link it had. Only if the direct link dies as well is the peer gone. One end may
+  have lost the link while the other still holds it, so whoever meets a peer anew says
+  `new` first, and the other lets go of what it had.
+- **The last word.** A goodbye goes over the direct link, and "they are gone" over the
+  relay, and either may be there first. So who leaves waits until the goodbye is off
+  the phone (half a second at most, and not at all when the page is going)
+  before hanging up on the relay, and who is told by the relay that a peer is gone
+  gives the direct link a quarter of a second to say why. A line that is only being
+  dialled again hangs up with 4005, which is no goodbye. A relay that is slow to
+  answer is waited for longer each time (2 s, 4 s, up to 32 s), or a road that takes
+  three seconds would be hung up on for ever.
 - **Back to P2P.** A peer on the relay does not stay there. The host retries a
   direct link after 5 s, 15 s, then every 60 s, and the peer moves back the
   moment one opens, so a wifi blip or a locked phone costs seconds of relay

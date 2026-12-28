@@ -346,17 +346,17 @@ export const SCRIPTS: Record<string, ScriptStep[]> = {
     { ticks: 60, x: 1, y: -1, attack: true },
   ],
 
-  // The bunker salvage (fixture `bunker-salvage`: seed 7 floor 3, player staged
+  // The bunker salvage (fixture `bunker-salvage`, drawn by hand: the player stands
   // east of the bunker airlock). The previously-blocked mission path, end to
   // end: PICK the two L2 airlock doors (deterministic 3.5s channels, progress
   // ring on screen), circuit the guard band, BREACH the core door with the
   // grenade special (loud — the boom pulls investigators), grab the canister
-  // → MISSION COMPLETE. Geometry from levelgen seed 7 floor 3: outer door
-  // (40.5,53.5), inner (38.5,53.5), core door (26.5,55.5), canister (31.5,53).
+  // → MISSION COMPLETE. Outer door (21.5,11.5), inner (19.5,11.5),
+  // core door (7.5,13.5), canister (12.5,11).
   'bunker-salvage': [
     { ticks: 30 }, // settle on the approach
     { ticks: 14, x: -1 }, // west up to the OUTER airlock door
-    { ticks: 90 }, // stand — the "Lock II · Use to pick (3.5s)" prompt shows
+    { ticks: 90 }, // stand — the "Pick lock · 3.5s" prompt shows
     { ticks: 1, interact: true }, // pick #1 starts (L2 = 105 ticks)
     { ticks: 112 }, // hold still, ring fills, door pops
     { ticks: 15, x: -1 }, // through the vestibule to the INNER door

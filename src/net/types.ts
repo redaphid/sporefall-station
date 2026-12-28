@@ -12,6 +12,8 @@ export type PeerId = string
  * through the gate, and then the older peer quietly renders every new object
  * as another copy of the player. Nothing errors; the game just lies.
  *
+ * 20 — a guest who is dead for good says whose shoulder they look over (Watch, 24).
+ *     An old host reads message 24 as a framing desync.
  * 19 — no wire change, but a body on the tip of a corner now rolls round it, and
  *     a client walks its own figure by that rule too. An old friend with a new
  *     host would hang on the door frame that the host has already let go of,
@@ -68,7 +70,7 @@ export type PeerId = string
  *     registered rather than only the enemies.
  * 1 — initial.
  */
-export const PROTOCOL_VERSION = 19
+export const PROTOCOL_VERSION = 20
 
 /** GATT service/characteristic UUIDs (BLE transport). */
 export const BLE_SERVICE_UUID = '5f47a3c0-9b1e-4a52-8f6d-2c3e4b5a6d70'
@@ -121,7 +123,8 @@ export const MsgType = {
   Inventory: 19,
   /** Host → every client: the host left on purpose (Main menu). The client
    * ends the run and does not try to reconnect. An older client that does not
-   * know it simply sees the link drop. */
+   * know it simply sees the link drop. Or a client → host, going on purpose, for
+   * the crew to read (app/crewWatch.ts); an older host takes no notice. */
   Bye: 20,
   /** Client → host, once a second in online play: `{ t }`, the client's clock,
    * plus `rtt`, its newest measured round trip, so the host can show it too. */
@@ -131,6 +134,9 @@ export const MsgType = {
   /** Host → one client: who is which player and who holds what, for the bodies
    * in its snapshots. Reliable, only what is new (net/protocol/roster.ts). */
   Roster: 23,
+  /** Client → host, from a player who is dead for good: `{ slot }`, the friend they
+   * are watching (app/seat.ts). Said again every so often. */
+  Watch: 24,
 } as const
 
 const KNOWN_MSG_TYPES: ReadonlySet<number> = new Set(Object.values(MsgType))
@@ -143,9 +149,10 @@ export const isKnownMsgType = (t: number): boolean => KNOWN_MSG_TYPES.has(t)
  * and whether silence on it is treated as a dead connection (online only). */
 export type LinkMedium = 'bluetooth' | 'online' | 'local'
 
-/** `left`: the peer is gone for good, as the relay reports when the host's
- * socket closes. Nothing will answer a reconnect. */
-export type DropReason = 'remote' | 'local' | 'error' | 'left'
+/** `left`: the peer is gone for good, as the relay reports when the host closes the
+ * door, and a host's tab when it does. Nothing will answer a reconnect.
+ * `away`: our own line to the relay is fine, the host's broke off. They may be back. */
+export type DropReason = 'remote' | 'local' | 'error' | 'left' | 'away'
 
 /** What carries an online peer right now: a direct WebRTC link, or the relay. */
 export type LinkPath = 'p2p' | 'relay'
@@ -159,6 +166,9 @@ export type TransportEvent =
   /** The peer moved to another path mid-session. Reliable messages in flight on
    * the old path may be lost. */
   | { type: 'pathChanged'; peer: PeerId; path: LinkPath }
+  /** On a host whose friends come in by a code: whether the code works just now. Said
+   * when it has not for a while, and again when it does. */
+  | { type: 'room'; open: boolean }
 
 export interface Transport {
   readonly role: 'host' | 'client'
@@ -166,7 +176,11 @@ export interface Transport {
   /** Max bytes per sendPacket call (BLE: MTU-3 clamped to 244; dev: 4096). */
   readonly maxPacket: number
   start(): Promise<void>
-  stop(): Promise<void>
+  /** Hang up. `now`: the page is going away and has no time to wait for anybody. */
+  stop(now?: boolean): Promise<void>
+  /** Hang up at once, and not for good: the page goes, and has left itself a way
+   * back. The others are to wait, as for a line that broke. */
+  stepOut?(): void
   /**
    * Ordered, reliable-while-connected delivery of one packet.
    * Resolves when the underlying stack accepts it — this paces the send queue.
@@ -175,16 +189,31 @@ export interface Transport {
   on(handler: (e: TransportEvent) => void): () => void
   peers(): PeerId[]
   /**
+   * Is there room on the way of `sendPacket` for one more? If not, `again` is called when
+   * it is worth asking anew. A transport that paces by its promise says nothing: always.
+   */
+  hasRoom?(peer: PeerId, again: () => void): boolean
+  /**
    * Send one whole message on an unreliable, unordered lane, if one is open to
    * `peer` right now. Returns false when there is none, or the message would not
-   * fit one datagram, and the caller falls back to `sendPacket`.
+   * fit one datagram, and the caller falls back to `sendPacket`. With `again`, the lane
+   * may be too full for one more ('held'): nothing was sent, and `again` is called when
+   * it is worth trying with the newest there is.
    */
-  sendDatagram?(peer: PeerId, msg: Uint8Array): boolean
+  sendDatagram?(peer: PeerId, msg: Uint8Array, again?: () => void): boolean | 'held'
+  /**
+   * May a picture (newest-wins state) follow the packets to `peer` now? If not, `again` is called
+   * when it is worth asking anew, and the picture had better be a new one by then. A
+   * transport without an opinion says nothing: always.
+   */
+  mayShow?(peer: PeerId, again: () => void): boolean
   /** Which path carries `peer`, for transports that have more than one. */
   pathOf?(peer: PeerId): LinkPath | undefined
-  /** Client transports: re-establish the link to the same host after a drop. */
-  reconnect?(): Promise<void>
+  /** Client transports: re-establish the link to the same host after a drop.
+   * `asNew`: the host has just turned us away and is hanging up on whoever we were. */
+  reconnect?(asNew?: boolean): Promise<void>
   /** Host transports that can: hang up on one peer the host refused, so it
-   * stops holding a seat. Called after the Reject has gone out. */
-  drop?(peer: PeerId): Promise<void>
+   * stops holding a seat. Called after the Reject has gone out. `why` is that Reject in one
+   * packet, for a transport whose hang-up may overtake it. */
+  drop?(peer: PeerId, why?: Uint8Array): Promise<void>
 }

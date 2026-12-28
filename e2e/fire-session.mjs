@@ -14,7 +14,7 @@ const BASE = process.env.BASE_URL ?? 'http://localhost:4890'
 const OUT = process.env.E2E_OUT ?? join(__dirname, 'output-fire')
 const VIDEO_DIR = join(OUT, 'video')
 const SEED = process.env.E2E_SEED ?? '424242'
-const CHROME = process.env.PW_CHROME
+const CHROME = process.env.PW_CHROME || process.env.E2E_CHROMIUM
 
 rmSync(OUT, { recursive: true, force: true })
 mkdirSync(VIDEO_DIR, { recursive: true })

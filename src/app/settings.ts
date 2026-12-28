@@ -1,10 +1,11 @@
 /**
- * Player-tweakable feel settings: haptics (phone-only) and visual-effects
+ * Player-tweakable feel settings: vibration and visual-effects
  * quality. Persisted to localStorage so a choice survives a reload. The
  * clamp/parse helpers are pure so they can be unit-tested without a DOM.
  */
 
 import { clampFlags, defaultFlags } from './featureFlags'
+import { shelf } from './shelf'
 import { migrateLegacyKey } from './storageMigration'
 
 export type EffectsQuality = 'off' | 'low' | 'high'
@@ -15,7 +16,7 @@ export type EffectsQuality = 'off' | 'low' | 'high'
 export type ShaderFxMode = 'full' | 'reduced' | 'off'
 
 export interface GameSettings {
-  /** Master switch for vibration. Phone-only; a no-op on web/desktop anyway. */
+  /** Master switch for vibration: the phone's, and that of every controller. */
   hapticsEnabled: boolean
   /** 0..1 scale on vibration strength. */
   hapticsIntensity: number
@@ -38,6 +39,12 @@ export interface GameSettings {
   /** Browser fullscreen on run-start (desktop/web only; the native Capacitor
    * shell is already fullscreen). Requested from the run-start user gesture. */
   fullscreen: boolean
+  /** A picture that never shakes, stops, ripples or bobs. Absent: they never touched
+   * the switch, and it is as their phone or computer was told (app/steady.ts). */
+  steady?: boolean
+  /** The thumbs change places: walk with the right one, shoot with the left. Phone only,
+   * and only this one. */
+  leftHanded?: boolean
 }
 
 const STORAGE_KEY = 'sporefall.settings'
@@ -84,14 +91,17 @@ export const clampSettings = (raw: unknown): GameSettings => {
         ? r.theme
         : base.theme,
     fullscreen: typeof r.fullscreen === 'boolean' ? r.fullscreen : base.fullscreen,
+    ...(typeof r.steady === 'boolean' && { steady: r.steady }),
+    ...(r.leftHanded === true && { leftHanded: true }),
   }
 }
 
 export const loadSettings = (): GameSettings => {
   try {
-    if (typeof localStorage === 'undefined') return defaultSettings()
-    migrateLegacyKey(localStorage, STORAGE_KEY, LEGACY_STORAGE_KEY)
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const store = shelf()
+    if (!store) return defaultSettings()
+    migrateLegacyKey(store, STORAGE_KEY, LEGACY_STORAGE_KEY)
+    const raw = store.getItem(STORAGE_KEY)
     if (!raw) return defaultSettings()
     return clampSettings(JSON.parse(raw))
   } catch {
@@ -101,8 +111,7 @@ export const loadSettings = (): GameSettings => {
 
 export const saveSettings = (s: GameSettings): void => {
   try {
-    if (typeof localStorage === 'undefined') return
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(clampSettings(s)))
+    shelf()?.setItem(STORAGE_KEY, JSON.stringify(clampSettings(s)))
   } catch {
     // Private-mode / quota failures are non-fatal; settings just won't persist.
   }

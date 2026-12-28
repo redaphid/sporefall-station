@@ -89,6 +89,37 @@ describe('hostOnline', () => {
   })
 })
 
+describe('hostOnline, back to a room of our own', () => {
+  const again = { again: true, backToMenu: () => {}, wait: async () => {} }
+
+  it('asks for it twice before it goes anywhere else: the crew waits there', async () => {
+    const { lobby } = fakeLobby()
+    let hiccup = true
+    const tried: string[] = []
+    const goLive = async (c: RoomCode): Promise<string> => {
+      tried.push(c)
+      if (hiccup) throw ((hiccup = false), new Error('hiccup'))
+      return c
+    }
+    const out = await hostOnline({ ...again, firstCode: code('DAKY'), goLive, lobby, fresh: codes('BBBB') })
+    expect([tried, out?.code]).toEqual([['DAKY', 'DAKY'], 'DAKY'])
+  })
+
+  it('somebody else holds it by now: the run goes on under a new one', async () => {
+    const { lobby, seen } = fakeLobby()
+    const { goLive, tried } = relay(new Set(['DAKY']))
+    const out = await hostOnline({ ...again, firstCode: code('DAKY'), goLive, lobby, fresh: codes('BBBB') })
+    expect([tried, out?.code, seen.codes]).toEqual([['DAKY', 'DAKY', 'BBBB'], 'BBBB', ['BBBB']])
+  })
+
+  it('no network at all: Retry begins with our own room again', async () => {
+    const { lobby } = fakeLobby(['retry', 'back'])
+    const { goLive, tried } = relay(new Set(), true)
+    expect(await hostOnline({ ...again, firstCode: code('DAKY'), goLive, lobby, fresh: codes('BBBB', 'CCCC', 'DDDD', 'EEEE') })).toBeNull()
+    expect(tried).toEqual(['DAKY', 'DAKY', 'BBBB', 'CCCC', 'DAKY', 'DAKY', 'DDDD', 'EEEE'])
+  })
+})
+
 describe('watchForHost', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())

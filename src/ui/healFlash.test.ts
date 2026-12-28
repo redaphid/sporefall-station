@@ -67,7 +67,7 @@ describe('the hp bar when lifesteal pays', () => {
     settle(h)
     expect(h.sliver()).toBe(0)
     expect(h.light()).toBe('')
-    expect(h.fill.style.width).toBe('50%')
+    expect(h.fill.style.transform).toBe('scaleX(0.5000)')
   })
 
   it('a heal in an earlier tick of a slow frame still lights it', () => {
@@ -121,6 +121,19 @@ describe('a player who asked for calm gets the gold and not the light', () => {
   it('reduced motion in the OS', () => {
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('prefers-reduced-motion: reduce') }))
     calmly()
+  })
+
+  it('a steady picture, chosen by hand', () => {
+    saveSettings({ ...defaultSettings(), steady: true })
+    calmly()
+  })
+
+  it('and one who wants it to move, whatever their phone says, gets the light', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    saveSettings({ ...defaultSettings(), steady: false })
+    const h = mountHud()
+    h.frame([drank(16)], [], [])
+    expect(h.light()).toContain('rgba')
   })
 
   it('changing the setting takes hold at the next flash', () => {

@@ -27,7 +27,7 @@ import { APP_VERSION } from './version'
 import { serializeWorld } from '../game/serialize'
 import { SIM_RATE, type InputCmd } from '../game/types'
 import { tickWorld, type World } from '../game/world'
-import { markHudBox } from '../ui/hudRoom'
+import { BUTTONS_LEFT, markHudBox, RUN_OVER_TITLE, shortStage } from '../ui/hudRoom'
 
 export interface StateReplay {
   /** True while recorded frames remain. main.ts drives `step()` instead of
@@ -38,7 +38,7 @@ export interface StateReplay {
 
 // WHERE IT SITS: a caption in the lower left, the only room clear of everything
 // on a 740x360 phone (e2e/hud-room.mjs measures it). It starts below the feet of
-// a player in mid-screen, which is also below the tallest player HUD, and short
+// a player in mid-screen, and below the tallest player HUD (UNDER_HUD), and short
 // texts end above the toasts. Under the top-centre column it would land on his
 // head once a boss bar is up; centred below him it would hide him at the foot of
 // a map, where the camera stops and he walks down the screen. Its right edge
@@ -47,20 +47,33 @@ export interface StateReplay {
 //
 // ON THE RUN-OVER SCREEN (down, dead, game over; screens.ts sets --sf-run-over to
 // 1) the title, loadout and buttons hold the middle and more, so it goes to the top
-// of the left column, narrower, over the player HUD that screen has greyed out.
+// of the left column, narrower, over the player HUD that screen has greyed out. The
+// line under the title ("A teammate can get you up...") is wider than the title and
+// runs beneath that column on a phone, so the caption ends above it: RUN_OVER_ROOM.
 // z-index 1 is above that screen's veil and below everything else: pause covers it.
+//
+// FOR THE LEFT-HANDED the four buttons are in the lower left, so it goes to the lower
+// right, below their cards, which have gone there too (ui/hud.ts).
 const RUN_OVER = 'var(--sf-run-over, 0)'
+/** From the caption's top (10px) to that line: the screen starts at 62px, then the
+ * title and a gap. A headline of two rows and ROWS_DOWN rows of text fit in it. */
+const RUN_OVER_ROOM = `(57.2px + 1.2 * ${RUN_OVER_TITLE})`
+const ROWS_DOWN = 4
+/** The foot of the player HUD at its fullest: three rows of mods. */
+const UNDER_HUD = 'var(--sf-under-hud, 196px)'
 const BASE_STYLE =
   'position:absolute;z-index:1;left:calc(var(--sf-safe-left, 0px) + 12px);' +
-  `top:calc((1 - ${RUN_OVER}) * max(50% + 27px, 100% - 260px) + ${RUN_OVER} * (var(--sf-safe-top, 0px) + 10px));` +
+  `top:calc((1 - ${RUN_OVER}) * max(50% + 27px, 100% - 260px, ${UNDER_HUD}) + ${RUN_OVER} * (var(--sf-safe-top, 0px) + 10px));` +
   `width:max-content;max-width:min(420px, 50% - 64px - ${RUN_OVER} * 126px - var(--sf-safe-left, 0px));` +
-  `max-height:calc(min(50% - 39px, 248px) + ${RUN_OVER} * 100px);box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;` +
+  `max-height:calc((1 - ${RUN_OVER}) * min(50% - 39px, 100% - ${UNDER_HUD} - 10px, 248px) + ${RUN_OVER} * ${RUN_OVER_ROOM});box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;` +
   'font:600 12px/1.25 system-ui;font-variant-numeric:tabular-nums;padding:4px 9px;border-radius:6px;' +
   'pointer-events:none;box-shadow:0 2px 10px rgba(0,0,0,.45);transition:opacity .4s ease'
 
-/** A note is cut with an ellipsis after three lines, six in the narrow column; the
+/** Cut with an ellipsis after `rows` lines, or `down` on the run-over screen. The
  * console has it whole. */
-const NOTE_STYLE = `display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:calc(3 + 3 * ${RUN_OVER});overflow:hidden`
+const cutAfter = (rows: number, down = ROWS_DOWN): string =>
+  `display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:calc(${rows} + ${down - rows} * ${RUN_OVER});overflow:hidden`
+const NOTE_STYLE = cutAfter(3)
 
 /** How long the green banner stays: a glance for the headline alone, and time to
  * read a sentence when the sender wrote one. Then it fades. */
@@ -68,7 +81,12 @@ const LIVE_MS = 2200
 const LIVE_NOTE_MS = 4600
 const FADE_MS = 800
 
+const LEFT_HANDED = `[${BUTTONS_LEFT}]:not([data-run-over]) [data-role=state-replay-banner]{left:auto!important;right:calc(var(--sf-safe-right, 0px) + 12px)!important;--sf-under-hud:208px}`
+let cssInjected = false
+
 const banner = (mount: HTMLElement): HTMLDivElement => {
+  if (!cssInjected) document.head.appendChild(document.createElement('style')).textContent = LEFT_HANDED
+  cssInjected = true
   const el = document.createElement('div')
   el.dataset['role'] = 'state-replay-banner'
   markHudBox(el)
@@ -78,14 +96,22 @@ const banner = (mount: HTMLElement): HTMLDivElement => {
 }
 
 /** `details` go under the headline in `css`, one row per line of text. */
-const show = (el: HTMLDivElement, headline: string, bg: string, fg = '#fff', details = '', css = ''): void => {
+const show = (el: HTMLDivElement, headline: string | (string | Node)[], bg: string, fg = '#fff', details = '', css = ''): void => {
   el.setAttribute('style', `${BASE_STYLE};background:${bg};color:${fg};opacity:1`)
-  el.textContent = headline
+  el.replaceChildren(...[headline].flat())
   if (!details) return
   const block = document.createElement('div')
   block.style.cssText = `font-weight:500;white-space:pre-line;${css}`
   block.textContent = details
   el.append('\n', block)
+}
+
+/** Words the headline drops on the run-over screen, where a row is worth more. */
+const aside = (words: string): HTMLSpanElement => {
+  const el = document.createElement('span')
+  el.setAttribute('style', `font-size:calc((1 - ${RUN_OVER}) * 12px)`)
+  el.textContent = words
+  return el
 }
 
 /** The sender's note, on one line and in quotes, or nothing. An uploaded payload
@@ -111,7 +137,7 @@ export const startStateReplay = (
   const total = frames.length
   const el = banner(mount)
   const note = quoted(payload.meta.note)
-  const live = (headline: string): void => show(el, headline, 'rgba(20,120,60,.92)', '#fff', note, NOTE_STYLE)
+  const live = (more: string): void => show(el, ['▶ LIVE', aside(more)], 'rgba(20,120,60,.92)', '#fff', note, NOTE_STYLE)
   let i = 0
   // The first replayed tick whose per-tick signature disagreed with the
   // sender's. Those signatures (`StateFrame.sig` = [rng cursor, entity count])
@@ -170,7 +196,7 @@ export const startStateReplay = (
     }
 
     if (check.ok) {
-      live('▶ LIVE — you have control')
+      live(' — you have control')
       const stay = note ? LIVE_NOTE_MS : LIVE_MS
       setTimeout(() => (el.style.opacity = '0'), stay)
       setTimeout(() => el.remove(), stay + FADE_MS)
@@ -191,24 +217,24 @@ export const startStateReplay = (
       // captured on a different build replays against different sim CODE, which
       // is not a determinism failure at all — it is the expected outcome, and a
       // viewer who does not know that will go hunting for a bug that is not
-      // there.
+      // there. It is the first row, because the run-over screen cuts the last ones.
       const skew =
         payload.meta.build && payload.meta.build !== APP_VERSION
-          ? `\ncaptured on build ${payload.meta.build}, you are on ${APP_VERSION} — likely the cause`
+          ? `captured on build ${payload.meta.build}, you are on ${APP_VERSION} — likely the cause\n`
           : ''
       // It stays, so it is thin enough to see a player through it: he stands behind
       // it in the south-west corner of a map.
       show(
         el,
-        `⚠ REPLAY DIVERGED — this link does not reproduce the sender's state`,
+        ['⚠ REPLAY DIVERGED', shortStage() ? '' : aside(` — this link does not reproduce the sender's state`)],
         'rgba(160,30,30,.72)',
         '#fff',
-        `${divergedAtTick !== undefined ? `first drifted at tick ${divergedAtTick}\n` : ''}` +
+        skew +
+          `${divergedAtTick !== undefined ? `first drifted at tick ${divergedAtTick}\n` : ''}` +
           `first difference: ${difference!.path}\n` +
           `expected ${difference!.expected} · got ${difference!.actual}\n` +
-          scale +
-          skew,
-        'font-size:11px;margin-top:2px',
+          scale,
+        `font-size:11px;margin-top:2px;${shortStage() ? cutAfter(6, 3) : cutAfter(99)}`,
       )
       console.error(`sporefall: ${check.reason}`)
     }
@@ -238,7 +264,7 @@ export const startStateReplay = (
     // nothing to play — but the verdict is still published, so a check that
     // waits on `__stateReplay` passes or fails rather than hanging.
     finish()
-    if (el.textContent?.startsWith('▶ LIVE')) live('▶ LIVE — captured frame')
+    if (el.textContent?.startsWith('▶ LIVE')) live(' — captured frame')
   } else {
     show(el, `⏵ REPLAY  0/${total} ticks  ·  ${(total / SIM_RATE).toFixed(1)}s to live`, 'rgba(30,30,40,.88)', '#ffd479')
   }

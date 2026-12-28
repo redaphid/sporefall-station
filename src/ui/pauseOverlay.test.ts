@@ -6,9 +6,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { HostSession } from '../app/hostSession'
 import { emptyInput } from '../game/types'
+import { spawnPlayer } from '../game/player'
 import { arm } from '../game/testkit'
+import { weaponStack } from '../game/systems/inventory'
 import { createGamepadCoop } from '../input/gamepadCoop'
-import { createModSwapQueue } from '../input/modSwapQueue'
+import { createModSwapQueue, withModSwaps } from '../input/modSwapQueue'
 import { FOCUS_SHADOW } from './gamepadMenu'
 import { createPauseOverlay } from './pauseOverlay'
 
@@ -63,14 +65,14 @@ afterEach(() => {
 })
 
 /** A solo run wired the way main.ts wires it, with a pistol carrying three mods. */
-const rig = (opts: { canResume?: () => boolean } = {}) => {
-  const session = new HostSession(18, { sample: () => emptyInput() }, createGamepadCoop(() => pads))
+const rig = (opts: { canResume?: () => boolean; ownsRoom?: boolean } = {}) => {
+  const swaps = createModSwapQueue()
+  const session: HostSession = new HostSession(18, withModSwaps({ sample: () => emptyInput() }, swaps, () => !session.isPaused), createGamepadCoop(() => pads))
   arm(session.self, 'rivetDriver').mods = [
     { id: 'frost', stacks: 1 },
     { id: 'heavy', stacks: 1 },
     { id: 'shock', stacks: 1 },
   ]
-  const swaps = createModSwapQueue()
   const calls: string[] = []
   const overlay = createPauseOverlay(document.body, {
     onResume: () => {
@@ -93,6 +95,7 @@ const rig = (opts: { canResume?: () => boolean } = {}) => {
     },
     modSwaps: swaps,
     canResume: opts.canResume,
+    ownsRoom: opts.ownsRoom,
   })
   /** One app frame: the pad state, a sim tick, the overlay repaint, then the menu poll. */
   const frame = (held: readonly number[] | null): void => {
@@ -173,6 +176,50 @@ describe('pause menu with only a controller', () => {
     expect(r.calls).toEqual(['resume'])
     r.frame([])
     expect(r.session.world.tick).toBeGreaterThan(tick)
+  })
+
+  it('the card above the strip is about the order the strip shows', () => {
+    const r = rig()
+    const card = (): string[] => [...document.querySelectorAll<HTMLElement>('.sf-pause__gun [data-mod-id]')].map((c) => c.dataset.modId!)
+    const effects = (): string => document.querySelector('.sf-gun-more')!.textContent
+    const mods = (): string[] => weaponStack(r.session.self!)!.mods!.map((m) => m.id)
+    r.open()
+    expect(card()).toEqual(['frost', 'heavy', 'shock'])
+    expect(effects()).toContain('frozen on hit')
+    r.press(UP)
+    r.press(A)
+    r.press(RIGHT)
+    r.press(RIGHT)
+    r.press(A)
+    expect(card()).toEqual(['shock', 'heavy', 'frost'])
+    expect(effects()).toContain('electrified on hit')
+    expect(effects()).not.toContain('frozen')
+    expect(mods()).toEqual(['frost', 'heavy', 'shock']) // the run stands still
+    // Painted when it changes and not sixty times a second: somebody may be scrolling it.
+    const drawn = document.querySelector('.sf-gun')
+    for (let i = 0; i < 5; i++) r.frame([])
+    expect(document.querySelector('.sf-gun')).toBe(drawn)
+    r.press(B)
+    r.press(START)
+    expect(mods()).toEqual(['shock', 'heavy', 'frost'])
+    expect(card()).toEqual(['shock', 'heavy', 'frost'])
+    expect(document.querySelector('.sf-gun')).not.toBe(drawn)
+  })
+
+  it('and about another gun when they have come back with one', () => {
+    const r = rig()
+    const name = (): string => document.querySelector('.sf-gun-name')!.textContent
+    r.open()
+    expect(name()).toBe('Rivet Driver')
+    r.press(B)
+    arm(r.session.self, 'coilRepeater')
+    r.press(START)
+    expect(name()).toBe('Coil Repeater')
+    expect(document.querySelectorAll('.sf-pause__gun [data-mod-id]')).toHaveLength(0)
+    r.press(B)
+    r.session.self!.combat!.weapon = 'fists'
+    r.press(START)
+    expect(name()).toBe('Unarmed')
   })
 
   it('B resumes from anywhere on the menu, the strip included', () => {
@@ -417,6 +464,7 @@ describe('when there is nothing to resume (a client whose host left)', () => {
     r.open()
     expect([...document.querySelectorAll('button')].some((b) => b.textContent === 'Resume' && b.offsetParent !== null)).toBe(false)
     expect(r.focused()).toBe('Main menu')
+    expect(r.mainMenuBtn().style.gridColumn, 'the whole row is its own').toBe('1 / -1')
     r.press(B)
     expect(r.calls).toEqual([])
     r.press(A)
@@ -435,6 +483,45 @@ describe('when there is nothing to resume (a client whose host left)', () => {
     r.press(START) // close
     r.open()
     expect(r.focused()).toBe('Resume')
+    expect(r.mainMenuBtn().style.gridColumn).toBe('')
+  })
+})
+
+describe('a host with a friend aboard, by controller', () => {
+  const asked = (): ReturnType<typeof rig> => {
+    const r = rig({ ownsRoom: true })
+    spawnPlayer(r.session.world, 1, r.session.self.pos.x + 1, r.session.self.pos.y)
+    r.open()
+    for (let i = 0; i < 3; i++) r.press(RIGHT)
+    expect(r.focused()).toBe('Main menu')
+    r.press(A)
+    return r
+  }
+
+  it('Main menu asks, with the cursor on the safe answer; the other is to its left', () => {
+    const r = asked()
+    expect(r.focused()).toBe('Keep playing')
+    expect(r.rings().map((b) => b.textContent)).toEqual(['Keep playing'])
+    r.press(LEFT)
+    expect(r.focused()).toBe('End it for both')
+    r.press(A)
+    expect(r.calls).toEqual(['mainMenu'])
+  })
+
+  it('B takes the safe answer, and only the next B closes the menu', () => {
+    const r = asked()
+    r.press(B)
+    expect(r.calls).toEqual([])
+    expect(r.session.isPaused).toBe(true)
+    expect(r.focused()).toBe('Main menu')
+    r.press(B)
+    expect(r.calls).toEqual(['resume'])
+  })
+
+  it('A hammered on Main menu never leaves', () => {
+    const r = asked()
+    for (let i = 0; i < 20; i++) r.press(A)
+    expect(r.calls).toEqual([])
   })
 })
 

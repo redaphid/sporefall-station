@@ -13,6 +13,8 @@ import {
   resetButtonMapCacheForTest,
   setPadCapture,
 } from '../input/remap'
+import type { GameSettings } from '../app/settings'
+import { CORNER_REACH } from '../ui/chrome'
 import { createSettingsPanel } from './settingsPanel'
 
 const mount = (): HTMLElement => {
@@ -57,6 +59,37 @@ describe('settings gear — press-exempt chrome', () => {
     expect(panel.style.display).toBe('block')
     gear.click()
     expect(panel.style.display).toBe('none')
+  })
+
+  it('a thumb that lands beside the gear still gets it, and the gear measures no bigger', () => {
+    createSettingsPanel(root, false, () => {}, THEMES)
+    const beside = gearOf(root).querySelector<HTMLElement>('[data-tap-pad]')!
+    beside.click()
+    expect(panelOf(root).style.display).toBe('block')
+    expect(gearOf(root).style.width).toBe('34px')
+    const [top, right, bottom, left] = CORNER_REACH.gear
+    expect(beside.style.cssText).toContain(`inset: ${-top}px ${-right}px ${-bottom}px ${-left}px`)
+    expect(Math.min(left + 34 + right, top + 34 + bottom)).toBeGreaterThanOrEqual(44)
+  })
+
+  it('the pause button reaches as far, and the two never reach for the same finger', () => {
+    const [top, right, bottom, left] = CORNER_REACH.pause
+    expect(Math.min(left + 34 + right, top + 34 + bottom)).toBeGreaterThanOrEqual(44)
+    expect(right + CORNER_REACH.gear[3]).toBeLessThanOrEqual(8)
+  })
+
+  it('the panel ends above the bottom of the screen, its padding counted, and rows grow for a finger only', () => {
+    createSettingsPanel(root, false, () => {}, THEMES)
+    const { boxSizing, maxHeight } = panelOf(root).style
+    expect(boxSizing).toBe('border-box')
+    // It hangs 52 px down (e2e/notch.mjs measures it, every way round), and a notch
+    // above or a bar below takes from its height.
+    expect(Number(maxHeight.match(/100% - (\d+)px/)![1])).toBeGreaterThan(52)
+    for (const edge of ['top', 'bottom']) expect(maxHeight).toContain(`- var(--sf-safe-${edge}, 0px)`)
+    const css = document.getElementById('sf-settings-style')!.textContent!
+    expect(css.trim()).toMatch(/^@media \(pointer:coarse\)\{/)
+    expect(css).toContain('min-height:44px')
+    expect(panelOf(root).matches('.sf-settings')).toBe(true)
   })
 
   it('the theme picker is present with >1 theme and reports a change', () => {
@@ -430,8 +463,10 @@ describe('settings panel — gamepad navigation', () => {
       axes: [0, 0, 0, 0],
     }) as unknown as Gamepad
 
+  const told = vi.fn<(s: GameSettings) => void>()
+  const felt = vi.fn()
   const create = () =>
-    createSettingsPanel(root, false, () => {}, THEMES, () => pads, { schedule: clock.schedule, cancel: clock.cancel })
+    createSettingsPanel(root, false, told, THEMES, () => pads, { schedule: clock.schedule, cancel: clock.cancel }, felt)
 
   /** The nav walks real layout (`offsetParent`), which happy-dom doesn't do —
    * force every panel control visible, the same trick gamepadMenu.test uses. */
@@ -441,7 +476,7 @@ describe('settings panel — gamepad navigation', () => {
   }
 
   const navList = (): HTMLElement[] =>
-    Array.from(panelOf(root).querySelectorAll<HTMLElement>('button, select, input[type="checkbox"]'))
+    Array.from(panelOf(root).querySelectorAll<HTMLElement>('button, select, input'))
 
   /** One press-then-release of a pad control, stepping the nav both frames. */
   const pulse = (button: number): void => {
@@ -469,6 +504,8 @@ describe('settings panel — gamepad navigation', () => {
     resetButtonMapCacheForTest()
     setPadCapture(false)
     pads = []
+    told.mockReset()
+    felt.mockReset()
     clock = makeClock()
     root = mount()
     origGetGamepads = navigator.getGamepads
@@ -517,6 +554,25 @@ describe('settings panel — gamepad navigation', () => {
     expect(q.value).toBe('off')
     pulse(CONFIRM)
     expect(q.value).toBe('high') // wraps — no dead end
+  })
+
+  it('the steady-picture switch is on the way, and the ripples are not while it is on', () => {
+    const panel = create()
+    patchOffsets()
+    panel.openForPad()
+    clock.tick()
+    const box = panelOf(root).querySelector<HTMLInputElement>('#steady')!
+    const lit = (): string => navList().find((el) => el.style.boxShadow !== '')?.id ?? ''
+    /** Once round, and what the cursor stood on. */
+    const round = (): string[] => navList().map(() => (pulse(NEXT), lit()))
+    expect(round()).toEqual(expect.arrayContaining(['fx', 'steady']))
+    for (let i = 0; lit() !== 'steady' && i < 60; i++) pulse(NEXT)
+    pulse(CONFIRM)
+    expect(box.checked).toBe(true)
+    expect(lit(), 'the cursor stays where they pressed').toBe('steady')
+    const now = round()
+    expect(now).toContain('steady')
+    expect(now).not.toContain('fx')
   })
 
   it('cycling a select through the navigator persists like a mouse change would', () => {
@@ -597,5 +653,193 @@ describe('settings panel — gamepad navigation', () => {
     expect(isPadCaptureActive()).toBe(true)
     panel.close()
     expect(isPadCaptureActive()).toBe(false)
+  })
+
+  describe('the strength of the vibration', () => {
+    const [UP, LEFT, RIGHT] = [12, 14, 15]
+    const slider = () => panelOf(root).querySelector<HTMLInputElement>('#hin')!
+    const at = () => navList().find((el) => el.style.boxShadow.includes('#ffd76a') || el.style.boxShadow.includes('255, 215, 106'))
+    const there = () => {
+      create().openForPad()
+      patchOffsets()
+      clock.tick()
+      stepTo(slider())
+      expect(at()).toBe(slider())
+      told.mockClear()
+    }
+
+    it('left is less and right is more, one step a press, felt each time', () => {
+      there()
+      pulse(RIGHT)
+      expect([slider().value, told.mock.lastCall![0].hapticsIntensity, felt.mock.calls.length]).toEqual(['0.8', 0.8, 1])
+      pulse(LEFT)
+      pulse(LEFT)
+      expect([slider().value, told.mock.lastCall![0].hapticsIntensity, felt.mock.calls.length]).toEqual(['0.6', 0.6, 3])
+      expect(at()).toBe(slider())
+    })
+
+    it('ends at both ends, and is silent there', () => {
+      there()
+      for (let i = 0; i < 6; i++) pulse(RIGHT)
+      expect([slider().value, felt.mock.calls.length]).toEqual(['1', 3])
+      for (let i = 0; i < 14; i++) pulse(LEFT)
+      expect([slider().value, felt.mock.calls.length]).toEqual(['0', 13])
+      expect(told.mock.lastCall![0].hapticsIntensity).toBe(0)
+      expect(at()).toBe(slider())
+    })
+
+    it('up and down go on past it, and change nothing', () => {
+      there()
+      pulse(NEXT)
+      expect(at()).not.toBe(slider())
+      pulse(UP)
+      expect(at()).toBe(slider())
+      pulse(UP)
+      expect(at()!.id).toBe('hen')
+      expect([told.mock.calls.length, felt.mock.calls.length, slider().value]).toEqual([0, 0, '0.7'])
+    })
+
+    it('held, it takes one step and not a hundred', () => {
+      there()
+      pads = [fakePad([RIGHT])]
+      for (let i = 0; i < 100; i++) clock.tick()
+      expect(slider().value).toBe('0.8')
+    })
+
+    it('both ways at once is no way', () => {
+      there()
+      pulse(LEFT)
+      pads = [fakePad([LEFT, RIGHT])]
+      clock.tick()
+      expect(slider().value).toBe('0.6')
+    })
+
+    it('A plays it once more and leaves it as it is', () => {
+      there()
+      pulse(CONFIRM)
+      expect([slider().value, told.mock.calls.length, felt.mock.calls.length]).toEqual(['0.7', 0, 1])
+    })
+
+    it('elsewhere left and right walk as they always did', () => {
+      there()
+      pulse(UP)
+      pulse(RIGHT)
+      expect(at()).toBe(slider())
+      pulse(UP)
+      pulse(LEFT)
+      expect(at()).toBe(navList()[navList().indexOf(slider()) - 2])
+      expect(slider().value).toBe('0.7')
+    })
+  })
+})
+
+describe('vibration', () => {
+  it('can be felt with every step of a thumb or a mouse, and when it is switched on, but not off', () => {
+    localStorage.clear()
+    const root = mount()
+    const settings: GameSettings[] = []
+    const felt: GameSettings[] = []
+    createSettingsPanel(root, false, (s) => settings.push(s), THEMES, undefined, undefined, () => felt.push(settings.at(-1)!))
+    const [on, much] = [panelOf(root).querySelector<HTMLInputElement>('#hen')!, panelOf(root).querySelector<HTMLInputElement>('#hin')!]
+    much.value = '0.4'
+    much.dispatchEvent(new Event('input'))
+    expect(felt.map((s) => s.hapticsIntensity)).toEqual([0.4]) // the new strength, not the one before
+    on.click()
+    expect(felt).toHaveLength(1)
+    on.click()
+    expect(felt.map((s) => s.hapticsEnabled)).toEqual([true, true])
+  })
+
+  it.each([true, false])('has its switch and its strength, on a phone and anywhere a controller goes (native: %s)', (native) => {
+    localStorage.clear()
+    const root = mount()
+    const told = vi.fn<(s: GameSettings) => void>()
+    createSettingsPanel(root, native, told, THEMES)
+    const [on, much] = [panelOf(root).querySelector<HTMLInputElement>('#hen')!, panelOf(root).querySelector<HTMLInputElement>('#hin')!]
+    expect([on.checked, much.value]).toEqual([true, '0.7'])
+    expect(panelOf(root).textContent).not.toMatch(/phone only/i)
+    on.click()
+    expect(told.mock.lastCall![0].hapticsEnabled).toBe(false)
+    much.value = '0.3'
+    much.dispatchEvent(new Event('input'))
+    expect(told.mock.lastCall![0]).toMatchObject({ hapticsEnabled: false, hapticsIntensity: 0.3 })
+    // And the next visit finds it as they left it.
+    const again = mount()
+    createSettingsPanel(again, native, () => {}, THEMES)
+    expect(panelOf(again).querySelector<HTMLInputElement>('#hen')!.checked).toBe(false)
+    expect(panelOf(again).querySelector<HTMLInputElement>('#hin')!.value).toBe('0.3')
+  })
+})
+
+describe('settings panel — a steady picture', () => {
+  const kept = new Map<string, string>()
+  let phone: { matches: boolean; tell: () => void; addEventListener: (what: string, f: () => void) => void }
+  const say = (matches: boolean): void => {
+    phone.matches = matches
+    phone.tell()
+  }
+  beforeEach(() => {
+    kept.clear()
+    phone = { matches: false, tell: () => {}, addEventListener: (what, f) => void (what === 'change' && (phone.tell = f)) }
+    vi.stubGlobal('matchMedia', (q: string) => (q === '(prefers-reduced-motion: reduce)' ? phone : { matches: false }))
+    vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  const open = () => {
+    const told: (boolean | undefined)[] = []
+    const root = mount()
+    const panel = createSettingsPanel(root, false, (s) => told.push(s.steady), THEMES)
+    const box = root.querySelector<HTMLInputElement>('#steady')!
+    const fx = root.querySelector<HTMLSelectElement>('#fx')!
+    return { root, panel, box, fx, told, now: () => [box.checked, fx.disabled] }
+  }
+
+  it('shows what the phone asks for while nobody chose, and goes with it, without calling that a choice', () => {
+    const { now, told, panel } = open()
+    expect(now()).toEqual([false, false])
+    say(true)
+    expect(now()).toEqual([true, true])
+    say(false)
+    expect(now()).toEqual([false, false])
+    expect([told, kept.size, panel.settings().steady]).toEqual([[], 0, undefined])
+  })
+
+  it('another setting changed meanwhile is not a choice of this one either', () => {
+    const { root } = open()
+    const q = root.querySelector<HTMLSelectElement>('#q')!
+    q.value = 'low'
+    q.dispatchEvent(new Event('change'))
+    expect(JSON.parse(kept.get('sporefall.settings')!)).not.toHaveProperty('steady')
+    say(true)
+    expect(open().now()).toEqual([true, true])
+  })
+
+  it('what they choose wins over the phone, from then on, on or off', () => {
+    say(true)
+    const first = open()
+    first.box.click()
+    expect(first.now()).toEqual([false, false])
+    say(false)
+    say(true)
+    expect(first.now()).toEqual([false, false])
+    const second = open()
+    expect(second.now()).toEqual([false, false])
+    second.box.click()
+    say(false)
+    expect(second.now()).toEqual([true, true])
+    expect([first.told, second.told]).toEqual([[false], [true]])
+    expect(open().now()).toEqual([true, true])
+  })
+
+  it('leaves what they chose for the ripples alone, and gives it back', () => {
+    const { fx, box } = open()
+    fx.value = 'reduced'
+    fx.dispatchEvent(new Event('change'))
+    box.click()
+    expect([fx.value, fx.disabled]).toEqual(['reduced', true])
+    box.click()
+    expect([fx.value, fx.disabled]).toEqual(['reduced', false])
+    expect(JSON.parse(kept.get('sporefall.settings')!)).toMatchObject({ shaderFx: 'reduced', steady: false })
   })
 })

@@ -1,4 +1,4 @@
-import { TILE_PX } from '../render/art'
+import { ARCHETYPE_SCALE, TILE_PX } from '../render/art'
 import { storeyBadge } from '../game/stairs'
 import { appliedCenter } from '../render/cameraModel'
 
@@ -23,6 +23,8 @@ export interface Teammate {
   x: number
   y: number
   downed: boolean
+  /** Still holding a hand of cards. */
+  choosing?: boolean
   /** Storeys above (+) or below (-) the viewer; x/y are then the teammate's
    * position re-expressed on the viewer's storey. Absent = same storey. */
   dz?: number
@@ -50,6 +52,7 @@ export interface LocatorMarker {
   color: string
   label: string
   downed: boolean
+  choosing: boolean
   /** Visible on-screen → name caret at (sx,sy); off-screen → edge arrow at (sx,sy). */
   onScreen: boolean
   /** Screen px: the caret anchor when on-screen, the edge-pinned arrow when off. */
@@ -146,7 +149,7 @@ export const locatorMarkers = (self: { x: number; y: number }, teammates: readon
     const dz = t.dz ?? 0
     // Off-storey: the storey badge rides the label ("P2 ▲1").
     const label = dz === 0 ? playerLabel(t.playerId) : `${playerLabel(t.playerId)} ${storeyBadge(dz)}`
-    markers.push({ playerId: t.playerId, color, label, downed: t.downed, ...m, dz })
+    markers.push({ playerId: t.playerId, color, label, downed: t.downed, choosing: !!t.choosing, ...m, dz })
   }
   // Alive first, downed last → downed carets/arrows render on top (higher priority).
   markers.sort((a, b) => Number(a.downed) - Number(b.downed))
@@ -161,8 +164,22 @@ export interface Box {
   bottom: number
 }
 
+/** Do two boxes share any room? Side by side is not sharing. */
+export const meets = (a: Box, b: Box): boolean => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+
+/** The box of half-size `half` around `at`. */
+export const boxAround = (at: { x: number; y: number }, half: { w: number; h: number }): Box => ({
+  left: at.x - half.w,
+  top: at.y - half.h,
+  right: at.x + half.w,
+  bottom: at.y + half.h,
+})
+
 /** Clear space kept between an arrow and the HUD element it stops at. */
 const HUD_GAP = 6
+/** The same between its words and the end of the glass, where a bezel, a rounded
+ * corner or a TV that shows a little less would eat the last letter. */
+const GLASS_GAP = 8
 
 /**
  * Where an off-screen arrow of half-size `half` sits: at the screen edge like
@@ -170,7 +187,9 @@ const HUD_GAP = 6
  * touches none of `boxes` (the HUD, as drawn this frame). Staying on the bearing
  * keeps the arrow pointing the right way. A box over the screen centre (the
  * run-over screen) leaves nothing to back into, so there the arrow takes the
- * nearest clear spot along the edge, if any. Empty and non-finite boxes are ignored.
+ * nearest clear spot along the edge, if any; a box along a whole side (what a phone
+ * keeps for its camera) moves the edge in. Empty and non-finite boxes are ignored.
+ * `from` starts it there instead of at the edge: at something in view, under the HUD.
  */
 export const arrowAnchor = (
   angle: number,
@@ -178,6 +197,7 @@ export const arrowAnchor = (
   screenH: number,
   half: { w: number; h: number },
   boxes: readonly Box[],
+  from?: { x: number; y: number },
 ): { x: number; y: number } => {
   const hw = Number.isFinite(half.w) ? half.w : 0
   const hh = Number.isFinite(half.h) ? half.h : 0
@@ -185,10 +205,8 @@ export const arrowAnchor = (
   const cy = screenH / 2
   // A label wider than the usual inset gets a wider one, so it stays whole.
   const edgeAt = (a: number): { x: number; y: number } =>
-    edgePoint(a, screenW, screenH, Math.max(EDGE_MARGIN, hw + 1), Math.max(EDGE_MARGIN, hh + 1))
-  const edge = edgeAt(angle)
-  const dx = edge.x - cx
-  const dy = edge.y - cy
+    edgePoint(a, screenW, screenH, Math.max(EDGE_MARGIN, hw + GLASS_GAP), Math.max(EDGE_MARGIN, hh + GLASS_GAP))
+  const edge = from ?? edgeAt(angle)
   const inside = (b: Box, x: number, y: number): boolean => x > b.left && x < b.right && y > b.top && y < b.bottom
   const all = boxes
     .filter((b) => [b.left, b.top, b.right, b.bottom].every(Number.isFinite) && b.right > b.left && b.bottom > b.top)
@@ -199,30 +217,114 @@ export const arrowAnchor = (
       bottom: b.bottom + hh + HUD_GAP,
     }))
   const grown = all.filter((b) => !inside(b, cx, cy))
-  // `s` runs from the screen centre (0) to the edge (1). Backing out of one box
-  // can land in another, so repeat; every step moves inward, so each box acts once.
-  let s = 1
-  for (let pass = 0; pass <= grown.length; pass++) {
-    const before = s
-    for (const b of grown) {
-      const x = cx + dx * s
-      const y = cy + dy * s
-      if (!inside(b, x, y)) continue
-      const enterX = dx === 0 ? 0 : ((dx > 0 ? b.left : b.right) - cx) / dx
-      const enterY = dy === 0 ? 0 : ((dy > 0 ? b.top : b.bottom) - cy) / dy
-      s = Math.min(s, Math.max(enterX, enterY, 0))
+  const outOf = (these: readonly Box[], p: { x: number; y: number }): { x: number; y: number } => {
+    const dx = p.x - cx
+    const dy = p.y - cy
+    // `s` runs from the screen centre (0) to `p` (1). Backing out of one box can
+    // land in another, so repeat; every step moves inward, so each box acts once.
+    let s = 1
+    for (let pass = 0; pass <= these.length; pass++) {
+      const before = s
+      for (const b of these) {
+        const x = cx + dx * s
+        const y = cy + dy * s
+        if (!inside(b, x, y)) continue
+        const enterX = dx === 0 ? 0 : ((dx > 0 ? b.left : b.right) - cx) / dx
+        const enterY = dy === 0 ? 0 : ((dy > 0 ? b.top : b.bottom) - cy) / dy
+        s = Math.min(s, Math.max(enterX, enterY, 0))
+      }
+      if (s === before) break
     }
-    if (s === before) break
+    return { x: cx + dx * s, y: cy + dy * s }
   }
-  const at = { x: cx + dx * s, y: cy + dy * s }
+  const at = outOf(grown, edge)
   const blocked = (p: { x: number; y: number }): boolean => all.some((b) => inside(b, p.x, p.y))
   if (grown.length === all.length || !blocked(at)) return at
+  const sides = grown.filter((b) => (b.left <= 0 && b.right >= screenW) || (b.top <= 0 && b.bottom >= screenH))
   for (let deg = 1; deg <= 180; deg++)
     for (const turn of [deg, -deg]) {
-      const p = edgeAt(angle + (turn * Math.PI) / 180)
+      const p = outOf(sides, edgeAt(angle + (turn * Math.PI) / 180))
       if (!blocked(p)) return p
     }
   return at
+}
+
+/** How far a mark must come out from under the HUD before it stands on its target
+ * again. Whoever hugs a wall there would otherwise see it blink. */
+const OUT_BY = 10
+
+/** Is a mark in `box` under any of `hud`? `was`: it was, a frame ago. */
+export const underHud = (box: Box, hud: readonly Box[], was: boolean): boolean => {
+  const by = was ? OUT_BY : 0
+  const wide = { left: box.left - by, top: box.top - by, right: box.right + by, bottom: box.bottom + by }
+  return hud.some((b) => meets(wide, b))
+}
+
+/** The player's own body, standing at `self` in the world. No arrow stands on it. */
+export const ownBody = (self: { x: number; y: number }, cam: CameraState): Box => {
+  const { x, y } = projectToScreen(self.x, self.y, cam)
+  return { left: x - 20, top: y - 44, right: x + 20, bottom: y + 16 }
+}
+
+/** The boss's: as much bigger as he is drawn, from the feet up. */
+export const bossBody = (at: { x: number; y: number }, cam: CameraState): Box => {
+  const { left, top, right, bottom } = ownBody(at, cam)
+  const [middle, big] = [(left + right) / 2, ARCHETYPE_SCALE.boss]
+  return { left: middle - (middle - left) * big, top: bottom - (bottom - top) * big, right: middle + (right - middle) * big, bottom }
+}
+
+/** Clear space between two arrows that stand side by side. */
+const ARROW_GAP = 4
+/** A step along the bearing, toward the player, counts for this many steps to the side. */
+const INWARD_COST = 3
+/** How many px nearer the other side must be before an arrow crosses over to it.
+ * Two friends walking abreast trade bearings all the time; their arrows should not. */
+const CROSS_OVER = 40
+
+/**
+ * Two arrows that want the same spot stand side by side. `at` is an arrow's own
+ * place ({@link arrowAnchor}), `taken` where others already stand, `hud` what it
+ * has to keep clear of. It moves the least it can, along the screen edge rather
+ * than in toward the player. `was` is the step it took last frame: it stays on
+ * that side until the other is clearly nearer. Undefined with no room at all: an
+ * arrow left out is better than one on top of something.
+ */
+export const stepAside = (
+  at: { x: number; y: number },
+  angle: number,
+  screenW: number,
+  screenH: number,
+  half: { w: number; h: number },
+  taken: readonly Box[],
+  hud: readonly Box[],
+  was?: { x: number; y: number },
+): { x: number; y: number } | undefined => {
+  const grown = (gap: number) => (b: Box): Box => ({
+    left: b.left - half.w - gap,
+    top: b.top - half.h - gap,
+    right: b.right + half.w + gap,
+    bottom: b.bottom + half.h + gap,
+  })
+  const inside = (b: Box, x: number, y: number): boolean => x > b.left && x < b.right && y > b.top && y < b.bottom
+  const others = taken.map(grown(ARROW_GAP))
+  if (!others.some((b) => inside(b, at.x, at.y))) return at
+  const all = [...others, ...hud.map(grown(1))] // it is put down on a whole px
+  const [mx, my] = [half.w + GLASS_GAP, half.h + GLASS_GAP]
+  const fits = (x: number, y: number): boolean => x >= mx && x <= screenW - mx && y >= my && y <= screenH - my && !all.some((b) => inside(b, x, y))
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)]
+  let best: { x: number; y: number } | undefined
+  let least = Infinity
+  // The nearest clear spot touches the side of something: try every such pair.
+  const xs = [at.x, ...all.flatMap((b) => [b.left, b.right])]
+  const ys = [at.y, ...all.flatMap((b) => [b.top, b.bottom])]
+  for (const x of xs)
+    for (const y of ys) {
+      const [dx, dy] = [x - at.x, y - at.y]
+      const turned = was ? dx * was.x + dy * was.y <= 0 : false
+      const cost = Math.hypot(dy * cos - dx * sin, INWARD_COST * (dx * cos + dy * sin)) + (turned ? CROSS_OVER : 0)
+      if (cost < least && fits(x, y)) [best, least] = [{ x, y }, cost]
+    }
+  return best
 }
 
 /** Where a ray from screen-centre at `angle` meets the inset screen rect. */

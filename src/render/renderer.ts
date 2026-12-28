@@ -1,25 +1,29 @@
-import { Application, ColorMatrixFilter, Container, Graphics, Sprite, Text, Texture, type TextStyleOptions } from 'pixi.js'
+import { Application, ColorMatrixFilter, Container, Graphics, Sprite, Texture } from 'pixi.js'
 import { Capacitor } from '@capacitor/core'
 import type { Level } from '../game/levelgen/level'
 import { storeyBounds, storeyOf } from '../game/stairs'
 import { createEventReader } from '../app/eventLog'
-import type { RenderView } from '../app/session'
+import { eyesOf, type RenderView } from '../app/session'
 import { flagOn } from '../app/featureFlags'
 import { loadSettings, type ShaderFxMode } from '../app/settings'
+import { createSteady } from '../app/steady'
 import { beltY } from './anim'
 import { createArt, TILE_PX, type ArtRegistry } from './art'
-import { portraitCrop, portraitTexture } from './portrait'
+import { portraitCrop, portraitTexture, weaponPicture } from './portrait'
 import { WORLD_LAYER_ORDER, type WorldLayerName } from './worldLayers'
 import { BackbufferPipeline } from './backbuffer'
 import { BulletLayer } from './bullets'
+import { BLAST_LOOK } from './blast'
 import { blastTint } from './bulletVisuals'
 import { DistortionPool, packPrims, specsForEvents, sustainedSpecs, type UvProjector } from './distortion'
 import { resolveAnimTpfs, resolvePalette, resolveThemeId, type ThemeChain } from './theme'
 import { loadSpriteTextures, loadThemeChain, listThemes, type ArtProgress } from './themeLoader'
 import { setActiveThemeChain } from './themeState'
+import { worldScale } from './bigScreen'
 import { Camera } from './camera'
 import { DARK_ALPHA, floorTintFor, updateDarkWing, type DarkWing } from './complexLook'
 import { EffectsLayer } from './effects'
+import { PilotLight } from './pilotLight'
 import { darknessRuns, easeTide, lowTileRuns, TIDE_COLOR } from './modifierLook'
 import { GroupFxLayer } from './groupFx'
 import { ActivityFxLayer } from './activityFx'
@@ -28,44 +32,41 @@ import { VerbMarkerLayer } from './verbMarkerLayer'
 import { createMinds } from './minds'
 import { createHaptics } from './haptics'
 import { nativeHapticDriver } from './hapticsDriver'
+import { createPadHaptics } from './padHaptics'
+import type { PadInHand } from '../input/padsInHand'
+import { healthLost, HurtEdge, shareOf } from './hurtEdge'
 import {
   addHitstop,
   alertWash,
   burst,
   decayTint,
-  decayVignette,
   hitstopForEvent,
-  lowHealthVignette,
   shakeForEvent,
   tickHitstop,
   tintForEvent,
-  VIGNETTE_MAX,
 } from './juice'
-import { createPickTracker } from './pickModel'
-import { drawPickRing } from './pickRing'
+import { createLocks } from './locks'
+import { hearingIn } from './hearing'
+import { createWhoWas } from './whoWas'
+import { drawPickRings } from './pickRing'
+import { feltBy } from './nearness'
 import { PlayerMarkerLayer } from './playerMarkerLayer'
 import { ReviveRingLayer } from './reviveRingLayer'
 import { createSettingsPanel } from './settingsPanel'
 import { Sound } from './sound'
 import { EntityViews } from './sprites'
 import { DEATH_TUMBLE, WALL_SLAM } from './displayBody'
+import { WALL_HITS } from './wallHit'
 import { StatusFxLayer } from './statusShaders'
+import { Plates, skidBlocks } from './plates'
 import { SteamLayer } from './steamPuff'
 import { TilemapView } from './tilemap'
 import { hudBoxes, looseBoxes } from '../ui/hudRoom'
 import type { Box } from '../ui/locatorModel'
-import type { UseTag } from '../ui/useHintModel'
-import { UseTagLayer } from './useTagLayer'
+import { currentScale } from '../ui/orientation'
+import type { UseSign } from '../ui/useSigns'
+import { UseSignsLayer } from './useTagLayer'
 import { indoorArtKey, isIndoorLevel } from './indoorSkin'
-
-/** World-space label style for the lockpick prompt/toast (small, outlined). */
-const pickTextStyle = (fill: number): TextStyleOptions => ({
-  fontFamily: 'monospace',
-  fontSize: 12,
-  fontWeight: 'bold',
-  fill,
-  stroke: { color: 0x000000, width: 3 },
-})
 
 /** Cold blue used to recolour frost (shatter/shock) sparks. */
 const FROST_TINT = 0x8fd0ff
@@ -83,10 +84,16 @@ export interface GameRenderer {
    * live art registry (so it matches the active theme exactly), cached per key,
    * cache dropped on theme swap. Undefined when extraction isn't possible. */
   entityThumb(artKey: string): string | undefined
-  /** Procedural weapon-art thumbnail (loadout panel picture) for a weapon id, as
+  /** Weapon-art thumbnail (loadout panel picture, SHOOT ring) for a weapon id, as
    * a PNG data URL from the live theme's art. Cached; undefined when extraction
-   * isn't possible (headless). */
+   * isn't possible (headless). Without the empty room round the art. */
   weaponThumb(weaponId: string): string | undefined
+  /** How many of the local player's own shots have been seen to skid off a hide, and
+   * whose it was last. */
+  turnedMine(): { times: number; archetype?: string }
+  /** The top of a body's head as drawn (tiles), and whether a "!" or the like hangs there
+   * already. Undefined for a thing that has no head. */
+  overHead(id: number): { x: number; y: number; taken: boolean } | undefined
   /** Where a world tile coord is ACTUALLY drawn, in screen px — read straight
    * off the world container's live transform (post edge-clamp, post shake).
    * The e2e ground truth that DOM overlays (mission marker, locator) must
@@ -96,14 +103,25 @@ export interface GameRenderer {
    * (computed by input/aim.padAimReticles). Pass [] to clear. Presentation
    * only — the sim never sees them. */
   setReticles(reticles: readonly { x: number; y: number }[]): void
-  /** The Use tag to draw this frame (ui/useHintModel.ts), and the name of the
-   * button that does it, if this player's hands have one. Undefined to clear. */
-  setUseTag(tag: UseTag | undefined, key?: string): void
+  /** The controllers that are in somebody's hands now, and hum for them (input/padsInHand.ts).
+   * Pass [] when there is nothing to feel: whatever still hums stops. `over`: the run is,
+   * and its last blow rings out (padHaptics.ts). */
+  setPads(pads: readonly PadInHand[], over?: boolean): void
+  /** The Use tags to draw this frame (ui/useSigns.ts), and the button that does Use in
+   * each player's hands, for the signs at a lock. Pass [] to clear. */
+  setUseSigns(signs: readonly UseSign[], keyOf?: (slot: number) => string | undefined): void
+  /** The signs as they were last painted, each with the glass it covers: what an e2e
+   * cannot read off a canvas. */
+  signsNow(): readonly { sign: UseSign; box: Box }[]
+  /** The stage changed its size, its turn or its scale. */
+  resize(): void
   /** The settings panel, for the start menu's Settings entry: `open` shows the
    * panel with CONTROLLER NAVIGATION armed (a pad-only player's way in);
    * `close`/`isOpen` let the menu keep exactly one gamepad navigator live at a
    * time. The in-game gear keeps its touch-only behavior. */
   settingsUi: { open(): void; close(): void; isOpen(): boolean }
+  /** The thumbs have changed places, as the settings have it this moment. */
+  leftHanded(): boolean
 }
 
 /** Canvas clear color when no theme palette provides one. */
@@ -125,11 +143,13 @@ export const createRenderer = async (
   onArtProgress?: ArtProgress,
 ): Promise<GameRenderer> => {
   const app = new Application()
+  // Fill-rate is the mid-range phone bottleneck — cap DPR at 2. A stage drawn
+  // larger (ui/orientation.ts) wants that many more pixels for each of its own.
+  const density = (): number => Math.min(window.devicePixelRatio || 1, 2) * currentScale()
   await app.init({
     resizeTo: mount,
     background: DEFAULT_BACKGROUND,
-    // Fill-rate is the mid-range phone bottleneck — cap DPR at 2.
-    resolution: Math.min(window.devicePixelRatio || 1, 2),
+    resolution: density(),
     autoDensity: true,
     antialias: false,
     // Snap every renderable's FINAL screen position to a whole pixel. The world
@@ -185,6 +205,7 @@ export const createRenderer = async (
     themedBullet: () => inner.themedBullet(),
     animTpf: (s) => inner.animTpf(s),
     heldWeapon: (id) => inner.heldWeapon(id),
+    itemIcon: (id) => inner.itemIcon(id),
     fistOf: (f) => inner.fistOf(f),
     bodyHull: (f) => inner.bodyHull(f),
     fistCap: (f, b) => inner.fistCap(f, b),
@@ -195,6 +216,7 @@ export const createRenderer = async (
   const entities = new EntityViews(art, {
     tumble: DEATH_TUMBLE,
     slam: WALL_SLAM,
+    wallHits: WALL_HITS,
     skid: flagOn(flags, 'skidStop'),
     roomClear: flagOn(flags, 'skidStop'),
     alert: flagOn(flags, 'alertSnap'),
@@ -220,6 +242,12 @@ export const createRenderer = async (
   // Fire meeting water on a body: the puff that says the fire was spent (#147).
   const steam = new SteamLayer()
   effects.root.addChild(steam.root)
+  // Where a hide turns a shot away, the shot is seen to go (plates.ts).
+  const plates = new Plates()
+  entities.shrugs = (e) => plates.shrugs(e)
+  const skids = new Graphics()
+  effects.root.addChild(skids)
+  let skidsDrawn = -1
   // #87 element verbs with no body look of their own: panic "!!" and a slashed
   // eye for spore blindness, over the head, above every sprite.
   const verbMarkers = new VerbMarkerLayer()
@@ -231,37 +259,15 @@ export const createRenderer = async (
   // so the camera transform (and shake) applies for free. Fed per frame via
   // setReticles; pool grows to the largest simultaneous count and hides spares.
   const reticleLayer = new Container()
-  // Lockpick affordance: progress ring on the door being picked, a lock-level
-  // prompt over a nearby locked door, and a "pick broken" toast on cancel.
-  // Model in pickModel.ts (pure, tested); this layer only draws its output.
+  // Lockpick affordance: a progress ring on the door being picked. What is said about
+  // it hangs with the other signs. Models in pickModel.ts and locks.ts (pure, tested).
   const pickLayer = new Container()
   pickLayer.eventMode = 'none'
   const pickRingG = new Graphics()
-  const pickText = new Text({ text: '', style: pickTextStyle(0xffe28a) })
-  pickText.anchor.set(0.5, 1)
-  const pickToastText = new Text({ text: '', style: pickTextStyle(0xff8a7a) })
-  pickToastText.anchor.set(0.5, 1)
-  pickLayer.addChild(pickRingG, pickText, pickToastText)
+  pickLayer.addChild(pickRingG)
   const reviveRings = new ReviveRingLayer()
   pickLayer.addChild(reviveRings.root)
-  const pickTracker = createPickTracker()
-  const drawPickUi = (view: RenderView): void => {
-    const ui = pickTracker.update(view)
-    pickRingG.clear()
-    if (ui.ring) drawPickRing(pickRingG, ui.ring)
-    const label = ui.ring ? { x: ui.ring.x, y: ui.ring.y, text: 'Picking… stand still' } : ui.prompt
-    pickText.visible = !!label
-    if (label) {
-      pickText.text = label.text
-      pickText.position.set(label.x * TILE_PX, (label.y - 0.85) * TILE_PX)
-    }
-    pickToastText.visible = !!ui.toast
-    if (ui.toast) {
-      pickToastText.text = ui.toast.text
-      pickToastText.alpha = Math.min(1, ui.toast.life * 2)
-      pickToastText.position.set(ui.toast.x * TILE_PX, (ui.toast.y - 0.85) * TILE_PX)
-    }
-  }
+  const locks = createLocks()
   // The pick layer lives INSIDE `world`: it is world-space affordance art, so
   // it rides the camera transform and (deliberately) the distortion field too.
   // Player markers sit directly ABOVE the entity layer — so no prop can hide the
@@ -307,6 +313,7 @@ export const createRenderer = async (
     pick: pickLayer,
   }
   world.addChild(...WORLD_LAYER_ORDER.map((name) => worldLayers[name]))
+  const pilot = new PilotLight(world)
 
   // --- Backbuffer weapon-FX pipeline (backbuffer.ts). The world lives inside
   // `sceneRoot`; the pipeline either composites it through the distortion
@@ -334,9 +341,9 @@ export const createRenderer = async (
     scale: fxScale,
   })
   const distortion = new DistortionPool()
-  const useTags = new UseTagLayer()
-  let useTag: UseTag | undefined
-  let useKey: string | undefined
+  const useTags = new UseSignsLayer()
+  let useSigns: readonly UseSign[] = []
+  let keyOf: (slot: number) => string | undefined = () => undefined
   const hudNow = (): Box[] => [...hudBoxes(chromeMount), ...looseBoxes(chromeMount)]
   app.stage.addChild(pipeline.view, useTags.root)
   // Read-only pipeline introspection for e2e/perf harnesses: proves the
@@ -395,8 +402,9 @@ export const createRenderer = async (
   const sound = new Sound()
 
   // --- Screen-space post overlays (drawn on the stage, above the shaken world).
-  // Cheap full-screen tints: red damage/low-health vignette + warm/cold element
-  // wash. A single ColorMatrixFilter adds a bloom-ish grade only on 'high'.
+  // Cheap full-screen tints: the station's red alarm + warm/cold element wash,
+  // and your own blood at the edges (hurtEdge.ts). A single ColorMatrixFilter adds
+  // a bloom-ish grade only on 'high'.
   const overlay = (blend: 'normal' | 'add', tint: number): Sprite => {
     const s = new Sprite(Texture.WHITE)
     s.tint = tint
@@ -406,7 +414,8 @@ export const createRenderer = async (
     app.stage.addChild(s)
     return s
   }
-  const damageOverlay = overlay('normal', 0xd11a1a)
+  const alertOverlay = overlay('normal', 0xd11a1a)
+  const hurtEdge = new HurtEdge(app.stage)
   const warmOverlay = overlay('add', 0xff7a1a)
   const coldOverlay = overlay('add', 0x3aa0ff)
   // Storey change: a short fade up from black as the view flips storeys.
@@ -447,18 +456,17 @@ export const createRenderer = async (
     return url
   }
   // Loadout-panel weapon pictures: weapon id → data URL, extracted from the
-  // pack's held-weapon art (its profile idle frame). Same cache discipline as
-  // thumbs; a weapon no pack draws gets the panel's glyph.
+  // pack's art (weaponPicture). Same cache discipline as thumbs; a weapon no pack
+  // draws gets the panel's glyph.
   const weaponThumbs = new Map<string, string | undefined>()
   const weaponThumb = (weaponId: string): string | undefined => {
     if (weaponThumbs.has(weaponId)) return weaponThumbs.get(weaponId)
     let url: string | undefined
-    const art = inner.heldWeapon(weaponId)
-    const tex = (art?.e ?? art?.se ?? art?.s)?.idle[0]
+    const tex = weaponPicture(inner, weaponId)
     try {
-      if (!tex) throw new Error('no held art')
+      if (!tex) throw new Error('no art')
       const canvas = app.renderer.extract.canvas(tex) as HTMLCanvasElement
-      url = typeof canvas.toDataURL === 'function' ? canvas.toDataURL() : undefined
+      url = typeof canvas.toDataURL === 'function' ? cropped(canvas, false).toDataURL() : undefined
     } catch {
       url = undefined // headless/degraded contexts: the panel falls back to a glyph
     }
@@ -506,12 +514,22 @@ export const createRenderer = async (
       else if (flagOn(s.flags, 'newEnemyArt') !== prevArt) void setTheme(chain[0].id)
       // A `?fx=` URL override pins the mode for the session; otherwise the
       // panel's Shader FX choice applies live (and persists via settings.ts).
-      pipeline.setMode(urlFx ?? s.shaderFx)
+      pipeline.setMode(shaderFx())
     },
     themeList,
+    undefined,
+    undefined,
+    () => {
+      if (!padHaptics.tryOut(navigator.getGamepads?.() ?? [])) haptics.tryOut()
+    },
   )
   let settings = settingsPanel.settings()
+  const steadily = createSteady()
+  /** The ripples are the picture moving: a steady one is drawn as it is. */
+  const shaderFx = (): ShaderFxMode => urlFx ?? (camera.steady ? 'off' : settings.shaderFx)
   const haptics = createHaptics(nativeHapticDriver(), () => settings)
+  const padHaptics = createPadHaptics(() => settings)
+  const whoWas = createWhoWas()
 
   const viewRect = { x: 0, y: 0, w: 0, h: 0 }
   let levelW = 0
@@ -520,23 +538,45 @@ export const createRenderer = async (
   const readEvents = createEventReader()
   // Juice state carried across frames.
   let hitstop = 0
-  let vignette = 0
   let warm = 0
   let cold = 0
   let elapsed = 0
   let graded = false
 
+  const resize = (): void => {
+    const larger = currentScale()
+    app.renderer.resolution = density()
+    camera.setUnit(worldScale(larger))
+    pipeline.setDensity(larger)
+    app.resize()
+  }
+  // One pixel of the canvas on one of the glass, whatever the scale rounds to, or
+  // the far edge of the picture goes soft.
+  app.renderer.on('resize', () => {
+    if (currentScale() === 1) return
+    app.canvas.style.width = `${app.canvas.width / app.renderer.resolution}px`
+    app.canvas.style.height = `${app.canvas.height / app.renderer.resolution}px`
+  })
+  resize()
+
   return {
     app,
     camera,
+    resize,
     setTheme,
     entityThumb,
     weaponThumb,
+    turnedMine: () => plates.mine,
+    overHead(id) {
+      const head = entities.headOf(id)
+      return head && { ...head, taken: verbMarkers.marked.has(id) }
+    },
     settingsUi: {
       open: () => settingsPanel.openForPad(),
       close: () => settingsPanel.close(),
       isOpen: () => settingsPanel.isOpen(),
     },
+    leftHanded: () => settings.leftHanded === true,
     worldToScreen(wx: number, wy: number): { x: number; y: number } {
       // The live container transform — the rendered truth, no re-derived math.
       const p = world.toGlobal({ x: wx * TILE_PX, y: wy * TILE_PX })
@@ -545,10 +585,12 @@ export const createRenderer = async (
     setReticles(reticles): void {
       reticleList = reticles
     },
-    setUseTag(tag, key): void {
-      useTag = tag
-      useKey = key
+    setPads: padHaptics.hold,
+    setUseSigns(signs, keys = () => undefined): void {
+      useSigns = signs
+      keyOf = keys
     },
+    signsNow: () => useTags.shown,
     setLevel(level: Level): void {
       currentLevel = level
       entities.setLevel(level)
@@ -571,32 +613,44 @@ export const createRenderer = async (
       // frame runs several ticks, and `drawn.events` holds only the last one's.
       const view: RenderView = { ...drawn, events: readEvents(drawn) }
       elapsed += dt
+      pilot.update()
       // ---- Storeys: show only the viewer's storey (stairs spec §3.5). The
       // viewer is the local player; the storey is a function of x alone.
       const multi = !!currentLevel?.storeys
-      const slot = multi ? storeyOf(view.self?.pos.x ?? camera.x) : 0
+      const eyes = eyesOf(view)
+      const slot = multi ? storeyOf(eyes?.pos.x ?? camera.x) : 0
       if (slot !== viewSlot) {
         // A climb is an 80-tile teleport: cut the camera, don't pan it.
-        if (viewSlot !== -1 && view.self) {
-          camera.snapTo(view.self.pos.x, view.self.pos.y)
+        if (viewSlot !== -1 && eyes) {
+          camera.snapTo(eyes.pos.x, eyes.pos.y)
           storeyFade = 1
         }
         viewSlot = slot
       }
       const onStorey = (x: number): boolean => !multi || storeyOf(x) === slot
       const shown = multi ? view.entities.filter((e) => onStorey(e.pos.x)) : view.entities
-      const bounds = currentLevel ? storeyBounds(currentLevel, view.self?.pos.x ?? camera.x) : undefined
+      const bounds = currentLevel ? storeyBounds(currentLevel, eyes?.pos.x ?? camera.x) : undefined
+      if (camera.steady !== steadily(settings)) {
+        camera.steady = !camera.steady
+        entities.setSteady(camera.steady)
+        pipeline.setMode(shaderFx())
+      }
       const fx = settings.effectsQuality
       const juicing = fx !== 'off'
       /** This frame shows a hit heavy enough to stop on. */
       let contact = false
+      /** Health that blows have cost the local player since the last frame. */
+      let lost = 0
       // Event-driven juice: sparks/gibs, camera shake, hitstop, element tint, and
       // haptics. Draw runs every frame; new events come only with a new tick.
+      const spokenOf = whoWas(view)
       if (view.tick !== lastEventTick) {
         const ticks = view.tick - lastEventTick
         lastEventTick = view.tick
         const shakes: number[] = []
         const stops: number[] = []
+        const told = { ...view, entities: spokenOf }
+        const felt = feltBy(told, viewRect, onStorey)
         for (const ev of view.events) {
           // Another storey's sparks and shakes are not ours to see.
           if (multi && 'x' in ev && typeof ev.x === 'number' && !onStorey(ev.x)) continue
@@ -604,15 +658,15 @@ export const createRenderer = async (
             view.self != null &&
             (('targetId' in ev && ev.targetId === view.self.id) ||
               ('entityId' in ev && ev.entityId === view.self.id))
-          // A red vignette flash only when it's the local player getting hurt.
-          const selfHurt = isSelf && (ev.type === 'hit' || ev.type === 'death')
           // Spark/gib layer + element-flavoured recolour.
           if (ev.type === 'hit') {
-            effects.spawn('hit', ev.x, ev.y, view.tick)
+            const body = view.entities.find((e) => e.id === ev.targetId)
+            if (!plates.struck(body, ev, view.tick, view.self)) effects.spawn('hit', ev.x, ev.y, view.tick)
           } else if (ev.type === 'death') {
             effects.spawn('blood', ev.x, ev.y, view.tick)
           } else if (ev.type === 'explosion') {
-            effects.spawn('explosion', ev.x, ev.y, view.tick, blastTint(ev.element))
+            if (BLAST_LOOK === 'burst') entities.blasts.spawn(ev.x, ev.y, ev.radius, view.tick, blastTint(ev.element))
+            else effects.spawn('explosion', ev.x, ev.y, view.tick, blastTint(ev.element))
           } else if (ev.type === 'shatter') {
             effects.spawn('hit', ev.x, ev.y, view.tick, FROST_TINT)
           } else if (ev.type === 'shock') {
@@ -633,18 +687,20 @@ export const createRenderer = async (
             if (by) effects.spawn('pickup', by.pos.x, by.pos.y, view.tick)
           }
           if (juicing) {
-            shakes.push(shakeForEvent(ev, isSelf))
-            stops.push(hitstopForEvent(ev, isSelf))
+            const near = felt(ev)
+            shakes.push(near * shakeForEvent(ev, isSelf))
+            stops.push(near * hitstopForEvent(ev, isSelf))
             const t = tintForEvent(ev)
-            warm = Math.min(1, warm + t.warm)
-            cold = Math.min(1, cold + t.cold)
-            if (selfHurt) vignette = Math.min(VIGNETTE_MAX, vignette + 0.35)
+            // Only blasts are warm, and the light of ten is not ten times the light.
+            warm = Math.max(warm, near * t.warm)
+            cold = Math.min(1, cold + near * t.cold)
+            if (isSelf) lost += healthLost(ev)
           }
         }
         camera.shake(burst(shakes, ticks))
         const stop = burst(stops, ticks)
         contact = Math.floor(stop) > 0
-        hitstop = addHitstop(hitstop, stop)
+        hitstop = camera.steady ? 0 : addHitstop(hitstop, stop)
         // `until` is the host's tick; a guest's own count runs on across runs.
         darkWing = updateDarkWing(darkWing, view.events, view.simTick ?? view.tick)
         darkLayer.clear()
@@ -652,8 +708,10 @@ export const createRenderer = async (
           const r = darkWing.rect
           darkLayer.rect(r.x * TILE_PX, r.y * TILE_PX, r.w * TILE_PX, r.h * TILE_PX).fill({ color: 0x02040a, alpha: DARK_ALPHA })
         }
-        sound.handle(view.events)
-        haptics.handle(view.events, view.self)
+        sound.handle(view.events, hearingIn(told, viewRect, onStorey))
+        padHaptics.handle(told, (a, b) => multi && storeyOf(a) !== storeyOf(b))
+        // One hit, one hum: whoever has it in their hands needs no second from the phone.
+        if (!padHaptics.holds(view.self?.playerCtl?.playerId)) haptics.handle(view.events, view.self, felt)
         // Distortion primitives (backbuffer pipeline): expire, then spawn from
         // this tick's events and refresh the sustained (fire-cell / deep-stack
         // round) prims. Pool-capped; pure functions of the tick + world state.
@@ -668,30 +726,39 @@ export const createRenderer = async (
       // flash lasts three ticks, and a blast's hold can outlast it.
       const frozen = hitstop > 0 && !contact
       minds.update(view) // before the freeze can skip a frame's events
-      if (frozen) hitstop = tickHitstop(hitstop)
+      if (frozen) {
+        hitstop = tickHitstop(hitstop)
+        entities.blasts.hold(view.tick)
+      }
       camera.update(frozen ? 0 : dt)
       if (!frozen) {
         entities.setSight({ view: viewRect, brownout: view.modifier?.kind === 'brownout' })
         entities.update(shown, alpha, view.tick, view.floor, view.eventLog ?? [{ tick: view.tick, events: view.events }])
-        playerMarkers.update(shown, view.self?.id, alpha, view.tick)
-        verbMarkers.update(shown, alpha, view.tick, minds, entities.startled(), view.self?.pos)
+        playerMarkers.update(shown, view.self?.id, alpha, view.tick, view.sofa)
+        verbMarkers.update(shown, alpha, view.tick, minds, entities.startled(), eyes?.pos)
         statusFx.update(shown, alpha, view.tick)
-        bullets.update(shown, alpha, view.tick)
+        bullets.update(shown, alpha, view.tick, view.entities)
         effects.update(view.tick, alpha)
+        const out = plates.frame(view.entities, view.tick)
+        if (skidsDrawn !== view.tick) {
+          skidsDrawn = view.tick
+          skids.clear()
+          for (const k of out) for (const b of skidBlocks(k, view.tick - k.tick, camera.steady)) skids.rect(b.x, b.y, b.w, b.h).fill({ color: b.color, alpha: b.alpha })
+        }
         steam.update(view.eventLog ?? [{ tick: view.tick, events: view.events }], view.entities, view.tick, onStorey)
       }
       // Outside the hitstop freeze: the tracker must see every tick's events.
-      groupFx.update(view, elapsed, minds)
+      groupFx.update(view, elapsed, minds, camera.steady)
       tells.update(view, alpha)
       activityFx.update(shown, view.tick)
       drawReticles()
-      drawPickUi(view)
+      const lock = locks.update(view, keyOf)
+      drawPickRings(pickRingG, lock.rings)
       if (reviveRings.update(view, alpha, onStorey)) sound.revived()
       if (bounds) camera.apply(world, app.screen.width, app.screen.height, bounds.w, bounds.h, bounds.x0, bounds.y0)
       else camera.apply(world, app.screen.width, app.screen.height, levelW, levelH)
-      // After the camera, whose edges it keeps to. One sign to a door: the lock's
-      // own words come first.
-      useTags.update(pickText.visible || pickToastText.visible ? undefined : useTag, useKey, world, app.screen, hudNow)
+      // After the camera, whose edges they keep to.
+      useTags.update([...lock.signs, ...useSigns], world, app.screen, hudNow)
       camera.viewRect(app.screen.width, app.screen.height, viewRect)
       tilemap.cull(viewRect.x, viewRect.y, viewRect.w, viewRect.h, slot)
       tideLayer.alpha = easeTide(tideLayer.alpha, !!view.modifier?.flooded, dt)
@@ -739,14 +806,13 @@ export const createRenderer = async (
         sceneBg.setSize(app.screen.width, app.screen.height)
       }
 
-      // --- Screen post: damage/low-health vignette + element wash + grade.
-      vignette = decayVignette(vignette, dt)
+      // --- Screen post: your own blood, the alarm, element wash + grade.
       warm = juicing ? decayTint(warm, dt) : 0
       cold = juicing ? decayTint(cold, dt) : 0
       // Sustained low-health pulse — gated OFF while the local player is downed/
       // dead or the run is over, so a 0-hp body never sticks the screen red under
-      // the (missing) restart overlay. The one-shot damage flash (`vignette`)
-      // still lands on the killing blow, then decays. See juice.lowHealthVignette.
+      // the (missing) restart overlay. The red of the killing blow still lands,
+      // then lets go. See juice.lowHealthVignette.
       const self = view.self
       const vitals =
         self?.health && self.health.max > 0
@@ -756,23 +822,18 @@ export const createRenderer = async (
               dead: !!self.dead,
             }
           : null
-      // STATION ALERT wash rides the same red overlay as damage/low-health and
-      // loses to both via `Math.max`, so the alarm can never mask a hit landing
-      // or a critical-health warning. Suppressed at game-over with the rest of
-      // the juice, so a lost run isn't left pulsing under the restart overlay.
-      const red = juicing
-        ? Math.max(
-            vignette,
-            lowHealthVignette(vitals, view.gameOver, elapsed),
-            view.gameOver ? 0 : alertWash(!!view.alert, elapsed),
-          )
-        : 0
+      // STATION ALERT is the whole room's, faint and slow, under your own red.
+      // Suppressed at game-over with the rest of the juice, so a lost run isn't
+      // left pulsing under the restart overlay.
+      const alarm = juicing && !view.gameOver ? alertWash(!!view.alert, elapsed) : 0
       const sw = app.screen.width
       const sh = app.screen.height
+      if (juicing) hurtEdge.update(shareOf(lost, self?.health?.hp ?? 0), vitals, view.gameOver, dt, sw, sh)
+      else hurtEdge.clear()
       storeyFade = Math.max(0, storeyFade - dt / STOREY_FADE_S)
       for (const [ov, a] of [
         [storeyFadeOverlay, storeyFade],
-        [damageOverlay, red],
+        [alertOverlay, alarm],
         [warmOverlay, warm * 0.35],
         [coldOverlay, cold * 0.3],
       ] as const) {
@@ -780,7 +841,7 @@ export const createRenderer = async (
         if (a > 0) ov.setSize(sw, sh)
       }
       // Warm bloom / cold desaturation grade only on 'high' (a real GPU filter).
-      const wantGrade = fx === 'high' && (warm > 0 || cold > 0)
+      const wantGrade = fx === 'high' && (warm > 0 || cold > 0 || pilot.lit)
       if (wantGrade) {
         grade.reset()
         if (warm > 0) {

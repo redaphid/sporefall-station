@@ -305,6 +305,11 @@ describe('a player who asked for calm gets the lamp and no movement', () => {
     calmly()
   })
 
+  it('a steady picture, chosen by hand', () => {
+    saveSettings({ ...defaultSettings(), steady: true })
+    calmly()
+  })
+
   it('takes hold at the next level, with no reload', () => {
     show(1)
     vi.advanceTimersByTime(10_000)
@@ -389,5 +394,29 @@ describe('the objective arrow and the lamps', () => {
 
   it('and a calm floor gives the corner back to the arrow', () => {
     expect(touching(sweep(0, 0), LAMPS)).toBeGreaterThan(5)
+  })
+})
+
+describe('knocked down on the smallest phone', () => {
+  const words = (): string => getComputedStyle(box().querySelector('[data-alarm-cost]')!).display
+  const screen = (width: number, height: number): void => {
+    ;(window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } }).happyDOM.setViewport({ width, height })
+  }
+  afterEach(() => screen(1024, 768))
+
+  it.each([
+    [568, 320, true, 'none'],
+    [320, 568, true, 'none'],
+    [568, 320, false, 'block'],
+    [320, 568, false, 'block'],
+    [740, 360, true, 'block'],
+    [360, 740, true, 'block'],
+    [1280, 720, true, 'block'],
+  ])('%i x %i, down: %s: the words leave the corner to a friend’s arrow, the lamps stay', (w, h, down, shown) => {
+    screen(w, h)
+    mount.toggleAttribute('data-run-over', down)
+    show(1)
+    expect(words()).toBe(shown)
+    expect(lit()).toBe('#oo')
   })
 })

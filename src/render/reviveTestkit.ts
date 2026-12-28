@@ -165,6 +165,8 @@ export const campfire = async (guests: number, mode: RunMode = 'casual') => {
 
   const rig = {
     host,
+    /** The host's phone is locked: its world stands still, and its radio goes on. */
+    asleep: false,
     /** The host's own phone, which reads the truth. */
     truth: hostPhone as Phone,
     guests: crew,
@@ -181,8 +183,10 @@ export const campfire = async (guests: number, mode: RunMode = 'casual') => {
     run: async (ticks: number, each?: (t: number) => void): Promise<void> => {
       for (let t = 0; t < ticks; t++) {
         now++
-        host.tick()
-        hostPhone.draw(host.renderView())
+        if (!rig.asleep) {
+          host.tick()
+          hostPhone.draw(host.renderView())
+        }
         await deliver()
         for (const g of all) {
           g.session.tick()

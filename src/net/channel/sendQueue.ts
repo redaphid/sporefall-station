@@ -65,7 +65,17 @@ export class SendQueue {
   private reliable: Uint8Array[] = []
   private snapshotSlot: Uint8Array | null = null
   private inflight = false
+  private snapshotInflight = false
   private stopped = false
+  /** The line has no room for the waiting snapshot yet, and says when it has. */
+  private held = false
+  private readonly again = (): void => {
+    this.held = false
+    if (this.snapshotSlot !== null && this.wentFast(this.snapshotSlot)) this.snapshotSlot = null
+    else if (!this.held) void this.pump()
+  }
+  /** The goodbye is said, and asks for no room. */
+  private last = false
   /** Stale-snapshot replacements in a row — backpressure signal. */
   overwrites = 0
 
@@ -84,6 +94,17 @@ export class SendQueue {
     void this.pump()
   }
 
+  /** A goodbye. What waits for a line with no room is not worth waiting for any more: the
+   * goodbye goes past it, room or not, and in this very breath, for there may be no other. */
+  lastWord(msg: Uint8Array): void {
+    this.last = true
+    if (this.full) {
+      this.reliable.length = 0
+      this.snapshotSlot = null
+    }
+    this.queueReliable(msg)
+  }
+
   private joinTail(msg: Uint8Array, join: Join): Uint8Array | null {
     const tail = this.reliable.at(-1)
     const max = joinedMax(this.transport.maxPacket)
@@ -96,14 +117,21 @@ export class SendQueue {
    * transport has an unreliable lane, else the capacity-1 slot. Either way the
    * one still waiting is never sent. */
   queueSnapshot(msg: Uint8Array): void {
-    if (!this.stopped && this.transport.sendDatagram?.(this.peer, msg)) {
+    if (this.wentFast(msg)) {
       this.snapshotSlot = null
       return
     }
     if (this.snapshotSlot !== null) this.overwrites++
     else this.overwrites = 0
     this.snapshotSlot = msg
-    void this.pump()
+    if (!this.held) void this.pump()
+  }
+
+  /** Past whatever waits in the other lane, if there is a fast one and it has room. */
+  private wentFast(msg: Uint8Array): boolean {
+    const went = !this.stopped && this.transport.sendDatagram?.(this.peer, msg, this.again)
+    this.held = went === 'held'
+    return went === true
   }
 
   /** The last snapshot has yet to leave, and the next will take its place. */
@@ -111,10 +139,16 @@ export class SendQueue {
     return this.snapshotSlot !== null
   }
 
+  /** The last snapshot is still here, all of it or some: the line is slower than
+   * they are made. */
+  get snapshotUnderway(): boolean {
+    return this.snapshotSlot !== null || this.snapshotInflight
+  }
+
   /** A round-trip probe (Ping/Pong): a lost one is only a missing sample, so it
    * rides the unreliable lane where there is one and never waits on a resend. */
   queueProbe(msg: Uint8Array): void {
-    if (!this.stopped && this.transport.sendDatagram?.(this.peer, msg)) return
+    if (!this.stopped && this.transport.sendDatagram?.(this.peer, msg) === true) return
     this.queueReliable(msg)
   }
 
@@ -129,19 +163,31 @@ export class SendQueue {
   private reliableRun = 0
 
   private takeNext(): Uint8Array | null {
-    const snapshotWaiting = this.snapshotSlot !== null
-    if (this.reliable.length > 0 && !(snapshotWaiting && this.reliableRun >= RELIABLE_BURST)) {
-      this.reliableRun++
-      return this.reliable.shift()!
-    }
-    this.reliableRun = 0
-    if (this.snapshotSlot !== null) {
+    this.snapshotInflight = false
+    this.full = !this.last && this.transport.hasRoom?.(this.peer, this.onward) === false
+    if (this.full) return null
+    const due = this.reliable.length === 0 || this.reliableRun >= RELIABLE_BURST
+    if (due && this.snapshotSlot !== null && this.mayShow()) {
       const s = this.snapshotSlot
       this.snapshotSlot = null
+      this.snapshotInflight = true
+      this.reliableRun = 0
       return s
     }
-    return null
+    // News never waits for a picture that has to.
+    const news = this.reliable.shift()
+    this.reliableRun = news ? this.reliableRun + 1 : 0
+    return news ?? null
   }
+
+  private mayShow(): boolean {
+    this.held ||= this.transport.mayShow?.(this.peer, this.again) === false
+    return !this.held
+  }
+
+  /** The line has no room for anything, and says when it has. */
+  private full = false
+  private readonly onward = (): void => void this.pump()
 
   private async pump(): Promise<void> {
     if (this.inflight || this.stopped) return
@@ -182,13 +228,13 @@ export class SendQueue {
       this.settleFlushed()
     }
     // A message may have arrived while we were finishing the last packet.
-    if (!this.stopped && (this.reliable.length > 0 || this.snapshotSlot !== null)) void this.pump()
+    if (!this.stopped && !this.full && (this.reliable.length > 0 || (this.snapshotSlot !== null && !this.held))) void this.pump()
   }
 
   private flushWaiters: (() => void)[] = []
 
   private idle(): boolean {
-    return this.stopped || (!this.inflight && this.reliable.length === 0 && this.snapshotSlot === null)
+    return this.stopped || (!this.inflight && this.reliable.length === 0 && (this.snapshotSlot === null || this.held))
   }
 
   private settleFlushed(): void {
@@ -198,9 +244,10 @@ export class SendQueue {
     for (const w of waiters) w()
   }
 
-  /** Resolves once everything queued so far has gone to the transport, or the
-   * queue stopped. A host leaving on purpose waits on this so its goodbye is
-   * on the radio before the transport goes down. */
+  /** Resolves once everything queued so far has gone to the transport, but for a
+   * snapshot the line has no room for, or the queue stopped. A host leaving on
+   * purpose waits on this so its goodbye is on the radio before the transport goes
+   * down. */
   flushed(): Promise<void> {
     if (this.idle()) return Promise.resolve()
     return new Promise((resolve) => this.flushWaiters.push(resolve))

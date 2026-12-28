@@ -153,7 +153,7 @@ export const elementSystem = (w: World): void => {
       const dmg = Math.ceil(owed / MICRO_HP)
       entry.prepaidMicroHp = dmg * MICRO_HP - owed || undefined
       if (dmg <= 0) continue
-      const whose = blame(w, e, dmg, kind)
+      const whose = blame(w, e, dmg, kind, entry.source)
       hurt(w, e.health, dmg)
       w.events.push({ type: 'hit', x: e.pos.x, y: e.pos.y, targetId: e.id, amount: dmg, ...whose })
       if (e.health.hp <= 0) {

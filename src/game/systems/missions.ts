@@ -598,7 +598,7 @@ export const missionSystem = (w: World): void => {
     for (const e of w.entities) {
       if (!e.playerCtl || e.playerCtl.downed || e.dead) continue
       if (Math.floor(e.pos.x) === exit.x && Math.floor(e.pos.y) === exit.y) {
-        nextFloor(w)
+        nextFloor(w, e.playerCtl.playerId)
         // Dealt here, not in nextFloor, so a scenario's floor jump opens no hand.
         dealFloorDraft(w, w.floor - 1)
         return
@@ -664,8 +664,9 @@ const leaveFloorKeys = (ld: Loadout): void => {
   ld.activeSlot = held ? ld.inventory.indexOf(held) : -1
 }
 
-/** Regenerate the world in place for the next floor, carrying players over. */
-export const nextFloor = (w: World): void => {
+/** Regenerate the world in place for the next floor, carrying players over.
+ * `bySlot`: whose step into the exit it was, for the others to read. */
+export const nextFloor = (w: World, bySlot?: number): void => {
   const players = w.entities.filter((e) => e.playerCtl)
   w.floor++
   // A floor transition is worldgen: the next floor of any run, authored or
@@ -704,5 +705,5 @@ export const nextFloor = (w: World): void => {
   w.director = undefined // the complex director re-plans per floor
   populateWorld(w)
   setupFloor(w)
-  w.events.push({ type: 'floorChange', floor: w.floor })
+  w.events.push({ type: 'floorChange', floor: w.floor, ...(bySlot !== undefined && { bySlot }) })
 }

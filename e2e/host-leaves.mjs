@@ -26,7 +26,11 @@ const until = async (page, what, fn, ms = 30000) => {
   }
 }
 
-const browser = await chromium.launch({ headless: true, args: ['--disable-gpu', '--disable-software-rasterizer'] })
+const browser = await chromium.launch({
+  headless: true,
+  executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined,
+  args: ['--disable-gpu', '--disable-software-rasterizer'],
+})
 const context = await browser.newContext({ viewport: { width: 1100, height: 700 } })
 const host = await context.newPage()
 const client = await context.newPage()
@@ -42,11 +46,12 @@ await until(host, 'the host world', () => window.world?.tick > 60)
 await until(client, 'the client world', () => window.world?.tick > 60 || window.sporefall?.session?.()?.tick > 60)
 
 const r = {}
-// Host: ☰, then Main menu twice.
+// Host: ☰, Main menu, and yes, with a friend aboard.
 await host.click('[data-role="pause-button"]')
 r.hostMenuTitle = await host.textContent('[data-role="pause-title"]')
 await host.click('[data-role="pause-main-menu"]')
-r.hostArmed = await host.textContent('[data-role="pause-main-menu"]')
+await until(host, 'the question', () => /anyway/.test(document.querySelector('[data-role="pause-room"]').textContent))
+r.hostAsked = await host.textContent('[data-role="pause-room"]')
 await host.evaluate(() => (window.__oldPage = true))
 const phases = []
 await client.exposeFunction('__phase', (p) => phases.push(p))
@@ -64,7 +69,7 @@ await client.evaluate(() => {
     for (const s of [t, mission]) if (s && !seen.has(s)) (seen.add(s), window.__phase(s))
   }, 50)
 })
-await host.click('[data-role="pause-main-menu"]')
+await host.getByRole('button', { name: 'End it for both' }).click()
 await until(host, 'the host start menu', () => !window.__oldPage && document.querySelector('[data-role="start-menu"]') !== null)
 r.hostSearch = await host.evaluate(() => location.search)
 await until(client, 'the client to hear the host leave', () => document.querySelector('[data-role="pause-title"]')?.textContent === 'HOST LEFT')
@@ -78,8 +83,7 @@ r.clientPhasesSeen = phases
 await client.screenshot({ path: join(OUT, 'client-host-left.png') })
 // Client: its own Main menu takes it home.
 await client.evaluate(() => (window.__oldPage = true))
-await client.click('[data-role="pause-main-menu"]')
-await client.click('[data-role="pause-main-menu"]')
+await client.click('[data-role="pause-main-menu"]') // once: there is no run left to lose
 await until(client, 'the client start menu', () => !window.__oldPage && document.querySelector('[data-role="start-menu"]') !== null)
 r.clientSearch = await client.evaluate(() => location.search)
 r.errors = errors
@@ -88,7 +92,7 @@ await browser.close()
 const NO_WEBGL = /reading 'updateRenderable'/
 const realErrors = [...errors.host, ...errors.client].filter((e) => !NO_WEBGL.test(e))
 const checks = [
-  ['a net host gets a menu (not PAUSED) with a two-press Main menu', r.hostMenuTitle === 'MENU' && r.hostArmed === 'Quit to the menu? Press again'],
+  ['a net host gets a menu (not PAUSED), and Main menu asks', r.hostMenuTitle === 'MENU' && r.hostAsked === 'P2 is still playing. Quit anyway?'],
   ['the host lands on a fresh start menu with no params', r.hostSearch === ''],
   ['the client is told the host left, and never tries to reconnect', r.clientTitle === 'HOST LEFT' && !phases.includes('reconnecting')],
   ['HOST LEFT is the first thing the client shows: no CONNECTION LOST on the way', phases[0] === 'HOST LEFT' && !phases.includes('CONNECTION LOST')],

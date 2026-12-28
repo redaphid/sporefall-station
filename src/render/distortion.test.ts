@@ -103,7 +103,7 @@ describe('specsForEvents — event → primitive mapping', () => {
     const wave = specs.find((s) => s.kind === 'shockwave')!
     const bloom = specs.find((s) => s.kind === 'bloom')!
     expect(wave.radius).toBeGreaterThan(2) // the pressure wave outruns the damage
-    expect(bloom.radius).toBeGreaterThan(2)
+    expect(bloom.radius).toBe(2) // and the glow does not
     expect(wave.seed).toBe(bloom.seed) // one blast, one phase
   })
 

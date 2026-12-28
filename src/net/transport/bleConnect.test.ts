@@ -35,6 +35,8 @@ const mocks = vi.hoisted(() => {
     requestMtu: vi.fn<(o: { deviceId: string; mtu: number }) => Promise<{ mtu: number }>>(async () => ({ mtu: 512 })),
     discoverServices: vi.fn(async () => {}),
     startCharacteristicNotifications: vi.fn(async () => {}),
+    startScan: vi.fn(async () => {}),
+    stopScan: vi.fn(async () => {}),
   }
 })
 
@@ -259,6 +261,78 @@ describe('connect: a refusal must not hang forever', () => {
 
     expect(events.map((e) => e.type)).toEqual(['peerConnected', 'peerDisconnected'])
     expect(t.peers()).toEqual([])
+  })
+})
+
+// "Back to menu" is there from the first second, so a guest can now walk away from
+// any of these. The radio does not know the page is gone unless it is told.
+describe('leaving: the radio is put down, whatever it was doing', () => {
+  beforeEach(() => {
+    mocks.stopScan.mockClear()
+    mocks.disconnect.mockReset().mockResolvedValue(undefined)
+    mocks.connect.mockReset().mockResolvedValue(undefined)
+    mocks.removeAllListeners.mockReset().mockResolvedValue(undefined)
+    mocks.requestMtu.mockReset().mockResolvedValue({ mtu: 512 })
+  })
+
+  it('ends a scan nobody will ever pick from', async () => {
+    const t = new BleClientTransport()
+    await t.scan(() => {})
+    await t.stop()
+    expect(mocks.stopScan).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks for everything in the same breath: a page on its way out has no second one', async () => {
+    const t = new BleClientTransport()
+    await t.scan(() => {})
+    mocks.stopScan.mockImplementationOnce(() => never())
+    void t.stop()
+    expect(mocks.stopScan).toHaveBeenCalledTimes(1)
+    expect(mocks.removeAllListeners).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not end a scan twice, or one that never was', async () => {
+    const t = new BleClientTransport()
+    await t.stop()
+    expect(mocks.stopScan).not.toHaveBeenCalled()
+    const stopScan = await t.scan(() => {})
+    await stopScan()
+    await t.stop()
+    await t.stop()
+    expect(mocks.stopScan).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['still ringing', () => mocks.connect.mockImplementation(() => never())],
+    ['answered, still agreeing on the packet size', () => mocks.requestMtu.mockImplementation(() => never())],
+  ])('hangs up on a host that is %s', async (_, stall) => {
+    stall()
+    const t = new BleClientTransport()
+    void t.connect(HOST_ID).catch(() => {})
+    await vi.waitFor(() => expect(mocks.connect).toHaveBeenCalled())
+    expect(mocks.disconnect).not.toHaveBeenCalled()
+    await t.stop()
+    expect(mocks.disconnect).toHaveBeenCalledWith({ deviceId: HOST_ID })
+  })
+
+  it('a host closing the room says all three goodbyes at once as well', () => {
+    mocks.stopAdvertising.mockClear().mockImplementationOnce(() => never())
+    mocks.removeGattService.mockClear()
+    void new BleHostTransport('Odile').stop()
+    expect(mocks.stopAdvertising).toHaveBeenCalledTimes(1)
+    expect(mocks.removeGattService).toHaveBeenCalledTimes(1)
+    expect(mocks.removeAllListeners).toHaveBeenCalledTimes(1)
+  })
+
+  it('a radio that refuses one goodbye still gets the others, and nothing throws', async () => {
+    const t = new BleClientTransport()
+    await t.scan(() => {})
+    await t.connect(HOST_ID)
+    mocks.stopScan.mockRejectedValueOnce(new Error('scan? what scan?'))
+    mocks.disconnect.mockRejectedValueOnce(new Error('no such device'))
+    await expect(t.stop()).resolves.toBeUndefined()
+    expect(mocks.disconnect).toHaveBeenCalledTimes(1)
+    expect(mocks.removeAllListeners).toHaveBeenCalledTimes(1)
   })
 })
 

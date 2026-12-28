@@ -5,7 +5,7 @@ import {
   DOWNED_COLOR,
   locatorMarkers,
   playerColor,
-  pointMarker,
+  pointMarker, stepAside,
   playerLabel,
   projectToScreen,
   screenToWorld,
@@ -143,6 +143,12 @@ describe('locatorMarkers', () => {
     const downed = out.find((m) => m.downed)!
     expect(downed.color).toBe(DOWNED_COLOR)
     expect(downed.color).not.toBe(playerColor(1))
+  })
+
+  it('passes on who is still choosing a card, and says no of anybody nobody asked about', () => {
+    const at = { x: 80, y: 50, downed: false }
+    const out = locatorMarkers(self, [{ playerId: 1, ...at, choosing: true }, { playerId: 2, ...at, choosing: false }, { playerId: 3, ...at }], cam())
+    expect(out.map((m) => m.choosing)).toEqual([true, false, false])
   })
 
   it('degenerate zero-distance (teammate on top of self) stays on-screen at centre', () => {
@@ -352,14 +358,29 @@ describe('arrowAnchor — an off-screen arrow keeps clear of the HUD', () => {
     })
   }
 
-  it('with nothing in the way it is the same edge anchor as before, at every edge and corner', () => {
+  it('with nothing in the way a small one has the same edge anchor as a marker, at every edge and corner', () => {
     for (const angle of EVERY_WAY) {
       const far = { x: 50 + Math.cos(angle) * 60, y: 50 + Math.sin(angle) * 60 }
       const m = pointMarker({ x: 50, y: 50 }, far, cam({ levelW: 1000, levelH: 1000, levelX0: -500, levelY0: -500 }))!
-      const p = arrowAnchor(angle, 800, 600, HALF, [])
+      const p = arrowAnchor(angle, 800, 600, { w: 20, h: 20 }, [])
       expect(p.x).toBeCloseTo(m.sx, 5)
       expect(p.y).toBeCloseTo(m.sy, 5)
     }
+  })
+
+  // The last "m" of LAUNCH BAY · 26m used to stand on the very last px. On the crew's old
+  // television, which keeps a little of every picture to itself, it was 26 of nothing.
+  it('no print stands nearer than 8 px to the end of the glass, whatever its size and wherever it points', () => {
+    for (const [w, h] of [...SCREENS, [568, 320], [961, 540]] as const)
+      for (const half of [HALF, { w: 62, h: 21 }, { w: 10, h: 40 }, { w: 20, h: 20 }])
+        for (const angle of EVERY_WAY) {
+          const own = arrowAnchor(angle, w, h, half, [])
+          const beside = stepAside(own, angle, w, h, half, [at(own, half)], [])
+          for (const p of [own, beside!]) {
+            const m = at(p, half)
+            expect(Math.min(m.left, m.top, w - m.right, h - m.bottom), `${w}x${h}, ${half.w} wide, angle ${angle}`).toBeGreaterThanOrEqual(8 - 1e-6)
+          }
+        }
   })
 
   it('a wide label ("LAUNCH BAY · 128m") stays whole on screen and off the HUD', () => {

@@ -1,28 +1,50 @@
 import { createEventReader } from '../app/eventLog'
-import type { RenderView } from '../app/session'
+import { eyesOf, type RenderView, type Watched } from '../app/session'
+import { forWhom, seatsHere } from '../app/sofa'
 import { cameraRect, onViewerStorey } from '../game/stairs'
-import { MODS } from '../game/data/mods'
 import { routToast } from '../render/groupBeatsModel'
 import { themeDisplayName } from '../render/themeState'
-import { downedText } from './downedModel'
+import { alarmNews } from './alarmNews'
+import { downedText, getsUp } from './downedModel'
 import { BOSS_CARD_MS, bossBar, bossRevealName, latchBossId, playerOutOfFight } from './bossModel'
-import { arrowAnchor, locatorMarkers, playerLabel, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
+import { arrowAnchor, bossBody, boxAround, locatorMarkers, meets, ownBody, playerLabel, stepAside, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
 import { markUiChrome } from './chrome'
-import { hudBoxes, markHudBox, markLooseBox, TOP_COLUMN_WIDTH } from './hudRoom'
-import { createLoadoutPanel, type WeaponThumb } from './loadoutPanel'
-import { buildLoadout, selfModVerdict } from './loadoutModel'
-import { installGamepadMenuNav } from './gamepadMenu'
+import { createSeatBar } from './seatBar'
+import { cardsAtTheFoot, hudBoxes, markGlassEdges, markHudBox, markLooseBox, NEWS, RUN_OVER_TEXT, RUN_OVER_TITLE, shortStage, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
+import { CARD_WIDTH, createLoadoutPanel, RUN_OVER_BOX, type WeaponThumb } from './loadoutPanel'
+import { createGunMemory } from './gunMemory'
+import { FOUND_TICKS } from './plateModel'
+import { SIM_RATE, type EntityId } from '../game/types'
+import { buildLoadout, foundWords } from './loadoutModel'
+import { installGamepadMenuNav, MENU_CONFIRM_BUTTONS, PAD_A } from './gamepadMenu'
+import { onStage } from './orientation'
+import { menuMayOpen } from './pauseOverlay'
+import { clearOf, gapIn, middleIn } from './toastSpot'
+import { NEWS_BOTTOM, NEWS_LINE, NEWS_SIZE, NEWS_WIDTH, pastThem } from './bigNews'
 import { createReviveDial } from './reviveDial'
+import { createStartOverAsk } from './startOver'
 import { createTwoPressGroup, MAIN_MENU_ARMED_LABEL, MAIN_MENU_LABEL } from './twoPress'
 import { ANNOUNCE_MS, modifierKey, modifierStripText, modifierToast } from './modifierModel'
+import { createKeycardNews } from './keycardNews'
 import { createSealHint } from './sealHintModel'
 import { createWorldHint } from './worldHintModel'
+import type { DepthLog } from './deepest'
 import { createFallReader } from './whatGotYou'
+import { createCrewLast, createStands } from './crewLast'
 import { createWhatGotYouPanel } from './whatGotYouPanel'
+import { createWentBeforePanel } from './wentBefore'
 import { unsealedText } from './missionModel'
+import { say } from './say'
+
+/** Five seconds after the cards are down, everybody has seen where they are. */
+const STALE_FLOOR_TICKS = 150
 
 export interface Screens {
-  update(view: RenderView): void
+  /** `covered`: a menu is open over it all. `cards`: a hand lies over it all, and
+   * nobody at this screen is back in the fight yet. */
+  update(view: RenderView, covered?: boolean, cards?: boolean): void
+  /** Something on the run-over card has been asked and not answered. */
+  readonly asking: boolean
 }
 
 /** Why the restart overlay is up (drives its heading), or null when it's down. */
@@ -40,18 +62,27 @@ export interface RestartAffordance {
 export const restartAffordance = (view: RenderView): RestartAffordance => {
   if (view.gameOver) return { visible: true, reason: 'gameOver' }
   const self = view.self
+  if (view.watching) return { visible: false, reason: null } // the seat's own bar has what is needed (seatBar.ts)
+  if (view.standIn) return { visible: false, reason: null } // somebody beside them is fighting in this picture (app/sofa.ts)
   if (self?.dead) return { visible: true, reason: 'dead' }
   if (self?.playerCtl?.downed) return { visible: true, reason: 'downed' }
   return { visible: false, reason: null }
 }
 
 /** Where a toast sits: in play, below the player and above the touch hotbar on a
- * phone; on the run-over screen, below its buttons. */
+ * phone; on the run-over screen, below its buttons; in the seat, above them and the
+ * question they may ask. */
 const TOAST_BOTTOM = 'min(150px, calc(max(50% - 130px, 44px) + var(--sf-safe-bottom, 0px)))'
+/** From the middle of the screen, where the camera keeps you, to clear of your feet. */
+const UNDERFOOT = 28
 const TOAST_BOTTOM_RUN_OVER = 'calc(var(--sf-safe-bottom, 0px) + 8px)'
+const TOAST_BOTTOM_SEATED = `max(${TOAST_BOTTOM}, calc(var(--sf-safe-bottom, 0px) + 84px))`
 
 /** Where the run-over screen starts: just below the one-line mission chip. */
 const RUN_OVER_TOP = 'calc(var(--sf-safe-top, 0px) + 62px)'
+
+/** The green of "go": whatever it is on, on this screen, is what to wait for or press. */
+const WAY_UP = '#7fd17f'
 
 /** Overlay heading per reason: game-over is terminal ("YOU GOT ROLLED"); a downed/
  * dead player gets a lighter prompt that a restart is available right now. */
@@ -85,19 +116,25 @@ export const createScreens = (
   onMainMenu?: () => void,
   /** An entity's picture by art key (renderer.entityThumb), for what got you. */
   entityThumb?: (artKey: string) => string | undefined,
+  /** Dead for good and watching: on to the next friend. */
+  onNextFriend: () => void = () => {},
+  /** How deep this phone has been. Absent in a run that a link made up. */
+  depth?: DepthLog,
 ): Screens => {
+  markGlassEdges(mount)
   const banner = document.createElement('div')
   banner.dataset.role = 'banner'
   banner.style.cssText =
-    'position:absolute;top:35%;left:50%;transform:translate(-50%,-50%);color:#ffd76a;font:800 min(28px,4.4vmax) system-ui;' +
-    'text-shadow:0 2px 6px #000;pointer-events:none;opacity:0;transition:opacity .4s;text-align:center;text-wrap:balance'
+    `position:absolute;bottom:calc(${NEWS_BOTTOM} - var(--sf-news-down, 0px));left:50%;transform:translateX(-50%);width:max-content;max-width:${NEWS_WIDTH};` +
+    `color:#ffd76a;font:800 ${NEWS_SIZE}/${NEWS_LINE} system-ui;` +
+    'text-shadow:0 2px 6px #000;pointer-events:none;opacity:0;text-align:center;text-wrap:balance'
   mount.appendChild(banner)
 
   const overlay = document.createElement('div')
   markUiChrome(overlay) // press-exempt UI chrome (chrome.ts)
   // KNOWN HAZARD — this overlay carries NO z-index, so it stacks at 0 while the
-  // in-game HUD layers sit at 55..72 (pad hint 55, pause 60, locator 65, boss
-  // bar 66, inspect card 69, boss card 70, mission chip 72). Every one of them
+  // in-game HUD layers sit at 55..72 (pad hint 55, locator 65, boss bar 66,
+  // inspect card 69, boss card 70, pause 71, mission chip 72). Every one of them
   // therefore paints ON TOP of the YOU DIED scrim. The boss bar and entrance
   // card are gated off in code below (bossModel.playerOutOfFight), which is what
   // fixes the reported bug; the REST of that list is still unguarded, and the
@@ -106,16 +143,18 @@ export const createScreens = (
   // the padding keeps this screen's content between them, and the loadout panel
   // gives up height (it scrolls) where a phone has too little.
   // Raising this to ~80 is the general fix and is deliberately NOT done here:
-  // it would also put the death screen above the PAUSE overlay (60), which is a
+  // it would also put the death screen above the PAUSE overlay (71), which is a
   // separate interaction to think through and test. Do it in its own change.
   overlay.style.cssText =
+    // A box the gun card can ask how much room there is (loadoutPanel.ts).
+    `container:${RUN_OVER_BOX} / size;` +
     'position:absolute;inset:0;background:#000a;display:none;flex-direction:column;align-items:center;' +
     'justify-content:center;color:#eee;font:16px system-ui;pointer-events:auto;text-align:center;gap:clamp(6px, 2%, 12px);' +
     `--sf-run-over-top:${RUN_OVER_TOP};padding:var(--sf-run-over-top) 8px calc(var(--sf-safe-bottom, 0px) + 36px)`
   overlay.innerHTML = `
-    <div id="headline" style="flex:none;font:800 34px system-ui;color:#e0483f">YOU GOT ROLLED</div>
-    <div id="stats" style="flex:none"></div>
-    <div id="loadoutHost" style="display:grid;grid-template:minmax(0,1fr) / minmax(130px,1fr) minmax(0,340px) minmax(130px,1fr);
+    <div id="headline" style="flex:none;font:800 ${RUN_OVER_TITLE} system-ui;color:#e0483f">YOU GOT ROLLED</div>
+    <div id="stats" style="flex:none;text-wrap:balance;font-size:${RUN_OVER_TEXT}"></div>
+    <div id="loadoutHost" style="display:grid;grid-template:minmax(0,1fr) / minmax(130px,1fr) minmax(0,${CARD_WIDTH}) minmax(130px,1fr);
       column-gap:16px;width:100%;min-height:0"></div>
     <div id="btnRow" style="flex:none;display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
       <button id="restart" style="font:600 16px system-ui;padding:10px 26px;border-radius:8px;border:0;
@@ -128,7 +167,7 @@ export const createScreens = (
   const headline = overlay.querySelector<HTMLElement>('#headline')!
 
   // The gun + mods readout, shared with the pause overlay's copy in main.ts.
-  const loadout = createLoadoutPanel(weaponThumb)
+  const loadout = createLoadoutPanel(weaponThumb, true)
   loadout.el.style.gridColumn = '2'
   loadout.el.style.gridRow = '1'
   loadout.el.style.maxWidth = '100%'
@@ -136,12 +175,19 @@ export const createScreens = (
 
   const reviveDial = createReviveDial()
   const readFall = createFallReader()
+  const readStands = createStands()
+  const crewLast = createCrewLast(weaponThumb, entityThumb)
   const whatGotYou = createWhatGotYouPanel(entityThumb)
-  middleRow.append(reviveDial.el, loadout.el, whatGotYou.el)
+  const wentBefore = createWentBeforePanel(entityThumb)
+  middleRow.append(reviveDial.el, wentBefore.el, loadout.el, whatGotYou.el, crewLast.el)
 
+  const stats = overlay.querySelector<HTMLElement>('#stats')!
+  const btnRow = overlay.querySelector<HTMLElement>('#btnRow')!
+  const quitGroup = createTwoPressGroup()
+  const startOver = createStartOverAsk(btnRow, stats, () => quitGroup.disarmAll())
   const newseedBtn = overlay.querySelector<HTMLButtonElement>('#newseed')!
   if (onNewSeed) {
-    newseedBtn.addEventListener('click', () => {
+    startOver.wire(newseedBtn, () => {
       overlay.style.display = 'none'
       onNewSeed()
     })
@@ -167,10 +213,23 @@ export const createScreens = (
   const locatorEls = new Map<number, LocatorEl>()
 
   const restartBtn = overlay.querySelector<HTMLButtonElement>('#restart')!
+  /** You are down and will be up again. Then that is what is lit, the words and the dial,
+   * and no button: the green one looks like the way up, and it is the way out. */
+  let rising = false
+  const light = (up: boolean): void => {
+    if (up === rising) return
+    rising = up
+    stats.style.color = up ? WAY_UP : ''
+    stats.style.fontWeight = up ? '700' : ''
+    reviveDial.el.style.filter = up ? `drop-shadow(0 0 7px ${WAY_UP})` : ''
+    if (onRestart) Object.assign(restartBtn.style, up ? unlit : lit)
+  }
+  const look = ({ style: { background, color, border } }: HTMLElement) => ({ background, color, border })
+  const [lit, unlit] = [look(restartBtn), look(newseedBtn)]
   if (onRestart) {
     // Host/solo own "play again": rebuild the run in place — NO page reload, so a
     // co-op BLE connection survives and clients resume over the same link.
-    restartBtn.addEventListener('click', () => {
+    startOver.wire(restartBtn, () => {
       overlay.style.display = 'none'
       onRestart()
     })
@@ -186,29 +245,110 @@ export const createScreens = (
   // overlay's lifetime; it idles cheaply while the overlay is hidden (its buttons
   // report no offsetParent) and skips the disabled/hidden client variants.
   // Main menu ends the run for everyone at this table, so it takes two presses
-  // (twoPress.ts) like the pause menu's copy.
-  const quitGroup = createTwoPressGroup()
+  // (twoPress.ts) like the pause menu's copy. A host with a friend still up is asked
+  // instead (startOver.ts): it ends the room for them, not only the run.
   const mainMenuBtn = document.createElement('button')
   if (onMainMenu) {
     mainMenuBtn.textContent = MAIN_MENU_LABEL
     mainMenuBtn.dataset.role = 'gameover-main-menu'
     mainMenuBtn.style.cssText = newseedBtn.style.cssText
     mainMenuBtn.style.display = ''
-    quitGroup.wire(mainMenuBtn, MAIN_MENU_ARMED_LABEL, onMainMenu)
-    overlay.querySelector<HTMLElement>('#btnRow')!.appendChild(mainMenuBtn)
+    quitGroup.wire(mainMenuBtn, MAIN_MENU_ARMED_LABEL, onMainMenu, onRestart && (() => startOver.leave(mainMenuBtn, onMainMenu)))
+    btnRow.appendChild(mainMenuBtn)
   }
-  installGamepadMenuNav(() => [restartBtn, newseedBtn, mainMenuBtn])
-  const stats = overlay.querySelector<HTMLElement>('#stats')!
+  const seat = createSeatBar(mount, btnRow, onNextFriend)
+  /** The seat, while its bar is up. A friend on this very screen is playing with the
+   * controller. */
+  let seated: Watched | undefined
+  /** A menu lies over this screen, and has the controller to itself. */
+  let beneath = false
+  installGamepadMenuNav(() => seated?.beside ? [] : [seat.next, restartBtn, newseedBtn, mainMenuBtn, ...startOver.answers], {
+    suppress: () => beneath,
+    get confirmButtons() {
+      return seen && menuMayOpen(seen) ? [PAD_A] : MENU_CONFIRM_BUTTONS
+    },
+    uninvited: () => true,
+    // Nor on any of them for somebody who is about to get up: their thumb is still going.
+    shy: (b) => b === mainMenuBtn || (rising && (b === restartBtn || b === newseedBtn)),
+  })
   // Each on its own, not as one group: on a small phone the room that is left for
   // a teammate's arrow is beside the buttons, under the ends of the long line.
-  for (const el of [headline, stats, loadout.el, overlay.querySelector<HTMLElement>('#btnRow')!]) markHudBox(el)
+  for (const el of [headline, stats, loadout.el, btnRow]) markHudBox(el)
+
+  /** Where an announcement stands, as laid out: measured when it is made, and when
+   * the screen has changed under it (restandNews), not on every frame. A
+   * browser puts an offset at the box's corner before the transform that centres it. */
+  const standNews = (el: HTMLElement, who: (typeof NEWS)[number], up = 0.5): void => {
+    const [w, h] = [el.offsetWidth, el.offsetHeight]
+    stand(mount, who, w && h ? boxAround({ x: el.offsetLeft, y: el.offsetTop + h * (0.5 - up) }, { w: w / 2, h: h / 2 }) : undefined)
+  }
+
+  const printed = (who: (typeof NEWS)[number]): Box[] => {
+    const words = standsAt(mount, who)
+    return words ? [words] : []
+  }
+  /** Everybody who plays on this screen, where they are in the picture. The words have
+   * their places round the middle of it; two of you are never both there, and one alone
+   * is not when the deck ends and the camera stops. */
+  let seen: RenderView | undefined
+  const theGlass = (): CameraState | undefined => {
+    const cam = cameraSource?.()
+    const eyes = seen && eyesOf(seen)
+    return cam && seen && eyes && { ...cam, ...cameraRect(seen.level, eyes.pos.x) }
+  }
+  const peopleHere = (): Box[] => {
+    const cam = theGlass()
+    return cam && seen ? seatsHere(seen).filter((e) => !e.dead).map((e) => ownBody(e.pos, cam)) : []
+  }
+  /** Big words stand where their style puts them, or `up` or down from there, past every
+   * one of `people`. How far they went. */
+  const stepPast = (el: HTMLElement, who: (typeof NEWS)[number], up: number, people: readonly Box[], since = 0): number => {
+    const go = (down: number): void => {
+      el.style.setProperty('--sf-news-down', `${down}px`)
+      standNews(el, who, up)
+    }
+    go(0)
+    const words = standsAt(mount, who)
+    if (!words || people.length === 0) return 0
+    const down = pastThem(words, people, [...hudBoxes(mount), ...printed('toast')], mount.offsetHeight, since)
+    if (down !== 0) go(down)
+    return down
+  }
+  /** Over the middle, or past whoever of you stands there. Looked up once for each
+   * message: words that run from people are harder to read than words in their way. */
+  let newsDown = 0
+  const placeBanner = (since = 0): void => {
+    newsDown = stepPast(banner, 'banner', 0, peopleHere(), since)
+  }
 
   let bannerTimer: ReturnType<typeof setTimeout> | undefined
-  const showBanner = (text: string): void => {
-    banner.textContent = text
-    banner.style.opacity = '1'
+  const hideBanner = (): void => {
     clearTimeout(bannerTimer)
-    bannerTimer = setTimeout(() => (banner.style.opacity = '0'), 2200)
+    banner.style.opacity = '0'
+    stand(mount, 'banner')
+  }
+  const showBanner = (text: string, ms = 2200): void => {
+    const since = banner.style.opacity === '1' ? newsDown : 0
+    banner.textContent = text
+    banner.style.transition = 'opacity .4s'
+    banner.style.opacity = '1'
+    placeBanner(since)
+    clearTimeout(bannerTimer)
+    if (ms < Infinity) bannerTimer = setTimeout(hideBanner, ms)
+  }
+  /** YOU'RE DOWN is up, or what comes after it. */
+  let runOver = false
+  /** News of the floor. It has the middle of the screen, unless somebody else's title
+   * is there, the boss's or your own: then it is told below, where the toasts are. */
+  const tellFloor = (text: string): void => {
+    if (runOver || bossCard.style.opacity === '1') showToast(text, 2200)
+    else showBanner(text)
+  }
+  /** A title is about to stand where something is still being said. */
+  const makeWay = (): void => {
+    if (banner.style.opacity !== '1') return
+    hideBanner()
+    showToast(banner.textContent ?? '', 2200)
   }
 
   // Transient pickup toast (bottom-centre, see TOAST_BOTTOM) — e.g. "❄️ Cryo Rounds!" when you grab
@@ -217,18 +357,145 @@ export const createScreens = (
   markLooseBox(toast)
   toast.dataset.role = 'toast'
   toast.style.cssText =
-    `position:absolute;--sf-toast-bottom:${TOAST_BOTTOM};bottom:var(--sf-toast-bottom);` +
+    `position:absolute;--sf-toast-bottom:${TOAST_BOTTOM};bottom:calc(var(--sf-toast-bottom) + var(--sf-toast-up, 0px));` +
     'left:50%;transform:translateX(-50%);color:#ffe08a;font:800 18px system-ui;' +
     'text-shadow:0 2px 6px #000;pointer-events:none;opacity:0;transition:opacity .3s;text-align:center;' +
     // A long line folds in two on a phone; nowrap ran it off both edges.
     'width:max-content;max-width:calc(100% - 24px);text-wrap:balance'
   mount.appendChild(toast)
+  /** Low and in the middle; where something is there already, a step aside, or over it,
+   * or, with no room under the player's feet, beside it. With cards there, over their
+   * head. Across somebody, who walks on, sooner than across a friend's health or the
+   * cards. Looked up once for each. */
+  const placeToast = (): void => {
+    const put = (up: number, left = '50%', widest = 'calc(100% - 24px)'): void => {
+      toast.style.setProperty('--sf-toast-up', `${up}px`)
+      toast.style.left = left
+      toast.style.maxWidth = widest
+    }
+    put(0)
+    standNews(toast, 'toast', 0)
+    const words = standsAt(mount, 'toast')
+    if (!words || toastBottom === TOAST_BOTTOM_RUN_OVER) return
+    const news = [...printed('banner'), ...printed('boss-card')]
+    const hud = [...hudBoxes(mount), ...news]
+    const taken = [...hud, ...peopleHere()]
+    const [w, h] = [mount.offsetWidth, mount.offsetHeight]
+    const feet = h / 2 + UNDERFOOT
+    const low = clearOf(words, w, taken, feet)
+    const gap = low ? undefined : gapIn(w, feet, words.bottom, taken)
+    if (gap) {
+      put(0, '50%', `${gap.right - gap.left}px`)
+      toast.style.left = `${middleIn(gap, toast.offsetWidth, w)}px`
+    } else {
+      // Over their heads is where the news is said. Only cards at the foot send it up there,
+      // or the news itself, come down to their feet.
+      const over = cardsAtTheFoot(mount) || news.some((b) => b.top > h / 2)
+      const { up, aside } = low ?? (over ? clearOf(words, w, taken, 0) : undefined) ?? clearOf(words, w, hud, over ? 0 : feet) ?? { up: 0, aside: 0 }
+      put(up, aside ? `${w / 2 + aside}px` : '50%')
+    }
+    standNews(toast, 'toast', 0)
+  }
   let toastTimer: ReturnType<typeof setTimeout> | undefined
+  const hideToast = (): void => {
+    clearTimeout(toastTimer)
+    toast.style.opacity = '0'
+    stand(mount, 'toast')
+  }
   const showToast = (text: string, ms = 1800): void => {
     toast.textContent = text
     toast.style.opacity = '1'
+    placeToast()
     clearTimeout(toastTimer)
-    toastTimer = setTimeout(() => (toast.style.opacity = '0'), ms)
+    if (ms < Infinity) toastTimer = setTimeout(hideToast, ms)
+  }
+
+  // Why the world stands still, said for as long as it does: in the middle of the
+  // screen, or under the buttons of the run-over screen. It waits for news that is
+  // up already, and goes the moment the world moves, unless news has replaced it.
+  let waitSign: { el: HTMLElement; words: string } | undefined
+  const updateWaiting = (words: string | undefined, runOver: boolean): void => {
+    const el = words ? (runOver ? toast : banner) : undefined
+    if (waitSign && waitSign.el !== el) {
+      if (waitSign.el.textContent === waitSign.words) (waitSign.el === toast ? hideToast : hideBanner)()
+      waitSign = undefined
+    }
+    if (!words || !el || el.style.opacity === '1' || bossCard.style.opacity === '1') return
+    ;(runOver ? showToast : showBanner)(words, Infinity)
+    waitSign = { el, words }
+  }
+  // News of a friend's phone, each line said once. It waits its turn behind whatever
+  // is up, and after five seconds of that it is no longer news. A newer line takes
+  // the place of the last one, on the screen too.
+  let crewHeard: number | undefined
+  let crewToSay: string | undefined
+  let crewTimer: ReturnType<typeof setTimeout> | undefined
+  let crewSign: { el: HTMLElement; words: string } | undefined
+  const sayCrew = (words: string): void => {
+    crewToSay = words
+    clearTimeout(crewTimer)
+    crewTimer = setTimeout(() => (crewToSay = undefined), 5000)
+  }
+  const keycardNews = createKeycardNews()
+  const updateCrew = (view: RenderView, runOver: boolean): void => {
+    const news = view.crewNews
+    if (news && news.n !== crewHeard) sayCrew(news.text)
+    crewHeard = news?.n ?? crewHeard
+    const el = runOver ? toast : banner
+    if (crewSign && (crewSign.el.style.opacity !== '1' || crewSign.el.textContent !== crewSign.words)) crewSign = undefined
+    if (crewSign && crewSign.el !== el) {
+      // Down in the middle of the line, or up again: it goes along.
+      if (crewToSay === undefined) sayCrew(crewSign.words)
+      ;(crewSign.el === toast ? hideToast : hideBanner)()
+      crewSign = undefined
+    }
+    // Who has the card is news for as long as it takes, so it comes when all is quiet.
+    const quiet = crewToSay === undefined && el.style.opacity !== '1' && bossCard.style.opacity !== '1'
+    crewToSay = keycardNews.update(view, quiet) ?? crewToSay
+    if (crewToSay === undefined || bossCard.style.opacity === '1' || (el.style.opacity === '1' && !crewSign)) return
+    ;(runOver ? showToast : showBanner)(crewToSay, 2600)
+    crewSign = { el, words: crewToSay }
+    crewToSay = undefined
+  }
+  // The name of the floor. A crew that takes the stairs is dealt its cards in the
+  // same breath, and "FLOOR 4" was said and gone underneath them. It is said to
+  // whoever has put their cards down, and waits for news that is up already.
+  let floorToSay: { floor: number; words?: string; until?: number } | undefined
+  let floorSign: { floor: number; words: string } | undefined
+  let floorRun: number | undefined
+  /** What each of this run's crew is called, also when they are not there any more: who
+   * shot whom is settled when everybody is dead. */
+  const crewOf = new Map<EntityId, string>()
+  const updateFloor = ({ tick }: RenderView, cards: boolean, covered: boolean): void => {
+    if (floorSign && (banner.style.opacity !== '1' || banner.textContent !== floorSign.words)) floorSign = undefined
+    if (cards && floorSign) {
+      hideBanner()
+      floorToSay ??= floorSign
+      floorSign = undefined
+    }
+    if (!floorToSay || cards || covered) return
+    floorToSay.until ??= tick + STALE_FLOOR_TICKS
+    if (tick > floorToSay.until) floorToSay = undefined
+    else if (bossCard.style.opacity !== '1' && (banner.style.opacity !== '1' || waitSign?.words === banner.textContent)) sayFloor(floorToSay)
+  }
+  const sayFloor = ({ floor, words = depth?.nameOf(floor) ?? `FLOOR ${floor}` }: { floor: number; words?: string }): void => {
+    tellFloor(words)
+    floorSign = { floor, words }
+    floorToSay = undefined
+  }
+  /** A turned phone or a resized window lays the words out anew. So does a hand of cards
+   * that has lain over them and is down now, or has shrunk to a strip at the foot: one
+   * frame after that, when the friends' plates have found their own places round it. */
+  let screenKey = ''
+  let cardsWere = false
+  const restandNews = (cards: boolean): void => {
+    const key = `${window.innerWidth}x${window.innerHeight} ${cardsWere}`
+    cardsWere = cards
+    if (key === screenKey) return
+    screenKey = key
+    if (banner.style.opacity === '1') placeBanner()
+    if (toast.style.opacity === '1') placeToast()
+    if (bossCard.style.opacity === '1') placeBossCard()
   }
   const sealHint = createSealHint(themeDisplayName)
   const worldHint = createWorldHint(themeDisplayName)
@@ -242,11 +509,25 @@ export const createScreens = (
     'position:absolute;top:calc(var(--sf-safe-top, 0px) + var(--sf-boss-drop, 0px) + 62px);left:50%;transform:translateX(-50%);' +
     'color:#bfe6d6;font:700 12px system-ui;letter-spacing:.04em;text-shadow:0 1px 3px #000;text-align:center;' +
     `width:max-content;max-width:${TOP_COLUMN_WIDTH};box-sizing:border-box;` +
-    'background:rgba(12,14,22,.45);border-radius:999px;padding:2px 10px;pointer-events:none;z-index:70;display:none'
+    'background:rgba(12,14,22,.45);border-radius:999px;padding:2px 10px;pointer-events:none;z-index:70;display:none;transition:opacity .3s'
   markHudBox(modStrip)
   mount.appendChild(modStrip)
   let modKey = ''
   let modAnnounceUntil = 0
+  /** Is the strip under the big news? Measured once for each thing said, and again
+   * when the strip has moved or says something else: not on every frame. */
+  let stripKey = ''
+  let stripUnder = false
+  let stripNews: ReturnType<typeof standsAt>
+  const underBanner = (): boolean => {
+    const news = standsAt(mount, 'banner')
+    if (!news || modStrip.style.display === 'none') return false
+    const key = `${modStrip.textContent}|${mount.style.getPropertyValue('--sf-boss-drop')}`
+    if (news === stripNews && key === stripKey) return stripUnder
+    ;[stripNews, stripKey] = [news, key]
+    const [w, h] = [modStrip.offsetWidth / 2, modStrip.offsetHeight / 2]
+    return (stripUnder = meets(news, boxAround({ x: modStrip.offsetLeft, y: modStrip.offsetTop + h }, { w, h })))
+  }
   const updateModifier = (view: RenderView): void => {
     const key = modifierKey(view.floor, view.modifier)
     const now = performance.now()
@@ -256,7 +537,11 @@ export const createScreens = (
     }
     const text = modifierStripText(view.modifier, now < modAnnounceUntil)
     if (modStrip.textContent !== text) modStrip.textContent = text
-    modStrip.style.display = text ? 'block' : 'none'
+    // The boss's name is written across it: it waits out his introduction. And with the run
+    // over it troubles nobody any more, and the cards of the last screen need the room.
+    modStrip.style.display = text && !view.gameOver && bossCard.style.opacity !== '1' ? 'block' : 'none'
+    // The big news only reaches it on a small phone, with a boss's bar above.
+    modStrip.style.opacity = underBanner() ? '0' : '1'
   }
 
   // ---- The BOSS: entrance card + pinned health bar ------------------------
@@ -267,15 +552,29 @@ export const createScreens = (
   const bossCard = document.createElement('div')
   bossCard.dataset.role = 'boss-card'
   bossCard.style.cssText =
-    'position:absolute;top:30%;left:50%;transform:translate(-50%,-50%) scale(.85);color:#c98ae8;' +
-    'font:900 34px system-ui;letter-spacing:.04em;text-shadow:0 0 18px #a05ae0,0 3px 8px #000;pointer-events:none;' +
+    // Below the mission chip, which a boss's bar has pushed down: a small phone has
+    // no third of the screen to spare above him.
+    'position:absolute;top:calc(max(30%, calc(var(--sf-safe-top, 0px) + 112px)) + var(--sf-news-down, 0px));left:50%;transform:translate(-50%,-50%) scale(.85);color:#c98ae8;' +
+    'letter-spacing:.04em;text-shadow:0 0 18px #a05ae0,0 3px 8px #000;pointer-events:none;' +
     'opacity:0;transition:opacity .35s,transform .35s;text-align:center;white-space:nowrap;z-index:70'
   mount.appendChild(bossCard)
   let bossCardTimer: ReturnType<typeof setTimeout> | undefined
+  /** Not across him it announces, nor across any of you. */
+  const placeBossCard = (): void => {
+    const cam = theGlass()
+    const boss = seen?.entities.find((e) => e.id === bossId)
+    stepPast(bossCard, 'boss-card', 0.5, [...peopleHere(), ...(cam && boss ? [bossBody(boss.pos, cam)] : [])])
+  }
   const showBossCard = (name: string): void => {
-    bossCard.innerHTML = `${name}<div style="font:700 14px system-ui;letter-spacing:.28em;color:#e8d5f5;opacity:.85;margin-top:4px">APEX PREDATOR</div>`
+    // Between what hangs from the top of the smallest phone and the hair of whoever plays
+    // there is one line, and that one is his name.
+    const least = shortStage()
+    bossCard.style.font = least ? '900 22px/1.1 system-ui' : `900 min(34px,${onStage('8vmin')}) system-ui`
+    bossCard.innerHTML = name + (least ? '' : `<div style="font:700 14px system-ui;letter-spacing:.28em;color:#e8d5f5;opacity:.85;margin-top:4px">APEX PREDATOR</div>`)
+    makeWay() // its door has just opened, and that is still being said
     bossCard.style.opacity = '1'
     bossCard.style.transform = 'translate(-50%,-50%) scale(1)'
+    placeBossCard()
     clearTimeout(bossCardTimer)
     bossCardTimer = setTimeout(hideBossCard, BOSS_CARD_MS)
   }
@@ -290,6 +589,7 @@ export const createScreens = (
     clearTimeout(bossCardTimer)
     bossCard.style.opacity = '0'
     bossCard.style.transform = 'translate(-50%,-50%) scale(.85)'
+    stand(mount, 'boss-card')
   }
 
   // Top-centre health bar, clear of the notch and of the top-left player HUD.
@@ -299,7 +599,8 @@ export const createScreens = (
     // --sf-safe-top: stage-space safe area (ui/orientation.ts) — follows the
     // rotation when the landscape-always fallback turns the stage.
     'position:absolute;top:calc(var(--sf-safe-top, 0px) + 10px);left:50%;transform:translateX(-50%);' +
-    'width:min(60vw,340px);display:none;flex-direction:column;align-items:center;gap:2px;pointer-events:none;z-index:66'
+    `width:min(${onStage('60vw')},340px);` +
+    'display:none;flex-direction:column;align-items:center;gap:2px;pointer-events:none;z-index:66'
   bossHud.innerHTML = `
     <div id="bossName" style="font:800 13px system-ui;letter-spacing:.14em;color:#e8d5f5;text-shadow:0 1px 3px #000"></div>
     <div style="width:100%;height:9px;background:#1a0f22cc;border:1px solid #000;border-radius:4px;overflow:hidden">
@@ -347,20 +648,21 @@ export const createScreens = (
   let lastLocator = ''
   const updateLocator = (view: RenderView): void => {
     const cam = cameraSource?.()
-    // Gather every OTHER player (self is the camera target, never located).
+    // Gather every OTHER player (whoever the camera is on is never located).
     const teammates: Teammate[] = []
-    if (view.self) {
+    const eyes = eyesOf(view)
+    if (eyes) {
       for (const e of view.entities) {
-        if (!e.playerCtl || e === view.self || e.dead) continue
+        if (!e.playerCtl || e === (view.standIn ?? view.self) || e.dead || e.playerCtl.playerId === view.watching?.slot) continue
         // A teammate on another storey is pointed at where they stand in plan
         // (their local position on OUR storey) with a ▲/▼ badge — never at the
         // gutter between atlas slots (stairs.ts onViewerStorey).
-        const at = view.self ? onViewerStorey(view.level, view.self.pos.x, e.pos) : { ...e.pos, dz: 0 }
-        teammates.push({ playerId: e.playerCtl.playerId, x: at.x, y: at.y, downed: !!e.playerCtl.downed, dz: at.dz })
+        const at = onViewerStorey(view.level, eyes.pos.x, e.pos)
+        teammates.push({ playerId: e.playerCtl.playerId, x: at.x, y: at.y, downed: !!e.playerCtl.downed, choosing: !!e.playerCtl.draft, dz: at.dz })
       }
     }
     // Solo (no teammates) or no camera to project with → clear and bail cheaply.
-    if (!view.self || !cam || teammates.length === 0) {
+    if (!eyes || !cam || teammates.length === 0) {
       if (lastLocator !== '') {
         lastLocator = ''
         for (const el of locatorEls.values()) el.root.remove()
@@ -373,28 +675,57 @@ export const createScreens = (
     // caret, which was centred on the body — does not cover the character art it
     // is labelling. Keeping both would double-mark every visible player. The
     // edge arrow is still the right tool for someone you cannot see.
-    const markers = locatorMarkers(view.self.pos, teammates, {
+    const markers = locatorMarkers(eyes.pos, teammates, {
       ...cam,
-      ...cameraRect(view.level, view.self.pos.x),
+      ...cameraRect(view.level, eyes.pos.x),
     }).filter((m) => !m.onScreen || m.dz !== 0) // off-storey: no feet ring to stand in for it
     
     // Cheap change-detection (like the HUD): skip DOM writes when nothing moved.
     const boxes = markers.length ? hudBoxes(mount) : []
+    // On the smallest phone the run-over screen leaves no other room than what it greys out.
+    const lit = markers.length && shownReason ? hudBoxes(mount, undefined, true) : boxes
+    const print = markers.length
+      ? [ownBody(eyes.pos, { ...cam, ...cameraRect(view.level, eyes.pos.x) }), ...['goal', 'mark', 'choosing'].flatMap((who) => standsAt(mount, who) ?? [])]
+      : []
+    const news = markers.length ? NEWS.flatMap((who) => standsAt(mount, who) ?? []) : []
     const key = markers
-      .map((m) => `${m.playerId}:${m.label}:${m.onScreen ? 'o' : 'e'}${Math.round(m.sx)},${Math.round(m.sy)}:${m.angle.toFixed(2)}:${m.dist}:${m.color}`)
-      .concat(boxes.map((b) => `${b.left},${b.top},${b.right},${b.bottom}`))
+      .map((m) => `${m.playerId}:${m.label}:${m.choosing}:${m.onScreen ? 'o' : 'e'}${Math.round(m.sx)},${Math.round(m.sy)}:${m.angle.toFixed(2)}:${m.dist}:${m.color}`)
+      .concat([...boxes, ...news, ...print].map((b) => `${b.left},${b.top},${b.right},${b.bottom}`))
+      .concat(shownReason ?? '')
       .join('|')
     if (key === lastLocator) return
     lastLocator = key
-    positionMarkers(locator, locatorEls, markers, cam, boxes)
+    positionMarkers(locator, locatorEls, markers, cam, { hud: boxes, lit, print, hidden: (b) => underNews(mount, b) })
   }
 
   let shownReason: RestartReason | null = null
+  let toastBottom = TOAST_BOTTOM
   let lastEventTick = -1
   const readEvents = createEventReader()
+  const guns = createGunMemory()
   return {
-    update(drawn: RenderView): void {
+    get asking() {
+      return startOver.line !== undefined || mainMenuBtn.dataset.armed !== undefined
+    },
+    update(drawn: RenderView, covered = false, cards = false): void {
       const view: RenderView = { ...drawn, events: readEvents(drawn) }
+      guns.look(view)
+      seen = view
+      beneath = covered
+      depth?.see(view)
+      if (view.runEpoch !== floorRun) {
+        floorToSay = undefined
+        crewOf.clear()
+      }
+      floorRun = view.runEpoch
+      for (const { id, playerCtl } of view.entities) if (playerCtl) crewOf.set(id, playerLabel(playerCtl.playerId))
+      // Restart affordance: up at game-over AND the moment the local player is
+      // downed/dead, so they can bail the level without waiting out the bleed-out.
+      const affordance = restartAffordance(view)
+      runOver = affordance.visible
+      restandNews(cards)
+      if (!view.waiting) updateWaiting(undefined, false) // before the news, which may want its place
+      updateBoss(view) // first: his name keeps clear of his bar, and of him
       if (view.tick !== lastEventTick) {
         lastEventTick = view.tick
         // Suppressed while the local player is out of the fight: in co-op a
@@ -402,24 +733,36 @@ export const createScreens = (
         // (z-index:70) would flash across your YOU DIED overlay.
         const revealed = bossRevealName(view.events, themeDisplayName('boss'))
         if (revealed !== undefined && !playerOutOfFight(view)) showBossCard(revealed)
+        const alarms = view.events.flatMap((ev) => alarmNews(ev, view) ?? [])
+        if (alarms.length) tellFloor(alarms.at(-1)!)
         for (const ev of view.events) {
           // `stationAlert` lands on the same tick as `missionComplete` and is
           // ordered after it, so the alert banner deliberately overwrites the
           // completion banner: "you won" is much less useful right now than
           // "every door just opened and the floor is coming for you".
-          if (ev.type === 'missionComplete') showBanner('MISSION COMPLETE')
-          else if (ev.type === 'stationAlert') showBanner('STATION ALERT — GET TO THE LAUNCH BAY')
-          else if (ev.type === 'floorChange') showBanner(`FLOOR ${ev.floor}`)
-          else if (ev.type === 'alarmRaised')
-            showBanner(`ALARM ${ev.level}/3 — ${ev.cause === 'gunfire' ? 'THE CREW HEARD GUNFIRE' : 'THE CREW SAW THE ATTACK'}`)
-          else if (ev.type === 'doorsReleased') showBanner(unsealedText(ev.count))
-          else if (ev.type === 'lockdown') showBanner('LOCKDOWN — THE LAUNCH BAY IS SEALED')
-          else if (ev.type === 'lockdownLifted') showBanner('LOCKDOWN LIFTED — LAUNCH BAY OPEN')
-          else if (ev.type === 'modPickup' && ev.byId === view.self?.id) {
-            const m = MODS[ev.modId]
-            const label = `${m?.icon ?? '🔧'} ${m?.name ?? ev.modId}`
-            const v = ev.maxed ? undefined : selfModVerdict(view.self, ev.modId)
-            showToast(ev.maxed ? `${label} — MAXED` : v && v.kind !== 'live' ? `Got ${label} — ${v.reason}` : `Got ${label}!`)
+          // These three are also the end of a boss's introduction.
+          if (ev.type === 'missionComplete' || ev.type === 'stationAlert' || ev.type === 'floorChange') hideBossCard()
+          if (ev.type === 'missionComplete') tellFloor('MISSION COMPLETE')
+          else if (ev.type === 'stationAlert') tellFloor('STATION ALERT — GET TO THE LAUNCH BAY')
+          else if (ev.type === 'floorChange') {
+            floorToSay = { floor: ev.floor }
+            if (!cards) sayFloor(floorToSay) // over whatever the last floor was saying
+          }
+          else if (ev.type === 'doorsReleased') tellFloor(unsealedText(ev.count))
+          else if (ev.type === 'lockdown') {
+            // The third lamp and the lock are one moment. The lock has the middle of
+            // the screen, and what brought it down stands below, if that is free.
+            if (alarms.length) showToast(alarms.at(-1)!, 2200)
+            tellFloor('LOCKDOWN — THE LAUNCH BAY IS SEALED')
+          }
+          else if (ev.type === 'lockdownLifted') tellFloor('LOCKDOWN LIFTED — LAUNCH BAY OPEN')
+          else if ((ev.type === 'modPickup' || ev.type === 'draftPick') && ev.byId === view.self?.id) {
+            const gun = ev.maxed ? undefined : guns.before(view.self, ev.modId)
+            // The others here read it on their own plates (plateModel.ts).
+            if (ev.type === 'modPickup') {
+              const { what, but, does } = foundWords(view.self, ev.modId, ev.maxed, gun)
+              showToast(forWhom(view, view.self, but ? `${what} — ${but}` : does ? `${what}: ${does}` : `${what}!`), does ? (FOUND_TICKS * 1000) / SIM_RATE : undefined)
+            }
           }
           const modToast = modifierToast(ev)
           if (modToast) showToast(modToast)
@@ -427,53 +770,72 @@ export const createScreens = (
           if (raidToast) showToast(raidToast, 2400)
         }
       }
+      updateFloor(view, cards, covered)
       const worldToast = worldHint.update(view)
       if (worldToast) showToast(worldToast, 3000)
       const sealToast = sealHint.update(view)
       if (sealToast) showToast(sealToast, 3000)
-      updateBoss(view)
       updateLocator(view)
       updateModifier(view)
 
-      // Restart affordance: up at game-over AND the moment the local player is
-      // downed/dead, so they can bail the level without waiting out the bleed-out.
-      const affordance = restartAffordance(view)
       reviveDial.update(view)
       const fall = readFall(view) // every frame: it counts the blows while you stand
-      whatGotYou.update(affordance.visible ? fall : undefined, {
+      const stands = readStands(view, fall)
+      wentBefore.update(view.gameOver && affordance.visible ? view.went : undefined, themeDisplayName)
+      // With more than one of you here, a card for each stands where these two would.
+      const together = crewLast.update(view.gameOver && affordance.visible ? stands : undefined, themeDisplayName, wentBefore.el.style.display === 'none')
+      loadout.el.style.display = together ? 'none' : ''
+      whatGotYou.update(affordance.visible && !together ? fall : undefined, {
         nameOf: themeDisplayName,
         selfId: view.self?.id,
-        teammate: (id) => {
-          const mate = view.entities.find((e) => e.id === id)?.playerCtl
-          return mate && playerLabel(mate.playerId)
-        },
+        teammate: (id) => crewOf.get(id),
       })
+      const bottom = affordance.reason ? TOAST_BOTTOM_RUN_OVER : view.watching ? TOAST_BOTTOM_SEATED : TOAST_BOTTOM
+      if (bottom !== toastBottom) {
+        toast.style.setProperty('--sf-toast-bottom', (toastBottom = bottom))
+        if (toast.style.opacity === '1') placeToast()
+      }
       if (affordance.reason !== shownReason) {
         shownReason = affordance.reason
-        toast.style.setProperty('--sf-toast-bottom', affordance.reason ? TOAST_BOTTOM_RUN_OVER : TOAST_BOTTOM)
         // For what else moves out of this screen's way (app/stateReplay.ts).
         mount.style.setProperty('--sf-run-over', affordance.reason ? '1' : '0')
+        mount.toggleAttribute('data-run-over', !!affordance.reason)
         if (affordance.reason) {
           headline.textContent = RESTART_HEADLINE[affordance.reason]
           // Freeze the fallen player's gun + mods into the panel as it opens.
           loadout.update(buildLoadout(view.self))
           overlay.style.display = 'flex'
+          // At once: fading, it would shine through the title for half a second. The
+          // world standing still, and a friend's news, move along by themselves.
+          banner.style.transition = 'none'
+          if (![waitSign?.words, crewSign?.words].includes(banner.textContent ?? '')) makeWay()
         } else {
           // Revived / fresh run began — drop back into play.
           overlay.style.display = 'none'
           quitGroup.disarmAll()
         }
       }
+      if (view.waiting) updateWaiting(view.waiting, affordance.visible)
+      seated = view.gameOver || covered ? undefined : view.watching
+      seat.update(seated, seated && view.entities.find((e) => e.playerCtl?.playerId === seated!.slot), startOver.line)
+      startOver.update(view, affordance.visible || !!seated)
+      updateCrew(view, affordance.visible)
       if (affordance.visible) {
         // Every frame: the clock runs, and teammates come, go down and get up.
-        // Only a host or a solo player (who can restart) has the seconds.
-        const next = view.gameOver ? undefined : downedText(view, !!onRestart)
-        const line = next ?? `Made it to floor ${view.floor} · ${view.self?.playerCtl?.cash ?? 0} scrip collected`
+        // A host, or a solo player, has the seconds at first hand. They can restart.
+        light(getsUp(view))
+        const next = view.gameOver ? undefined : downedText(view, onRestart ? view.self?.playerCtl?.downed?.bleedTicks : view.fallLeft)
+        const scrip = stands.reduce((sum, { body }) => sum + (body.playerCtl?.cash ?? 0), 0)
+        const line = startOver.line ?? next ?? [`Made it to floor ${view.floor}`, `${scrip} scrip collected`, depth?.epitaph(view.floor) ?? []].flat().join(' · ')
         if (stats.textContent !== line) stats.textContent = line
         // The strip may wrap, so it is measured.
         const strip = modStrip.offsetHeight
         const top = strip ? `${modStrip.offsetTop + strip + 6}px` : RUN_OVER_TOP
         if (overlay.style.getPropertyValue('--sf-run-over-top') !== top) overlay.style.setProperty('--sf-run-over-top', top)
+        loadout.fit()
+        whatGotYou.fit(middleRow.clientHeight)
+        wentBefore.fit(overlay.clientHeight)
+        crewLast.fit(overlay.clientWidth, overlay.clientHeight)
       }
     },
   }
@@ -484,6 +846,18 @@ interface LocatorEl {
   root: HTMLElement
   arrow: HTMLElement
   tag: HTMLElement
+  /** The step aside it is taking, for another arrow's sake. */
+  step?: { x: number; y: number }
+}
+
+/** What the teammates' arrows have to find room around. */
+interface Around {
+  hud: readonly Box[]
+  /** Those of `hud` that must be kept clear whatever happens. */
+  lit: readonly Box[]
+  /** The goal's arrow, the words over a friend who is choosing, and the player's own body. */
+  print: readonly Box[]
+  hidden: (box: Box) => boolean
 }
 
 /** Build a fresh (detached) marker element; screens.ts pools these by playerId. */
@@ -491,7 +865,7 @@ const makeLocatorEl = (): LocatorEl => {
   const root = document.createElement('div')
   root.style.cssText =
     'position:absolute;left:0;top:0;display:flex;flex-direction:column;align-items:center;gap:0;' +
-    'transform-origin:center;will-change:transform;font:800 12px system-ui;text-shadow:0 1px 3px #000'
+    'transform-origin:center;will-change:transform;font:800 12px system-ui;text-shadow:0 1px 3px #000;transition:opacity .2s'
   const arrow = document.createElement('div')
   arrow.textContent = '➤'
   arrow.style.cssText = 'font-size:26px;line-height:1;transition:transform .1s'
@@ -514,10 +888,13 @@ const positionMarkers = (
   pool: Map<number, LocatorEl>,
   markers: readonly LocatorMarker[],
   screen: { screenW: number; screenH: number },
-  boxes: readonly Box[],
+  { hud, lit, print, hidden }: Around,
 ): void => {
   const live = new Set<number>()
-  for (const m of markers) {
+  const taken: Box[] = [...print]
+  // A friend who is down is found first, then the rest in their usual order, so
+  // nobody's arrow changes places because somebody else's did.
+  for (const m of [...markers].sort((a, b) => Number(b.downed) - Number(a.downed) || a.playerId - b.playerId)) {
     live.add(m.playerId)
     let el = pool.get(m.playerId)
     if (!el) {
@@ -528,12 +905,23 @@ const positionMarkers = (
     el.root.style.color = m.color
     el.root.style.zIndex = m.downed ? '2' : '1'
     // Rotate the ➤ toward them with a live world-distance readout.
-    el.arrow.textContent = '➤'
     el.arrow.style.transform = `rotate(${m.angle}rad)`
-    el.tag.textContent = `${m.label}${m.downed ? ' DOWN' : ''} · ${m.dist}m`
+    say(el.tag, `${m.label}${m.downed ? ' DOWN' : m.choosing ? ' CHOOSING' : ''} · ${m.dist}m`)
     // Placed last: the tag sets the size, and the size decides where it fits.
     const half = { w: el.root.offsetWidth / 2, h: el.root.offsetHeight / 2 }
-    const at = m.onScreen ? { x: m.sx, y: m.sy } : arrowAnchor(m.angle, screen.screenW, screen.screenH, half, boxes)
+    const edge = (clear: readonly Box[]): { x: number; y: number } => arrowAnchor(m.angle, screen.screenW, screen.screenH, half, clear)
+    let clear = hud
+    let own = m.onScreen ? { x: m.sx, y: m.sy } : edge(hud)
+    if (!m.onScreen && lit !== hud && hud.some((b) => meets(b, boxAround(own, half)))) own = edge((clear = lit))
+    const at = m.onScreen ? own : stepAside(own, m.angle, screen.screenW, screen.screenH, half, taken, clear, el.step)
+    el.step = !at || at === own ? undefined : { x: at.x - own.x, y: at.y - own.y }
+    if (!at) {
+      el.root.style.opacity = '0'
+      continue
+    }
+    const box = boxAround(at, half)
+    taken.push(box)
+    el.root.style.opacity = hidden(box) ? '0' : '1'
     // Centre the marker on its anchor point (translate off its own half-size).
     el.root.style.transform = `translate(${at.x}px, ${at.y}px) translate(-50%, -50%)`
   }

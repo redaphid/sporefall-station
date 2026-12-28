@@ -2,7 +2,7 @@ import { Container, Graphics } from 'pixi.js'
 import type { Entity } from '../game/entity'
 import { charFootPx } from './anim'
 import { TILE_PX } from './art'
-import { GROUND_SQUASH, markerOrder, markerStyle, type MarkerSubject } from './playerMarkers'
+import { GAP, GROUND_SQUASH, markerOrder, markerStyle, ringPieces, type MarkerSubject } from './playerMarkers'
 
 /**
  * Draws the tiny "who is who / which one is me" rings at each player's feet.
@@ -44,14 +44,17 @@ export class PlayerMarkerLayer {
    *                 player is then drawn as a teammate, nobody gets the YOU ring)
    * @param alpha    sim-tick interpolation, so markers track the sprites exactly
    * @param tick     sim tick — used only to decide who is cloaked, never for motion
+   * @param sofa     who else plays on this very screen, by slot (`view.sofa`)
    */
-  update(entities: readonly Entity[], selfId: number | undefined, alpha: number, tick: number): void {
+  update(entities: readonly Entity[], selfId: number | undefined, alpha: number, tick: number, sofa: readonly number[] = []): void {
     this.g.clear()
 
     const subjects: (MarkerSubject & { e: Entity })[] = []
     for (const e of entities) {
       if (!e.playerCtl || e.dead) continue
-      subjects.push({ slot: e.playerCtl.playerId, self: e.id === selfId, downed: e.playerCtl.downed != null, e })
+      const { playerId: slot, downed } = e.playerCtl
+      const self = e.id === selfId
+      subjects.push({ slot, self, sofa: sofa.length > 0 && (self || sofa.includes(slot)), downed: downed != null, e })
     }
 
     for (const s of markerOrder(subjects)) {
@@ -70,8 +73,15 @@ export class PlayerMarkerLayer {
 
       const rx = style.radius * TILE_PX
       const ry = rx * GROUND_SQUASH
-      this.g.ellipse(cx, cy, rx, ry).stroke({ ...SHADOW, width: style.width + SHADOW_OVERHANG * 2, alpha: SHADOW.alpha * a })
-      this.g.ellipse(cx, cy, rx, ry).stroke({ color: style.color, width: style.width, alpha: a })
+      /** The ring, with its gaps `closed` by so much: the shadow goes round the ends too. */
+      const ring = (closed: number): Graphics => {
+        if (!style.gaps) return this.g.ellipse(cx, cy, rx, ry)
+        for (const piece of ringPieces(style.gaps, rx, ry, GAP - closed))
+          for (let i = 0; i < piece.length; i += 2) this.g[i ? 'lineTo' : 'moveTo'](cx + piece[i], cy + piece[i + 1])
+        return this.g
+      }
+      ring(SHADOW_OVERHANG * 2).stroke({ ...SHADOW, width: style.width + SHADOW_OVERHANG * 2, alpha: SHADOW.alpha * a })
+      ring(0).stroke({ color: style.color, width: style.width, alpha: a })
 
       if (style.cross) {
         // The downed cue is a SHAPE as well as a colour: an X you can read with

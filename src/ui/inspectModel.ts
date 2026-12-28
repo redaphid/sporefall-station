@@ -11,14 +11,16 @@ import type { ActivityKind, ActivityPhase, AiState, Entity, ItemStack } from '..
 import { NPCS } from '../game/data/npcs'
 import { OBJECTS } from '../game/data/objects'
 import { CONSUMABLES, THROWABLES, WEAPONS, itemClass, itemName } from '../game/data/items'
-import { MODS } from '../game/data/mods'
+import { MODS, modSays } from '../game/data/mods'
 import type { SealKeys } from '../game/sealKeys'
 import { BEHAVIORS, DEFAULT_BEHAVIOR } from '../game/systems/behaviors'
 import { dispositionToward, initialPlayerHate, determineRel } from '../game/systems/relationships'
 import { weaponStack } from '../game/systems/inventory'
 import { hasKeycard, pickTicks } from '../game/systems/interaction'
+import { draftCards, draftLoadout } from '../game/systems/draft'
 import { SIM_RATE } from '../game/types'
-import { selfModVerdict } from './loadoutModel'
+import { indoorArtKey, isIndoorLevel } from '../render/indoorSkin'
+import { cardDoes, selfModVerdict } from './loadoutModel'
 import { sealHintText, sealOf } from './sealHintModel'
 
 export interface InfoRow {
@@ -62,18 +64,22 @@ export interface InfoCardCtx {
   self?: Entity
   /** Where the cards to sealed hatches went (RenderView.sealKeys). */
   sealKeys?: SealKeys
+  /** On a station deck, where some things are another make (indoorSkin.ts): a
+   * hatch, where there is a wooden door outside. */
+  indoor?: boolean
 }
 
 /** The type line under the title, for the kinds whose sim name is engine talk. */
 export const KIND_LABEL: Record<string, string> = { npc: 'NPC', interactable: 'Object', fire: 'Hazard' }
 
 /** What the frame knows that a card needs. */
-export const cardCtx = (view: Pick<RenderView, 'self' | 'missionTargetId' | 'hostile' | 'sealKeys'>): InfoCardCtx => ({
+export const cardCtx = (view: Pick<RenderView, 'self' | 'missionTargetId' | 'hostile' | 'sealKeys' | 'level'>): InfoCardCtx => ({
   selfId: view.self?.id,
   self: view.self,
   missionTargetId: view.missionTargetId,
   hostile: view.hostile,
   sealKeys: view.sealKeys,
+  indoor: isIndoorLevel(view.level),
 })
 
 /** Title-case an archetype key like `door.wood` → `Door Wood`. */
@@ -261,7 +267,7 @@ const pressPhrase = (e: Entity, self: Entity | undefined): string | undefined =>
 export const buildInfoCard = (e: Entity, ctx: InfoCardCtx = {}, nameFor: (archetype: string) => string = pretty): InfoCard => {
   const rows: InfoRow[] = []
   const card: InfoCard = {
-    title: e.pickup ? (MODS[e.pickup.itemId]?.name ?? itemName(e.pickup.itemId)) : nameFor(e.archetype),
+    title: e.pickup ? (MODS[e.pickup.itemId]?.name ?? itemName(e.pickup.itemId)) : nameFor(indoorArtKey(e.archetype, ctx.indoor ?? false)),
     kind: e.kind,
     archetype: e.archetype,
     artKey: e.door ? (e.door.open ? 'door.open' : e.door.locked ? 'door.locked' : 'door') : e.archetype,
@@ -295,7 +301,7 @@ export const buildInfoCard = (e: Entity, ctx: InfoCardCtx = {}, nameFor: (archet
     // come to think of the local player.
     const opinion = ctx.selfId !== undefined ? dispositionToward(e, ctx.selfId) : determineRel(initialPlayerHate(e.ai.faction))
     rows.push({ label: 'Toward you', value: comesForPlayers(e.archetype, hostile) ? 'Hostile' : opinion })
-  }
+  } else if (def && comesForPlayers(e.archetype, hostile)) rows.push({ label: 'Toward you', value: 'Hostile' }) // its whole kind is
   if (temper) rows.push({ label: 'Nature', value: temper })
   if (e.ai) {
     // Which pluggable brain is running (non-default only — 'basic' is implied).
@@ -343,9 +349,12 @@ export const buildInfoCard = (e: Entity, ctx: InfoCardCtx = {}, nameFor: (archet
       // A world weapon-mod pickup reads like "❄️ Cryo Rounds — freezes… (mod)".
       rows.push({ label: 'Mod', value: `${mod.icon} ${mod.name}` })
       rows.push({ label: 'Rarity', value: pretty(mod.rarity) })
-      const v = selfModVerdict(ctx.self, mod.id)
-      if (v && v.kind !== 'live') rows.push({ label: 'On your weapon', value: v.reason })
-      card.tagline = mod.blurb
+      const gun = draftLoadout(ctx.self)
+      const v = gun && gun.weapon.id !== 'fists' ? draftCards([mod.id], gun)[0].verdict : undefined
+      // The row folds and ends flush right: there the gap must not hang on behind.
+      const does = v?.kind === 'live' ? cardDoes(gun!, mod.id)?.replace('\u2003', ' ') : v?.reason
+      if (does) rows.push({ label: 'On your weapon', value: does })
+      card.tagline = modSays(mod)
     } else {
       rows.push({ label: 'Item', value: `${itemName(e.pickup.itemId)}${e.pickup.qty > 1 ? ` ×${e.pickup.qty}` : ''}` })
       if (wpn) {

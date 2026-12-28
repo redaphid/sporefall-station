@@ -8,7 +8,7 @@
 //     inspects; tap on empty space dismisses; killing the inspected entity
 //     shows the destroyed state then auto-closes; inspect works at zoom 0.5×
 //     and 4× (zoom-aware pick radius).
-//   • DESKTOP context (mouse): click → full card immediately; ✕ closes; a mouse
+//   • DESKTOP context (mouse): right button → full card immediately; ✕ closes; a mouse
 //     drag never inspects; the mission-target card offers the locate action and
 //     clicking it glides the camera to the target (focusModel machinery).
 //
@@ -39,6 +39,13 @@ const URL_PARAMS = new URLSearchParams({ mode: 'solo', e2e: '1', world: 'comm-sc
 const boot = async (page) => {
   await page.goto(`${BASE}/?${URL_PARAMS}`, { waitUntil: 'networkidle' })
   await page.waitForFunction(() => window.__world && window.__project && window.__verb)
+  // The camera slides to the player first, and a press on where somebody was misses.
+  await page.waitForFunction(() => {
+    const { x, y } = window.__project(0, 0)
+    const still = window.__lastSeen === `${x},${y}`
+    window.__lastSeen = `${x},${y}`
+    return still
+  }, null, { polling: 250 })
 }
 
 /** Screen position of an entity via the LIVE camera. */
@@ -250,11 +257,11 @@ const run = async () => {
   p = await popup(page)
   p.visible && p.title.includes('Grenade') ? ok('tap inspects the grenade at 4× zoom') : fail(`zoom-in inspect: ${JSON.stringify({ mode: p.mode, title: p.title })}`)
   await shot(page, 'chip-item-zoom-in')
-  // Expand to show the item card (heal stat).
+  // Expand to show the item card (what it does, in a number).
   await tap(p.rect.x + p.rect.w / 2, p.rect.y + p.rect.h / 2)
   await settle(page)
   p = await popup(page)
-  p.mode === 'card' && p.text.includes('Heal') ? ok('item card shows the heal stat') : fail(`item card: ${p.text}`)
+  p.mode === 'card' && /\d+ damage/.test(p.text) ? ok('item card shows the damage') : fail(`item card: ${p.text}`)
   await shot(page, 'card-item')
   await page.evaluate(() => window.__zoom(1, true))
   await tap(640, 650)
@@ -264,7 +271,7 @@ const run = async () => {
   await touchCtx.close()
 
   // ========================================================================
-  // DESKTOP CONTEXT — mouse click → card, ✕, drag-no-inspect, mission locate.
+  // DESKTOP CONTEXT — right button → card, ✕, drag-no-inspect, mission locate.
   // ========================================================================
   const deskCtx = await browser.newContext({ viewport: SIZE })
   const desk = await deskCtx.newPage()
@@ -273,10 +280,10 @@ const run = async () => {
   await boot(desk)
 
   const dwarden = await at(desk, 2)
-  await desk.mouse.click(dwarden.x, dwarden.y)
+  await desk.mouse.click(dwarden.x, dwarden.y, { button: 'right' })
   await settle(desk)
   p = await popup(desk)
-  p.visible && p.mode === 'card' ? ok('desktop click opens the FULL card directly') : fail(`desktop click: ${JSON.stringify(p)}`)
+  p.visible && p.mode === 'card' ? ok('the right button opens the FULL card directly') : fail(`right click: ${JSON.stringify(p)}`)
   p.hasClose ? ok('card has a ✕ close button') : fail('no close button')
   await shot(desk, 'desktop-card')
 
@@ -309,7 +316,7 @@ const run = async () => {
   })
   await settle(desk)
   const drootcult = await at(desk, 4)
-  await desk.mouse.click(drootcult.x, drootcult.y)
+  await desk.mouse.click(drootcult.x, drootcult.y, { button: 'right' })
   await settle(desk)
   p = await popup(desk)
   p.visible && p.hasMission ? ok('mission-target card offers the locate action') : fail(`mission card: ${JSON.stringify(p)}`)

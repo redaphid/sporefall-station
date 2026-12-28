@@ -124,8 +124,10 @@ export const specsForEvents = (events: readonly SimEvent[], tick: number): Disto
       const seed = posSeed(ev.x, ev.y, tick)
       // The pressure wave travels well past the damage radius…
       out.push({ kind: 'shockwave', x: ev.x, y: ev.y, radius: ev.radius * 2.4 + 1.2, strength: 1, seed, life: 20 })
-      // …and the core blooms a brief kaleidoscopic fractal (fractal pass).
-      out.push({ kind: 'bloom', x: ev.x, y: ev.y, radius: ev.radius * 1.5 + 0.6, strength: 1, seed, life: 26 })
+      // …and the core blooms a brief kaleidoscopic fractal (fractal pass), no
+      // wider than it hurts. It is brightest halfway through its life: that is
+      // while there is fire (blast.ts), and it is out before the smoke.
+      out.push({ kind: 'bloom', x: ev.x, y: ev.y, radius: ev.radius, strength: 1, seed, life: 12 })
     }
   }
   return out

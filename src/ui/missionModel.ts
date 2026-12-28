@@ -40,6 +40,8 @@ export interface MissionViewLike {
   exit?: { x: number; y: number }
   /** #86 lockdown (RenderView.lockdown): the alarm sealed the way out. */
   lockdown?: { secondsLeft?: number }
+  /** The Spore Node's clock (RenderView.bloom). */
+  bloom?: { secondsLeft: number }
 }
 
 /** The line that tells the player WHY the way out is shut, or undefined when no
@@ -64,6 +66,7 @@ const isReachText = (text: string): boolean => text.trim().toLowerCase() === 're
  * Build the objective rows for the current frame.
  *
  * - Game over → no rows (the restart overlay owns the screen).
+ * - No orders yet → no rows. A friend's phone can be on the floor a frame early.
  * - Primary row: the mission description; linked to the target entity while it
  *   is alive and the objective incomplete. A dead/despawned target simply drops
  *   the link (the row keeps rendering — the text is still the mission).
@@ -71,7 +74,7 @@ const isReachText = (text: string): boolean => text.trim().toLowerCase() === 're
  *   exit tile centre. A `reach` mission collapses to just this row.
  */
 export const missionObjectives = (v: MissionViewLike): Objective[] => {
-  if (v.gameOver) return []
+  if (v.gameOver || !v.missionText) return []
   const rows: Objective[] = []
   if (!isReachText(v.missionText)) {
     rows.push({
@@ -102,14 +105,40 @@ const entityLink = (v: MissionViewLike): ObjectiveLink | undefined => {
   return { targetId: v.missionTargetId }
 }
 
+type ChipView = Pick<MissionViewLike, 'floor' | 'missionText' | 'missionComplete' | 'lockdown' | 'bloom'>
+
+/** The goal with its deadline as a clock. "Before it blooms" is true and no use:
+ * a player who reads it still cannot tell forty seconds from four. */
+const goalText = ({ missionText, bloom }: Pick<MissionViewLike, 'missionText' | 'bloom'>): string =>
+  bloom ? `${missionText.replace(/ before it blooms$/, '')} · blooms in ${bloom.secondsLeft}s` : missionText
+
+/** The last of the clock, when it stops being information and starts being advice. */
+export const HURRY_SECONDS = 10
+export const isLate = (v: Pick<MissionViewLike, 'missionComplete' | 'bloom'>): boolean =>
+  !v.missionComplete && v.bloom !== undefined && v.bloom.secondsLeft <= HURRY_SECONDS
+
 /** Collapsed-chip text — parity with the old one-line mission readout. */
-export const missionChipText = (
-  v: Pick<MissionViewLike, 'floor' | 'missionText' | 'missionComplete' | 'lockdown'>,
-): string => {
+export const missionChipText = (v: ChipView): string => {
   const secs = v.lockdown?.secondsLeft
   if (v.missionComplete && secs !== undefined) return `Floor ${v.floor} — LAUNCH BAY SEALED · ${secs}s`
   if (v.missionComplete) return `Floor ${v.floor} — LAUNCH BAY is open!`
-  return `Floor ${v.floor} — ${v.lockdown ? 'LOCKDOWN · ' : ''}${v.missionText}`
+  return `Floor ${v.floor} — ${v.lockdown ? 'LOCKDOWN · ' : ''}${goalText(v)}`
+}
+
+/** The chip's text and the shorter ways to say it, fullest first. The end of a goal
+ * is the room it is in, so what goes is the front: the floor's number, then the
+ * lockdown (the lamps say it too), then the goal's own words one by one. */
+export const missionChipLines = (v: ChipView): string[] => {
+  const whole = missionChipText(v)
+  if (v.missionComplete) return [whole]
+  const goal = goalText(v)
+  const words = goal.split(' ')
+  return [
+    whole,
+    ...(v.lockdown ? [`LOCKDOWN · ${goal}`] : []),
+    goal,
+    ...words.slice(1).map((_, i) => `…${words.slice(i + 1).join(' ')}`),
+  ]
 }
 
 /**

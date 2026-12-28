@@ -12,7 +12,7 @@ import { fakeArt } from './animTestkit'
 import { EVENT_STARTS, eventStarts, trackAnim, type AnimMemory } from './animTracker'
 import { EntityViews } from './sprites'
 
-const lob = (entityId: number): SimEvent => ({ type: 'lob', entityId, x: 0, y: 0, tx: 1, ty: 1, ticks: 30 })
+const lob = (entityId: number): SimEvent => ({ type: 'lob', entityId, shell: 900, x: 0, y: 0, tx: 1, ty: 1, ticks: 30 })
 const bud = (entityId: number, byId: number): SimEvent => ({ type: 'hiveSpawn', entityId, byId })
 const sprout = (entityId: number, byId: number): SimEvent => ({ type: 'hiveSpread', entityId, byId, x: 0, y: 0 })
 

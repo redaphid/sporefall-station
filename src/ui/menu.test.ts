@@ -4,8 +4,9 @@
 // own navigator suppression is exercised in gamepadMenu.test.ts).
 
 import { describe, expect, it, vi } from 'vitest'
-import { pickMode, showJoinUnsupported, type SettingsControl } from './menu'
+import { createLobbyUi, FULL_HOUSE, pickMode, showJoinUnsupported, type SettingsControl } from './menu'
 import { JOIN_UNSUPPORTED } from '../app/joinTransport'
+import { MAX_PLAYERS } from '../net/types'
 
 const mount = (): HTMLElement => {
   document.body.innerHTML = ''
@@ -32,6 +33,19 @@ const fakeSettings = (): SettingsControl & { open: ReturnType<typeof vi.fn>; clo
 
 const menuButtons = (root: HTMLElement): HTMLButtonElement[] =>
   Array.from(root.querySelectorAll<HTMLButtonElement>('button'))
+
+// "What is this?" said whoever was handed the phone. "2497," said the phone.
+describe('pickMode — what this is', () => {
+  it('says its name, with the build beside it, in one line under the buttons', () => {
+    const root = mount()
+    void pickMode(root, undefined, fakeSettings())
+    const name = root.querySelector('.sf-start__name')!
+    const ver = name.querySelector('.sf-start__ver')!
+    expect(name.textContent).toBe(`Sporefall Station ${ver.textContent}`)
+    expect(ver.textContent).toMatch(/\d/)
+    expect(name.previousElementSibling).toBe(menuButtons(root)[0].parentElement)
+  })
+})
 
 describe('pickMode — the Settings entry', () => {
   it('without a settings control there are exactly the four mode buttons and Test scenarios (no dead entry)', () => {
@@ -78,6 +92,42 @@ describe('pickMode — the Settings entry', () => {
   })
 })
 
+describe('pickMode, on a phone that was hosting', () => {
+  const LINE = 'Room DAKY, floor 3, with Bram'
+
+  it('the way back comes first, says where to, and is the one that lights up', async () => {
+    const root = mount()
+    const onPick = vi.fn()
+    let picked: string | null = null
+    void pickMode(root, onPick, undefined, { wayBack: LINE }).then((m) => (picked = m))
+    const [first, second] = menuButtons(root)
+    expect(first!.textContent).toBe(`Back to your game ${LINE}`)
+    expect(first!.classList).toContain('sf-start__btn--back')
+    expect(second!.textContent).toContain('Solo run')
+    expect(second!.classList).not.toContain('sf-start__btn--back')
+    first!.click()
+    await flush()
+    expect(picked).toBe('back')
+    expect(onPick).toHaveBeenCalledWith('host') // a gesture like any other: full screen
+    expect(root.querySelector('button')).toBeNull()
+  })
+
+  it('without a run to go back to there is no such button', () => {
+    const root = mount()
+    void pickMode(root, undefined, undefined, { wayBack: undefined })
+    expect(menuButtons(root)).toHaveLength(5)
+    expect(root.textContent).not.toContain('Back to your game')
+  })
+
+  it('a friend may be called anything, and it stays a name', () => {
+    const root = mount()
+    const name = 'Room DAKY, floor 1, with <img src=x onerror=alert(1)>'
+    void pickMode(root, undefined, undefined, { wayBack: name })
+    expect(root.querySelector('img')).toBeNull()
+    expect(menuButtons(root)[0]!.textContent).toContain(name)
+  })
+})
+
 // Layout contract for phones (the visual proof is e2e/start-menu-fit.mjs, which
 // measures real boxes at phone viewports). These pin the pieces that proof
 // depends on, so a refactor back to a fixed, viewport-queried column fails here.
@@ -92,7 +142,7 @@ describe('pickMode — fits a phone', () => {
     expect(overlay.classList.contains('sf-start')).toBe(true)
     expect(Array.from(overlay.querySelectorAll('button'))).toHaveLength(6)
     expect(css()).toMatch(/\.sf-start\{[^}]*container-type:size/)
-    expect(css()).toMatch(/\.sf-start\{[^}]*overflow-y:auto/)
+    expect(css()).toMatch(/\.sf-start\{[^}]*overflow:auto/)
     // Centring must not be on the scroller itself: a centred flex overflow is
     // unreachable at the top. The min-height:100% child centres instead.
     expect(css()).not.toMatch(/\.sf-start\{[^}]*justify-content/)
@@ -118,6 +168,23 @@ describe('pickMode — fits a phone', () => {
     void pickMode(mount())
     void pickMode(mount())
     expect(document.querySelectorAll('#sf-start-menu-style')).toHaveLength(1)
+  })
+})
+
+describe('pickMode: how deep this phone has been', () => {
+  const line = (saved?: string): string | null | undefined => {
+    localStorage.clear()
+    if (saved) localStorage.setItem('sporefall.deepest', saved)
+    const root = mount()
+    void pickMode(root)
+    return root.querySelector('[data-role="deepest"]')?.textContent
+  }
+
+  it('says it, and says nothing before there is anything to say', () => {
+    expect(line('{"v":1,"floor":8}')).toBe('Your deepest: floor 8')
+    expect(line()).toBeUndefined()
+    expect(line('{"v":1,"floor":1}')).toBeUndefined()
+    expect(line('floor 8')).toBeUndefined()
   })
 })
 
@@ -147,5 +214,51 @@ describe('showJoinUnsupported: a device that cannot join says so', () => {
     showJoinUnsupported(root, { title: '<b>x</b>', detail: '<img src=x onerror=alert(1)>' }, () => {})
     expect(root.querySelector('img')).toBeNull()
     expect(root.textContent).toContain('<img src=x onerror=alert(1)>')
+  })
+})
+
+describe('the lobby', () => {
+  const crew = (n: number) => Array.from({ length: n }, (_, slot) => ({ slot, name: `Hand ${slot + 1}` }))
+  const lobby = (isHost: boolean) => {
+    const root = mount()
+    const ui = createLobbyUi(root, isHost)
+    return { ui, says: () => root.querySelector('#status')!.textContent }
+  }
+
+  it('waits for players until there is nobody left to wait for, and again when one leaves', () => {
+    const { ui, says } = lobby(true)
+    ui.setPlayers(crew(1))
+    ui.setStatus('Waiting for players…')
+    for (let n = 1; n < MAX_PLAYERS; n++) {
+      ui.setPlayers(crew(n))
+      expect(says(), `${n} here`).toBe('Waiting for players…')
+    }
+    ui.setPlayers(crew(MAX_PLAYERS))
+    expect(says()).toBe(FULL_HOUSE)
+    ui.setPlayers(crew(MAX_PLAYERS - 1))
+    expect(says()).toBe('Waiting for players…')
+  })
+
+  it('a line that comes while the room is full waits its turn', () => {
+    const { ui, says } = lobby(true)
+    ui.setPlayers(crew(MAX_PLAYERS))
+    ui.setStatus('Friends join with this code from Play online')
+    expect(says()).toBe(FULL_HOUSE)
+    ui.setPlayers(crew(2))
+    expect(says()).toBe('Friends join with this code from Play online')
+  })
+
+  it('trouble is told to a full room too', () => {
+    const { ui, says } = lobby(true)
+    ui.setPlayers(crew(MAX_PLAYERS))
+    void ui.offerBack('The radio is off')
+    expect(says()).toBe('The radio is off')
+  })
+
+  it('a friend in a full room is still waiting for the host', () => {
+    const { ui, says } = lobby(false)
+    ui.setStatus('Connected — waiting for host to start')
+    ui.setPlayers(crew(MAX_PLAYERS))
+    expect(says()).toBe('Connected — waiting for host to start')
   })
 })

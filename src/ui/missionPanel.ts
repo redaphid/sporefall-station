@@ -17,14 +17,16 @@
 //     compass. During an active focus the target gets a pulsing ring.
 //     None of it accepts pointer events — gameplay input is never blocked.
 
-import type { RenderView } from '../app/session'
+import { eyesOf, type RenderView } from '../app/session'
+import { STEADY } from '../app/steady'
 import { cameraRect, onViewerStorey, storeyBadge } from '../game/stairs'
-import { missionObjectives, missionChipText, resolveLink, type Objective, type ObjectiveLink } from './missionModel'
-import { arrowAnchor, pointMarker, type CameraState } from './locatorModel'
+import { isLate, missionObjectives, missionChipLines, missionChipText, resolveLink, type Objective, type ObjectiveLink } from './missionModel'
+import { arrowAnchor, boxAround, ownBody, pointMarker, projectToScreen, stepAside, underHud, type CameraState } from './locatorModel'
 import { playerOutOfFight } from './bossModel'
-import { markUiChrome } from './chrome'
-import { hudBoxes, markHudBox, markLooseBox, TOP_COLUMN_WIDTH } from './hudRoom'
+import { markUiChrome, handBackKeys } from './chrome'
+import { hudBoxes, markHudBox, markLooseBox, stand, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
 import type { CameraSource } from './screens'
+import { say } from './say'
 
 export interface MissionPanel {
   update(view: RenderView): void
@@ -37,9 +39,14 @@ export interface MissionPanelOpts {
   onFocus?: (link: ObjectiveLink) => void
   /** The link currently being camera-focused (main.ts owns the FocusState). */
   focusSource?: () => ObjectiveLink | undefined
+  /** The top of a body's head (tiles), and whether something else hangs over it just now. */
+  overHead?: (id: number) => { x: number; y: number; taken: boolean } | undefined
 }
 
 const GOLD = '#ffd76a'
+const QUIET = '#cfcfcf'
+/** What a clock turns in its last seconds. The number says it too. */
+const HURRY = '#ff6b5e'
 /** Expanded panel folds itself back to the chip after this idle time (ms). */
 const AUTO_COLLAPSE_MS = 6000
 
@@ -52,9 +59,19 @@ const injectCss = (): void => {
   const style = document.createElement('style')
   style.textContent =
     '@keyframes sporefall-focus-pulse{0%{transform:scale(.85);opacity:.95}50%{transform:scale(1.15);opacity:.55}100%{transform:scale(.85);opacity:.95}}' +
-    '@keyframes sporefall-target-bob{0%{transform:translate(-50%,-100%) translateY(0)}50%{transform:translate(-50%,-100%) translateY(-4px)}100%{transform:translate(-50%,-100%) translateY(0)}}'
+    '@keyframes sporefall-target-bob{0%{transform:translate(-50%,-100%) translateY(0)}50%{transform:translate(-50%,-100%) translateY(-' +
+    BOB +
+    'px)}100%{transform:translate(-50%,-100%) translateY(0)}}' +
+    `[${STEADY}] [data-mission-marker]{animation:none!important}` +
+    `[${STEADY}] [data-mission-marker=target]{transform:translate(-50%,-100%)}`
   document.head.appendChild(style)
 }
+
+/** The mark's foot stands this far over what it marks, and it bobs up this far from there.
+ * Over somebody with a head it hangs clear of that instead: a face says what comes next. */
+const LIFT = 18
+const CLEAR = 3
+const BOB = 4
 
 export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = {}): MissionPanel => {
   injectCss()
@@ -72,12 +89,13 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
 
   const chip = document.createElement('button')
   chip.dataset.missionChip = ''
+  handBackKeys(chip)
   markUiChrome(chip) // press-exempt UI chrome (chrome.ts) — never a game press
   markHudBox(chip)
   // Quiet chrome: smaller, dimmer — a reference card, not a headline over the world.
   chip.style.cssText =
     'pointer-events:auto;appearance:none;border:1px solid rgba(255,255,255,.12);border-radius:999px;' +
-    'background:rgba(12,14,22,.55);color:#cfcfcf;font:600 12px system-ui;padding:3px 11px;cursor:pointer;' +
+    'background:rgba(12,14,22,.55);font:600 12px system-ui;font-variant-numeric:tabular-nums;padding:3px 11px;cursor:pointer;' +
     'text-shadow:0 1px 3px #000;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'
   root.appendChild(chip)
 
@@ -109,16 +127,16 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
   caret.dataset.missionMarker = 'target'
   caret.textContent = '🎯'
   caret.style.cssText =
-    'position:absolute;left:0;top:0;display:none;font-size:18px;line-height:1;' +
-    'filter:drop-shadow(0 1px 2px #000);animation:sporefall-target-bob 1.6s ease-in-out infinite'
+    'position:absolute;left:0;top:0;display:none;font:800 18px/1 system-ui;white-space:nowrap;text-shadow:0 1px 3px #000,0 0 2px #000;' +
+    'filter:drop-shadow(0 1px 2px #000);animation:sporefall-target-bob 1.6s ease-in-out infinite;transition:opacity .2s'
   markers.appendChild(caret)
 
   const edge = document.createElement('div')
   edge.dataset.missionMarker = 'edge'
   markLooseBox(edge)
   edge.style.cssText =
-    `position:absolute;left:0;top:0;display:none;flex-direction:column;align-items:center;gap:1px;color:${GOLD};` +
-    'font:800 12px system-ui;text-shadow:0 1px 3px #000;transform-origin:center'
+    `position:absolute;left:0;top:0;display:none;flex-direction:column;align-items:center;gap:1px;` +
+    'font:800 12px system-ui;font-variant-numeric:tabular-nums;text-shadow:0 1px 3px #000;transform-origin:center;transition:opacity .2s'
   edge.innerHTML =
     '<div data-edge-arrow style="font-size:26px;line-height:1">➤</div><div data-edge-label style="white-space:nowrap"></div>'
   markers.appendChild(edge)
@@ -132,6 +150,28 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
     `border:3px solid ${GOLD};box-shadow:0 0 10px ${GOLD},inset 0 0 10px ${GOLD};` +
     'animation:sporefall-focus-pulse 1.1s ease-in-out infinite'
   markers.appendChild(ring)
+
+  /** The fullest of `lines` that fits the chip uncut. Measured only when it changes,
+   * and a change of digits alone (`shape` is the same) starts from the line that
+   * fitted last: a clock would otherwise try them all again every second. */
+  let fitted = { shape: '', at: 0 }
+  const sayWhole = (lines: readonly string[], shape: string): void => {
+    let at = shape === fitted.shape ? fitted.at : 0
+    for (; at < lines.length; at++) {
+      say(chip, lines[at])
+      if (chip.scrollWidth <= chip.clientWidth) break
+    }
+    fitted = { shape, at: Math.min(at, lines.length - 1) }
+  }
+
+  /** The goal's line, arrow and caret, in their usual colours or the late one. */
+  let late: boolean | undefined
+  const dress = (now: boolean): void => {
+    if (now === late) return
+    late = now
+    chip.style.color = now ? HURRY : QUIET
+    edge.style.color = caret.style.color = now ? HURRY : GOLD
+  }
 
   // ---- per-frame update, cheap change-detection everywhere.
   let lastChip = ''
@@ -177,9 +217,14 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
 
   // ---- markers: the current objective gets a persistent locator; the
   // currently-focused link (entity OR point) gets the pulsing ring.
+  /** The goal is in view, but behind the HUD. */
+  let behind = false
+  let caretHalf: { w: number; h: number } | undefined
+  /** The step aside the goal's arrow is taking, for the player's sake. */
+  let step: { x: number; y: number } | undefined
   const updateMarkers = (view: RenderView): void => {
     const camRaw = opts.cameraSource?.()
-    const self = view.self
+    const self = eyesOf(view)
     const cam: CameraState | undefined = camRaw ? { ...camRaw, ...cameraRect(view.level, self?.pos.x ?? camRaw.x) } : undefined
 
     // Persistent objective locator — the FIRST active linked row: the mission
@@ -195,26 +240,63 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
     const on = raw && self ? onViewerStorey(view.level, self.pos.x, raw) : undefined
     const target = on ? { x: on.x, y: on.y } : raw
     const badge = on ? storeyBadge(on.dz) : ''
+    const clock = !isExit && view.bloom ? `${view.bloom.secondsLeft}s` : ''
     // A player who is down goes nowhere, and the run-over screen has the middle.
     const m = target && self && cam && !playerOutOfFight(view) ? pointMarker(self.pos, target, cam) : undefined
-    if (m && m.onScreen) {
-      caret.textContent = `${badge}${isExit ? '🏁' : '🎯'}`
+    const hud = m ? hudBoxes(mount) : []
+    let inView = !!m && m.onScreen
+    if (m && inView) {
       caret.style.display = 'block'
-      caret.style.left = `${Math.round(m.sx)}px`
-      caret.style.top = `${Math.round(m.sy - 18)}px`
-    } else {
+      const words = `${badge}${isExit ? '🏁' : '🎯'}${clock && ` ${clock}`}`
+      if (words !== caret.textContent || !caretHalf) {
+        say(caret, words)
+        caretHalf = { w: caret.offsetWidth / 2, h: caret.offsetHeight / 2 }
+      }
+      const head = objective?.link?.targetId === undefined ? undefined : opts.overHead?.(objective.link.targetId)
+      const top = head && projectToScreen(head.x, head.y, cam!)
+      const x = top?.x ?? m.sx
+      // A tall one at the upper edge keeps it on the glass.
+      const foot = top ? Math.max(top.y - CLEAR, caretHalf.h * 2 + BOB) : m.sy - LIFT
+      caret.style.left = `${Math.round(x)}px`
+      caret.style.top = `${Math.round(foot)}px`
+      // In view, but behind the readouts: a mark there is print over print. The
+      // arrow does it from beside them, pointing in.
+      const roam = { w: caretHalf.w, h: caretHalf.h + BOB / 2 }
+      const at = boxAround({ x, y: foot - roam.h }, roam)
+      behind = underHud(at, hud, behind)
+      if (behind) inView = false
+      // On the words of an announcement it waits, as the arrows do, until they have gone,
+      // and so it does while a "!" has the place over the head.
+      caret.style.opacity = head?.taken || underNews(mount, at) ? '0' : '1'
+      // A friend's arrow goes round it. While it waits its place is kept, or the arrow
+      // would hop in and out of it.
+      stand(mount, 'mark', at)
+    } else behind = false
+    if (!inView) {
       caret.style.display = 'none'
+      stand(mount, 'mark')
     }
-    if (m && !m.onScreen) {
+    if (m && !inView) {
+      const from = m.onScreen ? { x: m.sx, y: m.sy } : undefined
+      const angle = from ? Math.atan2(from.y - cam!.screenH / 2, from.x - cam!.screenW / 2) : m.angle
       edge.style.display = 'flex'
-      edgeArrow.style.transform = `rotate(${m.angle}rad)`
-      edgeLabel.textContent = `${badge ? `${badge} ` : ''}${isExit ? `LAUNCH BAY · ${m.dist}m` : `🎯 ${m.dist}m`}`
+      edgeArrow.style.transform = `rotate(${angle}rad)`
+      say(edgeLabel, `${badge ? `${badge} ` : ''}${isExit ? `LAUNCH BAY · ${m.dist}m` : `🎯 ${m.dist}m${clock && ` · ${clock}`}`}`)
       // Placed last: the label sets the size, and the size decides where it fits.
       const half = { w: edge.offsetWidth / 2, h: edge.offsetHeight / 2 }
-      const at = arrowAnchor(m.angle, cam!.screenW, cam!.screenH, half, hudBoxes(mount))
-      edge.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px) translate(-50%,-50%)`
+      const own = arrowAnchor(angle, cam!.screenW, cam!.screenH, half, hud, from)
+      // Between two thumb rings there may be no way out for a long label, and it backs
+      // up as far as the player's feet. It stands beside them.
+      const at = stepAside(own, angle, cam!.screenW, cam!.screenH, half, [ownBody(self!.pos, cam!)], hud, step)
+      step = !at || at === own ? undefined : { x: at.x - own.x, y: at.y - own.y }
+      if (at) edge.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px) translate(-50%,-50%)`
+      const box = at && boxAround(at, half)
+      edge.style.opacity = !box || underNews(mount, box) ? '0' : '1'
+      stand(mount, 'goal', box)
     } else {
+      step = undefined
       edge.style.display = 'none'
+      stand(mount, 'goal')
     }
 
     // Focus ring on whatever link is being camera-focused right now.
@@ -244,12 +326,19 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
       })
 
       // Chip: hide entirely when there is nothing to say (game over).
-      const chipText = rows.length === 0 ? '' : `${missionChipText(view)} ${expanded ? '▾' : '▸'}`
-      if (chipText !== lastChip) {
-        lastChip = chipText
-        chip.textContent = chipText
+      const fold = expanded ? '▾' : '▸'
+      const chipText = rows.length === 0 ? '' : `${missionChipText(view)} ${fold}`
+      // A turned phone or a resized window is another width: say it anew.
+      const page = `${window.innerWidth}x${window.innerHeight}`
+      const chipKey = `${chipText}|${page}`
+      if (chipKey !== lastChip) {
+        lastChip = chipKey
         chip.style.display = chipText ? '' : 'none'
-        if (!chipText) setExpanded(false)
+        if (chipText) sayWhole(missionChipLines(view).map((line) => `${line} ${fold}`), `${chipText.replace(/\d/g, '0')}|${page}`)
+        else {
+          say(chip, '')
+          setExpanded(false)
+        }
       }
 
       // Rows: rebuild only when content/links actually changed.
@@ -259,6 +348,7 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
         renderRows(rows)
       }
 
+      dress(isLate(view))
       updateMarkers(view)
     },
   }

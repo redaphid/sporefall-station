@@ -89,7 +89,8 @@ export interface Blame {
   /** Who dealt it: an archetype, or for harm nobody is swinging, the status
    * that did it (data/elements.ts). Absent when there is nobody left to name. */
   by?: string
-  /** The dealer's id when the dealer is a player: you, or a friend. */
+  /** The dealer's id when the dealer is a player: you, or a friend. With a
+   * status in `by`, the friend who put it on you. */
   byPlayer?: EntityId
   /** The hp it really took, when that is less than the blow: you only had so
    * much left to give. */
@@ -162,7 +163,9 @@ export type SimEvent =
    * per floor, on the same tick as `missionComplete`. This is the loud one: the
    * klaxon, the banner and the alarm wash all hang off it. */
   | { type: 'stationAlert'; focusId: EntityId; doorsOpened: number; hunters: number }
-  | { type: 'floorChange'; floor: number }
+  /** The crew is on the next floor. `bySlot`: the player who stood in the exit and
+   * took everybody along. A jump that nobody walked (a scenario's) names no one. */
+  | { type: 'floorChange'; floor: number; bySlot?: number }
   /** A player took `modId` from their floor-draft hand onto `weapon` (`none` if
    * they had no gun to hold it). `timedOut` = the hand ran out of time and took
    * the card under the cursor. */
@@ -170,6 +173,13 @@ export type SimEvent =
   /** #86 — the crew/wardens noticed enough gunfire (or an attack on a player) to
    * raise `w.alarm` to `level`. */
   | { type: 'alarmRaised'; level: number; cause: 'gunfire' | 'attack' }
+  /** `w.alarm` rose to `level` over something `byId` did: `wardens` of them were near
+   * enough when a settler or one of their own got hurt (`sight`: and at least one had a
+   * clear view of it, for a wall stops none of them), or a sealed hatch was forced. Its own
+   * type and not two more causes above: a phone a version behind reads any cause it
+   * has never heard of as "the crew saw the attack". */
+  | { type: 'alarmBlame'; level: number; cause: 'warden'; byId: EntityId; wardens: number; sight: boolean }
+  | { type: 'alarmBlame'; level: number; cause: 'hatch'; byId: EntityId }
   /** #86 — the alarm hit the lockdown level: the Launch Bay is sealed. */
   | { type: 'lockdown' }
   /** #86 — the lockdown's seal cycle ran out: the Launch Bay is open. */
@@ -239,8 +249,8 @@ export type SimEvent =
    * really gained, summed over the tick's rounds, never a clamped or zero heal
    * and never regen or a revive. */
   | { type: 'lifesteal'; entityId: EntityId; amount: number }
-  /** A siege gun lobbed a shell from x,y that comes down at tx,ty in `ticks`. */
-  | { type: 'lob'; entityId: EntityId; x: number; y: number; tx: number; ty: number; ticks: number }
+  /** A siege gun lobbed `shell` from x,y; it comes down at tx,ty in `ticks`. */
+  | { type: 'lob'; entityId: EntityId; shell: EntityId; x: number; y: number; tx: number; ty: number; ticks: number }
   /** A sapper planted a charge on door `doorId` (at x,y) that blows in `fuse` ticks. */
   | { type: 'sapperCharge'; entityId: EntityId; doorId: EntityId; x: number; y: number; fuse: number }
   /** A hound pack spotted `targetId` and began to encircle it. */

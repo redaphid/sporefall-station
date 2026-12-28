@@ -62,6 +62,48 @@ joins the pad cleanly and stays inert until released. While a pad is exposed
 but unjoined, the app shows a "Controller detected — press any button or move
 a stick to join" toast (`createPadHint` in `src/main.ts`).
 
+### One screen, several players
+
+The camera holds everybody who plays on this screen (`src/render/couchCamera.ts`,
+view only). It looks at the middle of them and steps back until they are all in
+the picture, down to two thirds of the size they chose and never more than sixty
+tiles across. Past that it stays with player one and the edge arrow points at the
+rest. Somebody who is down is still held; somebody dead for good is not. It steps
+back at once, comes closer only after a second with room to spare, and takes
+somebody back in only when they are well inside, so pacing over an edge does not
+make it pump. With one player on the screen it does nothing at all.
+`e2e/run-couch-camera.sh` films it with two fake pads.
+
+When player one is down or dead and somebody beside them is not, the picture is that
+friend's (`src/app/sofa.ts`): no card, no dark, a line in player one's corner that
+says what became of them, and an arrow back to the body. With the last one down the
+card comes. `e2e/run-sofa-fall.sh` films it.
+
+Everybody else on this screen has a plate (`src/ui/plates.ts`, `src/ui/plateModel.ts`):
+name in their colour, health, gun, scrip, mods, what they can throw, or what became of
+them, in the words of player one's corner. A plate takes the first corner that has
+nothing in it and stays there; whoever walks behind it shines through. What they walk
+over is named there too, for two seconds, in place of the gun. `e2e/run-sofa-plates.sh`
+films two, three and four.
+
+With two or more on one screen "you" is any of you, so nobody's ring is white
+(`src/render/playerMarkers.ts`): each has a full one in their own colour, the same as
+on their plate, their cards and their arrow, with as many gaps as their number for
+eyes that take mint and orange for one colour. Alone again, player one's is white.
+
+At a door, a dispenser or a lock each of them has a sign of their own
+(`src/ui/useSigns.ts`, `src/render/locks.ts`): what a press would do for them, the
+button in their hands, an edge in their colour. Two who would do the same share one
+sign, with both keys if they differ; two who would not get one each. The lines at the
+bottom about a sealed hatch or an empty machine say whose press it was.
+`e2e/run-sofa-signs.sh` films it.
+
+Every controller works in every menu (`src/ui/gamepadMenu.ts`). Each has its own memory
+of what it holds, so a stick that drifts holds nothing down for the others.
+
+A pad joins once and keeps its slot, also when a new run begins: "Run it back" lands
+everybody who holds one (`HostSession.tick`). `e2e/run-two-again.sh` films that.
+
 ### Feel
 
 - Sticks use a **radial deadzone with rescale** (`readPad.ts`): output

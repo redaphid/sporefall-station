@@ -7,11 +7,13 @@ import { describe, expect, it } from 'vitest'
 import { spawnNpc } from '../game/populate'
 import { spawnPlayer } from '../game/player'
 import { arm, walledRoom, worldFromRows } from '../game/testkit'
+import { deserializeWorld, serializeWorld } from '../game/serialize'
 import { emptyInput, type InputCmd, type SimEvent } from '../game/types'
 import { tickWorld } from '../game/world'
 import { asRecorded } from './asRecorded'
 import { GameHarness } from './harness'
 import { replay, type Recording } from './record'
+import beforeWardensTold from './__fixtures__/link-before-wardens-told.json'
 import { captureState, StateRing, verifyStateLink, type StateLinkPayload } from './stateLink'
 
 /** The same events, as a build from before the blow wrote them down. */
@@ -72,6 +74,45 @@ describe('an old `?state=` link, taken on the tick of a death', () => {
     const link = linkOnTheKill()
     link.world.events = link.world.events.map((e) => (e.type === 'death' ? { ...e, dir: 17 } : e))
     expect(verifyStateLink(link)).toMatchObject({ ok: false, difference: { path: expect.stringMatching(/\.dir$/) } })
+  })
+})
+
+// Captured by the build before `alarmBlame`: one rivet, a settler, two wardens at the
+// end of the room, and the lock coming down on the same tick.
+describe('a link from before the station said who told', () => {
+  const link = (): StateLinkPayload => structuredClone(beforeWardensTold) as unknown as StateLinkPayload
+  const played = (): ReturnType<typeof deserializeWorld> => {
+    const { world, frames } = link().rewind!
+    const w = deserializeWorld(world)
+    for (const f of frames) tickWorld(w, new Map(f.inputs))
+    return w
+  }
+
+  it('is green, though this build has more to say on that very tick', () => {
+    expect(link().world.events.map((e) => e.type)).toEqual(['hit', 'lockdown'])
+    expect(played().events.map((e) => e.type)).toEqual(['hit', 'alarmBlame', 'lockdown'])
+    expect(verifyStateLink(link())).toMatchObject({ ok: true })
+  })
+
+  it('nothing the rules do has moved: the two worlds differ in that one event', () => {
+    const { events, ...rest } = serializeWorld(played())
+    const { events: was, ...before } = link().world
+    expect(rest).toEqual(before)
+    expect(events.filter((e) => e.type !== 'alarmBlame')).toEqual(was)
+  })
+
+  it('is red all the same if the alarm it kept is not the alarm that rang', () => {
+    const lie = link()
+    lie.world.alarm = 2
+    expect(verifyStateLink(lie)).toMatchObject({ ok: false, difference: { path: 'alarm' } })
+  })
+
+  it('a link taken today is held to who told, and how many', () => {
+    const now = link()
+    now.world.events = structuredClone(played().events)
+    expect(verifyStateLink(now)).toMatchObject({ ok: true })
+    now.world.events = now.world.events.map((e) => (e.type === 'alarmBlame' ? { ...e, wardens: 1 } : e)) as SimEvent[]
+    expect(verifyStateLink(now)).toMatchObject({ ok: false, difference: { path: 'events[1].wardens' } })
   })
 })
 
@@ -145,6 +186,28 @@ describe('asRecorded', () => {
     const shock: SimEvent = { type: 'shock', x: 1, y: 2, targetId: 3 }
     const wet = { ...shock, amount: 25, by: 'electrified' } as SimEvent
     expect(asRecorded([shock, wet], [wet, wet])).toEqual([shock, wet])
+  })
+
+  it('drops who took the exit only where the tape never said', () => {
+    const down: SimEvent = { type: 'floorChange', floor: 2 }
+    const led: SimEvent = { ...down, bySlot: 0 }
+    expect(asRecorded([down], [led])).toEqual([down])
+    expect(asRecorded([{ ...led, bySlot: 1 }], [led])).toEqual([led])
+    expect(asRecorded([down], [{ ...led, floor: 3 }])).toEqual([{ ...down, floor: 3 }])
+  })
+
+  it('leaves out who told the station only where the tape has no word of it', () => {
+    const told: SimEvent = { type: 'alarmBlame', level: 2, cause: 'hatch', byId: 1 }
+    const lock: SimEvent = { type: 'lockdown' }
+    expect(asRecorded([hit, lock], [hit, told, lock])).toEqual([hit, lock])
+    expect(asRecorded([hit, told, lock], [hit, told, lock])).toEqual([hit, told, lock])
+    expect(asRecorded([told], [{ ...told, level: 3 }])).toEqual([{ ...told, level: 3 }])
+    // What comes after it still finds its own older self.
+    const [bare] = forget([death()])
+    expect(asRecorded([hit, bare], [hit, told, death()])).toEqual([hit, bare])
+    expect(asRecorded([told], [])).toEqual([])
+    // Any other news the tape has none of is a divergence, as ever.
+    expect(asRecorded([hit], [hit, told, lock])).toEqual([hit, lock])
   })
 
   it('leaves everything else exactly as it is: extra events, fewer events, other kinds', () => {

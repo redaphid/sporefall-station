@@ -138,6 +138,8 @@ export interface TraceOpts {
   tumble?: boolean
   /** A thrown body that hits a wall hard slams (#173). Default off: it stops. */
   slam?: boolean
+  /** A living body thrown at a wall hits it (wallHit.ts). Default off. */
+  wallHits?: boolean
   /** Called after every update, with the views (tests reading ghosts). */
   inspect?: (views: EntityViews, tick: number) => void
   /** The skid feature (EntityViews `skid`); omitted = the renderer's default. */
@@ -166,6 +168,7 @@ export const trace = (scene: Scene, art: ArtRegistry, opts: TraceOpts = {}): Rec
   const views = new EntityViews(art, {
     tumble: opts.tumble ?? false,
     slam: opts.slam ?? false,
+    wallHits: opts.wallHits ?? false,
     ...(opts.skid === undefined ? {} : { skid: opts.skid }),
     alert: opts.alert ?? false,
     roomClear: opts.roomClear ?? false,

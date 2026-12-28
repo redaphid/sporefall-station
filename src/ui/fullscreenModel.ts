@@ -1,33 +1,12 @@
 /**
- * Fullscreen + cursor-hiding policy — the pure decision core plus a thin,
- * feature-detected glue layer over the browser Fullscreen API.
- *
- * WHY this shape: mouse aim reads the cursor's ABSOLUTE position (a vector from
- * the player toward the pointer — see input/aim.ts `pointerAim` and main.ts's
- * window `pointermove` tracker). We therefore hide the cursor with CSS
- * (`cursor: none` on the canvas) and NEVER with Pointer Lock, which would swap
- * absolute coordinates for relative deltas and break aiming.
+ * Fullscreen policy — the pure decision core plus a thin, feature-detected glue
+ * layer over the browser Fullscreen API.
  *
  * The decision functions are pure (DOM-free) so they unit-test exhaustively;
  * the API glue is thin, injectable (doc/el params), and swallows rejection —
  * the browser can deny fullscreen even from a valid user gesture, and a denied
  * request must never crash the game.
  */
-
-/** Play state that decides whether the mouse cursor is hidden this frame. */
-export interface CursorState {
-  paused: boolean
-  gameOver: boolean
-  selfDead: boolean
-}
-
-/**
- * Hide the mouse cursor ONLY during active play. It stays visible on the pause
- * overlay, the death/game-over screen, and (by construction — this only runs in
- * the game loop) menus/lobbies, so every button remains clickable. Touch and
- * gamepad are unaffected: there is no OS cursor to hide on those paths.
- */
-export const shouldHideCursor = (s: CursorState): boolean => !s.paused && !s.gameOver && !s.selfDead
 
 /** Inputs gating an automatic (run-start) fullscreen request. */
 export interface FullscreenGate {
@@ -83,4 +62,21 @@ export const enterFullscreen = (el: FsEl = document.documentElement, doc: FsDoc 
 export const exitFullscreen = (doc: FsDoc = document): void => {
   if (!isFullscreen(doc)) return
   void doc.exitFullscreen?.()?.catch(() => {})
+}
+
+/** `navigator`, where it has a keyboard to lend (Chromium, over https). */
+interface FsNav {
+  keyboard?: { lock?: (codes: string[]) => Promise<void>; unlock?: () => void }
+}
+
+/** A browser keeps a few shortcuts to itself, full screen or not, and one of them is a
+ * roll up the corridor: Ctrl and W. A page that fills the screen may borrow that key. Esc
+ * is not asked for, so it still leaves full screen at one press. */
+const ON_LOAN = ['KeyW']
+
+/** Borrow them while a run is played, and hand them back for a pause card. It counts only
+ * while the page fills the screen, and may be asked at any time. */
+export const borrowKeys = (yes: boolean, nav: FsNav = navigator as FsNav): void => {
+  if (yes) void nav.keyboard?.lock?.(ON_LOAN)?.catch(() => {})
+  else nav.keyboard?.unlock?.()
 }

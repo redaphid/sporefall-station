@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RenderView } from '../app/session'
 import { makeEntity, type Entity } from '../game/entity'
 import type { SimEvent } from '../game/types'
+import { CARD_WIDTH } from './loadoutPanel'
 import { createMissionPanel } from './missionPanel'
 import { createScreens } from './screens'
 
@@ -17,7 +18,8 @@ const player = (state: State): Entity => {
   e.health = { hp: 50, max: 100, iframes: 0 }
   if (state === 'dead') e.dead = true
   const downed = { bleedTicks: 900, reviveProgress: state === 'revived' ? 45 : 0 }
-  e.playerCtl = { playerId: 0, ...(state === 'downed' || state === 'revived' ? { downed } : {}) } as Entity['playerCtl']
+  e.loadout = { inventory: [{ itemId: 'rivetDriver', qty: 1, mods: [{ id: 'rapid', stacks: 1 }] }], activeSlot: 0 }
+  e.playerCtl = { playerId: 0, cash: 40, ...(state === 'downed' || state === 'revived' ? { downed } : {}) } as Entity['playerCtl']
   return e
 }
 let tick = 0
@@ -62,17 +64,21 @@ describe('the line under the heading', () => {
   it('counts down while you lie there, on the phone that knows the clock', () => {
     const screens = createScreens(mount, () => {})
     screens.update(lying(900))
-    expect(line()).toBe("You'll get up on your own in 30s, minus guns and scrip")
+    expect(line()).toBe("You'll get up on your own in 30s, minus mods and scrip")
     screens.update(lying(301))
     expect(line()).toContain('in 11s')
     screens.update(lying(300))
     expect(line()).toContain('in 10s')
   })
 
-  it("a friend's phone gives no number", () => {
+  it("a friend's phone gives the number it was told, not the one on its own copy of the body", () => {
     const screens = createScreens(mount)
+    screens.update({ ...lying(900), fallLeft: 340 })
+    expect(line()).toBe("You'll get up on your own in 12s, minus mods and scrip")
+    screens.update({ ...lying(900), fallLeft: -4 })
+    expect(line()).toBe("You'll get up on your own soon, minus mods and scrip")
     screens.update(lying(900))
-    expect(line()).toBe("You'll get up on your own, minus guns and scrip")
+    expect(line()).toBe("You'll get up on your own, minus mods and scrip")
   })
 
   it('turns to the bad news, and to the score when the run is over', () => {
@@ -93,6 +99,26 @@ describe('the run-over screen keeps out of the HUD above and the toast below', (
     createScreens(mount)
     expect(toast().style.whiteSpace).not.toBe('nowrap')
     expect(toast().style.maxWidth).toBe('calc(100% - 24px)')
+  })
+
+  it('leaves the gun card its two columns on a big screen, between the two sides', () => {
+    createScreens(mount)
+    const row = mount.querySelector('#loadoutHost')!.getAttribute('style')!
+    expect(row).toContain(`minmax(130px,1fr) minmax(0,${CARD_WIDTH}) minmax(130px,1fr)`)
+  })
+
+  it('the gun card is fitted to the room it is given, for as long as the screen is up', () => {
+    const screens = createScreens(mount)
+    const card = mount.querySelector<HTMLElement>('.sf-gun-brief')!
+    const tight = (): boolean => 'tight' in card.dataset
+    let room = 100
+    Object.defineProperty(card, 'clientHeight', { configurable: true, get: () => room })
+    Object.defineProperty(card, 'scrollHeight', { configurable: true, get: () => (tight() ? 60 : 100) })
+    screens.update(view('downed'))
+    expect(tight()).toBe(false)
+    room = 80
+    screens.update(view('downed'))
+    expect(tight()).toBe(true)
   })
 
   it.each(DOWN)('%s: a toast drops to the bottom edge, below the buttons, and goes back when play resumes', (state) => {
@@ -127,7 +153,9 @@ describe('the run-over screen keeps out of the HUD above and the toast below', (
       screens.update(view(state))
       expect(overlay().style.getPropertyValue('--sf-run-over-top')).toBe('calc(var(--sf-safe-top, 0px) + 62px)')
       screens.update(view(state, { modifier: { kind: 'brownout' } as RenderView['modifier'] }))
-      expect(overlay().style.getPropertyValue('--sf-run-over-top')).toBe('103px')
+      // A trouble of the floor is somebody's as long as somebody is up. Then it is over too.
+      expect(strip.style.display).toBe(state === 'gameOver' ? 'none' : 'block')
+      expect(overlay().style.getPropertyValue('--sf-run-over-top')).toBe(state === 'gameOver' ? 'calc(var(--sf-safe-top, 0px) + 62px)' : '103px')
       screens.update(view(state))
       expect(overlay().style.getPropertyValue('--sf-run-over-top')).toBe('calc(var(--sf-safe-top, 0px) + 62px)')
     } finally {

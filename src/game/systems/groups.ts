@@ -760,7 +760,7 @@ const lob = (w: World, g: GroupState, gun: Entity, members: Entity[], target: En
   gun.facing = shell.facing
   gun.ai!.lobAt = w.tick + LOB_INTERVAL
   emitNoise(w, gun.pos.x, gun.pos.y)
-  w.events.push({ type: 'lob', entityId: gun.id, x: gun.pos.x, y: gun.pos.y, tx, ty, ticks })
+  w.events.push({ type: 'lob', entityId: gun.id, shell: shell.id, x: gun.pos.x, y: gun.pos.y, tx, ty, ticks })
 }
 
 // ── Packs ──────────────────────────────────────────────────────────────────

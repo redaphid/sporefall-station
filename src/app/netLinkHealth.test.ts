@@ -4,8 +4,8 @@ import { decodeJson, encodeJson } from '../net/framing/codec'
 import { frameMessage, StreamReader } from '../net/framing/chunkedStream'
 import type { GameStartMsg, GoMsg, PingMsg, WelcomeMsg } from '../net/protocol/messages'
 import { isKnownMsgType, MsgType, type DropReason, type LinkMedium, type Transport, type TransportEvent } from '../net/types'
-import { DEGRADED_AFTER_MS, linkChip, linkHealth, PING_INTERVAL_MS, STALLED_AFTER_MS } from './linkHealth'
-import { NetClientSession, RECONNECT_GIVE_UP_MS } from './netClient'
+import { DEGRADED_AFTER_MS, linkChip, linkHealth, PING_INTERVAL_MS, STALLED_AFTER_MS, type LinkStatus } from './linkHealth'
+import { NetClientSession, RECONNECT_GIVE_UP_MS, WAKING_MS } from './netClient'
 
 /**
  * The client's online link watchdog, driven against a scripted host: the test
@@ -24,8 +24,9 @@ interface Rig {
   hostSays: (msg: Uint8Array) => void
   drop: (reason: DropReason) => void
   /** What the relay says when a reconnect opens: the host is there, it has
-   * left ('nohost', reported as a `left` drop), or nothing arrives in time. */
-  onReopen: { value: 'host' | 'nohost' | 'silent' }
+   * left ('nohost', reported as a `left` drop), nothing arrives in time, or the
+   * phone cannot get out at all. */
+  onReopen: { value: 'host' | 'nohost' | 'silent' | 'no signal' }
   advance: (ms: number) => Promise<void>
 }
 
@@ -36,6 +37,7 @@ const rig = (medium: LinkMedium): Rig => {
   const sent: Uint8Array[] = []
   const reader = new StreamReader({ isValidStart: isKnownMsgType })
   const onReopen: Rig['onReopen'] = { value: 'host' }
+  let linked = true
   const r: Rig = {
     client: undefined as unknown as NetClientSession,
     sent,
@@ -43,7 +45,10 @@ const rig = (medium: LinkMedium): Rig => {
     hostSays: (msg) => {
       for (const bytes of frameMessage(msg, MAX_PACKET)) handler?.({ type: 'data', peer: 'host', bytes })
     },
-    drop: (reason) => handler?.({ type: 'peerDisconnected', peer: 'host', reason }),
+    drop: (reason) => {
+      linked = false
+      handler?.({ type: 'peerDisconnected', peer: 'host', reason })
+    },
     onReopen,
     advance: async (ms) => {
       const step = 100
@@ -54,7 +59,6 @@ const rig = (medium: LinkMedium): Rig => {
       }
     },
   }
-  let linked = true
   const transport: Transport = {
     role: 'client',
     medium,
@@ -71,6 +75,7 @@ const rig = (medium: LinkMedium): Rig => {
     peers: () => (linked ? ['host'] : []),
     reconnect: async () => {
       r.reconnects++
+      if (onReopen.value === 'no signal') throw new Error('offline')
       linked = onReopen.value === 'host'
       if (onReopen.value === 'host') handler?.({ type: 'peerConnected', peer: 'host' })
       if (onReopen.value === 'nohost') handler?.({ type: 'peerDisconnected', peer: 'host', reason: 'left' })
@@ -123,6 +128,15 @@ describe('linkHealth', () => {
     expect(linkChip({ health: 'degraded', rttMs: 40, session: 'live' })).toEqual({ tone: 'bad', text: 'Weak connection' })
     expect(linkChip({ health: 'good', rttMs: 40, session: 'reconnecting' }).text).toBe('Reconnecting…')
     expect(linkChip({ health: 'good', rttMs: 40, session: 'ended' })).toEqual({ tone: 'bad', text: 'Disconnected' })
+  })
+
+  it('on a host, the chip says whose line it is', () => {
+    const chip = (health: LinkStatus['health'], who?: LinkStatus['who']) => linkChip({ health, rttMs: 40, session: 'live', who })
+    expect(chip('degraded', 2)).toEqual({ tone: 'bad', text: 'P3: weak line' })
+    expect(chip('stalled', 2)).toEqual({ tone: 'bad', text: 'P3 went quiet' })
+    expect(chip('stalled', 'several')).toEqual({ tone: 'bad', text: 'Weak connection' })
+    expect(chip('good', 2)).toEqual({ tone: 'good', text: '40 ms' })
+    expect(chip('stalled').text).toBe('Reconnecting…')
   })
 
   it('the chip names the path when the transport has one', () => {
@@ -204,12 +218,132 @@ describe('online client: silence on an open socket', () => {
   it('a host the relay still lists but that never answers gives up as a lost connection', async () => {
     const r = rig('online')
     await admit(r)
-    await r.advance(RECONNECT_GIVE_UP_MS - 1000)
+    await r.advance(STALLED_AFTER_MS + RECONNECT_GIVE_UP_MS - 1000)
     expect(r.client.phase).toBe('reconnecting')
     await r.advance(2000)
     expect(r.client.phase).toBe('ended')
     expect(r.client.hostLeft).toBe(false)
     expect(r.client.renderView().missionText).toBe('Lost the connection to the host')
+  })
+
+  // Odile has walked into the lift with the run in a coat pocket. Bram stands in the
+  // corridor with four bars, and is told that the connection is lost.
+  describe('whose line it is', () => {
+    const reads = (r: Rig) => [r.client.renderView().missionText, linkChip(r.client.linkStatus()).text]
+    const OURS = ['Connection lost — reconnecting…', 'Reconnecting…']
+    const THEIRS = ['The host dropped out — waiting…', 'Waiting for host…']
+    const answers = (r: Rig) => {
+      r.hostSays(encodeJson(MsgType.Welcome, { slot: 1, token: 'tok', players: [] }))
+      r.hostSays(encodeJson(MsgType.GameStart, { epoch: 0, seed: 7, players: [], floor: 1 }))
+      r.hostSays(encodeJson(MsgType.Go, { startTick: 0, entityIds: { 1: 42 } }))
+    }
+
+    it('the relay has let us in and nobody answers: then it is the host who is out', async () => {
+      const r = rig('online')
+      await admit(r)
+      await r.advance(STALLED_AFTER_MS + 200)
+      expect(reads(r), 'we may well be the ones').toEqual(OURS)
+      await r.advance(2000 + DEGRADED_AFTER_MS)
+      expect(r.reconnects).toBe(1)
+      expect(reads(r)).toEqual(THEIRS)
+      await r.advance(30_000)
+      expect(reads(r)).toEqual(THEIRS)
+      expect(r.reconnects, 'and we do not hang up on the relay for that').toBe(1)
+    })
+
+    it('as long as the phone cannot get out it is ours, however long that takes', async () => {
+      for (const way of ['no signal', 'silent'] as const) {
+        const r = rig('online')
+        await admit(r)
+        r.onReopen.value = way
+        for (let i = 0; i < 30; i++) {
+          await r.advance(1000)
+          if (r.client.phase === 'reconnecting') expect(reads(r), way).toEqual(OURS)
+        }
+        expect(r.client.phase).toBe('reconnecting')
+      }
+    })
+
+    it('our own line breaks while we stand there: ours again, and it is dialled again', async () => {
+      const r = rig('online')
+      await admit(r)
+      await r.advance(STALLED_AFTER_MS + 5000)
+      expect(reads(r)).toEqual(THEIRS)
+      r.onReopen.value = 'no signal'
+      r.drop('error')
+      expect(reads(r)).toEqual(OURS)
+      await r.advance(5000)
+      expect(r.reconnects).toBeGreaterThan(1)
+      expect(reads(r)).toEqual(OURS)
+    })
+
+    it('they answer, and the next silence starts with a clean sheet', async () => {
+      const r = rig('online')
+      await admit(r)
+      await r.advance(STALLED_AFTER_MS + 5000)
+      expect(reads(r)).toEqual(THEIRS)
+      answers(r)
+      await r.advance(100)
+      expect(r.client.phase).toBe('playing')
+      expect(r.client.linkStatus().hostOut).toBeUndefined()
+      const dialled = r.reconnects
+      await r.advance(STALLED_AFTER_MS + 200)
+      expect(reads(r)).toEqual(OURS)
+      await r.advance(2000)
+      expect(r.reconnects, 'the line is tried again, as the first time').toBe(dialled + 1)
+      // And this time it is Bram's own: the lift has a second passenger.
+      answers(r)
+      r.onReopen.value = 'no signal'
+      await r.advance(STALLED_AFTER_MS + 200)
+      for (let i = 0; i < 10; i++) {
+        expect(reads(r)).toEqual(OURS)
+        await r.advance(1000)
+      }
+    })
+
+    it('the lift opens: the line stands until the game goes on, whatever comes first', async () => {
+      const r = rig('online')
+      await admit(r)
+      await r.advance(STALLED_AFTER_MS + 5000)
+      const welcome = encodeJson(MsgType.Welcome, { slot: 1, token: 'tok', players: [] })
+      r.hostSays(welcome)
+      expect(reads(r)).toEqual(THEIRS)
+      await r.advance(700)
+      expect(reads(r)).toEqual(THEIRS)
+      answers(r)
+      await r.advance(100)
+      expect(r.client.phase).toBe('playing')
+      expect(r.client.linkStatus().hostOut).toBeUndefined()
+    })
+
+    it('a host who answers slowly is not out', async () => {
+      const r = rig('online')
+      await admit(r)
+      await r.advance(STALLED_AFTER_MS + 2200)
+      for (let i = 0; i < 6; i++) {
+        r.hostSays(encodeJson(MsgType.Welcome, { slot: 1, token: 'tok', players: [] }))
+        await r.advance(1500)
+        expect(reads(r)).toEqual(OURS)
+      }
+    })
+
+    it('a nap is not a long wait at the door', async () => {
+      const r = rig('online')
+      await admit(r)
+      await r.advance(STALLED_AFTER_MS + 2200)
+      clock += 60_000
+      r.client.tick()
+      expect(reads(r)).toEqual(OURS)
+    })
+
+    it('over Bluetooth nothing is said about the host: there is no relay to know better', async () => {
+      const r = rig('bluetooth')
+      await admit(r)
+      r.drop('error')
+      await r.advance(2500 + DEGRADED_AFTER_MS + 2000)
+      expect(r.client.phase).toBe('reconnecting')
+      expect(reads(r)[0]).toBe('Bluetooth dropped — reconnecting…')
+    })
   })
 
   it('traffic after a stall-triggered rejoin returns the client to play', async () => {
@@ -223,6 +357,196 @@ describe('online client: silence on an open socket', () => {
     expect(r.client.phase).toBe('playing')
     await r.advance(1000)
     expect(r.client.linkStatus().health).toBe('good')
+  })
+})
+
+describe('a phone in a pocket', () => {
+  /** Neither ticks nor timers run; the clock does. */
+  const sleep = (ms: number) => {
+    clock += ms
+  }
+  const phases = (r: Rig): string[] => {
+    const seen: string[] = []
+    r.client.onPhaseChange = (p) => seen.push(p)
+    return seen
+  }
+
+  it.each([6_000, 45_000, 75_000, 600_000])('after %i ms, with its line alive, it plays on without a word', async (ms) => {
+    const r = rig('online')
+    await admit(r)
+    const seen = phases(r)
+    sleep(ms)
+    r.client.tick()
+    expect(r.client.phase).toBe('playing')
+    await r.advance(WAKING_MS / 2)
+    r.hostSays(encodeJson(MsgType.Pong, { t: clock - 50 }))
+    await r.advance(1000)
+    expect(seen).toEqual([])
+    expect(r.reconnects).toBe(0)
+    expect(r.client.linkStatus().health).toBe('good')
+  })
+
+  it.each([6_000, 75_000, 600_000])('after %i ms, with its line dead, it looks for the host, and for the whole time it has', async (ms) => {
+    const r = rig('online')
+    await admit(r)
+    r.onReopen.value = 'silent'
+    const seen = phases(r)
+    sleep(ms)
+    await r.advance(WAKING_MS + 200)
+    expect(seen).toEqual(['reconnecting'])
+    await r.advance(RECONNECT_GIVE_UP_MS - 1000)
+    expect(seen).toEqual(['reconnecting'])
+    await r.advance(2000)
+    expect(seen).toEqual(['reconnecting', 'ended'])
+  })
+
+  it('time asleep is not time spent looking', async () => {
+    const r = rig('online')
+    await admit(r)
+    r.onReopen.value = 'silent'
+    r.drop('error')
+    await r.advance(10_000)
+    for (let nap = 0; nap < 5; nap++) {
+      sleep(300_000)
+      await r.advance(5_000)
+      expect(r.client.phase).toBe('reconnecting')
+    }
+    await r.advance(RECONNECT_GIVE_UP_MS)
+    expect(r.client.phase).toBe('ended')
+  })
+
+  it.each(['online', 'bluetooth', 'local'] as const)('with no signal at all, %s, it keeps trying as long as the host keeps its place', async (medium) => {
+    const r = rig(medium)
+    await admit(r)
+    r.onReopen.value = 'no signal'
+    r.drop('error')
+    await r.advance(RECONNECT_GIVE_UP_MS - 2000)
+    expect(r.client.phase).toBe('reconnecting')
+    expect(r.reconnects).toBeGreaterThan(40)
+    await r.advance(3000)
+    expect(r.client.phase).toBe('ended')
+  })
+
+  it('each drop gets the whole time again', async () => {
+    const r = rig('online')
+    await admit(r)
+    for (let i = 0; i < 3; i++) {
+      r.onReopen.value = 'silent'
+      r.drop('error')
+      await r.advance(RECONNECT_GIVE_UP_MS - 5000)
+      expect(r.client.phase).toBe('reconnecting')
+      r.hostSays(encodeJson(MsgType.Welcome, { slot: 1, token: 'tok', players: [] }))
+      r.hostSays(encodeJson(MsgType.GameStart, { epoch: 0, seed: 7, players: [], floor: 1 }))
+      r.hostSays(encodeJson(MsgType.Go, { startTick: 0, entityIds: { 1: 42 } }))
+      expect(r.client.phase).toBe('playing')
+    }
+  })
+
+  it('a line that comes and goes has one search at a time', async () => {
+    const r = rig('online')
+    await admit(r)
+    r.onReopen.value = 'silent'
+    for (let i = 0; i < 5; i++) {
+      r.drop('error')
+      await r.advance(1500)
+      r.hostSays(encodeJson(MsgType.Welcome, { slot: 1, token: 'tok', players: [] }))
+      r.hostSays(encodeJson(MsgType.GameStart, { epoch: 0, seed: 7, players: [], floor: 1 }))
+      r.hostSays(encodeJson(MsgType.Go, { startTick: 0, entityIds: { 1: 42 } }))
+    }
+    r.drop('error')
+    await r.advance(30_000)
+    expect(r.reconnects).toBe(10) // one every three seconds
+  })
+
+  it('a line that dies again before the host has answered is one more try, not the end of trying', async () => {
+    const r = rig('online')
+    await admit(r)
+    r.drop('error')
+    await r.advance(3500)
+    expect(r.reconnects).toBe(1) // up, and the Hello is on its way
+    r.drop('error')
+    await r.advance(3500)
+    expect(r.reconnects).toBe(2)
+    r.hostSays(encodeJson(MsgType.Welcome, { slot: 1, token: 'tok', players: [] }))
+    r.hostSays(encodeJson(MsgType.GameStart, { epoch: 0, seed: 7, players: [], floor: 1 }))
+    r.hostSays(encodeJson(MsgType.Go, { startTick: 0, entityIds: { 1: 42 } }))
+    expect(r.client.phase).toBe('playing')
+  })
+
+  it('the old line falling over while it is trying does not start it again', async () => {
+    const r = rig('online')
+    await admit(r)
+    r.onReopen.value = 'silent'
+    r.drop('error')
+    for (let i = 0; i < 30; i++) {
+      await r.advance(1000)
+      r.drop('error')
+    }
+    expect(r.reconnects).toBe(10)
+  })
+
+  it('told that its place is gone, it says so, and stays with that', async () => {
+    const r = rig('online')
+    await admit(r)
+    r.drop('error')
+    await r.advance(3000)
+    r.hostSays(encodeJson(MsgType.Reject, { reason: 'Away too long. Join again to start fresh' }))
+    r.drop('left')
+    await r.advance(10_000)
+    expect(r.client.phase).toBe('rejected')
+    expect(r.client.over).toBe(true)
+    expect(r.client.renderView().missionText).toBe('Away too long. Join again to start fresh')
+  })
+})
+
+describe('a phone too busy to read', () => {
+  /** Pictures and ticks, and not one moment for the post. */
+  const busy = (r: Rig, ms: number): void => {
+    for (let done = 0; done < ms; done += 100) {
+      clock += 100
+      r.client.tick()
+    }
+  }
+  const pong = encodeJson(MsgType.Pong, { t: 0 })
+
+  it('reads what lies there before it calls the host gone', async () => {
+    const r = rig('online')
+    await admit(r)
+    busy(r, STALLED_AFTER_MS + 3000)
+    expect(r.client.phase).toBe('playing')
+    r.hostSays(pong) // it had been there for a while
+    await r.advance(1000)
+    expect([r.client.phase, r.reconnects]).toEqual(['playing', 0])
+  })
+
+  it('and with nothing there, looks for them at once', async () => {
+    const r = rig('online')
+    await admit(r)
+    busy(r, STALLED_AFTER_MS + 200)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(r.client.phase).toBe('reconnecting')
+    await r.advance(2500)
+    expect(r.reconnects).toBe(1)
+  })
+
+  it('looks once more, not once for every picture', async () => {
+    const r = rig('online')
+    await admit(r)
+    const before = vi.getTimerCount()
+    busy(r, STALLED_AFTER_MS + 5000)
+    expect(vi.getTimerCount()).toBe(before + 1)
+  })
+
+  it('looks for nobody when the player left in that moment, or the host did', async () => {
+    for (const leave of [(r: Rig) => void r.client.close(), (r: Rig) => r.hostSays(encodeJson(MsgType.Bye, {}))]) {
+      const r = rig('online')
+      await admit(r)
+      busy(r, STALLED_AFTER_MS + 200)
+      leave(r)
+      await r.advance(5000)
+      expect(r.reconnects).toBe(0)
+      expect(r.client.phase).not.toBe('reconnecting')
+    }
   })
 })
 
@@ -264,7 +588,7 @@ describe('copy follows the medium', () => {
     const seen: string[] = []
     const r = rig('online')
     await admit(r)
-    for (let i = 0; i < 70; i++) {
+    for (let i = 0; i < 100; i++) {
       await r.advance(1000)
       seen.push(r.client.renderView().missionText)
     }

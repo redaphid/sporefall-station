@@ -7,7 +7,6 @@ import {
   alertWash,
   decayShake,
   decayTint,
-  decayVignette,
   HITSTOP_MAX,
   hitstopForEvent,
   LOW_HP,
@@ -100,10 +99,11 @@ describe('burst: a slow frame weighs what one of its ticks would', () => {
   })
 })
 
-describe('vignette + low-health pulse', () => {
-  it('fades a flash to zero and clamps at zero', () => {
-    expect(decayVignette(0.5, 1)).toBeLessThan(0.5)
-    expect(decayVignette(0.01, 1)).toBe(0)
+describe('low-health pulse', () => {
+  it('starts from nothing, and beats twice a second', () => {
+    const beats = Array.from({ length: 1000 }, (_, i) => lowHealthPulse(0.01, i / 1000))
+    expect(beats[0]).toBe(0)
+    expect(beats.filter((v, i) => i > 0 && v > beats[i - 1] && v >= beats[i + 1])).toHaveLength(2)
   })
 
   it('is exactly zero at or above LOW_HP', () => {
@@ -130,7 +130,7 @@ describe('low-health vignette gate (#52 red-flash-forever)', () => {
   const live = (hpFrac: number): SelfVitals => ({ hpFrac, downed: false, dead: false })
 
   // A phase where the raw pulse is strongly positive, so any leak is caught.
-  const HOT = 1 / (2 * 3) / 2 // quarter-period of the 3Hz pulse → sine near peak
+  const HOT = 0.25 // half a beat in, at its reddest
 
   it('is OFF (0) when there is no local player', () => {
     expect(lowHealthVignette(null, false, HOT)).toBe(0)

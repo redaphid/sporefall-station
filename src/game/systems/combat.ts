@@ -4,6 +4,7 @@ import { MODS, normalizeMods, type ResolvedTrigger } from '../data/mods'
 import { NPCS } from '../data/npcs'
 import { makeEntity, resistMult, type Entity, type WeaponMod } from '../entity'
 import type { EntityId, InputCmd } from '../types'
+import { seeOff } from '../went'
 import { addEntity, emitFear, emitNoise, type World } from '../world'
 import { applyStatus, isFrozen, isImmobilized, removeStatus } from './statusFx'
 import { shrugsOff } from './attackPhases'
@@ -25,6 +26,10 @@ import { cos, sin } from '../simTrig'
 const IFRAME_TICKS = 5
 /** Ticks a struck body stays white, counted from the tick that struck it. */
 export const FLASH_TICKS = 3
+
+/** A blow that leaves a body faster than this, tiles a second, has thrown it.
+ * A round shoves at 3, which only rocks one. */
+export const THROWN = 3.5
 /** What a throw costs: so long until the next one, and so much longer until the gun
  * can fire. */
 export const THROW_COOLDOWN = 20
@@ -257,6 +262,7 @@ export const kill = (w: World, target: Entity, blow: DeathBlow = NO_BLOW): void 
   // NPC death: a body dropping throws off a fear pulse (#65) — nearby crew see
   // it fall and stampede, even with no sight of the killer.
   if (target.ai) emitFear(w, target)
+  seeOff(w, target)
   target.dead = true
 }
 
@@ -440,7 +446,10 @@ export const detonate = (
       spawnSporeBurst(w, Math.floor(d.pos.x), Math.floor(d.pos.y))
       w.events.push({ type: 'sealOpen', entityId: d.id, via: 'breach' })
     }
-    if (wasSealed) w.alarm = Math.min(3, w.alarm + 1)
+    if (wasSealed && w.alarm < 3) {
+      w.alarm++
+      w.events.push({ type: 'alarmBlame', level: w.alarm, cause: 'hatch', byId: ownerId })
+    }
   }
 }
 

@@ -10,14 +10,15 @@ import { PLAYABLES } from '../playable/registry'
 import { playHref, SECTIONS, shotPath, type Playable, type Section } from '../playable/types'
 import { markUiChrome } from './chrome'
 import { installGamepadMenuNav, type MenuNavControl } from './gamepadMenu'
+import { FINGER_SCROLL } from './orientation'
 
 /** `<base>#test-scenarios` opens the start menu with this page already up:
  * Main menu from inside a scenario lands here. */
 export const TEST_SCENARIOS_HASH = '#test-scenarios'
 
 const CSS = `
-.sf-ts{position:absolute;inset:0;z-index:5;container-type:size;overflow-x:hidden;overflow-y:auto;
-  overscroll-behavior:contain;touch-action:pan-y;pointer-events:auto;background:#0b0b12;color:#eee;font:16px/1.35 system-ui}
+.sf-ts{position:absolute;inset:0;z-index:5;container-type:size;${FINGER_SCROLL};
+  overscroll-behavior:contain;pointer-events:auto;background:#0b0b12;color:#eee;font:16px/1.35 system-ui}
 .sf-ts__inner{box-sizing:border-box;max-width:820px;margin:0 auto;
   padding:max(10px,var(--sf-safe-top,0px)) max(12px,var(--sf-safe-right,0px))
     max(16px,var(--sf-safe-bottom,0px)) max(12px,var(--sf-safe-left,0px))}

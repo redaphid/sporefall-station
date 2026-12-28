@@ -46,7 +46,7 @@ export const openJoinTransport = async (deps: JoinTransportDeps): Promise<Transp
       return new BroadcastChannelTransport('client', deps.room)
     case 'web-ble': {
       const webBle = new WebBluetoothClientTransport()
-      const choice = await pickJoinTransport(deps.uiMount, () => webBle.requestDevice())
+      const choice = await pickJoinTransport(deps.uiMount, () => webBle.requestDevice(), deps.backToMenu)
       return choice === 'ble' ? webBle : new BroadcastChannelTransport('client', deps.room)
     }
     case 'unsupported':

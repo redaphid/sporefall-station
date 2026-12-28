@@ -1,5 +1,5 @@
 import { newRoomCode, parseRoomCode, ROOM_CODE_LENGTH, type RoomCode } from '../app/roomCode'
-import { markUiChrome } from './chrome'
+import { createPage, padOnPage, pageButton, pageDiv } from './fullPage'
 import { installGamepadMenuNav } from './gamepadMenu'
 
 export interface OnlinePick {
@@ -19,27 +19,17 @@ const BUTTON_CSS =
  */
 export const pickOnline = (mount: HTMLElement, makeCode: () => RoomCode = newRoomCode): Promise<OnlinePick | null> =>
   new Promise((resolve) => {
-    const overlay = document.createElement('div')
-    markUiChrome(overlay) // press-exempt UI chrome (chrome.ts)
-    overlay.dataset.role = 'online-menu'
-    overlay.style.cssText =
-      'position:absolute;inset:0;background:#0b0b12;display:flex;flex-direction:column;align-items:center;' +
-      'justify-content:center;gap:10px;padding:0 16px;overflow-y:auto;pointer-events:auto;color:#eee;' +
-      'font:16px system-ui;text-align:center'
-    const title = document.createElement('div')
-    title.style.cssText = 'font:800 22px system-ui'
-    title.textContent = 'PLAY ONLINE'
-    const note = document.createElement('div')
-    note.style.cssText = 'opacity:.7;max-width:min(340px,85vw);line-height:1.35'
-    note.textContent = 'Over the internet, so everyone needs a connection.'
+    const { page, column } = createPage('online-menu')
+    const title = pageDiv('title', 'PLAY ONLINE')
+    const note = pageDiv('text', 'Over the internet, so everyone needs a connection.')
 
     const host = document.createElement('button')
     host.dataset.role = 'online-host'
-    host.style.cssText = `${BUTTON_CSS};width:min(320px,85vw)`
+    host.style.cssText = `${BUTTON_CSS};width:min(320px,100%)`
     host.textContent = 'Host online game'
 
     const row = document.createElement('div')
-    row.style.cssText = 'display:flex;gap:8px;width:min(320px,85vw)'
+    row.style.cssText = 'display:flex;gap:8px;width:min(320px,100%)'
     const input = document.createElement('input')
     input.dataset.role = 'online-code'
     input.placeholder = 'CODE'
@@ -62,14 +52,14 @@ export const pickOnline = (mount: HTMLElement, makeCode: () => RoomCode = newRoo
     error.dataset.role = 'online-error'
     error.style.cssText = 'min-height:1.2em;color:#ff9d9d'
 
-    const back = document.createElement('button')
-    back.style.cssText = `${BUTTON_CSS};margin-top:4px`
-    back.textContent = 'Back'
+    const back = pageButton('Back', () => finish(null))
+    const actions = pageDiv('actions')
+    actions.append(back)
 
-    const stopNav = installGamepadMenuNav(() => [host, join, back])
+    const stopNav = installGamepadMenuNav(() => [host, join, back], padOnPage(() => finish(null)))
     const finish = (pick: OnlinePick | null): void => {
       stopNav()
-      overlay.remove()
+      page.remove()
       resolve(pick)
     }
     const tryJoin = (): void => {
@@ -83,8 +73,7 @@ export const pickOnline = (mount: HTMLElement, makeCode: () => RoomCode = newRoo
       if (ev.key === 'Enter') tryJoin()
     })
     input.addEventListener('input', () => (error.textContent = ''))
-    back.addEventListener('click', () => finish(null))
 
-    overlay.append(title, note, host, row, error, back)
-    mount.appendChild(overlay)
+    column.append(title, note, host, row, error, actions)
+    mount.append(page)
   })

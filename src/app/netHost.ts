@@ -7,14 +7,16 @@ import { lockdownView } from '../game/systems/alarm'
 import { blackoutInForce } from '../game/systems/complexDirector'
 import { revealInForce } from '../game/systems/mireclaw'
 import { createWorld, stationAlerted, tickWorld, type RunMode, type World } from '../game/world'
-import type { Entity } from '../game/entity'
+import type { Entity, EntityKind } from '../game/entity'
 import { modifierView } from '../game/floorModifiers'
 import { sealKeys } from '../game/sealKeys'
-import type { InputCmd } from '../game/types'
+import { farewell } from '../game/went'
+import type { InputCmd, Vec2 } from '../game/types'
 import type { InputSource } from '../input/input'
 import { SendQueue, type Join } from '../net/channel/sendQueue'
 import { decodeJson, encodeJson } from '../net/framing/codec'
-import { StreamReader } from '../net/framing/chunkedStream'
+import { frameMessage, StreamReader } from '../net/framing/chunkedStream'
+import { MAX_DATAGRAM } from '../net/transport/rtcTransport'
 import {
   encodeSnapshot,
   decodeInputBundle,
@@ -29,6 +31,7 @@ import {
   type PingMsg,
   type PongMsg,
   type StateMsg,
+  type WatchMsg,
 } from '../net/protocol/messages'
 import {
   isKnownMsgType,
@@ -36,19 +39,28 @@ import {
   MsgType,
   PROTOCOL_VERSION,
   SNAPSHOT_INTERVAL_TICKS,
+  type LinkMedium,
   type LinkPath,
   type PeerId,
   type Transport,
 } from '../net/types'
 import { createRosterDesk } from '../net/protocol/roster'
+import { callName } from './callName'
+import type { HostedRun, Seat } from './captainsLog'
+import { createHandRest } from './handRest'
 import { hostKnows } from './hostKnows'
-import { missionText } from './missionText'
+import { bloomView, missionText } from './missionText'
 import type { RenderView, Session } from './session'
+import { createCrewWatch, crewNewsLine, QUIET_TICKS, type CrewLine } from './crewWatch'
 import { foldInputRecord, newInputState, takeTickInput, type InputState } from './inputGate'
 import { linkHealth, type LinkStatus } from './linkHealth'
 
-const INTEREST_RADIUS = 14 // tiles around each player's avatar
 const STATE_INTERVAL_TICKS = 15 // 2Hz
+
+/** How the run stands is mostly as it stood half a second ago, and then it is told only
+ * this many times slower: a word can be lost with a line, and a friend who hears nothing
+ * for two seconds (`WAITING_AFTER_TICKS`) thinks the host has gone quiet. */
+const STATE_REPEAT = 3
 
 /**
  * Hard ceiling on entities in ONE snapshot. Bounds the packet: 10B header +
@@ -57,7 +69,35 @@ const STATE_INTERVAL_TICKS = 15 // 2Hz
  */
 export const SNAPSHOT_ENTITY_CAP = 48
 
+/** The same over the internet, which would carry any number. But a direct line has
+ * one datagram for it (`MAX_DATAGRAM`), extras included, and a longer word waits its
+ * turn behind the news. */
+export const ONLINE_ENTITY_CAP = 96
+
+/** How much of the world round their body a friend is sent: tiles to each side, tiles
+ * up and down, and how many things at the most. A phone shows 12 by 6, or 23 by 11
+ * once it is zoomed out, and a laptop 23 by 14. Whoever stands just below that still
+ * has their head in it. */
+const windowOver = (medium: LinkMedium): { x: number; y: number; cap: number; letter: number } =>
+  medium === 'online'
+    ? { x: 24, y: 16, cap: ONLINE_ENTITY_CAP, letter: MAX_DATAGRAM }
+    : { x: 14, y: 14, cap: SNAPSHOT_ENTITY_CAP, letter: Infinity }
+
+/** They stay where they are, and hurt nobody. */
+const STILL: ReadonlySet<EntityKind> = new Set(['interactable', 'door', 'pickup'])
+/** Whatever is not still counts as this much of its distance: ten tiles off, it is told
+ * before a chair at five. */
+const BITES = 0.4
+/** And what the friend was told of last time as this much of that. Without it whoever
+ * is last on the list goes and comes ten times a second, as the others walk about. */
+const KNOWN = 0.8
+
 const MAX_SLOT = MAX_PLAYERS - 1
+
+/** The tick on which this fall is over, up or out, if nobody comes. While somebody
+ * does, the clock stands and there is no such tick (interaction.ts `bleedAndRevive`). */
+const fallEnds = (ctl: Entity['playerCtl'], tick: number): number | undefined =>
+  ctl?.downed && ctl.downed.reviveProgress === 0 ? tick + ctl.downed.bleedTicks : undefined
 
 interface PeerState extends InputState {
   peer: PeerId
@@ -68,10 +108,17 @@ interface PeerState extends InputState {
   reader: StreamReader
   /** Signature of the last inventory we shipped this peer — send only on change. */
   lastInvSig: string
+  /** How the run stood when this peer was last told, and how often it has stood the same since. */
+  lastState?: string
+  sameState: number
   /** The hand of cards this peer was last shown: which one, and the card lit. */
   lastHand: string
+  /** The tick this peer, on the floor, was last told their fall ends on. */
+  lastFall?: number
   /** Bodies that struck or fired since the last snapshot to leave for this peer. */
   strikers: Set<Entity>
+  /** The ids in the last snapshot written for this peer. */
+  told: ReadonlySet<number>
   /** What this peer knows of who is who and who holds what. */
   roster: ReturnType<typeof createRosterDesk>
   entityId?: number
@@ -79,18 +126,46 @@ interface PeerState extends InputState {
   lastHeardAt: number
   /** The round trip this client last reported in its Ping. */
   rttMs: number | null
+  /** They said goodbye. */
+  left?: boolean
+  /** Dead for good, and this friend's slot is whose shoulder they look over. */
+  watching?: number
+  /** Where their eyes last were, and when. */
+  eyes?: Vec2 & { floor: number; tick: number }
+  /** The last snapshot had its strikers in it, and they need not be told again once
+   * it has left. */
+  blowsTold?: boolean
+  /** Watchers only: snapshots given up in a row for the living. */
+  stoodAside: number
 }
 
 /** A dropped mid-game player who may still rejoin. */
-interface Ghost {
-  slot: number
-  name: string
-  token: string
-  entityId: number
+interface Ghost extends Seat {
   expiresAtTick: number
+  /** The tick their phone last spoke. */
+  heardAtTick: number
 }
 
 const REJOIN_GRACE_TICKS = 90 * 30
+
+/** In the crew, and nowhere to be seen: the run began while their phone was away. */
+const NO_BODY = -1
+
+/** The dead go on seeing the place where they fell this long, or the enemies would
+ * be gone from it in the moment that it matters who they were. A guest asks for a
+ * friend sooner than this (seat.ts), and one with nobody to ask for needs no more. */
+const LAST_LOOK_TICKS = 5 * 30
+
+/** With a living player's last snapshot still on its way out over the one radio they all
+ * share, a watcher gets one in this many. Not none: their seat would be a photograph. */
+const WATCHERS_SHARE = 5
+
+/** A phone in play talks many times a second. One this quiet has been put down,
+ * closed, or left in a tab behind the one asking. */
+const PUT_DOWN_MS = 1_500
+
+/** Told to the screen a player has left for another. */
+export const ELSEWHERE = "You're playing on another screen"
 
 /**
  * Authoritative host: runs the sim, accepts joins pre-start,
@@ -104,7 +179,9 @@ export class NetHostSession implements Session {
   readonly peersBySlot = new Map<number, PeerState>()
   private peers = new Map<PeerId, PeerState>()
   private ghosts = new Map<number, Ghost>()
+  private readonly crewWatch = createCrewWatch()
   private inputs = new Map<number, InputCmd>()
+  private readonly hands = createHandRest()
   started = false
   private runEpoch = 0
   /** Every body's `combat.cooldown` as of the last tick. By body, not by id:
@@ -113,6 +190,10 @@ export class NetHostSession implements Session {
   /** Bodies that struck or fired since the last snapshots were made. */
   private readonly strikers = new Set<Entity>()
   onLobbyChange?: (players: LobbyPlayer[]) => void
+  /** Our line to the relay is down: whoever is here plays on over direct links, but the
+   * code lets nobody in until it is back. */
+  roomShut = false
+  onRoomShut?: (shut: boolean) => void
   /** Fires just before each tick with the slot → command map it will run,
    * remote players included, so a state-share ring can record it. */
   onTickInputs?: (inputs: Map<number, InputCmd>) => void
@@ -141,6 +222,7 @@ export class NetHostSession implements Session {
       else if (ev.type === 'peerDisconnected') this.onPeerLost(ev.peer)
       else if (ev.type === 'data') this.onData(ev.peer, ev.bytes, ev.datagram === true)
       else if (ev.type === 'pathChanged') this.onPathChanged(ev.peer, ev.path)
+      else if (ev.type === 'room') this.onRoomShut?.((this.roomShut = !ev.open))
     })
   }
 
@@ -148,13 +230,20 @@ export class NetHostSession implements Session {
     await this.transport.start()
   }
 
+  /** Tell everybody that the host is going. Over Bluetooth nothing else does: a host
+   * who takes its service down leaves the line itself standing, and the guests on it
+   * wait for a game that nobody holds any more. */
+  sayBye(): void {
+    const bye = encodeJson(MsgType.Bye, {})
+    for (const p of this.peers.values()) p.queue.lastWord(bye)
+  }
+
   /** Leave on purpose (Main menu): tell every peer the host left, let that
    * reach the radio, then hang up. Peers end their run instead of waiting on a
    * reconnect that can never come. */
   async close(): Promise<void> {
-    const bye = encodeJson(MsgType.Bye, {})
     const peers = [...this.peers.values()]
-    for (const p of peers) p.queue.queueReliable(bye)
+    this.sayBye()
     await Promise.all(peers.map((p) => p.queue.flushed()))
     for (const p of peers) p.queue.stop()
     await this.transport.stop()
@@ -164,21 +253,26 @@ export class NetHostSession implements Session {
    * second and the host streams to them, so a quiet peer is a struggling one. */
   linkStatus(): LinkStatus {
     let silent = 0
+    let who: number | undefined
+    let struggling = 0
     let rtt: number | null = null
     let path: LinkPath | undefined
     for (const p of this.peers.values()) {
-      if (p.slot < 0) continue
-      silent = Math.max(silent, this.now() - p.lastHeardAt)
+      // Nor is a friend in the lobby quiet: there is nothing to say there.
+      if (p.slot < 0 || p.entityId === undefined) continue
+      const since = this.now() - p.lastHeardAt
+      if (linkHealth(since) !== 'good') struggling++
+      if (since > silent) [silent, who] = [since, p.slot]
       if (p.rttMs !== null) rtt = Math.max(rtt ?? 0, p.rttMs)
       // Anyone on the relay makes the chip say Relay: they set the pace.
       const via = this.transport.pathOf?.(p.peer)
       if (via && path !== 'relay') path = via
     }
-    return { health: this.started ? linkHealth(silent) : 'good', rttMs: rtt, path, session: 'live' }
+    return { health: this.started ? linkHealth(silent) : 'good', rttMs: rtt, path, session: 'live', who: struggling > 1 ? 'several' : who }
   }
 
   lobbyPlayers(): LobbyPlayer[] {
-    const players: LobbyPlayer[] = [{ slot: 0, name: this.hostName }]
+    const players: LobbyPlayer[] = [{ slot: 0, name: callName(this.hostName, 0) }]
     // Only admitted peers belong in the lobby; a peer that has connected but not
     // yet completed a valid Hello still carries slot -1 and must not be listed
     // (nor shipped in GameStart's player list).
@@ -213,9 +307,20 @@ export class NetHostSession implements Session {
     const go: GoMsg = { startTick: this.world.tick, entityIds: { [p.slot]: entityId } }
     p.queue.queueReliable(encodeJson(MsgType.GameStart, this.gameStartMsg()))
     p.queue.queueReliable(encodeJson(MsgType.Go, go))
-    p.queue.queueReliable(encodeJson(MsgType.State, this.stateMsg()))
+    this.tellState(p)
     const events = [revealInForce(this.world), blackoutInForce(this.world)].filter((ev) => ev !== undefined)
     if (events.length > 0) p.queue.queueReliable(encodeJson(MsgType.Events, { tick: this.world.tick, events }))
+  }
+
+  /** A body for somebody who comes when the run is already going. The same
+   * collision-checked placement as the lobby start (beginGame), and the same
+   * function of (level, slot): they land where that slot would have landed had
+   * they been there from the beginning. */
+  private land(slot: number): number {
+    const at = playerSpawnPoint(this.world.level, slot)
+    const avatar = spawnPlayer(this.world, slot, at.x, at.y)
+    if (this.opening) dealOpeningHand(this.world, avatar)
+    return avatar.id
   }
 
   private freshWorld(): World {
@@ -257,7 +362,30 @@ export class NetHostSession implements Session {
     const go: GoMsg = { startTick: this.world.tick, entityIds }
     this.broadcastJson(MsgType.GameStart, start)
     this.broadcastJson(MsgType.Go, go)
-    this.broadcastJson(MsgType.State, this.stateMsg())
+    for (const p of this.peers.values()) if (p.slot >= 0) this.tellState(p)
+  }
+
+  /** The run as it stands, for the captain's log. Nothing in the lobby, and nothing
+   * once it is over. */
+  onPaper(): HostedRun | undefined {
+    if (!this.started || this.world.gameOver) return undefined
+    const crew: Seat[] = [...this.ghosts.values()].map(({ slot, name, token, entityId, left }) => ({ slot, name, token, entityId, left }))
+    for (const { slot, name, token, entityId, left } of this.peers.values()) {
+      if (slot >= 0 && entityId !== undefined) crew.push({ slot, name, token, entityId, left })
+    }
+    const { world, seed, runEpoch: epoch, self } = this
+    return { world, seed, epoch, crew, ...(world.byId.has(self.id) ? {} : { fallen: self }) }
+  }
+
+  /** Go on with a run from the log, in place of Start. The crew's seats are empty and
+   * theirs, with all the time from now that anybody gets who drops out. */
+  takeUp({ world, seed, epoch, crew, fallen }: HostedRun): void {
+    this.started = true
+    this.world = world
+    this.seed = seed
+    this.runEpoch = epoch
+    this.self = world.entities.find((e) => e.playerCtl?.playerId === 0) ?? fallen!
+    for (const seat of crew) this.keepSeat(seat, world.tick)
   }
 
   /**
@@ -270,8 +398,10 @@ export class NetHostSession implements Session {
   restart(seed?: number): void {
     if (seed !== undefined) this.seed = seed >>> 0
     this.runEpoch++
+    const { tick } = this.world
     this.world = this.freshWorld()
-    this.ghosts.clear()
+    this.keepSeats(this.world.tick - tick)
+    this.crewWatch.reset()
     // Force a fresh inventory push after respawn: the new loadout must reach every
     // client even if it happens to hash-match the pre-restart one.
     for (const p of this.peers.values()) p.lastInvSig = ''
@@ -279,22 +409,37 @@ export class NetHostSession implements Session {
     this.beginGame()
   }
 
+  /** A new run waits for whoever was off the line when it began, for what is left
+   * of their time: a phone can blink just as somebody presses "Run it back". Their
+   * body went with the old run, and nobody stands about for them in this one.
+   * Whoever said goodbye did it to that run, and comes to this one as anyone would. */
+  private keepSeats(ticks: number): void {
+    for (const ghost of this.ghosts.values()) {
+      if (ghost.left) this.ghosts.delete(ghost.slot)
+      ghost.entityId = NO_BODY
+      ghost.expiresAtTick += ticks
+      ghost.heardAtTick += ticks
+    }
+  }
+
   tick(): void {
     if (!this.started) return
     this.inputs.clear()
     this.inputs.set(0, this.localInput.sample())
     for (const p of this.peers.values()) this.inputs.set(p.slot, takeTickInput(p))
+    this.hands.calm(this.world, this.inputs)
     this.onTickInputs?.(this.inputs)
     tickWorld(this.world, this.inputs)
     this.expireGhosts()
+    this.crewWatch.look(this.world.tick, this.crewLines())
 
     if (this.world.events.length > 0) {
       this.broadcastJson(MsgType.Events, { tick: this.world.tick, events: wireEvents(this.world.events, hostKnows(this.world)) }, joinEvents)
     }
     this.watchBlows()
     if (this.world.tick % SNAPSHOT_INTERVAL_TICKS === 0) this.sendSnapshots()
-    if (this.world.tick % STATE_INTERVAL_TICKS === 0) this.broadcastJson(MsgType.State, this.stateMsg())
-    this.sendHands()
+    if (this.world.tick % STATE_INTERVAL_TICKS === 0) this.tellStates()
+    this.tellAtOnce()
     this.sendInventories()
   }
 
@@ -327,6 +472,25 @@ export class NetHostSession implements Session {
     }
   }
 
+  /** Every friend in the run, on the line or waited for. One who loaded the page
+   * again after the end waits in the lobby, and has not left. */
+  private crewLines(): CrewLine[] {
+    const lines: CrewLine[] = [...this.ghosts.values()].map((g) => ({ slot: g.slot, quiet: this.world.tick - g.heardAtTick, left: g.left }))
+    for (const p of this.peers.values()) {
+      if (p.slot < 0) continue
+      const waiting = p.entityId === undefined
+      lines.push({ slot: p.slot, quiet: waiting ? 0 : p.quietTicks, left: p.left, waiting })
+    }
+    return lines
+  }
+
+  /** The friends who said goodbye, for a view or a message: no field if none. A page
+   * that is only being loaded again says it too, and is back before this counts. */
+  private gone(): { gone?: number[] } {
+    const gone = this.crewLines().filter((l) => l.left && l.quiet >= QUIET_TICKS).map((l) => l.slot)
+    return gone.length ? { gone } : {}
+  }
+
   /** Note who struck or fired this tick. The sign is the one the host's own
    * renderer goes by (render/animTracker.ts): a cooldown that ROSE. */
   private watchBlows(): void {
@@ -355,7 +519,11 @@ export class NetHostSession implements Session {
    * body it has, and at nothing when it has none. Only the arrow gives away where
    * it is, as on the host.
    *
-   * PASS 2 — spend what is left of the budget on the CLOSEST in-radius entities.
+   * PASS 2 — spend what is left of the budget on the CLOSEST entities in the
+   * window, whatever moves or burns before what stands still (`BITES`). A busy room
+   * has more than the radio's budget within nine tiles, most of it furniture, and a
+   * phone shows twelve: of nine creatures on a friend's screen they were told of eight.
+   *
    * Array order is spawn order, so it favoured whatever the level generator made
    * first: a mutant standing on your toes could be dropped in favour of a table
    * thirteen tiles away. Nearest-first with an id tiebreak is deterministic and
@@ -363,68 +531,121 @@ export class NetHostSession implements Session {
    * popping in and out) while the party stands still.
    */
   private sendSnapshots(): void {
-    for (const p of this.peers.values()) {
-      if (p.entityId === undefined) continue
-      const avatar = this.world.byId.get(p.entityId)
+    const { x, y, cap, letter } = windowOver(this.transport.medium)
+    const inRun = [...this.peers.values()].filter((p) => p.entityId !== undefined)
+    const living = inRun.filter((p) => this.world.byId.has(p.entityId!))
+    // Online a full line is one friend's own, or it goes round by turns (`Pace`): a watcher
+    // who waited there gave the living next to nothing, and lost half of what they saw.
+    const short = this.transport.medium === 'bluetooth' && living.some((p) => p.queue.snapshotUnderway)
+    // The living first: there may be one radio for all of them.
+    for (const p of [...living, ...inRun.filter((q) => !living.includes(q))]) {
+      const eyes = this.eyesOf(p)
+      if (p.blowsTold && !p.queue.snapshotWaiting) {
+        p.strikers.clear()
+        p.blowsTold = false
+      }
+      for (const e of this.strikers) p.strikers.add(e)
+      if (short && !living.includes(p) && p.stoodAside < WATCHERS_SHARE - 1) {
+        p.stoodAside++
+        continue
+      }
+      p.stoodAside = 0
       const shown: Entity[] = []
       const nearby: { e: Entity; d: number }[] = []
       for (const e of this.world.entities) {
         if (e.dead) continue
         if (e.playerCtl !== undefined || e.id === this.world.mission.targetEntityId) {
-          if (shown.length < SNAPSHOT_ENTITY_CAP) shown.push(e)
+          if (shown.length < cap) shown.push(e)
           continue
         }
-        if (avatar === undefined) continue
-        const dx = Math.abs(e.pos.x - avatar.pos.x)
-        const dy = Math.abs(e.pos.y - avatar.pos.y)
-        if (dx >= INTEREST_RADIUS || dy >= INTEREST_RADIUS) continue
-        nearby.push({ e, d: Math.max(dx, dy) })
+        if (eyes === undefined) continue
+        const dx = Math.abs(e.pos.x - eyes.x)
+        const dy = Math.abs(e.pos.y - eyes.y)
+        if (dx >= x || dy >= y) continue
+        nearby.push({ e, d: Math.max(dx, dy) * (STILL.has(e.kind) ? 1 : BITES) * (p.told.has(e.id) ? KNOWN : 1) })
       }
-      // Only pay for the ordering when the budget is actually oversubscribed.
-      if (shown.length + nearby.length > SNAPSHOT_ENTITY_CAP) {
-        nearby.sort((a, b) => (a.d === b.d ? a.e.id - b.e.id : a.d - b.d))
-      }
+      nearby.sort((a, b) => a.d - b.d || a.e.id - b.e.id)
       for (const n of nearby) {
-        if (shown.length >= SNAPSHOT_ENTITY_CAP) break
+        if (shown.length >= cap) break
         shown.push(n.e)
       }
-      const news = p.roster.news(this.runEpoch, this.world.floor, shown)
-      if (news) p.queue.queueReliable(encodeJson(MsgType.Roster, news))
-      // A snapshot that never left takes its news with it, unless the one that
-      // replaces it says it again.
-      if (!p.queue.snapshotWaiting) p.strikers.clear()
-      for (const e of this.strikers) p.strikers.add(e)
-      p.queue.queueSnapshot(
+      const letterOf = (things: readonly Entity[]): Uint8Array =>
         encodeSnapshot({
           tick: this.world.tick,
           epoch: this.runEpoch,
           floor: this.world.floor,
           alarm: this.world.alarm,
           lastInputSeq: p.lastInputSeq,
-          entities: shown.map((e) => ({ ...toWireEntity(e, this.world.tick), ...(p.strikers.has(e) ? { struck: true as const } : {}) })),
-        }),
-      )
+          entities: things.map((e) => ({ ...toWireEntity(e, this.world.tick, this.world.byId), ...(p.strikers.has(e) ? { struck: true as const } : {}) })),
+        })
+      let bytes = letterOf(shown)
+      // Everybody burning, aiming and shooting at once: the farthest stay out of it.
+      while (bytes.length > letter) {
+        shown.length -= Math.ceil((bytes.length - letter) / (bytes.length / shown.length))
+        bytes = letterOf(shown)
+      }
+      p.told = new Set(shown.map((e) => e.id))
+      const news = p.roster.news(this.runEpoch, this.world.floor, shown)
+      if (news) p.queue.queueReliable(encodeJson(MsgType.Roster, news))
+      // A snapshot that never left takes its news with it, unless the one that
+      // replaces it says it again.
+      p.blowsTold = true
+      p.queue.queueSnapshot(bytes)
     }
     this.strikers.clear()
   }
 
+  /** Where to send this peer the world from. The living look out of their own body
+   * and nowhere else: no asking round a corner. The dead have none, so it is the
+   * friend they watch, and for a while the last place they looked at: where they
+   * fell, or where that friend did. */
+  private eyesOf(p: PeerState): Vec2 | undefined {
+    const { byId, entities, floor, tick } = this.world
+    const own = byId.get(p.entityId!)
+    if (own) p.watching = undefined
+    const at = own ?? entities.find((e) => e.playerCtl && !e.dead && e.playerCtl.playerId === p.watching)
+    if (at) p.eyes = { x: at.pos.x, y: at.pos.y, floor, tick }
+    return p.eyes?.floor === floor && tick - p.eyes.tick < LAST_LOOK_TICKS ? p.eyes : undefined
+  }
+
   /** A player choosing a card by stick watches the highlight, and half a second
-   * is too long to wonder whether the push took. Tell the peer whose hand
-   * changed at once. */
-  private sendHands(): void {
+   * is too long to wonder whether the push took. Nor should anybody who has just
+   * fallen, or been let go of, look for their seconds. Tell that peer at once. That
+   * help has come they can see: it stands over them. */
+  private tellAtOnce(): void {
     for (const p of this.peers.values()) {
-      const hand = p.entityId === undefined ? undefined : this.world.byId.get(p.entityId)?.playerCtl?.draft
+      const ctl = p.entityId === undefined ? undefined : this.world.byId.get(p.entityId)?.playerCtl
+      const hand = ctl?.draft
       const now = hand ? `${hand.until}:${hand.cursor}` : ''
-      if (now === p.lastHand) continue
+      const ends = fallEnds(ctl, this.world.tick)
+      if (now === p.lastHand && (ends === undefined || ends === p.lastFall)) continue
       p.lastHand = now
-      p.queue.queueReliable(encodeJson(MsgType.State, this.stateMsg()))
+      p.lastFall = ends
+      this.tellState(p)
     }
+  }
+
+  private tellStates(): void {
+    const state = this.stateMsg()
+    const said = JSON.stringify(state)
+    for (const p of this.peers.values()) {
+      if (p.slot < 0 || (said === p.lastState && ++p.sameState < STATE_REPEAT)) continue
+      this.tellState(p, state)
+    }
+  }
+
+  /** How the run stands, to one of them. */
+  private tellState(p: PeerState, state = this.stateMsg()): void {
+    p.lastState = JSON.stringify(state)
+    p.sameState = 0
+    p.queue.queueReliable(encodeJson(MsgType.State, state))
   }
 
   private stateMsg(): StateMsg {
     const huds: StateMsg['huds'] = {}
     for (const e of this.world.entities) {
       if (!e.playerCtl) continue
+      const ends = fallEnds(e.playerCtl, this.world.tick)
       huds[e.playerCtl.playerId] = {
         cash: e.playerCtl.cash,
         weapon: e.combat?.weapon ?? 'fists',
@@ -432,6 +653,7 @@ export class NetHostSession implements Session {
         bandages: (e.loadout?.inventory ?? []).filter((s) => s.itemId !== 'canister').reduce((n, s) => n + s.qty, 0),
         canister: (e.loadout?.inventory ?? []).some((s) => s.itemId === 'canister'),
         ...(e.playerCtl.draft ? { draft: e.playerCtl.draft } : {}),
+        ...(ends === undefined ? {} : { fallEnds: ends }),
       }
     }
     return {
@@ -444,9 +666,13 @@ export class NetHostSession implements Session {
       alarm: this.world.alarm,
       alert: stationAlerted(this.world),
       lockdown: lockdownView(this.world),
+      bloom: bloomView(this.world.mission, this.world.tick),
       mode: this.world.mode,
       revivesLeft: this.world.revivesLeft,
       ...(this.world.modifier ? { modifier: { ...this.world.modifier } } : {}),
+      ...farewell(this.world),
+      ...(this.crewWatch.news ? { crew: this.crewWatch.news } : {}),
+      ...this.gone(),
       huds,
     }
   }
@@ -471,10 +697,15 @@ export class NetHostSession implements Session {
       gameOver: this.world.gameOver,
       alert: stationAlerted(this.world),
       lockdown: lockdownView(this.world),
+      bloom: bloomView(this.world.mission, this.world.tick),
       alarm: this.world.alarm,
       mode: this.world.mode,
       revivesLeft: this.world.revivesLeft,
       ...(this.world.modifier ? { modifier: modifierView(this.world.modifier, this.world.tick) } : {}),
+      ...farewell(this.world),
+      crewNews: crewNewsLine(this.crewWatch.news, 0),
+      ...this.gone(),
+      restless: this.hands.restless(),
       self: this.self,
     }
   }
@@ -493,8 +724,11 @@ export class NetHostSession implements Session {
         onDesync: () => this.streamDesyncs++,
       }),
       lastInvSig: '',
+      sameState: 0,
+      stoodAside: 0,
       lastHand: '',
       strikers: new Set(),
+      told: new Set(),
       roster: createRosterDesk(),
       lastHeardAt: this.now(),
       rttMs: null,
@@ -506,23 +740,27 @@ export class NetHostSession implements Session {
     const p = this.peers.get(peer)
     if (!p) return
     p.queue.stop()
-    this.peers.delete(peer)
+    this.park(p)
+    this.onLobbyChange?.(this.lobbyPlayers())
+    this.broadcastJson(MsgType.LobbyState, { players: this.lobbyPlayers() })
+  }
+
+  /** This line is done. Mid-run its player keeps the seat and the body a while. */
+  private park(p: PeerState): void {
+    this.peers.delete(p.peer)
     if (p.slot >= 0) this.peersBySlot.delete(p.slot)
     // Mid-game drop: park the avatar (stunned, invulnerable-ish via stun) and
     // remember the slot so the same player can rejoin within the grace window.
     if (this.started && p.slot >= 0 && p.entityId !== undefined) {
-      this.ghosts.set(p.slot, {
-        slot: p.slot,
-        name: p.name,
-        token: p.token,
-        entityId: p.entityId,
-        expiresAtTick: this.world.tick + REJOIN_GRACE_TICKS,
-      })
-      const avatar = this.world.byId.get(p.entityId)
-      if (avatar?.status) avatar.status.stun = REJOIN_GRACE_TICKS
+      const { slot, name, token, entityId, left } = p
+      this.keepSeat({ slot, name, token, entityId, left }, this.world.tick - p.quietTicks)
     }
-    this.onLobbyChange?.(this.lobbyPlayers())
-    this.broadcastJson(MsgType.LobbyState, { players: this.lobbyPlayers() })
+  }
+
+  private keepSeat(seat: Seat, heardAtTick: number): void {
+    this.ghosts.set(seat.slot, { ...seat, heardAtTick, expiresAtTick: this.world.tick + REJOIN_GRACE_TICKS })
+    const avatar = this.world.byId.get(seat.entityId)
+    if (avatar?.status) avatar.status.stun = REJOIN_GRACE_TICKS
   }
 
   /** Bleed out ghosts whose grace window expired. */
@@ -533,6 +771,41 @@ export class NetHostSession implements Session {
       const avatar = this.world.byId.get(ghost.entityId)
       if (avatar) avatar.dead = true
     }
+  }
+
+  /** Give `p` the body its ticket names, or say why not. */
+  private comeBack(p: PeerState, { slot, token, orNew }: NonNullable<HelloMsg['rejoin']>): string | undefined {
+    // The line they left by can look open for a while after the phone has gone.
+    // While it still talks, whoever is on it keeps the place.
+    const before = this.peersBySlot.get(slot)
+    if (before && before.token === token) {
+      if (this.now() - before.lastHeardAt < PUT_DOWN_MS) return ELSEWHERE
+      this.refuse(before, ELSEWHERE)
+      this.park(before)
+    }
+    const ghost = this.ghosts.get(slot)
+    if (!ghost || ghost.token !== token) return 'Away too long. Join again to start fresh'
+    this.ghosts.delete(slot)
+    // They may have no body to come back to: they were dead for good before the
+    // line dropped, or a patrol found it parked here (stunned, not invulnerable).
+    // The seat is theirs all the same. Their phone finds itself missing from the
+    // next snapshot, says so, and lets them watch the others. An app that was
+    // closed in between has nothing to say it with, and starts as somebody new.
+    const parked = this.world.byId.get(ghost.entityId)
+    const newRun = ghost.entityId === NO_BODY
+    if (orNew && !newRun && (!parked || parked.dead)) return 'You died while away. Join again to start fresh'
+    p.slot = slot
+    p.name = ghost.name
+    p.token = token
+    // The run they come to may be over as well by now. Then they see how it ended.
+    p.entityId = newRun && !this.world.gameOver ? this.land(slot) : ghost.entityId
+    this.peersBySlot.set(slot, p)
+    if (parked?.status) parked.status.stun = 0
+    p.queue.queueReliable(encodeJson(MsgType.Welcome, { slot, token }))
+    this.letIn(p, p.entityId)
+    this.onLobbyChange?.(this.lobbyPlayers())
+    this.broadcastJson(MsgType.LobbyState, { players: this.lobbyPlayers() })
+    return undefined
   }
 
   private onData(peer: PeerId, bytes: Uint8Array, datagram: boolean): void {
@@ -564,9 +837,10 @@ export class NetHostSession implements Session {
   /** Tell a peer no, then hang up on it where the transport can, so a refused
    * player does not keep holding a seat on the relay. */
   private refuse(p: PeerState, reason: string): void {
-    p.queue.queueReliable(encodeJson(MsgType.Reject, { reason }))
+    const no = encodeJson(MsgType.Reject, { reason })
+    p.queue.queueReliable(no)
     const transport = this.transport
-    if (transport.drop) void p.queue.flushed().then(() => transport.drop?.(p.peer))
+    if (transport.drop) void p.queue.flushed().then(() => transport.drop?.(p.peer, frameMessage(no, transport.maxPacket)[0]))
   }
 
   private handleMessage(p: PeerState, msg: Uint8Array): void {
@@ -576,6 +850,14 @@ export class NetHostSession implements Session {
       if (typeof ping.rtt === 'number' && Number.isFinite(ping.rtt)) p.rttMs = ping.rtt
       const pong: PongMsg = { t: ping.t }
       p.queue.queueProbe(encodeJson(MsgType.Pong, pong))
+      return
+    }
+    if (type === MsgType.Bye) {
+      p.left = true
+      return
+    }
+    if (type === MsgType.Watch) {
+      p.watching = decodeJson<WatchMsg>(msg).slot // nobody's slot shows them nobody (eyesOf)
       return
     }
     if (type === MsgType.Input) {
@@ -614,36 +896,12 @@ export class NetHostSession implements Session {
 
       // Mid-game rejoin: reclaim the ghost slot if the token matches.
       if (this.started && hello.rejoin) {
-        const ghost = this.ghosts.get(hello.rejoin.slot)
-        if (!ghost || ghost.token !== hello.rejoin.token) {
-          this.refuse(p, 'rejoin window expired')
+        const refusal = this.comeBack(p, hello.rejoin)
+        if (!refusal) return
+        if (!hello.rejoin.orNew) {
+          this.refuse(p, refusal)
           return
         }
-        // The parked avatar is STUNNED, not invulnerable, so a patrol can finish
-        // it off while its owner is off the air. Handing the seat back anyway
-        // would reply Go with an entityId that no longer exists: the client
-        // enters `playing`, never sees itself in a snapshot, and sits there
-        // forever with no avatar, no movement and nothing on screen to explain
-        // it. Retire the dead ghost and say so — a plain Hello then late-joins
-        // with a working body, the same deal any other newcomer gets.
-        const parked = this.world.byId.get(ghost.entityId)
-        if (!parked || parked.dead) {
-          this.ghosts.delete(ghost.slot)
-          this.refuse(p, 'your character did not survive — rejoin for a fresh one')
-          return
-        }
-        this.ghosts.delete(ghost.slot)
-        p.slot = ghost.slot
-        p.name = ghost.name
-        p.token = ghost.token
-        p.entityId = ghost.entityId
-        this.peersBySlot.set(p.slot, p)
-        if (parked.status) parked.status.stun = 0
-        p.queue.queueReliable(encodeJson(MsgType.Welcome, { slot: p.slot, token: p.token }))
-        this.letIn(p, ghost.entityId)
-        this.onLobbyChange?.(this.lobbyPlayers())
-        this.broadcastJson(MsgType.LobbyState, { players: this.lobbyPlayers() })
-        return
       }
 
       // Fresh late-join: the run is already going but a slot is open. Spawn a
@@ -667,21 +925,23 @@ export class NetHostSession implements Session {
           return
         }
         p.slot = slot
-        p.name = hello.name
+        p.name = callName(hello.name, slot)
         p.token = Math.random().toString(36).slice(2, 12)
-        // Same collision-checked placement as the lobby start (beginGame), and the
-        // same function of (level, slot) — a friend who joins mid-run lands where
-        // that slot would have landed had they been there from the beginning.
-        const at = playerSpawnPoint(this.world.level, slot)
-        const avatar = spawnPlayer(this.world, slot, at.x, at.y)
-        if (this.opening) dealOpeningHand(this.world, avatar)
-        p.entityId = avatar.id
+        p.entityId = this.land(slot)
         this.peersBySlot.set(slot, p)
         p.queue.queueReliable(encodeJson(MsgType.Welcome, { slot, token: p.token }))
-        this.letIn(p, avatar.id)
+        this.letIn(p, p.entityId)
         this.onLobbyChange?.(this.lobbyPlayers())
         this.broadcastJson(MsgType.LobbyState, { players: this.lobbyPlayers() })
         return
+      }
+
+      // Back in the lobby on a new line, while the old one still looks open here. It
+      // is one friend, and gets one chair: two would be two bodies at the start.
+      const before = !this.started && hello.rejoin && this.peersBySlot.get(hello.rejoin.slot)
+      if (before && before.token === hello.rejoin!.token) {
+        this.refuse(before, ELSEWHERE)
+        this.park(before)
       }
 
       // Lobby admission — pre-start, and also where a post-game-over joiner waits
@@ -689,14 +949,16 @@ export class NetHostSession implements Session {
       // hold dropped players' reserved slots, and handing one out twice would put
       // two peers on one avatar.
       const used = new Set([0, ...[...this.peers.values()].map((q) => q.slot), ...this.ghosts.keys()])
-      let slot = 1
-      while (used.has(slot)) slot++
-      if (slot > MAX_SLOT) {
+      const free = Array.from({ length: MAX_SLOT }, (_, i) => i + 1).filter((s) => !used.has(s))
+      // Whoever sat here before gets the same chair, if it is still free, and with it
+      // the colour their friends know them by.
+      const slot = free.find((s) => s === hello.rejoin?.slot) ?? free[0]
+      if (slot === undefined) {
         this.refuse(p, 'lobby full')
         return
       }
       p.slot = slot
-      p.name = hello.name
+      p.name = callName(hello.name, slot)
       p.token = Math.random().toString(36).slice(2, 12)
       this.peersBySlot.set(slot, p)
       p.queue.queueReliable(encodeJson(MsgType.Welcome, { slot, token: p.token }))

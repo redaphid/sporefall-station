@@ -46,7 +46,8 @@ describe('loadout', () => {
     const gunner = player(w, 0)
     expect(chip(gunner, 'frost')).toEqual({ kind: 'live' })
     expect(chip(gunner, 'shock')).toEqual({ kind: 'live' })
-    expect(chip(gunner, 'choke')).toEqual({ kind: 'inert', reason: 'no effect on this weapon' })
+    // Behind the last element it is a third shot, with no element and nothing to tighten.
+    expect(chip(gunner, 'choke')).toEqual({ kind: 'penalty', reason: 'only adds a bare shot' })
     const model = buildLoadout(gunner)!
     expect(model.statsScope).toBe('next shot')
     expect(model.behaviors.filter((b) => b.key === 'onhit').map((b) => b.label)).toEqual(['frozen on hit'])
@@ -94,7 +95,7 @@ describe('the HUD strip', () => {
   it('flags the choke riding a single-pellet cast', () => {
     const w = coop()
     const strip = buildSequence(player(w, 0), w.tick)!
-    expect(strip.entries.find((e) => e.id === 'choke')!.verdict).toBe('no effect on this weapon')
+    expect(strip.entries.find((e) => e.id === 'choke')!.verdict).toBe('only adds a bare shot')
     expect(strip.entries.find((e) => e.id === 'frost')!.verdict).toBeUndefined()
   })
 })
@@ -111,7 +112,7 @@ describe('pickups', () => {
     const pk = dropMod(w, 'pierce', 30.5, 30.5)
     const row = (self?: Entity) => buildInfoCard(pk, { self }).rows.find((r) => r.label === 'On your weapon')
     expect(row(player(w, 1))?.value).toBe('no effect on melee')
-    expect(row(player(w, 0))).toBeUndefined()
+    expect(row(player(w, 0))?.value).toBe('goes through enemies, every 3rd shot')
     expect(row(undefined)).toBeUndefined()
   })
 
@@ -122,6 +123,16 @@ describe('pickups', () => {
     runTicks(w, new Map(), 1)
     const ev = w.events.find((e) => e.type === 'modPickup')
     expect(ev).toMatchObject({ byId: bruiser.id, modId: 'homing', maxed: false })
+    // Behind the fire it is a swing of its own, every other time, and a cold one.
+    expect(selfModVerdict(bruiser, 'homing')).toEqual({ kind: 'penalty', reason: 'only adds a bare swing' })
+  })
+
+  it('and with no element on the weapon it is only dead weight', () => {
+    const w = coop()
+    const bruiser = player(w, 1)
+    weaponStack(bruiser)!.mods = [m('bulk')]
+    dropMod(w, 'homing', bruiser.pos.x, bruiser.pos.y)
+    runTicks(w, new Map(), 1)
     expect(selfModVerdict(bruiser, 'homing')).toEqual({ kind: 'inert', reason: 'no effect on melee' })
   })
 
@@ -172,10 +183,7 @@ describe('DOM', () => {
   it('a draft card for a dead pick shows the reason in its face, not a tooltip', () => {
     const mount = document.createElement('div')
     const screen = createDraftScreen(mount, () => {})
-    screen.update(['pierce', 'overload'], [{ playerId: 0, cursor: 0 }], 10, 'full', {
-      weapon: WEAPONS.cageRam,
-      mods: [],
-    })
+    screen.update(['pierce', 'overload'], [{ playerId: 0, cursor: 0, gun: { weapon: WEAPONS.cageRam, mods: [] } }], 10, 'full')
     const card = (id: string) => mount.querySelector(`[data-mod-id="${id}"]`)!
     expect(card('pierce').querySelector('.draft-verdict')!.textContent).toBe('NO EFFECT ON MELEE')
     expect(card('overload').querySelector('.draft-verdict')).toBeNull()
@@ -186,10 +194,10 @@ describe('draft screen re-renders when a verdict changes', () => {
   it('the same hand redraws once the gun can no longer use a card', () => {
     const mount = document.createElement('div')
     const screen = createDraftScreen(mount, () => {})
-    const seats = [{ playerId: 0, cursor: 0 }]
-    screen.update(['pierce'], seats, 10, 'full', { weapon: WEAPONS.rivetDriver, mods: [] })
+    const holding = (weapon: string) => [{ playerId: 0, cursor: 0, gun: { weapon: WEAPONS[weapon], mods: [] } }]
+    screen.update(['pierce'], holding('rivetDriver'), 10, 'full')
     expect(mount.querySelector('[data-mod-id="pierce"] .draft-verdict')).toBeNull()
-    screen.update(['pierce'], seats, 9, 'full', { weapon: WEAPONS.cageRam, mods: [] })
+    screen.update(['pierce'], holding('cageRam'), 9, 'full')
     expect(mount.querySelector('[data-mod-id="pierce"] .draft-verdict')!.textContent).toBe('NO EFFECT ON MELEE')
   })
 })

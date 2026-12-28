@@ -129,14 +129,14 @@ describe('what the guest is told, and what the host then does', () => {
     const g = await duo((w) => door(w, 6, 4, LOCK))
     await g.stand(...NEAR)
     expect(g.button()).toBe('Unlock')
-    expect(g.lock().prompt?.text).toContain('Use to pick')
+    expect(g.lock().prompt?.text).toContain('Pick lock')
     expect(g.tag(), 'one sign to a lock').toBeUndefined()
     expect(await g.press()).toMatchObject({ type: 'pickStart' })
     expect(g.lock().ring).toBeDefined()
     expect(g.tag()).toBeUndefined()
     await g.stand(6.5, 7.5) // called away: the pick breaks
     await g.stand(...NEAR)
-    expect(g.lock().prompt?.text).toContain('Use to pick')
+    expect(g.lock().prompt?.text).toContain('Pick lock')
   })
 
   it('a card in the pocket turns the refusal into an offer, and the host keeps it', async () => {

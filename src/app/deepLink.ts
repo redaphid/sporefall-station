@@ -79,6 +79,11 @@ export const wantsFreshBuild = (link: DeepLink): boolean =>
  */
 export const persistsRun = (link: DeepLink): boolean => !overridesSave(link)
 
+/** Did the player get this deep by themselves? The debug verbs, or a link that starts
+ * on a floor of its choosing, can put anybody anywhere. */
+export const ownRun = (params: URLSearchParams): boolean =>
+  persistsRun(readDeepLink(params)) && !params.has('debug') && !params.has('floor')
+
 /** Only a run the link did not name may be replaced by the saved one. */
 export const resumesSave = (link: DeepLink): boolean => !overridesSave(link)
 

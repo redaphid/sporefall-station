@@ -7,7 +7,7 @@ import type { InputSource } from './input'
 import { createPinchTracker } from './pinch'
 import { createPressTracker, LONG_PRESS_MS } from '../ui/pressModel'
 import { isUiChrome } from '../ui/chrome'
-import { markHudBox } from '../ui/hudRoom'
+import { BUTTONS_LEFT, markHudBox, markVeiled } from '../ui/hudRoom'
 import { toStage } from '../ui/orientation'
 import type { UseIntent } from '../ui/useHintModel'
 import { computeTouchLabels } from './touchLabels'
@@ -34,12 +34,18 @@ export interface TouchInput extends InputSource {
    * rules ruled NEUTRAL arrive here — a press that became a stick, pinch, or
    * button never does (pressModel.ts). */
   setInspectHandler(cb: (mode: 'tap' | 'longpress', stageX: number, stageY: number) => void): void
+  /** Which sticks are up under a thumb right now. */
+  held(): { walk: boolean; shoot: boolean }
+  /** Whose hands these are: a left-handed player walks with the right thumb, and
+   * shoots, and has the buttons, under the left. */
+  setLeftHanded(on: boolean): void
 }
 
 /**
  * Twin virtual joysticks (left = move, right = aim/fire) + right-side action
- * buttons + a tappable hotbar strip and throw button. DOM/pointer based, with
- * edge-accumulated taps so none are lost between sim ticks.
+ * buttons, or the two sides the other way round for the left-handed, + a tappable
+ * hotbar strip and throw button. DOM/pointer based, with edge-accumulated taps so
+ * none are lost between sim ticks.
  *
  * With a `zoom` sink, two fingers on the SAME half also pinch-to-zoom (claiming
  * rules + rationale: pinch.ts). Pinching fingers emit no stick input; buttons
@@ -57,6 +63,9 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
   controls.style.cssText = 'position:absolute;inset:0;pointer-events:none;touch-action:none'
   mount.appendChild(controls)
 
+  let left = false
+  /** What a thumb on this side does. */
+  const jobOf = (side: 'left' | 'right'): 'walk' | 'shoot' => ((side === 'left') !== left ? 'walk' : 'shoot')
   let moveX = 0
   let moveY = 0
   let aimX = 0
@@ -73,7 +82,7 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
   // registers a cancel hook so a fresh claim converted to a pinch zeroes out
   // instantly (no phantom movement/aim).
   const tracker = createPinchTracker()
-  const stickRegs: { pointerId(): number | null; cancel(): void }[] = []
+  const stickRegs: { side: 'left' | 'right'; pointerId(): number | null; cancel(): void }[] = []
   let pinchStartZoom = 1
   controls.addEventListener('pointermove', (ev) => {
     // STAGE coordinates, not viewport ones — see ui/orientation.ts. The stage may
@@ -100,7 +109,7 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
   // plant) silently drops out inside the tracker; a clean quick release taps,
   // a clean 400ms hold long-presses. The stick claim is never cancelled, so
   // inspect steals no input in either direction.
-  let press = createPressTracker() // recreated on hide (see setVisible)
+  let press = createPressTracker() // recreated on hide (see release)
   let inspectCb: ((mode: 'tap' | 'longpress', stageX: number, stageY: number) => void) | undefined
   let pressTimer: ReturnType<typeof setTimeout> | undefined
   controls.addEventListener('pointerdown', (ev) => {
@@ -142,7 +151,11 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
 
   // A virtual stick that pops up under the thumb on its half of the screen and
   // reports a -1..1 vector via `onMove`. Shared by the move and aim sticks.
-  const makeStick = (side: 'left' | 'right', onMove: (x: number, y: number) => void): void => {
+  const makeStick = (side: 'left' | 'right'): void => {
+    const onMove = (x: number, y: number): void => {
+      if (jobOf(side) === 'walk') [moveX, moveY] = [x, y]
+      else [aimX, aimY] = [x, y]
+    }
     const base = document.createElement('div')
     base.style.cssText =
       'position:absolute;width:110px;height:110px;border-radius:50%;background:#ffffff14;' +
@@ -167,6 +180,7 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
     // A fresh claim converted into a pinch: zero the vector and drop the claim —
     // the touch had sub-threshold deflection, so nothing fired or moved yet.
     stickRegs.push({
+      side,
       pointerId: () => pointer,
       cancel: () => {
         if (pointer === null) return
@@ -237,14 +251,8 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
     zone.addEventListener('pointercancel', end)
   }
 
-  makeStick('left', (x, y) => {
-    moveX = x
-    moveY = y
-  })
-  makeStick('right', (x, y) => {
-    aimX = x
-    aimY = y
-  })
+  makeStick('left')
+  makeStick('right')
 
   // Safe-area frame for the EDGE-ANCHORED controls (action cluster + hotbar).
   // Created after the stick zones so those interactive controls still sit ON TOP
@@ -266,12 +274,14 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
   safe.style.cssText =
     'position:absolute;pointer-events:none;touch-action:none;' +
     'inset:var(--sf-safe-top, 0px) var(--sf-safe-right, 0px) var(--sf-safe-bottom, 0px) var(--sf-safe-left, 0px)'
+  markVeiled(safe)
   controls.appendChild(safe)
 
   // --- action buttons: a compact 2×2 cluster tucked into the bottom-right,
   // thumb-reachable and small (BTN px), with the most-used verb (USE) lowest.
   // Grid pitch (PITCH) leaves a clear gap so none overlap each other, the hotbar
   // (bottom-centre), or the aim zone drag. ATK is gone — aiming fires. ---
+  const cluster: HTMLElement[] = []
   const BTN = 52
   const PITCH = 64
   const makeButton = (
@@ -280,16 +290,15 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
     row: 0 | 1,
     onDown: () => void,
   ): HTMLElement => {
-    const right = 20 + col * PITCH
-    const bottom = 92 + row * PITCH
     const b = document.createElement('div')
+    b.dataset.col = String(col)
     markHudBox(b, 'touch-actions')
     b.textContent = label
     // Ghost buttons: visible enough to find with a thumb, dim enough that the
     // world stays the subject (they brighten on press for feedback).
     // Offsets are plain px against `safe` (below), which carries the inset.
     b.style.cssText =
-      `position:absolute;right:${right}px;bottom:${bottom}px;width:${BTN}px;height:${BTN}px;border-radius:50%;` +
+      `position:absolute;right:${20 + col * PITCH}px;bottom:${92 + row * PITCH}px;width:${BTN}px;height:${BTN}px;border-radius:50%;` +
       'background:#ffffff10;border:1px solid #ffffff2a;color:#ffffffb8;display:flex;align-items:center;' +
       `justify-content:center;text-align:center;font:600 12px/1.15 system-ui;pointer-events:auto;touch-action:none;` +
       'user-select:none;-webkit-user-select:none'
@@ -304,14 +313,15 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
     b.addEventListener('pointerup', up)
     b.addEventListener('pointercancel', up)
     safe.appendChild(b)
+    cluster.push(b)
     return b
   }
 
   // Lower row (row 0) sits closest to the thumb: USE (inner) + ROLL (outer).
-  // Upper row (row 1): THRW (inner) + SPC (outer).
+  // Upper row (row 1): THROW (inner) + SPC (outer).
   const useBtn = makeButton('USE', 0, 0, () => (interactEdge = true))
   makeButton('ROLL', 1, 0, () => (rollEdge = true))
-  const throwBtn = makeButton('THRW', 0, 1, () => (throwEdge = true))
+  const throwBtn = makeButton('THROW', 0, 1, () => (throwEdge = true))
   const spcBtn = makeButton('SPC', 1, 1, () => (specialEdge = true))
 
   // --- tappable hotbar strip (bottom centre, between the two sticks) ---
@@ -321,12 +331,20 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
     'pointer-events:none;touch-action:none' // container passes taps through; slots opt back in
   markHudBox(hotbar)
   safe.appendChild(hotbar)
+  /** The items are down here, where a thumb can pick one: the HUD need not list
+   * them again (ui/hud.ts). With the controls hidden it does. */
+  const itemsHere = (on: boolean): void => {
+    if (on) mount.style.setProperty('--sf-hud-items', 'none')
+    else mount.style.removeProperty('--sf-hud-items')
+  }
+  itemsHere(true)
 
   // Rewrite a label/dim only when it changes — same lastX guard the HUD uses.
   let lastUse = ''
   let lastUseEnabled = true
   let lastSpc = ''
   let lastSpcEnabled = true
+  let lastThrow = 'THROW'
   let lastThrowEnabled = true
   let lastHotbar = ''
   const setLabel = (b: HTMLElement, text: string): void => {
@@ -362,38 +380,60 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
     }
   }
 
+  /** Let go of everything held: vector → 0, capture released, art hidden, and the
+   * pinch tracker wiped, so a half-tracked ghost finger can't pair into a phantom
+   * pinch later. Already-latched button edges are NOT cleared: those presses
+   * happened while the controls were live, so they still deliver once. */
+  const release = (): void => {
+    for (const reg of stickRegs) reg.cancel()
+    tracker.reset()
+    // Same story for the inspect press: its pointerup will never arrive, so drop
+    // any half-tracked press and its pending long-press timer. A stale entry would
+    // wrongly disqualify the next fresh press.
+    clearTimeout(pressTimer)
+    press = createPressTracker()
+  }
+  // A thumb lifted from a locked screen is never heard to lift.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') release()
+  })
+
   let shown = true
+  /** The rest of the screen makes room for the buttons, as long as they are there. */
+  const tellSide = (): boolean => mount.toggleAttribute(BUTTONS_LEFT, left && shown)
+  const up = (side: 'left' | 'right'): boolean => stickRegs.some((r) => r.side === side && r.pointerId() !== null)
   return {
     setInspectHandler(cb): void {
       inspectCb = cb
     },
+    held: () => ({ walk: up(left ? 'right' : 'left'), shoot: up(left ? 'left' : 'right') }),
+    setLeftHanded(on): void {
+      if (on === left) return
+      // A stick that is up belongs to the job it had: let it go before it has another.
+      release()
+      left = on
+      for (const b of cluster) {
+        const inset = `${20 + Number(b.dataset.col) * PITCH}px`
+        Object.assign(b.style, on ? { left: inset, right: '' } : { left: '', right: inset })
+      }
+      tellSide()
+    },
     setVisible(visible: boolean): void {
       if (visible === shown) return
       shown = visible
-      if (!visible) {
-        // Hiding mid-gesture: a finger may be captured on a stick RIGHT NOW,
-        // and once the wrapper is display:none its pointerup will never reach
-        // us. Release every in-flight claim (vector → 0, capture released, art
-        // hidden) so no input sticks, and wipe the pinch tracker so a
-        // half-tracked ghost finger can't pair into a phantom pinch later.
-        // Already-latched button edges are NOT cleared: those presses happened
-        // while the controls were live, so they still deliver once.
-        for (const reg of stickRegs) reg.cancel()
-        tracker.reset()
-        // Same story for the inspect press: its pointerup will never arrive,
-        // so drop any half-tracked press and its pending long-press timer —
-        // a stale entry would wrongly disqualify the next fresh press.
-        clearTimeout(pressTimer)
-        press = createPressTracker()
-      }
+      // Hiding mid-gesture: a finger may be captured on a stick RIGHT NOW, and
+      // once the wrapper is display:none its pointerup will never reach us.
+      if (!visible) release()
       // One toggle on the wrapper covers sticks + buttons + hotbar; a hidden
       // wrapper is hit-test-inert, so taps in former stick zones flow through
       // to the canvas underneath (inspect, annotations) instead of being
       // claimed here.
       controls.style.display = visible ? 'block' : 'none'
+      itemsHere(visible)
+      tellSide()
     },
     update(view: RenderView, intent?: UseIntent): void {
-      const { use, useEnabled, spc, spcEnabled, throwEnabled } = computeTouchLabels(view, intent)
+      const { use, useEnabled, spc, spcEnabled, thrw, throwEnabled } = computeTouchLabels(view, intent)
       if (use !== lastUse) {
         lastUse = use
         setLabel(useBtn, use)
@@ -409,6 +449,10 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
       if (spcEnabled !== lastSpcEnabled) {
         lastSpcEnabled = spcEnabled
         setEnabled(spcBtn, spcEnabled)
+      }
+      if (thrw !== lastThrow) {
+        lastThrow = thrw
+        setLabel(throwBtn, thrw)
       }
       if (throwEnabled !== lastThrowEnabled) {
         lastThrowEnabled = throwEnabled

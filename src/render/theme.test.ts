@@ -295,6 +295,13 @@ describe('themedName', () => {
   it('falls back to the default theme', () => expect(themedName('mutant', chain)).toBe('Mutant'))
   it('falls back to title-cased archetype', () => expect(themedName('door.open', chain)).toBe('Door Open'))
   it('empty chain title-cases', () => expect(themedName('vending-machine', [])).toBe('Vending Machine'))
+  it('a thing of the station decks has a name of its own, or goes by its plain one', () => {
+    const wood: ThemeChain = [theme('swamp', { names: { door: 'Plank Door' } })]
+    expect(themedName('indoor:door', [theme('ship', { names: { door: 'Plank Door', 'indoor:door': 'Hatch' } })])).toBe('Hatch')
+    expect(themedName('indoor:door', wood)).toBe('Plank Door')
+    expect(themedName('indoor:crate', [theme('swamp', { names: { crate: 'Cargo Pod' } })])).toBe('Cargo Pod')
+    expect(themedName('indoor:crate', [])).toBe(themedName('crate', []))
+  })
 })
 
 describe('prettyArchetype', () => {
@@ -386,6 +393,13 @@ describe('shipped theme packs', () => {
     const { manifest } = validateManifest(load(id))
     const unnamed = Object.keys(NPCS).filter((a) => manifest.names[a] === undefined)
     expect(unnamed, `archetypes with no themed name in ${id}`).toEqual([])
+  })
+
+  it.each(['swampspace', 'swampspace-hires'])('%s names a hatch and a wooden door apart, shut and open', (id) => {
+    const names = [{ id, dir: '', manifest: validateManifest(load(id)).manifest }]
+    expect(['door', 'door.open', 'indoor:door', 'indoor:door.open'].map((key) => themedName(key, names))).toEqual([
+      'Wooden Door', 'Open Door', 'Bulkhead Hatch', 'Open Hatch',
+    ])
   })
 
   it.each(['swampspace', 'swampspace-hires'])('%s never names an NPC with its bare archetype id', (id) => {

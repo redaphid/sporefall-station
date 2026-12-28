@@ -193,6 +193,14 @@ different problem and is deliberately not attempted.
 pnpm run e2e:state    # full browser round-trip against `wrangler dev`
 ```
 
+## How late is a frame?
+
+`node scripts/test/late-frames.mjs <url> <url to compare>` plays two builds in turn on
+a slowed processor and says how many frames came late, the longest, and how much of
+each was our own code. It leaves the drawing calls out: a machine with no graphics
+chip spends about 40 ms a frame copying pictures back, which no phone does. So quote
+its numbers, not the length of a frame in an ordinary headless browser.
+
 ## Authored worlds and crafted saves
 
 The engine starts from state, not from a seed. `worldFromState({ level, ... })`

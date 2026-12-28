@@ -3,8 +3,8 @@ import { captureReproducible, StateRing } from '../debug/stateLink'
 import { flush, LoopbackHub } from '../debug/loopback'
 import { emptyInput, type InputCmd } from '../game/types'
 import type { InputSource } from '../input/input'
-import { encodeJson } from '../net/framing/codec'
-import { frameMessage } from '../net/framing/chunkedStream'
+import { decodeJson, encodeJson } from '../net/framing/codec'
+import { frameMessage, StreamReader } from '../net/framing/chunkedStream'
 import { MsgType, type Transport } from '../net/types'
 import { NetClientSession } from './netClient'
 import { NetHostSession } from './netHost'
@@ -72,9 +72,14 @@ describe('NetHostSession answers pings', () => {
 })
 
 describe('NetHostSession hangs up on players it refuses', () => {
-  it('a version mismatch is rejected and then dropped from the transport', async () => {
+  it('a version mismatch is rejected and then dropped from the transport, which is handed the reason', async () => {
     const hub = new LoopbackHub()
-    const drop = vi.fn(async () => {})
+    const hungUp: { peer: string; words: unknown[] }[] = []
+    const drop = async (peer: string, why?: Uint8Array): Promise<void> => {
+      const words: unknown[] = []
+      if (why) new StreamReader().push(why, (msg) => words.push([msg[0], decodeJson(msg)]))
+      hungUp.push({ peer, words })
+    }
     const host = new NetHostSession(4242, 'Host', input(), { ...hub.hostTransport, drop }, 'normal')
     await host.start()
     const central = hub.addCentral()
@@ -83,7 +88,7 @@ describe('NetHostSession hangs up on players it refuses', () => {
     for (const bytes of frameMessage(encodeJson(MsgType.Hello, { v: 0, name: 'Old' }), 180))
       await central.transport.sendPacket('host', bytes)
     await flush()
-    expect(drop).toHaveBeenCalledWith('central-1')
+    expect(hungUp).toEqual([{ peer: 'central-1', words: [[MsgType.Reject, { reason: expect.stringMatching(/version/i) }]] }])
     expect(host.lobbyPlayers()).toHaveLength(1)
   })
 

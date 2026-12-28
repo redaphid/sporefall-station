@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { SimEvent } from '../game/types'
-import type { GameSettings } from '../app/settings'
-import { createHaptics, hapticForEvent, type HapticCmd, type HapticDriver } from './haptics'
+import { defaultSettings, type GameSettings } from '../app/settings'
+import { createHaptics, hapticForEvent, soften, type HapticCmd, type HapticDriver } from './haptics'
 
 const SELF = { id: 7 }
 
@@ -175,5 +175,59 @@ describe('createHaptics runtime', () => {
     const h = harness()
     h.haptics.handle([{ type: 'noise', x: 0, y: 0 }, { type: 'doorToggle', entityId: 1, open: true }], SELF)
     expect(h.calls).toHaveLength(0)
+  })
+})
+
+describe('choosing how strong', () => {
+  it('is felt on a phone at the strength just chosen, as the hardest hit there is', () => {
+    const impact = vi.fn()
+    let settings: GameSettings = { ...defaultSettings(), hapticsIntensity: 0.3 }
+    let native = true
+    let t = 0
+    const h = createHaptics({ isNative: () => native, impact, now: () => (t += 500) }, () => settings)
+    h.tryOut()
+    settings = { ...settings, hapticsIntensity: 0.9 }
+    h.tryOut()
+    expect(impact.mock.calls.map(([cmd, much]) => [cmd.style, much])).toEqual([['heavy', 0.3], ['heavy', 0.9]])
+    settings = { ...settings, hapticsEnabled: false }
+    h.tryOut()
+    settings = { ...settings, hapticsEnabled: true, hapticsIntensity: 0 }
+    h.tryOut()
+    native = false
+    settings = { ...settings, hapticsIntensity: 1 }
+    h.tryOut()
+    expect(impact).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('something past the edge of the picture', () => {
+  const HEAVY: HapticCmd = { key: 'explosion', style: 'heavy', vibrateMs: 70 }
+
+  it('on the glass a pulse is what it was, to the last millisecond', () => {
+    for (const near of [1, 1.5]) expect(soften(HEAVY, near)).toBe(HEAVY)
+  })
+
+  it('and past it loses a step with each third of a screen', () => {
+    const at = (cmd: HapticCmd, near: number): string | undefined => soften(cmd, near)?.style
+    expect([0.99, 0.7, 0.6, 0.35, 0.3, 0.01, 0].map((n) => at(HEAVY, n))).toEqual(['medium', 'medium', 'light', 'light', undefined, undefined, undefined])
+    expect([0.99, 0.6].map((n) => at({ key: 'death', style: 'medium' }, n))).toEqual(['light', undefined])
+    expect(at({ key: 'hit', style: 'light' }, 0.99)).toBeUndefined()
+    expect(soften(HEAVY, 0.5)).toEqual({ key: 'explosion', style: 'light', vibrateMs: 35 })
+  })
+
+  it('a blow that you see is felt before a blast that you do not', () => {
+    const { haptics: h, calls } = harness()
+    const far: SimEvent = { type: 'explosion', x: 99, y: 0, radius: 2 }
+    const near: SimEvent = { type: 'hit', x: 1, y: 0, targetId: 7, amount: 25 }
+    h.handle([far, near], undefined, (ev) => (ev === far ? 0.4 : 1))
+    expect(calls.map((c) => c.key)).toEqual(['hit'])
+  })
+
+  it('and what is far off keeps no other pulse waiting', () => {
+    const { haptics: h, calls } = harness()
+    h.handle([{ type: 'explosion', x: 99, y: 0, radius: 2 }], undefined, () => 0)
+    expect(calls).toEqual([])
+    h.handle([{ type: 'hit', x: 1, y: 0, targetId: 7, amount: 5 }], undefined, () => 1)
+    expect(calls).toHaveLength(1)
   })
 })

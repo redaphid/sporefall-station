@@ -10,7 +10,7 @@ import { kill } from '../game/systems/combat'
 import { nextFloor } from '../game/systems/missions'
 import { runTicks, walledRoom, worldFromRows } from '../game/testkit'
 import type { World } from '../game/world'
-import { downedText } from './downedModel'
+import { downedText, fallOf, getsUp } from './downedModel'
 
 /** An empty room and `n` people in it, far apart, with something to lose. */
 const party = (n: number, mode: World['mode'] = 'normal'): { w: World; people: Entity[] } => {
@@ -25,7 +25,8 @@ const party = (n: number, mode: World['mode'] = 'normal'): { w: World; people: E
   })
   return { w, people }
 }
-const read = (w: World, self: Entity, timed = true): string | undefined => downedText({ mode: w.mode, self, entities: w.entities }, timed)
+const clock = (p: Entity, known: boolean): number | undefined => (known ? p.playerCtl!.downed?.bleedTicks : undefined)
+const read = (w: World, self: Entity, timed = true): string | undefined => downedText({ mode: w.mode, self, entities: w.entities }, clock(self, timed))
 const guns = (p: Entity): string[] => p.loadout!.inventory.map((s) => s.itemId)
 const beside = (p: Entity, q: Entity): void => void Object.assign(p.pos, { x: q.pos.x + 1, y: q.pos.y })
 const down = (w: World, p: Entity): void => (kill(w, p), expect(p.playerCtl!.downed).toBeDefined(), undefined)
@@ -53,6 +54,101 @@ describe('nobody else is here', () => {
     expect(read(w, me)).toBeUndefined()
     expect(me.playerCtl!.cash).toBe(70)
     expect(guns(me)).toContain('scatterFunnel')
+  })
+})
+
+// "Minus guns and scrip," it said, to somebody who then stood up with their gun in their
+// hand and all of its mods gone.
+describe('the price it names is the price', () => {
+  const HAD = {
+    guns: (p: Entity) => p.loadout!.inventory.push({ itemId: 'scatterFunnel', qty: 1 }),
+    mods: (p: Entity) => (p.loadout!.inventory[0].mods = [{ id: 'rapid', stacks: 2 }]),
+    grenades: (p: Entity) => p.loadout!.inventory.push({ itemId: 'grenade', qty: 3 }),
+    scrip: (p: Entity) => (p.playerCtl!.cash = 7),
+  }
+  type Thing = keyof typeof HAD
+  const THINGS = Object.keys(HAD) as Thing[]
+  const has = (p: Entity): Thing[] => {
+    const all = p.loadout!.inventory
+    const there: Record<Thing, boolean> = {
+      guns: all.some((s) => s.itemId === 'scatterFunnel'),
+      mods: all.some((s) => s.mods?.length),
+      grenades: all.some((s) => s.itemId === 'grenade'),
+      scrip: p.playerCtl!.cash > 0,
+    }
+    return THINGS.filter((t) => there[t])
+  }
+  const every = Array.from({ length: 16 }, (_, n) => THINGS.filter((_, i) => n & (1 << i)))
+
+  it.each(every.map((had) => [had.join(', ') || 'nothing', had] as const))('with %s', (_, had) => {
+    for (const helped of [false, true]) {
+      const { w, people: [me, mate] } = party(2)
+      me.playerCtl!.cash = 0
+      me.loadout!.inventory = me.loadout!.inventory.slice(0, 1)
+      me.loadout!.inventory.push({ itemId: 'keycard.wing2', qty: 1 }) // the one thing you do keep
+      for (const thing of had) HAD[thing](me)
+      down(w, me)
+      if (helped) beside(mate, me)
+      const said = read(w, me)!
+      const words = said.split(', minus ')[1]?.split(/, | and /) ?? []
+      const named = THINGS.filter((t) => words.includes(t) || ((t === 'guns' || t === 'grenades') && words.includes('weapons')))
+      runTicks(w, new Map(), helped ? 90 : 900)
+      expect(me.playerCtl!.downed).toBeUndefined()
+      expect(named).toEqual(had.filter((t) => !has(me).includes(t)))
+      expect(has(me)).toEqual([])
+      expect(guns(me)).toEqual([PLAYER_START_WEAPON, 'keycard.wing2'])
+    }
+  })
+
+  it('a ram is a gun to whoever loses it', () => {
+    const { w, people: [me] } = party(1)
+    me.playerCtl!.cash = 0
+    me.loadout!.inventory.splice(1, 1, { itemId: 'cageRam', qty: 1, mods: [] }) // and nothing on it
+    down(w, me)
+    expect(read(w, me)).toBe("You'll get up on your own in 30s, minus guns")
+    runTicks(w, new Map(), 900)
+    expect(guns(me)).toEqual([PLAYER_START_WEAPON])
+  })
+
+  it('says it like a person', () => {
+    const { w, people: [me] } = party(1)
+    HAD.mods(me)
+    HAD.grenades(me)
+    down(w, me)
+    expect(read(w, me)).toBe("You'll get up on your own in 30s, minus weapons, mods and scrip")
+  })
+})
+
+describe('who gets up whatever anybody does', () => {
+  type How = 'up' | 'down' | 'dead'
+  const HOW: How[] = ['up', 'down', 'dead']
+  const crews: How[][] = [[], ...HOW.map((a) => [a]), ...HOW.flatMap((a) => HOW.map((b) => [a, b]))]
+
+  it.each(crews.map((c) => [c.join(' and ') || 'nobody', c] as const))('you are down, and with you is %s', (_, crew) => {
+    const { w, people: [me, ...mates] } = party(1 + crew.length)
+    down(w, me)
+    crew.forEach((how, i) => {
+      if (how === 'down') {
+        down(w, mates[i])
+        mates[i].playerCtl!.downed!.bleedTicks = 2000
+      }
+      if (how === 'dead') mates[i].dead = true
+    })
+    const promised = getsUp({ self: me, entities: w.entities, gameOver: w.gameOver })
+    runTicks(w, new Map(), 901)
+    expect(!me.dead && !me.playerCtl!.downed, `promised ${promised}`).toBe(promised)
+  })
+
+  it('nobody on their feet, nobody dead, and nobody once the run is over', () => {
+    const { w, people: [me] } = party(1)
+    const view = { self: me, entities: w.entities, gameOver: false }
+    expect(getsUp(view)).toBe(false)
+    down(w, me)
+    expect(getsUp(view)).toBe(true)
+    expect(getsUp({ ...view, gameOver: true })).toBe(false)
+    expect(getsUp({ ...view, self: null as never })).toBe(false)
+    me.dead = true
+    expect(getsUp(view)).toBe(false)
   })
 })
 
@@ -152,6 +248,56 @@ describe('someone else is down too', () => {
   })
 })
 
+describe('somebody said goodbye and left their body standing', () => {
+  const left = (w: World, self: Entity, gone: number[], timed = true): string | undefined =>
+    downedText({ mode: w.mode, self, entities: w.entities, gone }, clock(self, timed))
+
+  it('nobody is told to wait for it, and up they get', () => {
+    const { w, people: [me] } = party(2)
+    down(w, me)
+    expect(left(w, me, [1])).toBe("You'll get up on your own in 30s, minus guns and scrip")
+    expect(left(w, me, [])).toContain('A teammate can get you up')
+    runTicks(w, new Map(), 900)
+    expect(left(w, me, [1])).toBeUndefined()
+    expect(me.dead).toBeFalsy()
+  })
+
+  it('a friend who is still here can come, whoever else has gone', () => {
+    const { w, people: [me] } = party(3)
+    down(w, me)
+    expect(left(w, me, [1])).toBe("A teammate can get you up, or you'll get up in 30s, minus guns and scrip")
+  })
+
+  it('one down, one gone: nobody is coming, and that is the end of it', () => {
+    const { w, people: [me, mate] } = party(3)
+    down(w, mate)
+    mate.playerCtl!.downed!.bleedTicks = 2000
+    down(w, me)
+    expect(left(w, me, [2])).toBe('Nobody is left to reach you. You die for good in 30s')
+    expect(left(w, me, [2], false)).toBe('Nobody is left to reach you. You die for good soon')
+    expect(left(w, me, [])).toContain('A teammate must reach you')
+    runTicks(w, new Map(), 900)
+    expect(me.dead).toBe(true)
+  })
+
+  it('the one who left was down: no rescue, while the one who stayed still can', () => {
+    const { w, people: [me, mate] } = party(3)
+    down(w, mate)
+    mate.playerCtl!.downed!.bleedTicks = 2000
+    down(w, me)
+    expect(left(w, me, [1])).toBe('A teammate must reach you in 30s, or you die for good')
+  })
+
+  it('fallen right beside it: it does haul you up, so the line says so', () => {
+    const { w, people: [me, mate] } = party(2)
+    down(w, me)
+    beside(mate, me)
+    expect(left(w, me, [1])).toContain('is getting you up')
+    runTicks(w, new Map(), 90)
+    expect(left(w, me, [1])).toBeUndefined()
+  })
+})
+
 describe('a phone that does not know the clock', () => {
   it('never makes up a number', () => {
     const { w, people: [me, mate] } = party(3)
@@ -159,12 +305,90 @@ describe('a phone that does not know the clock', () => {
     expect(read(w, me, false)).toBe("A teammate can get you up, or you'll get up in time, minus guns and scrip")
     down(w, mate)
     expect(read(w, me, false)).toBe("A teammate must reach you in time, or you die for good")
-    expect(downedText({ mode: undefined, self: me, entities: [me] }, false)).toBe("You'll get up on your own, minus guns and scrip")
+    expect(downedText({ mode: undefined, self: me, entities: [me] }, undefined)).toBe("You'll get up on your own, minus guns and scrip")
+  })
+
+  it('says "soon" once its own count is through, and makes nothing of nonsense', () => {
+    const { w, people: [me, mate] } = party(3)
+    const at = (left: number): string | undefined => downedText({ mode: w.mode, self: me, entities: w.entities }, left)
+    const alone = (left: number): string | undefined => downedText({ mode: 'casual', self: me, entities: [me] }, left)
+    down(w, me)
+    expect([at(31), at(30), at(1)].map((s) => s?.match(/in \d+s/)?.[0])).toEqual(['in 2s', 'in 1s', 'in 1s'])
+    for (const over of [0, -1, -900]) {
+      expect(at(over)).toBe("A teammate can get you up, or you'll get up soon, minus guns and scrip")
+      expect(alone(over)).toBe("You'll get up on your own soon")
+    }
+    for (const odd of [NaN, Infinity, -Infinity]) expect(alone(odd)).toBe("You'll get up on your own")
+    down(w, mate)
+    expect(at(0)).toBe('A teammate must reach you soon, or you die for good')
+    expect(downedText({ mode: w.mode, self: me, entities: [me, mate] }, 0)).toBe('Nobody is left to reach you. You die for good soon')
   })
 
   it('has nothing to say to someone standing, or to nobody', () => {
     const { w, people: [me] } = party(1)
     expect(read(w, me)).toBeUndefined()
-    expect(downedText({ self: undefined, entities: [] }, true)).toBeUndefined()
+    expect(downedText({ self: undefined, entities: [] }, 900)).toBeUndefined()
+  })
+})
+
+describe('the same, for a sofa: by name, in a corner', () => {
+  const said = (w: World, who: Entity): string => {
+    const f = fallOf(w, who)
+    return f ? [f.head, f.tail].filter(Boolean).join('. ') : ''
+  }
+
+  it('the friend is up: when it ends by itself, and who can end it sooner; both are true', () => {
+    for (const helped of [false, true]) {
+      const { w, people: [me, mate] } = party(2)
+      expect(said(w, me)).toBe('')
+      down(w, me)
+      expect(said(w, me)).toBe('P1 is back up in 30s. Sooner, if P2 gets to them')
+      if (helped) {
+        beside(mate, me)
+        expect(said(w, me)).toBe('P1 is down. P2 is getting them up')
+        runTicks(w, new Map(), 89)
+      } else {
+        runTicks(w, new Map(), 899)
+        expect(said(w, me)).toContain('in 1s')
+      }
+      expect(said(w, me), `helped: ${helped}`).not.toBe('')
+      runTicks(w, new Map(), 1)
+      expect(said(w, me), `helped: ${helped}`).toBe('')
+    }
+  })
+
+  it('two down: it says dies, and dies is what happens', () => {
+    const { w, people: [me, mate] } = party(3)
+    down(w, mate)
+    down(w, me)
+    mate.playerCtl!.downed!.bleedTicks = 2000
+    expect(said(w, me)).toBe('P1 dies in 30s. P3 must get to them')
+    expect(said(w, mate)).toBe('P2 dies in 67s. P3 must get to them')
+    runTicks(w, new Map(), 899)
+    expect(said(w, me)).toContain('dies in 1s')
+    runTicks(w, new Map(), 1)
+    expect([me.dead, said(w, me)]).toEqual([true, 'P1 is out for good'])
+    runTicks(w, new Map(), 5)
+    expect(said(w, me)).toBe('P1 is out for good')
+    expect(said(w, mate)).toMatch(/^P2 is back up in \d+s\. Sooner, if P3 gets to them$/) // the dead no longer count against them
+  })
+
+  it('names everybody who can come, and only those', () => {
+    const { w, people } = party(4)
+    down(w, people[1])
+    expect(said(w, people[1])).toBe('P2 is back up in 30s. Sooner, if P1, P3 or P4 gets to them')
+    down(w, people[0])
+    expect(said(w, people[1])).toBe('P2 dies in 30s. P3 or P4 must get to them')
+    beside(people[0], people[1]) // lying beside them is no help
+    expect(said(w, people[1])).toContain('dies')
+  })
+
+  it('nobody can come: it says when, and no more', () => {
+    const { w, people } = party(2)
+    for (const p of people) down(w, p)
+    expect(said(w, people[0])).toBe('P1 dies in 30s')
+    const alone = party(1)
+    down(alone.w, alone.people[0])
+    expect(said(alone.w, alone.people[0])).toBe('P1 is back up in 30s')
   })
 })

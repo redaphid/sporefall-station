@@ -1308,8 +1308,8 @@ export const BEHAVIORS: Record<string, BehaviorDef> = {
     considerations: ['infest', 'drawnToStimulus', 'pursueMemory', 'wander'],
   },
   vermin: {
-    about: '#66: spore-vermin — attacks what it sees, else swarms toward the loudest/brightest stimulus',
-    considerations: ['threat', 'drawnToStimulus', 'wander'],
+    about: '#66: spore-vermin — attacks what it sees, runs well clear of it when badly hurt, else swarms toward the loudest/brightest stimulus',
+    considerations: ['threat', 'fleeMemory', 'drawnToStimulus', 'wander'],
   },
   predator: {
     about: '#67: a scavenger — culls the WEAKEST body in sight, flees a healthy pack, drifts to stimulus',

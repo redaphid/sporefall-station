@@ -14,6 +14,8 @@ import type { SealKeys } from '../../game/sealKeys'
 import { onDeathGrid } from '../../game/systems/deathBlow'
 import { INTERACT_RANGE } from '../../game/systems/interaction'
 import { objectInteract } from '../../game/systems/objects'
+import type { Went } from '../../game/went'
+import { isFoeRound } from '../../game/whoseShot'
 import type { EntityId, InputCmd, SimEvent, Vec2 } from '../../game/types'
 import { emptyInput } from '../../game/types'
 import { ByteReader, ByteWriter, decodeJson, encodeJson } from '../framing/codec'
@@ -568,6 +570,11 @@ const MOUNT_BIT = SnapFlags.DoorOpen
 /** And this one that it has already given what it had (`Entity.used`). */
 const USED_BIT = SnapFlags.DoorLocked
 
+/** A round locks nothing either, so on one that bit says that nobody in the party
+ * fired it (`Entity.foeShown`). A bundle that does not know this reads the bit on
+ * doors, NPCs and furnishings only, and draws every shot alike, as it always has. */
+const FOE_BIT = SnapFlags.DoorLocked
+
 /** A door neither falls down nor rolls, so on one those two bits say what seals
  * it (SEALS index + 1, low bit first; 0 = nothing but its lock). A bundle that
  * does not know this reads them on players only. Which keycard a biolock wants
@@ -619,8 +626,9 @@ const applyAttackFlags = (e: Entity, flags: number, tick: number): void => {
   else if (e.attackShown?.phase !== phase) e.attackShown = phaseAt(p, phase, tick)
 }
 
-/** Build the wire entity for one sim entity (host side). */
-export const toWireEntity = (e: Entity, tick: number): WireEntity => {
+/** Build the wire entity for one sim entity (host side). `byId`: the bodies it
+ * stands among, to look up who fired a round. */
+export const toWireEntity = (e: Entity, tick: number, byId?: ReadonlyMap<EntityId, Entity>): WireEntity => {
   let flags = 0
   if (e.playerCtl?.downed) flags |= SnapFlags.Downed
   if (e.status) {
@@ -637,6 +645,7 @@ export const toWireEntity = (e: Entity, tick: number): WireEntity => {
   if (e.kind === 'npc' && e.ai?.mode === 'aggro') flags |= ENGAGED_BIT
   if (e.kind === 'interactable' && e.mount === 'wall') flags |= MOUNT_BIT
   if (e.kind === 'interactable' && e.used) flags |= USED_BIT
+  if (byId && isFoeRound(e, (id) => byId.get(id))) flags |= FOE_BIT
   const we: WireEntity = {
     id: e.id,
     archetype: e.archetype,
@@ -695,6 +704,8 @@ export const applyWireEntity = (target: Entity | undefined, we: WireEntity, tick
   if (e.kind === 'npc') applyAttackFlags(e, we.flags, tick)
   if (e.kind === 'npc' && (we.flags & ENGAGED_BIT) !== 0) e.engagedShown = true
   else delete e.engagedShown
+  if (e.kind === 'projectile' && (we.flags & FOE_BIT) !== 0) e.foeShown = true
+  else delete e.foeShown
   if (e.kind === 'interactable' && (we.flags & MOUNT_BIT) !== 0) e.mount = 'wall'
   else delete e.mount
   if (e.kind === 'interactable') e.used = (we.flags & USED_BIT) !== 0
@@ -746,8 +757,11 @@ export const applyWireEntity = (target: Entity | undefined, we: WireEntity, tick
 export interface HelloMsg {
   v: number
   name: string
-  /** Present when rejoining after a mid-game drop. */
-  rejoin?: { slot: number; token: string }
+  /** Present when rejoining after a mid-game drop, or coming back to a place
+   * this phone kept. `orNew`: if that place is gone, let me in as anyone else.
+   * An older host does not know the word and says no, and the phone asks again
+   * without a claim. */
+  rejoin?: { slot: number; token: string; orNew?: boolean }
 }
 export interface WelcomeMsg {
   slot: number
@@ -786,6 +800,10 @@ export interface PongMsg {
   t: number
 }
 
+export interface WatchMsg {
+  slot: number
+}
+
 export interface GoMsg {
   startTick: number
   /** slot → entity id of that player's avatar */
@@ -815,6 +833,10 @@ export const joinEvents = (waiting: Uint8Array, next: Uint8Array): Uint8Array | 
  * a host from before there was anything to say. */
 export interface HitNews {
   blow?: true
+  /** And the speed it left the body with, tiles a second, if it threw it. Bodies
+   * on a guest have none: they are drawn from one snapshot towards the next, and
+   * by those a throw that a wall cut short was a short walk. */
+  shove?: [vx: number, vy: number]
 }
 
 /** What the news of a new `alert` goal tells a guest besides: whom the settler
@@ -834,14 +856,18 @@ export interface PackNews {
 /** What the host looks up to say so (app/hostKnows.ts). */
 export interface HostKnows {
   isBlow(targetId: EntityId): boolean
+  /** How fast a blow has just thrown this body, if it did. */
+  shoveOf(targetId: EntityId): Vec2 | undefined
   scarerOf(id: EntityId): EntityId | undefined
   whereIs(id: EntityId): Vec2 | undefined
   packOf(groupId: number): EntityId[]
 }
 
+const toTenth = (v: number): number => Math.round(v * 10) / 10 || 0
+
 /** One tick's events as the host sends them. JSON as they are, but a hit says if
- * it was a blow, an alarmed settler who alarmed it and where help is, a pack who
- * is in it, and
+ * it was a blow and where it threw the body, an alarmed settler who alarmed it
+ * and where help is, a pack who is in it, and
  * hits and deaths happen on the half-pixel grid the display body falls on: that
  * saves more than the words cost. */
 export const wireEvents = (events: readonly SimEvent[], host: Partial<HostKnows> = {}): (SimEvent & HitNews & ErrandNews & PackNews)[] =>
@@ -858,8 +884,19 @@ export const wireEvents = (events: readonly SimEvent[], host: Partial<HostKnows>
     }
     if (ev.type !== 'hit' && ev.type !== 'death') return ev
     const at = { ...ev, x: onDeathGrid(ev.x), y: onDeathGrid(ev.y) }
-    return at.type === 'hit' && host.isBlow?.(at.targetId) ? { ...at, blow: true } : at
+    if (at.type !== 'hit' || !host.isBlow?.(at.targetId)) return at
+    const v = host.shoveOf?.(at.targetId)
+    return { ...at, blow: true, ...(v && { shove: [toTenth(v.x), toTenth(v.y)] }) }
   })
+
+/** Who went quiet, came back or left (app/crewWatch.ts). */
+export interface CrewNews {
+  /** Goes up with every line told, so a screen shows each one once. */
+  n: number
+  word: 'quiet' | 'back' | 'left'
+  /** Slots, lowest first. */
+  who: number[]
+}
 
 export interface StateMsg {
   floor: number
@@ -878,6 +915,8 @@ export interface StateMsg {
   alert?: boolean
   /** #86 lockdown (see RenderView.lockdown). Optional for back-compat. */
   lockdown?: { secondsLeft?: number }
+  /** The Spore Node's clock (see RenderView.bloom). Optional for back-compat. */
+  bloom?: { secondsLeft: number }
   /** Difficulty rules in force (host authoritative). */
   mode?: 'casual' | 'normal'
   /** Party-shared comebacks left this run (HUD; `normal` only). */
@@ -886,6 +925,14 @@ export interface StateMsg {
    * older host. The client derives the tide/hunt display from it and its own
    * host-tick estimate, so it needs no per-tick traffic. */
   modifier?: FloorModifier
+  /** For as long as it is news. Optional for back-compat. */
+  crew?: CrewNews
+  /** Who said goodbye and still has a body here (see RenderView.gone). Optional for
+   * back-compat. */
+  gone?: number[]
+  /** Who fell in this run (see RenderView.went), once it is over. Optional for
+   * back-compat. */
+  went?: Went
   /** Per-slot HUD extras for each player's own display.
    *
    * `bandages` is a MISNOMER kept for wire compatibility: netHost.ts fills it
@@ -893,10 +940,15 @@ export interface StateMsg {
    * is what it always was. Bandages themselves were culled. The field survives
    * the cull because renaming or dropping it would change the shape of a JSON
    * message that peers on an older bundle still send and read, for no gain —
-   * the client simply stopped deriving a phantom `bandage` stack from it. */
+   * the client simply stopped deriving a phantom `bandage` stack from it.
+   *
+   * `fallEnds`: they are down with nobody at their side, and on this host tick it
+   * is over, one way or the other. A tick and not a count, so that it stays the
+   * same while they lie there. Absent while help holds the clock, and from an
+   * older host. */
   huds: Record<
     number,
-    { cash: number; weapon: string; abilityCd: number; bandages: number; canister: boolean; draft?: DraftHand }
+    { cash: number; weapon: string; abilityCd: number; bandages: number; canister: boolean; draft?: DraftHand; fallEnds?: number }
   >
 }
 

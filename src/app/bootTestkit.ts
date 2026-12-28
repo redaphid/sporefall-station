@@ -1,0 +1,116 @@
+// The whole page on a workbench: the real main.ts, from the start menu to the frame loop.
+// Only two things are stood in for: the picture (pixi wants a graphics chip) and the
+// browser's service worker, whose place `night` takes. The new build comes when it is told.
+//
+// In a test file:
+//   vi.mock('../render/renderer', async () => (await import('./bootTestkit')).noPicture())
+//   vi.mock('./pwa', async () => (await import('./bootTestkit')).noWorker())
+//   beforeEach(() => { vi.resetModules(); localStorage.clear() })
+//   page('/'); await import('../main'); await menu(); click('Solo run'); await playing(); draw(60)
+
+import { vi } from 'vitest'
+import type { Entity } from '../game/entity'
+import type { World } from '../game/world'
+import { createWebUpdater } from './webUpdate'
+
+/** The night delivery. `comes`: a new build is down and complete. `swaps`: how often this
+ * page has gone over to it. Kept on the window: a test loads the modules anew. */
+interface Night {
+  swaps: number
+  waiting: boolean
+  comes: () => Promise<void>
+}
+const kept = globalThis as unknown as { __night?: Night }
+export const night: Night = (kept.__night ??= { swaps: 0, waiting: false, comes: () => Promise.reject(new Error('no page yet')) })
+
+export const noWorker = () => ({
+  registerPwa: () => {
+    const updater = createWebUpdater({
+      probe: () => Promise.resolve({ ok: true, status: 200, contentType: 'application/json', body: JSON.stringify({ current: { version: '1' } }) }),
+      checkForWorker: () => Promise.resolve(),
+      waiting: () => (night.waiting ? { postMessage: () => void night.swaps++ } : null),
+      precacheEntries: () => Promise.resolve([{ url: 'https://x/assets/index-a.js', contentType: 'text/javascript' }]),
+      reload: () => {},
+      appVersion: '1',
+    })
+    night.comes = async () => {
+      night.waiting = true
+      await updater.onWorkerInstalled()
+    }
+    return updater
+  },
+})
+
+const nothing = (): void => {}
+
+export const noPicture = () => ({
+  createRenderer: (mount: HTMLElement) => {
+    const canvas = document.createElement('canvas')
+    mount.appendChild(canvas)
+    return Promise.resolve({
+      app: { canvas, screen: { width: 1280, height: 720 }, render: nothing, ticker: { stop: nothing } },
+      camera: { x: 0, y: 0, zoom: 1, zoomTarget: 1, unit: 32, steady: true, follow: nothing, snapTo: nothing, snapZoom: nothing, setZoom: nothing, resetZoom: nothing, stepBack: nothing },
+      draw: nothing, resize: nothing, setLevel: nothing, setPads: nothing, setReticles: nothing, setUseSigns: nothing,
+      setTheme: () => Promise.resolve(),
+      entityThumb: nothing, weaponThumb: nothing, overHead: nothing,
+      leftHanded: () => false,
+      settingsUi: { open: nothing, close: nothing, isOpen: () => false },
+      signsNow: () => [],
+      turnedMine: () => ({ times: 0 }),
+      worldToScreen: () => ({ x: 0, y: 0 }),
+    })
+  },
+})
+
+let frames: FrameRequestCallback[] = []
+let clock = 0
+
+/** An empty page at `path`, before the game's script. */
+export const page = (path: string): void => {
+  frames = []
+  Object.assign(night, { swaps: 0, waiting: false })
+  document.body.innerHTML = '<div id="stage"><div id="app"></div><div id="ui"><div data-role="boot-progress"><div data-part="text"></div></div></div></div>'
+  history.replaceState(null, '', path)
+  vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => frames.push(f))
+  Object.assign(window, { __bootRetry: nothing, __bootAnew: (giveUp: () => void) => giveUp(), __bootAllIn: nothing })
+}
+
+export const wait = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
+
+export const until = async (what: () => unknown, ms = 15_000): Promise<void> => {
+  const end = Date.now() + ms
+  while (!what()) {
+    if (Date.now() > end) throw new Error(`never came: ${String(what)}`)
+    await wait(5)
+  }
+}
+
+/** The run on this page, as any build shows it. */
+export const world = (): World => (window as unknown as { world: World }).world
+export const me = (): Entity => world().entities.find((e) => e.playerCtl?.playerId === 0)!
+
+export const menu = (): Promise<void> => until(() => document.querySelector('[data-role="start-menu"]'))
+export const playing = (): Promise<void> => until(() => document.querySelector('[data-role="pause-button"]') && 'world' in window)
+
+/** Draw `n` pictures, a tick of the station apart. */
+export const draw = (n = 1): void => {
+  clock = Math.max(clock, performance.now())
+  for (let i = 0; i < n; i++) {
+    clock += 1000 / 30 + 0.01
+    const due = frames
+    frames = []
+    for (const f of due) f(clock)
+  }
+}
+
+export const click = (text: string): void => {
+  const buttons = [...document.querySelectorAll('button')]
+  const button = buttons.find((b) => b.textContent.includes(text))
+  if (!button) throw new Error(`no button "${text}" among: ${buttons.map((b) => b.textContent).join(' | ')}`)
+  button.click()
+}
+export const press = (role: string): void => {
+  const button = document.querySelector<HTMLElement>(`[data-role="${role}"]`)
+  if (!button) throw new Error(`nothing here is called ${role}`)
+  button.click()
+}

@@ -216,6 +216,31 @@ describe('when the guess has nothing to stand on', () => {
     expect(g.ring(id)!.amount).toBeUndefined()
   })
 
+  it.each([
+    ['nobody near', -5, 'waking'],
+    ['a hand on their shoulder', 1, 'helped'],
+  ])("the host's phone goes dark with %s: the amount goes, and is right when it wakes", async (_, near, fate) => {
+    const fire = await campfire(1)
+    const [g] = fire.guests
+    fire.place(fire.host.self, 0)
+    fire.place(g.body(), near)
+    await fire.run(10)
+    fire.fell(fire.host.self)
+    await fire.run(40)
+    const id = fire.host.self.id
+    expect(g.ring(id)!.amount).toBeDefined()
+    fire.asleep = true
+    await fire.run(300)
+    expect(g.view.waiting).toBeDefined()
+    expect(g.ring(id)).toMatchObject({ fate })
+    expect(g.ring(id)!.amount).toBeUndefined()
+    fire.asleep = false
+    const heard: string[] = []
+    await fire.run(6, () => heard.push(...g.beats()))
+    expect(drift(fire, g, id)).toBeLessThanOrEqual(4)
+    expect(heard).toEqual([])
+  })
+
   it('two seconds of silence: too long to time a revive, no time at all in half a minute of bleeding', async () => {
     const fire = await campfire(1)
     const [g] = fire.guests

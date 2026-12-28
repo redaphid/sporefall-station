@@ -8,10 +8,14 @@
 
 import { describe, expect, it } from 'vitest'
 import type { World } from '../game/world'
+import { encodeJson } from '../net/framing/codec'
+import { MsgType } from '../net/types'
+import { missionObjectives } from '../ui/missionModel'
 import { coopRig, type CoopRig } from './earshotTestkit'
+import { netGuest, SELF } from './netGuestTestkit'
 import type { RenderView } from './session'
 
-type Words = Pick<RenderView, 'floor' | 'missionText' | 'missionComplete' | 'gameOver' | 'alarm' | 'lockdown' | 'revivesLeft' | 'modifier' | 'mode'>
+type Words = Pick<RenderView, 'floor' | 'missionText' | 'missionComplete' | 'gameOver' | 'alarm' | 'lockdown' | 'bloom' | 'revivesLeft' | 'modifier' | 'mode'>
 const words = (v: RenderView): Words => ({
   floor: v.floor,
   missionText: v.missionText,
@@ -19,6 +23,7 @@ const words = (v: RenderView): Words => ({
   gameOver: v.gameOver,
   alarm: v.alarm,
   lockdown: v.lockdown,
+  bloom: v.bloom,
   revivesLeft: v.revivesLeft,
   modifier: v.modifier,
   mode: v.mode,
@@ -90,5 +95,77 @@ describe('the first frame of a floor says what the host`s does', () => {
       expect(rig.hostSession.world.tick % 15, 'not on the beat').not.toBe(0)
       await firstFrame(rig)
     }
+  })
+})
+
+// "You are in" and the orders are two letters. Mostly the postman brings both; one
+// frame in some thousands is drawn on the doorstep between them.
+describe('a frame drawn before the orders', () => {
+  const orders = { missionText: 'Extract the specimen canister from the cold store' }
+  const purse = { cash: 340, weapon: 'fists', abilityCd: 0, bandages: 0, canister: true }
+
+  it('the first landing: nothing is said, rather than "Connecting…"', async () => {
+    const g = await netGuest()
+    g.snap()
+    const v = g.session.renderView()
+    expect(v.self, 'on their feet, on their floor').toBeDefined()
+    expect(v.missionText).toBe('')
+    expect(missionObjectives({ ...v, exit: v.level.exit })).toEqual([])
+    g.state(orders)
+    expect(g.session.renderView().missionText).toBe(orders.missionText)
+  })
+
+  it('the next run: nothing of the last one', async () => {
+    const g = await netGuest()
+    for (let n = 2; n <= 5; n++) g.goDown()
+    g.snap()
+    g.state({
+      ...orders,
+      gameOver: true,
+      missionComplete: true,
+      alarm: 3,
+      revivesLeft: 0,
+      lockdown: { secondsLeft: 9 },
+      bloom: { secondsLeft: 4 },
+      modifier: { kind: 'bogTide', since: 0 },
+      missionTargetId: 31,
+      mode: 'normal',
+      huds: { [-1]: purse }, // the kit's player wears no number
+    })
+    expect(g.session.renderView().self!.playerCtl!.cash).toBe(340)
+    expect(g.session.renderView().gameOver).toBe(true)
+    g.startRun(1)
+    g.snap()
+    const { floor, missionText, missionComplete, gameOver, alarm, revivesLeft, lockdown, modifier, bloom, missionTargetId, mode, self } = g.session.renderView()
+    expect({ floor, missionText, missionComplete, gameOver, alarm, revivesLeft, lockdown, modifier, bloom, missionTargetId }).toEqual({
+      floor: 1,
+      missionText: '',
+      missionComplete: false,
+      gameOver: false,
+      alarm: 0,
+      revivesLeft: undefined,
+      lockdown: undefined,
+      modifier: undefined,
+      bloom: undefined,
+      missionTargetId: undefined,
+    })
+    expect(self!.playerCtl!.cash, 'scrip from the last run').toBe(0)
+    expect(mode, 'what the room plays by').toBe('normal')
+  })
+
+  it('landing late, on the fourth floor: the number is known, and nothing else', async () => {
+    const g = await netGuest()
+    g.deliver(encodeJson(MsgType.GameStart, { epoch: 1, seed: 1, players: [{ slot: 1, name: 'Friend' }], floor: 4 }))
+    g.deliver(encodeJson(MsgType.Go, { startTick: 900, entityIds: { 1: SELF } }))
+    expect(g.session.renderView()).toMatchObject({ floor: 4, missionText: '' })
+  })
+
+  it('the same run said twice (the line changed): what was said stands', async () => {
+    const g = await netGuest()
+    g.snap()
+    g.state({ ...orders, alarm: 2, revivesLeft: 1 })
+    g.startRun(0)
+    g.snap()
+    expect(g.session.renderView()).toMatchObject({ ...orders, alarm: 2, revivesLeft: 1 })
   })
 })

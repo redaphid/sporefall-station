@@ -25,12 +25,12 @@ const WHITE_MAX = 0.1
 const CLIP = { x: 560, y: 100, width: 520, height: 520 }
 const SCENES = [
   { name: 'pale', world: 'card-night', at: [15.5, 15], you: [12.6, 15] },
-  { name: 'dark', world: 'bunker-salvage', at: [50, 55], you: [47.1, 55] },
+  { name: 'dark', world: 'bunker-salvage', at: [29, 13], you: [26.1, 13] },
 ].filter((s) => !process.env.BLAST_ONLY || s.name === process.env.BLAST_ONLY)
 /** Who is standing round it, in tiles from the grenade. */
 const CROWD = [['mutant', -1.4, -0.8], ['brute', 1.3, -0.2], ['sporeling', -0.3, 1.2], ['drowner', 0.2, -1.5], ['gloamhound', -1.5, 0.7]]
 
-const browser = await chromium.launch({ headless: true, executablePath: process.env.PW_CHROME || undefined })
+const browser = await chromium.launch({ headless: true, executablePath: process.env.PW_CHROME || process.env.E2E_CHROMIUM || undefined })
 const failures = []
 for (const scene of SCENES) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })

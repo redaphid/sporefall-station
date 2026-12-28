@@ -18,6 +18,7 @@ import { deserializeWorld } from '../game/serialize'
 import { runTicks } from '../game/testkit'
 import { emptyInput, type InputCmd } from '../game/types'
 import { createWorld, tickWorld, type World } from '../game/world'
+import { BUTTONS_LEFT } from '../ui/hudRoom'
 import { startStateReplay } from './stateReplay'
 
 const DRIVE: Map<number, InputCmd> = new Map([[0, { ...emptyInput(), moveX: 1, attack: true }]])
@@ -246,6 +247,114 @@ describe('the banner is a caption anyone can read', () => {
       for (const prop of ['top', 'max-width', 'max-height']) expect(css, name).toMatch(new RegExp(`;${prop}:[^;]*var\\(--sf-run-over, 0\\)`))
       expect(Number(el.style.zIndex), name).toBe(1)
     }
+  })
+
+  // Down, the line that says who can get you up runs under this corner, 109px from the
+  // top at its highest, or 97 on the smallest phone, whose title is smaller. Whatever the
+  // link has to say ends above it.
+  it.each([
+    [740, 360, 34],
+    [568, 320, 24],
+    [320, 568, 24],
+  ])('knocked down at %i x %i, neither a red verdict nor a long note reaches the line about getting up', (w, h, title) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal('innerWidth', w)
+    vi.stubGlobal('innerHeight', h)
+    const vmin = Math.min(w, h) / 100
+    expect(Math.min(34, Math.max(24, 25 * vmin - 56))).toBe(title)
+    const room = 57.2 + 1.2 * title
+    const red = captureWithRewind(0xbad)
+    ;(red.world.entities[0] as { pos: { x: number } }).pos.x += 0.25
+    red.meta.build = 'W'.repeat(9000)
+    /** A style as written, with the run-over screen up (1) or not (0). */
+    const css = (el: Element, up: 0 | 1): string => el.getAttribute('style')!.replaceAll('var(--sf-run-over, 0)', String(up))
+    const rows = (el: Element, up: 0 | 1): number => {
+      const [, base, more, times] = css(el, up).match(/-webkit-line-clamp:\s*calc\((-?\d+) \+ (-?\d+) \* (\d)\)/)!
+      return Number(base) + Number(more) * Number(times)
+    }
+    for (const el of [bannerIn(runReplay(red).mount)!, landed('log\n'.repeat(500)).el]) {
+      const words = el.lastElementChild!
+      expect(css(el, 1)).toContain('+ 1 * (57.2px + 1.2 * clamp(24px, calc(25vmin / var(--sf-scale, 1)) - 56px, 34px)));')
+      expect(css(el, 1)).toContain('+ 1 * (var(--sf-safe-top, 0px) + 10px))')
+      // The headline and these, at 15px a row, with the padding.
+      const headline = el.textContent!.startsWith('▶') ? 1 : 2
+      expect(4 + headline * 15 + rows(words, 1) * 15 + 4).toBeLessThanOrEqual(room)
+      expect(rows(words, 0)).toBeGreaterThanOrEqual(3)
+    }
+    vi.unstubAllGlobals()
+  })
+
+  it.each([320, 340, 359, 360, 375, 390, 412, 720])('on a stage %i px high it starts below three rows of mods and ends on the glass', (h) => {
+    const css = landed('Odile, hatch nine').el.getAttribute('style')!
+    /** A length as the browser works it out: nobody down, no notch. */
+    const px = (prop: string, under: number): number => {
+      const sum = css.match(new RegExp(`;${prop}:calc\\((.*?)\\);`))![1]
+        .replaceAll('var(--sf-run-over, 0)', '0')
+        .replaceAll('var(--sf-under-hud, 196px)', String(under))
+        .replaceAll(/var\(--sf-safe-\w+, 0px\)/g, '0')
+        .replaceAll(/([\d.]+)%/g, (_, n) => String((n / 100) * h))
+        .replaceAll(/([\d.]+)vmin/g, (_, n) => String((n / 100) * h))
+        .replaceAll('var(--sf-scale, 1)', '1') // told at the size it is drawn for
+        .replaceAll('calc(', '(')
+        .replaceAll('px', '')
+      return Function('min', 'max', 'clamp', `return ${sum}`)(Math.min, Math.max, (lo: number, x: number, hi: number) => Math.max(lo, Math.min(x, hi)))
+    }
+    // Under the health bar, or across, where a left-handed player's cards are.
+    for (const under of [196, 208]) {
+      expect(px('top', under)).toBeGreaterThanOrEqual(under)
+      expect(px('max-height', under)).toBeGreaterThanOrEqual(8 + 6 * 15)
+      expect(px('top', under) + px('max-height', under)).toBeLessThanOrEqual(h - 10)
+    }
+  })
+
+  it('goes to the other side from the buttons, whichever that is, but not on the run-over screen', () => {
+    const { el, mount } = landed('Odile, hatch nine')
+    const css = [...document.head.querySelectorAll('style')].map((s) => s.textContent!).find((s) => s.includes('state-replay-banner'))!
+    const [, when, what] = css.match(/^(.*) \[data-role=state-replay-banner\]\{(.*)\}$/)!
+    const stage = mount
+    expect(el.parentElement).toBe(stage)
+    expect(stage.matches(when)).toBe(false)
+    stage.toggleAttribute(BUTTONS_LEFT, true)
+    expect(stage.matches(when)).toBe(true)
+    stage.toggleAttribute('data-run-over', true) // there it is over the greyed health bar
+    expect(stage.matches(when)).toBe(false)
+    // Its own style is written on it, so this has to be louder.
+    expect(what.split(';').sort()).toEqual(['--sf-under-hud:208px', 'left:auto!important', 'right:calc(var(--sf-safe-right, 0px) + 12px)!important'])
+  })
+
+  it('leaves out words where there is no room for them: "you have control" on the run-over screen, half the verdict on a short stage', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const folded = 'font-size:calc((1 - var(--sf-run-over, 0)) * 12px)'
+    const green = landed(undefined).el
+    expect(green.textContent).toBe('▶ LIVE — you have control')
+    expect(green.querySelector('span')!.textContent).toBe(' — you have control')
+    expect(green.querySelector('span')!.getAttribute('style')).toBe(folded)
+    const red = captureWithRewind(0xbad)
+    ;(red.world.entities[0] as { pos: { x: number } }).pos.x += 0.25
+    try {
+      vi.stubGlobal('innerWidth', 568)
+      vi.stubGlobal('innerHeight', 320)
+      expect(bannerIn(runReplay(red).mount)!.textContent).toMatch(/^⚠ REPLAY DIVERGED\n/)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('a red verdict gives the likely cause first, so it is never what gets cut', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const payload = captureWithRewind(0xfeed)
+    payload.rewind!.world.rng += 1
+    payload.meta.build = '1241+'
+    const el = bannerIn(runReplay(payload).mount)!
+    const [cause, tick, field] = el.lastElementChild!.textContent!.split('\n')
+    expect(cause).toMatch(/^captured on build 1241\+, you are on .+ — likely the cause$/)
+    expect(tick).toMatch(/^first drifted at tick \d+$/)
+    expect(field).toMatch(/^first difference: /)
+    // The headline's second half folds away on the run-over screen, and only there.
+    const aside = el.querySelector('span')!
+    expect(el.textContent).toMatch(/^⚠ REPLAY DIVERGED — this link does not reproduce the sender's state\n/)
+    expect(aside.textContent).toBe(" — this link does not reproduce the sender's state")
+    expect(aside.getAttribute('style')).toContain('calc((1 - var(--sf-run-over, 0)) * 12px)')
   })
 
   it('stays five seconds for a note, three for none, then leaves the page', () => {

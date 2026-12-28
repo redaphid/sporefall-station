@@ -6,6 +6,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Entity } from '../game/entity'
+import { TIDE_FLOOD, TIDE_PERIOD } from '../game/floorModifiers'
 import { kill } from '../game/systems/combat'
 import { nextFloor } from '../game/systems/missions'
 import { REVIVE_TICKS } from '../game/systems/interaction'
@@ -15,6 +16,7 @@ import type { RunMode } from '../game/world'
 import { Hub } from '../net/transport/testRelay'
 import { WsTransport } from '../net/transport/wsTransport'
 import { downedText } from '../ui/downedModel'
+import { handSecondsLeft } from '../ui/draftScreen'
 import type { Ticket } from './keptPlace'
 import { WAITING_AFTER_TICKS } from './linkHealth'
 import { NetClientSession } from './netClient'
@@ -213,6 +215,111 @@ describe('somebody was not looking', () => {
     expect(said(card(bram.peekView()))).toBe(stands)
     await step(6, [host, bram, odile])
     expect(Math.abs(said(card(bram.peekView()))! - said(truth(1))!)).toBeLessThanOrEqual(1)
+  })
+})
+
+/** Every clock on a friend's phone reads the host's ticks. After a break it is let in
+ * again before the first picture comes, and for that moment nobody has told it the time. */
+describe('let in again, and no picture yet', () => {
+  type Night = Awaited<ReturnType<typeof station>>
+  /** Twenty-five minutes in: a clock that has forgotten the hour is far out by now. */
+  const LATE = 25 * 60 * SIM_RATE
+  const pack = (tick: number) => ({ kind: 'hunted' as const, since: tick, huntAt: tick + 40 * SIM_RATE })
+  const breaks: [string, (n: Night) => Promise<void>][] = [
+    ["Cleo's line blinks", async ({ hub }) => hub.breakLines('host')],
+    ['his own line blinks', async ({ hub }) => hub.breakLines('client')],
+    ["Cleo looks at another app, and the line goes while they're at it", async ({ hub, step, crew }) => {
+      await step(150, crew)
+      hub.breakLines('host')
+      await step(90, crew)
+    }],
+  ]
+  /** Break the line, and write down what the phone says until it is all over. */
+  const watch = async (night: Night, happens: (n: Night) => Promise<void>, says: (v: RenderView) => number | undefined) => {
+    const { crew: [bram], step, all } = night
+    const seen: (number | undefined)[] = [says(bram.peekView())]
+    let blind = 0
+    const look = (): void => {
+      const v = bram.peekView()
+      if (bram.phase === 'playing' && v.snapshot!.tick < 0) blind++
+      seen.push(says(v))
+    }
+    await happens({ ...night, step: (n, awake) => step(n, awake, look) })
+    await step(240, all, look)
+    // Or this has shown nothing.
+    expect(blind).toBeGreaterThan(0)
+    expect(bram.phase).toBe('playing')
+    return seen
+  }
+  /** A countdown only ever goes down. It may take back the two seconds it went on for
+   * before it was clear that Cleo's station had stopped. */
+  const goesDown = (seen: (number | undefined)[], slack = WAITING_AFTER_TICKS / SIM_RATE): void => {
+    expect(seen.filter((n) => n === undefined)).toEqual([])
+    seen.forEach((n, i) => i && expect(n! - seen[i - 1]!).toBeLessThanOrEqual(slack))
+    expect(Math.max(...(seen as number[]))).toBeLessThanOrEqual(seen[0]! + slack)
+  }
+
+  it.each(breaks)('on the floor: %s', async (_, happens) => {
+    const night = await station(['Bram', 'Odile'])
+    night.world.tick = LATE
+    await night.step(30, night.all)
+    kill(night.world, night.body(1))
+    await night.step(120, night.all)
+    goesDown(await watch(night, happens, (v) => said(card(v))))
+    expect(Math.abs(said(card(night.crew[0].peekView()))! - said(night.truth(1))!)).toBeLessThanOrEqual(1)
+  })
+
+  it.each(breaks)('with a hand of cards open: %s', async (_, happens) => {
+    const night = await station(['Bram', 'Odile'])
+    night.world.tick = LATE
+    const until = LATE + 40 * SIM_RATE
+    night.body(1).playerCtl!.draft = { offer: ['frozen', 'explosive', 'ricochet'], until, cursor: 0, held: 0 }
+    await night.step(60, night.all)
+    expect(night.crew[0].peekView().self!.playerCtl!.draft?.until).toBe(until)
+    goesDown(await watch(night, happens, (v) => handSecondsLeft(until, v)))
+  })
+
+  it.each(breaks)('with a pack on the way: %s', async (_, happens) => {
+    const night = await station(['Bram', 'Odile'])
+    night.world.tick = LATE
+    night.world.modifier = pack(LATE)
+    await night.step(60, night.all)
+    goesDown(await watch(night, happens, (v) => (v.modifier as { huntIn?: number } | undefined)?.huntIn))
+  })
+
+  it.each(breaks)('the tide does not go out for a moment: %s', async (_, happens) => {
+    const night = await station(['Bram', 'Odile'])
+    night.world.modifier = { kind: 'bogTide', since: 0 }
+    // The water has just come in, and stays longer than any of this takes.
+    night.world.tick = LATE - (LATE % TIDE_PERIOD) + TIDE_PERIOD - TIDE_FLOOD
+    const tide = night.world.tick
+    await night.step(30, night.all)
+    const seen = await watch(night, async (n) => {
+      await happens(n)
+      night.world.tick = tide + 30
+    }, (v) => Number((v.modifier as { flooded?: boolean }).flooded))
+    // It may have turned by the end. It does not turn twice.
+    expect(seen.map(Number).join('')).toMatch(/^1+0*$/)
+  })
+
+  it('somebody new hears of the pack before they have seen the place: no number is made up', async () => {
+    vi.useRealTimers()
+    const g = await netGuest()
+    g.state({ modifier: pack(LATE) })
+    expect(g.session.peekView().modifier).toBeUndefined()
+    g.snap()
+    expect(g.session.peekView().modifier).toMatchObject({ kind: 'hunted' })
+  })
+
+  it("the last run's hour is not this one's", async () => {
+    vi.useRealTimers()
+    const g = await netGuest()
+    g.state({ modifier: pack(900) })
+    g.snap()
+    expect(g.session.peekView().modifier).toMatchObject({ huntIn: 40 })
+    g.startRun(1)
+    g.state({ modifier: pack(0) })
+    expect(g.session.peekView().modifier).toBeUndefined()
   })
 })
 

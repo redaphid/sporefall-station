@@ -9,12 +9,12 @@ import { BOSS_CARD_MS, bossBar, bossRevealName, latchBossId, playerOutOfFight } 
 import { arrowAnchor, boxAround, locatorMarkers, meets, ownBody, playerLabel, stepAside, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
 import { markUiChrome } from './chrome'
 import { createSeatBar } from './seatBar'
-import { hudBoxes, markGlassEdges, markHudBox, markLooseBox, NEWS, RUN_OVER_TEXT, RUN_OVER_TITLE, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
+import { cardsAtTheFoot, hudBoxes, markGlassEdges, markHudBox, markLooseBox, NEWS, RUN_OVER_TEXT, RUN_OVER_TITLE, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
 import { CARD_WIDTH, createLoadoutPanel, RUN_OVER_BOX, type WeaponThumb } from './loadoutPanel'
 import { buildLoadout, foundWords } from './loadoutModel'
 import { installGamepadMenuNav, MENU_CONFIRM_BUTTONS, PAD_A } from './gamepadMenu'
 import { onStage } from './orientation'
-import { aStepAside, gapIn, middleIn, upBy } from './toastSpot'
+import { clearOf, gapIn, middleIn } from './toastSpot'
 import { NEWS_BOTTOM, NEWS_LINE, NEWS_SIZE, NEWS_WIDTH, pastThem } from './bigNews'
 import { createReviveDial } from './reviveDial'
 import { createStartOverAsk } from './startOver'
@@ -329,7 +329,9 @@ export const createScreens = (
     'width:max-content;max-width:calc(100% - 24px);text-wrap:balance'
   mount.appendChild(toast)
   /** Low and in the middle; where something is there already, a step aside, or over it,
-   * or, with no room under the player's feet, beside it. Looked up once for each message. */
+   * or, with no room under the player's feet, beside it. With cards there, over their
+   * head. Across somebody, who walks on, sooner than across a friend's health or the
+   * cards. Looked up once for each. */
   const placeToast = (): void => {
     const put = (up: number, left = '50%', widest = 'calc(100% - 24px)'): void => {
       toast.style.setProperty('--sf-toast-up', `${up}px`)
@@ -340,22 +342,20 @@ export const createScreens = (
     standNews(toast, 'toast', 0)
     const words = standsAt(mount, 'toast')
     if (!words || toastBottom === TOAST_BOTTOM_RUN_OVER) return
-    const taken = [...hudBoxes(mount), ...peopleHere(), ...printed('banner')]
+    const hud = [...hudBoxes(mount), ...printed('banner')]
+    const taken = [...hud, ...peopleHere()]
     const [w, h] = [mount.offsetWidth, mount.offsetHeight]
     const feet = h / 2 + UNDERFOOT
-    const up = upBy(words, taken, feet)
-    if (up === 0) return
-    const aside = aStepAside(words, w, taken)
-    if (aside !== undefined) {
-      put(0, `${w / 2 + aside}px`)
-      standNews(toast, 'toast', 0)
-      return
-    }
-    const gap = up === undefined ? gapIn(w, feet, words.bottom, taken) : undefined
-    if (up !== undefined) put(up)
-    else if (gap) {
+    const low = clearOf(words, w, taken, feet)
+    const gap = low ? undefined : gapIn(w, feet, words.bottom, taken)
+    if (gap) {
       put(0, '50%', `${gap.right - gap.left}px`)
       toast.style.left = `${middleIn(gap, toast.offsetWidth, w)}px`
+    } else {
+      // Over their heads is where the news is said. Only cards at the foot send it up there.
+      const over = cardsAtTheFoot(mount)
+      const { up, aside } = low ?? (over ? clearOf(words, w, taken, 0) : undefined) ?? clearOf(words, w, hud, over ? 0 : feet) ?? { up: 0, aside: 0 }
+      put(up, aside ? `${w / 2 + aside}px` : '50%')
     }
     standNews(toast, 'toast', 0)
   }
@@ -443,10 +443,14 @@ export const createScreens = (
     floorSign = { floor, words }
     floorToSay = undefined
   }
-  /** A turned phone or a resized window lays the words out anew. */
+  /** A turned phone or a resized window lays the words out anew. So does a hand of cards
+   * that has lain over them and is down now, or has shrunk to a strip at the foot: one
+   * frame after that, when the friends' plates have found their own places round it. */
   let screenKey = ''
-  const restandNews = (): void => {
-    const key = `${window.innerWidth}x${window.innerHeight}`
+  let cardsWere = false
+  const restandNews = (cards: boolean): void => {
+    const key = `${window.innerWidth}x${window.innerHeight} ${cardsWere}`
+    cardsWere = cards
     if (key === screenKey) return
     screenKey = key
     if (banner.style.opacity === '1') placeBanner()
@@ -662,7 +666,7 @@ export const createScreens = (
       // downed/dead, so they can bail the level without waiting out the bleed-out.
       const affordance = restartAffordance(view)
       runOver = affordance.visible
-      restandNews()
+      restandNews(cards)
       if (!view.waiting) updateWaiting(undefined, false) // before the news, which may want its place
       if (view.tick !== lastEventTick) {
         lastEventTick = view.tick

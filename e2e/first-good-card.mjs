@@ -5,6 +5,8 @@
 //   • the hand opens on the first card that does something for that player
 //   • left alone, that card is on the gun
 //   • a card that is a dud for one of them says for whom, and is not grey for the other
+//   • behind an element a card starts a shot of its own: one that does nothing on this gun
+//     is a loss there, and says so in red instead of standing by in grey
 //   • four guns, the smallest phone: every word is inside its card, every card on the glass
 //
 //   E2E_CHROMIUM=... [BASE_URL=https://...] [ONLY=<scene>] node e2e/first-good-card.mjs
@@ -46,7 +48,8 @@ const HELPERS = () => {
       notes: [...c.querySelectorAll('.draft-verdict')].filter((n) => box(n).height).map((n) => n.textContent),
       grey: !!c.dataset.inert,
       by: [...c.children[0].children].map((s) => s.textContent),
-      out: [...(inside(box(c), glass) ? [] : ['the card, of the glass']), ...[...c.children].filter((e) => box(e).height && !inside(box(e), box(c))).map((e) => e.textContent)],
+      out: [...(inside(box(c), glass) ? [] : ['the card, of the glass']), // The names of who is on it ride its rim on the smallest phone. They are to be on the glass.
+        ...[...c.children].filter((e, i) => box(e).height && !inside(box(e), i ? box(c) : glass)).map((e) => e.textContent)],
     }))
   }
 }
@@ -93,6 +96,21 @@ await scene('kettle', { width: 740, height: 360, query: 'seed=22' }, async (page
   await page.waitForTimeout(500)
   await shot('back')
 })
+
+// The same hand, for somebody with ice on the gun: whatever is taken now, every other
+// shot goes without the ice.
+for (const [size, width, height] of [['least', 568, 320], ['small', 740, 360], ['laptop', 1280, 720]]) {
+  await scene(`ice-${size}`, { width, height, query: 'seed=22' }, async (page, shot) => {
+    await cards(page)
+    await page.evaluate(() => window.arm(0, 'rivetDriver', ['frost']))
+    const row = await cards(page)
+    await shot('all')
+    const said = row.map((c) => [c.id, c.notes.join(), c.grey].join(':'))
+    check(said[0] === 'choke:ONLY ADDS A BARE SHOT:false' && said[2] === 'rapid:ONLY ADDS A BARE SHOT:false', 'the two that would only be a bare shot say so, and not in grey', said)
+    check(said[1] === 'bounce:EVERY 2ND SHOT:false', 'the one that does something says how often', said)
+    check(row.every((c) => c.out.length === 0), 'every word is in its card, every card on the glass', row.map((c) => c.out))
+  })
+}
 
 // Seed 12: pierce, explosive, overload. The ram can use only the last.
 const sofa = (guns, want) => async (page, shot) => {

@@ -163,6 +163,22 @@ describe('where a plate stands', () => {
     expect(thumbs.some((t) => meets(t, s))).toBe(false)
   })
 
+  it('a hand of cards at the foot of the smallest phone, the alarm at the top: between them, whatever is in the pockets', () => {
+    const glass: Box = { left: 0, top: 0, right: 568, bottom: 320 }
+    const taken: Box[] = [
+      { left: 102, top: 176, right: 466, bottom: 320 }, // the cards
+      { left: 464, top: 50, right: 558, bottom: 78 }, // the lamps
+      { left: 12, top: 8, right: 200, bottom: 222 }, // player one
+    ]
+    for (let h = 50; h <= 78; h += 2) {
+      const at = plateSpot(glass, { w: 168, h }, taken)
+      expect(at, `${h} px high`).toBeDefined()
+      const s = plateSpots(glass, { w: 168, h })[at!]
+      expect(taken.some((t) => meets(t, s))).toBe(false)
+      expect(s.right).toBe(556)
+    }
+  })
+
   it('keeps its place when a better one comes free, and leaves it when something comes to stand there', () => {
     const [first] = plateSpots(TV, size)
     const was = plateSpot(TV, size, [first])!

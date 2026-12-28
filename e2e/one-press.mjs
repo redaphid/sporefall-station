@@ -6,7 +6,7 @@
 // its own. He says a word that Odile's mother hears through the call.
 //
 //   • down, paused, and then A, B, Enter, Escape or a finger on Resume: the same run
-//   • also with a finger right where a button of the card beneath lies
+//   • also with a finger right where a button of the screen beneath lies: it does not go through
 //   • Start stops the station and starts it, and never starts a new one
 //   • with somebody beside you, whichever of you presses
 //   • Start on "Run it back": the new run runs. Held for a second, still
@@ -22,20 +22,21 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { BASE, check, OUT, phone, playAll, room } from './crew.mjs'
 import { PADS } from './pads.mjs'
 
-const [A, B, START, RIGHT] = [0, 1, 9, 15]
+const [A, B, START, LEFT, RIGHT] = [0, 1, 9, 14, 15]
 
 const LOOK = () => {
   const up = (q) => [...document.querySelectorAll(q)].some((el) => el.getClientRects().length > 0)
-  const v = window.__sporefall.peekView()
+  // Run it back builds another world.
+  if (window.world !== window.ran) window.ran = (window.runs = (window.runs ?? 0) + 1, window.world)
   return {
-    run: v.runEpoch,
-    tick: v.tick,
+    run: window.runs,
+    tick: world.tick,
     paused: up('[data-role=pause-menu]') || up('[data-role=pause-title]'),
     last: up('#restart'),
-    line: document.querySelector('#stats')?.textContent,
+    line: document.querySelector('#stats')?.textContent.replace(/\d+/g, 'n'), // the seconds run
     focus: document.activeElement?.textContent?.slice(0, 24),
-    down: v.entities.filter((e) => e.playerCtl?.downed).length,
-    over: v.gameOver,
+    down: world.entities.filter((e) => e.playerCtl?.downed).length,
+    over: world.gameOver,
   }
 }
 const look = (page) => page.evaluate(LOOK)
@@ -54,19 +55,25 @@ const shot = (page, name) => page.screenshot({ path: join(OUT, `one-${name}.png`
 
 /** Somebody's run with nobody else on the floor, and `pads` controllers in it. */
 const table = async (pads, size) => {
-  const { ctx } = await phone('Bram')
+  const { ctx } = await phone('Bram', undefined, undefined, 1)
   await ctx.addInitScript(PADS)
   const page = await ctx.newPage()
   if (size) await page.setViewportSize(size)
-  await page.goto(`${BASE}/?mode=solo&seed=3&draft=off&debug&e2e=1`)
+  // By the menu, and with nothing in the address: a film's own run does not pause itself.
+  await page.goto(`${BASE}/?seed=3`)
+  await page.getByRole('button', { name: 'Solo run' }).tap()
   await page.waitForFunction(() => window.world?.tick > 5, null, { timeout: 60000 })
-  await page.evaluate(() => { for (const e of world.entities) if (e.ai) e.dead = true })
+  await page.evaluate(() => {
+    for (const e of world.entities) if (e.ai) e.dead = true
+    for (const e of world.entities) if (e.playerCtl) delete e.playerCtl.draft
+  })
   if (pads) await page.evaluate((n) => plugIn(n), pads)
   for (let i = 0; i < pads; i++) {
     await sleep(300)
     await push(page, i, A)
   }
   await sleep(1000)
+  await page.evaluate(() => { for (const e of world.entities) if (e.playerCtl) delete e.playerCtl.draft })
   return page
 }
 /** On the floor, and still there however long the scene takes. */
@@ -86,17 +93,20 @@ const callComes = async (page) => {
   await page.evaluate(() => putBehind(false))
   await sleep(1500) // hands off: the card has not been asked for
 }
-/** The run before, and what stands after: the same one, going on, he still on the floor. */
+/** The run before, and what stands after: the same one, going on, and nobody has asked
+ * anything in the meantime on the screen beneath. */
 const same = async (page, was, what) => {
   await sleep(500)
   const is = await look(page)
-  check(is.run === was.run && !is.paused && is.tick > was.tick && is.down === was.down, `${what}: the same run goes on`, JSON.stringify({ was, is }))
+  check(is.run === was.run && !is.paused && is.tick > was.tick && is.line === was.line, `${what}: the same run goes on`, JSON.stringify({ was, is }))
 }
 
 const downAndAway = async (name, pads, resume, size) => {
   const page = await table(pads, size)
   await fell(page)
   await sleep(1500)
+  // He had been looking at the buttons: there is a ring on one of them.
+  if (pads) await push(page, 0, RIGHT), await push(page, 0, LEFT)
   await callComes(page)
   const was = await look(page)
   check(was.paused && was.last && was.down === 1, `${name}: the pause card lies over the other one`, JSON.stringify(was))
@@ -126,34 +136,32 @@ await playAll({
     await page.keyboard.press('Escape')
     await same(page, was, 'and Escape again')
   },
-  'finger: where a button lies beneath': async () => {
-    let met = 0
-    for (const size of [{ width: 740, height: 360 }, { width: 852, height: 393 }, { width: 667, height: 375 }]) {
-      const name = `finger-${size.width}`
-      await downAndAway(name, 0, async (page) => {
-        const at = await page.evaluate(() => {
-          const r = (b) => b.getBoundingClientRect()
+  'finger: on Resume, and right where a button lies beneath': async () => {
+    for (const [width, height] of [[568, 320], [740, 360], [852, 393], [932, 430], [390, 844]]) {
+      await downAndAway(`finger-${width}`, 0, async (page) => {
+        const [resume, ...beneath] = await page.evaluate(() => {
+          const middle = (b) => ((r) => [r.left + r.width / 2, r.top + r.height / 2])(b.getBoundingClientRect())
           const up = [...document.querySelectorAll('button')].filter((b) => b.getClientRects().length > 0)
-          const resume = r(up.find((b) => b.textContent === 'Resume'))
-          for (const id of ['restart', 'newseed']) {
-            const under = r(document.getElementById(id))
-            const x = [Math.max(resume.left, under.left), Math.min(resume.right, under.right)]
-            const y = [Math.max(resume.top, under.top), Math.min(resume.bottom, under.bottom)]
-            if (x[1] - x[0] > 4 && y[1] - y[0] > 4) return { over: id, x: (x[0] + x[1]) / 2, y: (y[0] + y[1]) / 2 }
-          }
-          return { x: resume.left + resume.width / 2, y: resume.top + resume.height / 2 }
+          const under = up.filter((b) => b.id === 'restart' || b.id === 'newseed' || b.dataset.role === 'gameover-main-menu')
+          return [up.find((b) => b.textContent === 'Resume'), ...under].map(middle)
         })
-        if (at.over) met++
-        console.log(`  ..   ${size.width}x${size.height}: Resume lies over ${at.over ?? 'no button'}`)
-        await page.touchscreen.tap(at.x, at.y)
-      }, size)
+        for (const at of beneath) {
+          // Unless a button of the card itself is there, which then does what it says.
+          if (await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('button, a, input'), at)) continue
+          await page.touchscreen.tap(...at)
+          await sleep(300)
+          check((await look(page)).paused, `${width}x${height}: a finger on the card does not go through it`)
+        }
+        await page.touchscreen.tap(...resume)
+      }, { width, height })
     }
-    console.log(`  ..   ${met} of 3 screens have a button right beneath`)
   },
   'start: stops it and starts it': async () => {
     const page = await table(1)
     await fell(page)
     await sleep(1500)
+    await push(page, 0, RIGHT)
+    await push(page, 0, LEFT)
     const was = await look(page)
     await push(page, 0, START)
     await sleep(600)
@@ -188,7 +196,7 @@ await playAll({
     for (const [how, ms] of [['a press', 90], ['held for a second', 1000]]) {
       const page = await table(1)
       await fell(page, [0], true)
-      await page.waitForFunction(() => __sporefall.peekView().gameOver, null, { timeout: 20000 })
+      await page.waitForFunction(() => world.gameOver, null, { timeout: 20000 })
       await sleep(1800)
       const was = await look(page)
       await push(page, 0, START, ms)
@@ -228,7 +236,7 @@ await playAll({
     await sleep(900)
     check((await look(r.host)).paused, 'the menu is open when the run ends')
     await fell(r.host, [0, 1], true)
-    await r.host.waitForFunction(() => __sporefall.peekView().gameOver, null, { timeout: 20000 })
+    await r.host.waitForFunction(() => world.gameOver, null, { timeout: 20000 })
     await sleep(1800)
     const over = await look(r.host)
     check(over.last && !over.paused, 'the last screen has the picture', JSON.stringify(over))

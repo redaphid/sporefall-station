@@ -157,6 +157,15 @@ describe('any press ends it', () => {
     expect(screen.running).toBe(false)
   })
 
+  it('one is let go of in the moment in which another goes down', () => {
+    const { s, screen, stop } = stage()
+    s.pads = [pad(0, 1)]
+    screen.start('', stop)
+    s.pads = [pad(9)]
+    screen.frame({ left: 1 })
+    expect(stop).toHaveBeenCalledTimes(1)
+  })
+
   it('a second one joining in while the first is held', () => {
     const { s, screen, stop } = stage()
     s.pads = [pad(0), null]

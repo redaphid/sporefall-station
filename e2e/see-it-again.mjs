@@ -68,6 +68,24 @@ const boxes = (page, ...sel) => page.evaluate((sel) => sel.map((s) => { const e 
 const inside = (b, w, h) => b && b.l >= -0.5 && b.t >= -0.5 && b.r <= w + 0.5 && b.b <= h + 0.5
 const apart = (a, b) => !a || !b || a.r <= b.l + 0.5 || b.r <= a.l + 0.5 || a.b <= b.t + 0.5 || b.b <= a.t + 0.5
 
+/** Four of them on one glass, all rolled, and the last card up. */
+const sofa = async (size) => {
+  const page = await open({ size, pads: true })
+  await page.evaluate(() => window.plugIn(4))
+  for (const i of [0, 1, 2, 3]) {
+    await page.evaluate((i) => window.press(i, 0, true), i)
+    await sleep(250)
+    await page.evaluate((i) => window.press(i, 0, false), i)
+    await sleep(150)
+  }
+  await page.waitForFunction(() => world.entities.filter((e) => e.playerCtl).length === 4, null, { timeout: 10000 })
+  await trouble(page, 40)
+  await over(page)
+  await offered(page)
+  await sleep(1500)
+  return page
+}
+
 const scenes = {
   'twice, and nothing has moved': async () => {
     const page = await open()
@@ -181,19 +199,7 @@ const scenes = {
   },
 
   'four on a sofa': async () => {
-    const page = await open({ size: [1280, 720], pads: true })
-    await page.evaluate(() => window.plugIn(4))
-    for (const i of [0, 1, 2, 3]) {
-      await page.evaluate((i) => window.press(i, 0, true), i)
-      await sleep(250)
-      await page.evaluate((i) => window.press(i, 0, false), i)
-      await sleep(150)
-    }
-    await page.waitForFunction(() => world.entities.filter((e) => e.playerCtl).length === 4, null, { timeout: 10000 })
-    await trouble(page, 40)
-    await over(page)
-    await offered(page)
-    await sleep(1500)
+    const page = await sofa([1280, 720])
     const before = await left(page)
     await page.evaluate(() => window.press(2, 12, true))
     await sleep(200)
@@ -215,6 +221,16 @@ const scenes = {
     check((await left(page)) === before, 'and nobody has pressed anything else', await left(page))
   },
 
+  'four round a small one': async () => {
+    for (const size of [[568, 320], [667, 375], [852, 393]]) {
+      const page = await sofa(size)
+      const [b, title, crew, back] = await boxes(page, '[data-role=see-again]', '#headline', '[data-role="crew-last"]', '#restart')
+      check(crew && inside(b, ...size) && [title, crew, back].every((o) => apart(b, o)), `${size.join('x')}: the button is on nobody's card`, { b, title, crew, back })
+      await shot(page, `sofa-${size.join('x')}`)
+      await page.close()
+    }
+  },
+
   'on every glass': async () => {
     for (const [width, height] of SIZES) {
       const page = await open({ size: [width, height] })
@@ -223,7 +239,7 @@ const scenes = {
       await offered(page)
       await sleep(600)
       const at = `${width}x${height}`
-      const [b, gear, title, chip, ...buttons] = await boxes(page, '[data-role=see-again]', '[data-role="settings-gear"]', '#headline', '[data-role="mission-chip"]', '#restart', '#newseed')
+      const [b, gear, title, chip, ...buttons] = await boxes(page, '[data-role=see-again]', '[data-role="settings-gear"]', '#headline', '[data-role="mission-chip"]', '#restart', '#newseed', '[data-role="what-got-you"]')
       check(inside(b, width, height), `${at}: the button is on the glass`, b)
       check([gear, title, chip, ...buttons].every((o) => apart(b, o)), `${at}: and on nothing else`, { b, gear, title, chip, buttons })
       await shot(page, `card-${at}`)

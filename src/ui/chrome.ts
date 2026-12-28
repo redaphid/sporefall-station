@@ -43,8 +43,9 @@ export const handBackKeys = (button: HTMLElement): void =>
   })
 
 /** The two buttons in the corner, 34 px and 8 px apart: out to the glass above,
- * half the gap between them, and only a little down, where a card may lie. */
-export const CORNER_REACH = { pause: [10, 4, 4, 8], gear: [10, 10, 4, 4] } as const
+ * half the gap between them, and only a little down, where a card may lie. And the one
+ * that hangs under them once a run is over. */
+export const CORNER_REACH = { pause: [10, 4, 4, 8], gear: [10, 10, 4, 4], under: [4, 10, 8, 8] } as const
 
 /** Did this event target land on (or inside) marked UI chrome? */
 export const isUiChrome = (target: EventTarget | null): boolean =>

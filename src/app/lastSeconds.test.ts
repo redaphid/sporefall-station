@@ -307,6 +307,10 @@ describe('how much of it', () => {
     expect(world.tick).toBe(n - frames.length)
   })
 
+  it('and it does not hoard: after an hour it holds no more than it needs', () => {
+    expect(idle(3000).lastTicks(1e9).frames.length).toBeLessThan(REEL_TICKS + 30)
+  })
+
   it('a link still gets its one to two seconds, and not a tick more', () => {
     for (let n = 0; n < 400; n += 7) {
       const { world, frames } = idle(n).rewind()

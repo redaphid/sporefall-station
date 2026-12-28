@@ -66,7 +66,7 @@ const offLine = (from: Vec2, to: Vec2, dir: number): number => {
 /** An event names a kind, and there may be four of them in the room. It is the one
  * the body was thrown away from; or, of several there, the nearest. */
 const dealerOf = ({ by, byPlayer }: Blame, star: Entity, dir: number | undefined, about: readonly Entity[]): EntityId | undefined => {
-  if (byPlayer !== undefined || by === undefined) return byPlayer
+  if (byPlayer !== undefined) return byPlayer
   const near = (e: Entity): number => Math.hypot(e.pos.x - star.pos.x, e.pos.y - star.pos.y)
   const all = about.filter((e) => e.archetype === by && e.id !== star.id).sort((a, b) => near(a) - near(b))
   return (all.find((e) => dir !== undefined && offLine(e.pos, star.pos, dir) < TAU / 12) ?? all[0])?.id

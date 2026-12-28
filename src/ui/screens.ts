@@ -257,14 +257,14 @@ export const createScreens = (
     quitGroup.wire(mainMenuBtn, MAIN_MENU_ARMED_LABEL, onMainMenu, onRestart && (() => startOver.leave(mainMenuBtn, onMainMenu)))
     btnRow.appendChild(mainMenuBtn)
   }
-  /** In the corner the pause button has left, so that nothing else moves for it. */
+  /** Under the gear: beside it is where a host reads how the friends are connected. */
   const seeAgain = document.createElement('button')
   seeAgain.dataset.role = 'see-again'
   seeAgain.textContent = SEE_AGAIN
   seeAgain.style.cssText =
-    'position:absolute;right:calc(var(--sf-safe-right, 0px) + 52px);top:calc(var(--sf-safe-top, 0px) + 10px);height:34px;padding:0 13px;' +
+    'position:absolute;right:calc(var(--sf-safe-right, 0px) + 10px);top:calc(var(--sf-safe-top, 0px) + 52px);height:34px;padding:0 13px;' +
     'border-radius:8px;border:1px solid #ffd76a;background:#1b1e28;color:#ffd76a;font:600 14px system-ui;white-space:nowrap;cursor:pointer;display:none'
-  widenTap(seeAgain, CORNER_REACH.pause)
+  widenTap(seeAgain, CORNER_REACH.under)
   markHudBox(seeAgain, 'corner')
   overlay.appendChild(seeAgain)
   let watchReel: (() => void) | undefined

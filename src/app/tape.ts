@@ -44,7 +44,7 @@ export const createTape = (host: Taped): Tape => {
     return true
   }
   let film: Film | undefined
-  let ended = host.world.gameOver
+  let ended = false
   return {
     get ring() {
       rebind()

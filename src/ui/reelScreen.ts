@@ -36,7 +36,7 @@ export interface ReelFrame {
 export interface ReelScreen {
   readonly running: boolean
   /** `name` goes with the ring; `whose` end it is, where there was more than one of you.
-   * `stop` is called once, by the first press. */
+   * The first press calls `stop`, which is to `end` it. */
   start(name: string, stop: () => void, whose?: string): void
   frame(f: ReelFrame): void
   end(): void
@@ -65,11 +65,7 @@ export const createReelScreen = (
   let end = 'the end'
   let onStop: (() => void) | undefined
   let held = new Set<string>()
-  const stop = (): void => {
-    const then = onStop
-    onStop = undefined
-    then?.()
-  }
+  const stop = (): void => onStop?.()
   // A key that is still down from before is not a press, and neither is its repeat. That
   // one has been let go of is for the game to hear, or it would walk on by itself.
   const key = (ev: KeyboardEvent): void => {

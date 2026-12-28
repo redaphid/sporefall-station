@@ -139,14 +139,17 @@ export const startFaultProxy = (listenPort, upstream) =>
         down.terminate()
         up.terminate()
       }
-      for (const [s, other] of [[up, down], [down, up]]) {
+      for (const [s, other, road] of [[up, down, toDown], [down, up, toUp]]) {
         s.on('error', end)
-        // A goodbye is passed on as one. 1006: there was none, the line broke.
+        // A goodbye is passed on as one, behind all that was said before it. 1006: there
+        // was none, the line broke.
         s.on('close', (code, reason) => {
           if (code === 1006 || other.readyState !== WebSocket.OPEN || frozen.has(role)) return end()
-          live.delete(pair)
-          if (code === 1005) other.close()
-          else other.close(code, reason)
+          road(() => {
+            live.delete(pair)
+            if (code === 1005) other.close()
+            else other.close(code, reason)
+          })
         })
       }
       up.on('unexpected-response', end)

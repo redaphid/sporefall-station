@@ -40,6 +40,7 @@ import {
 } from '../net/protocol/messages'
 import { isKnownMsgType, MsgType, PROTOCOL_VERSION, type DropReason, type LinkPath, type Transport } from '../net/types'
 import { DEGRADED_AFTER_MS, HOST_AWAY, HOST_OUT, LINK_COPY, linkHealth, PING_INTERVAL_MS, STALLED_AFTER_MS, WAITING_AFTER_TICKS, type LinkStatus } from './linkHealth'
+import { HEARD_MOST } from './callName'
 import { readReason } from './whyOver'
 import { crewNewsLine, NEWS_TICKS, type CrewLineNews } from './crewWatch'
 import { createElbows, type Seen } from './elbows'
@@ -744,7 +745,7 @@ export class NetClientSession implements Session {
     // no stale "we already saw the run running" from the previous connection.
     this.helloBytes = encodeJson(MsgType.Hello, {
       v: PROTOCOL_VERSION,
-      name: this.name,
+      name: this.name.slice(0, HEARD_MOST),
       ...(rejoining ? { rejoin: { slot: this.slot, token: this.rejoinToken, ...(this.boarded ? {} : { orNew: true }) } } : {}),
       ...(kept ? { rejoin: { ...kept, orNew: true } } : {}),
     } satisfies HelloMsg)

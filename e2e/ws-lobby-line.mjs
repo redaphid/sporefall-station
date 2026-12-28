@@ -8,6 +8,7 @@
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { BASE, check, dial, OUT, phone, playAll, via } from './crew.mjs'
+import { startUdpRoad } from './udp-road.mjs'
 import { startFaultProxy } from './ws-fault-proxy.mjs'
 
 const road = await startFaultProxy(0, new URL(BASE).origin.replace(/^http/, 'ws'))
@@ -188,5 +189,77 @@ await playAll({
     await r.host.close()
     await sleep(2500)
     check(/Host left/.test(await said(r.bram)) && !/reconnecting/.test(await said(r.bram)), 'that is told at once, and nobody calls an empty room', await said(r.bram))
+  },
+  // Tam has signed the visitors' book across both pages.
+  'a name without end': async () => {
+    const host = await (await phone('Odile')).open()
+    await host.getByRole('button', { name: 'Host online game' }).tap()
+    await host.waitForFunction(() => document.querySelector('#room-code')?.textContent?.length === 4, null, { timeout: 60000 })
+    const code = await host.evaluate(() => document.querySelector('#room-code').textContent)
+    const bram = await (await phone('Bram')).open()
+    await dial(bram, code)
+    const tams = await phone('Tam')
+    await tams.ctx.addInitScript(() => {
+      const u = new URL(location.href)
+      u.searchParams.set('name', 'W'.repeat(16_300))
+      history.replaceState(null, '', u)
+    })
+    const tam = await tams.open()
+    await dial(tam, code)
+    check(await aboard(bram, 3), 'three on the list of the friend who was there before')
+    const row = (page) =>
+      page.evaluate(() => {
+        const last = document.querySelector('#players').lastElementChild
+        const { left, right, top, bottom, width, height } = last.getBoundingClientRect()
+        // Held upright, the page lies on its side.
+        return { text: last.textContent, fits: Math.min(left, top) >= 0 && right <= innerWidth && bottom <= innerHeight && Math.min(width, height) < 60 }
+      })
+    for (const [width, height] of [[320, 568], [568, 320], [844, 390]]) {
+      await bram.setViewportSize({ width, height })
+      await sleep(400)
+      const { text, fits } = await row(bram)
+      check(text === `P3 · ${'W'.repeat(24)}` && fits, `${width}x${height}: twenty-four letters, and the row is as tall as ever`, JSON.stringify({ text, fits }))
+      await bram.screenshot({ path: join(OUT, `lobby-line-name-${width}.png`) })
+    }
+    await host.getByRole('button', { name: 'Start game' }).tap()
+    await playing(host)
+    await sleep(3_000)
+    for (const [who, page] of [['Odile', host], ['Bram', bram], ['Tam', tam]]) {
+      const sees = await page.evaluate(() => {
+        const { entities, self } = window.__sporefall?.peekView() ?? { entities: world.entities, self: true }
+        return `${entities.filter((e) => e.playerCtl).length}${self ? '' : ', and not themselves'}`
+      })
+      check(sees === '3', `after Start ${who} sees all three`, sees)
+      await page.screenshot({ path: join(OUT, `lobby-line-name-run-${who}.png`) })
+    }
+  },
+  // Bram's game is last year's. The short way between them is the slow one, so whoever
+  // hangs up is heard before whoever says why.
+  'an older game is told why': async () => {
+    const udp = startUdpRoad()
+    udp.delay(200)
+    const odile = await phone('Odile')
+    await udp.lead(odile, 'host')
+    const host = await odile.open()
+    await host.getByRole('button', { name: 'Host online game' }).tap()
+    await host.waitForFunction(() => document.querySelector('#room-code')?.textContent?.length === 4, null, { timeout: 60000 })
+    const code = await host.evaluate(() => document.querySelector('#room-code').textContent)
+    for (const n of [1, 2, 3, 4, 5]) {
+      const brams = await phone('Bram')
+      await udp.lead(brams, 'Bram')
+      await brams.ctx.addInitScript(() => {
+        const plain = JSON.stringify
+        JSON.stringify = (o, ...a) => plain(o && typeof o === 'object' && 'v' in o && 'name' in o ? { ...o, v: o.v - 1 } : o, ...a)
+      })
+      const bram = await brams.open()
+      await dial(bram, code)
+      const told = await bram.waitForFunction(() => /update the game/i.test(document.body.innerText), null, { timeout: 15_000 }).then(() => true, () => false)
+      const reads = await bram.evaluate(() => document.body.innerText.replace(/\s+/g, ' ').slice(0, 160))
+      check(told, `time ${n}: he reads that he has to update`, reads)
+      if (n === 1) await bram.screenshot({ path: join(OUT, 'lobby-line-older.png') })
+      await brams.ctx.close()
+    }
+    check(await aboard(host, 1), 'and she is still by herself in the lobby')
+    await udp.close()
   },
 })

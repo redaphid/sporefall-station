@@ -3,6 +3,7 @@
 //
 //   • from the tap to the open door a friend's button says what the host's would, and
 //     not "Unlock" once more in the blink before the door is seen to open
+//   • somebody else is at the same door and has it open first: no "Unlock" either
 //   • shoved off it, they may start again
 //
 // Real pages over the real relay. `node e2e/friend-picks-a-lock.mjs`; env as in crew.mjs.
@@ -63,6 +64,28 @@ await playAll({
       await shoot(page, who.replace(' ', '-'))
       check(/^(Unlock > )?Picking… > (Close|Try door)$/.test(await said), `${who} reads "Picking…" until it is open`, await said)
     }
+  },
+  'two at one door': async () => {
+    const r = await room()
+    const id = await kneel(r.host, 1)
+    await wait(r.page, 'Unlock')
+    // The host's own pick, a second and a half ahead, on the other side of the same door.
+    await r.host.evaluate((id) => {
+      const [host, friend] = [0, 1].map((n) => world.entities.find((e) => e.playerCtl?.playerId === n))
+      const door = world.entities.find((e) => e.id === id)
+      host.health.iframes = 1e6
+      sporefall.verb(`teleport ${host.id} ${2 * door.pos.x - friend.pos.x} ${2 * door.pos.y - friend.pos.y}`)
+    }, id)
+    check(await wait(r.host, 'Unlock'), 'both stand at one door', `${await word(r.host)}, ${await word(r.page)}`)
+    await button(r.host).tap()
+    await sleep(1500)
+    check((await word(r.page)) === 'Unlock', 'the host picks, and the friend may still begin', await word(r.page))
+    await button(r.page).tap()
+    await wait(r.page, 'Picking…')
+    const said = looks(r.page, 5)
+    await sleep(700)
+    await shoot(r.page, 'two')
+    check(/^Picking… > (Close|Try door|Blocked)$/.test(await said), 'the host has it open first: no lock to pick again in between', await said)
   },
   'shoved off it': async () => {
     const r = await room()

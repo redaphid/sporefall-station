@@ -983,11 +983,11 @@ export class NetClientSession implements Session {
   private hearOfLock(e: SimEvent): void {
     if (e.type === 'pickStart' && e.byId === this.selfId) {
       this.channel = { kind: 'lockpick', targetId: e.entityId, ticksLeft: e.ticks, total: e.ticks }
-    } else if (e.type === 'pickCancel' && e.byId === this.selfId) this.channel = undefined
+    } else if (e.type === 'pickCancel' && e.byId === this.selfId && e.reason !== 'gone') this.channel = undefined
   }
 
-  /** It is done when the door is seen to be open, not when that is heard: the news
-   * is the faster of the two, and between them there would be a lock to pick again. */
+  /** It is done when the door is seen to be open, by whoever's hands, and not when that
+   * is heard: the news is faster, and in between there would be a lock to pick again. */
   private workTheLock(channel: NonNullable<typeof this.channel>): void {
     if (!this.entities.get(channel.targetId)?.door?.locked) this.channel = undefined
     else if (channel.ticksLeft > 1 && !this.waiting()) channel.ticksLeft--

@@ -22,10 +22,11 @@ interface Seen extends PickUi {
 }
 
 const atTheLock = async (lockLevel = 2) => {
-  const thumbs: Partial<InputCmd> = {}
+  const [thumbs, odilesThumbs]: Partial<InputCmd>[] = [{}, {}]
   const rig = await coopRig({
     makeWorld: (seed) => worldFromRows(walledRoom(30, 9), { seed, hostile: false }),
     guestInput: () => ({ sample: () => ({ ...emptyInput(), aimX: 1, ...thumbs }) }),
+    hostInput: { sample: () => ({ ...emptyInput(), aimX: -1, ...odilesThumbs }) },
   })
   const { world } = rig.hostSession
   const [odile, bram] = [0, 1].map((n) => world.entities.find((e) => e.playerCtl?.playerId === n)!)
@@ -53,14 +54,14 @@ const atTheLock = async (lockLevel = 2) => {
       each.see(bramSees, truth)
     }
   }
-  const press = async (): Promise<void> => {
-    thumbs.interact = true
+  const press = async (whose = thumbs): Promise<void> => {
+    whose.interact = true
     await step(1)
-    thumbs.interact = false
+    whose.interact = false
     await step(5)
   }
   await step(10)
-  return { ...rig, world, door, bram, thumbs, step, press, each, sees: () => bramSees, truth: () => truth }
+  return { ...rig, world, door, odile, bram, thumbs, odilesThumbs, step, press, each, sees: () => bramSees, truth: () => truth }
 }
 
 describe('a friend picks a lock', () => {
@@ -117,6 +118,50 @@ describe('a friend picks a lock', () => {
     expect(bram.health!.hp).toBeLessThan(bram.health!.max)
     expect(sees()).toMatchObject({ use: 'Unlock', toast: { text: 'Pick broken — you got hit!' } })
     expect(door.door!.locked).toBe(true)
+  })
+
+  it('a door that is not to be picked: not a frame of "Picking…"', async () => {
+    const { press, step, each, door, bram } = await atTheLock()
+    door.door!.sealKind = 'keycard'
+    await step(5)
+    const words = new Set<string>()
+    each.see = (brams) => words.add(brams.ring ? 'a ring' : brams.use)
+    await press()
+    await step(30)
+    expect(bram.playerCtl!.channel).toBeUndefined()
+    expect([...words]).toHaveLength(1)
+    expect([...words]).not.toContain('Picking…')
+    expect([...words]).not.toContain('a ring')
+  })
+
+  it('a second press does not start it again', async () => {
+    const { press, step, sees } = await atTheLock()
+    await press()
+    await step(40)
+    const before = sees().ring!.progress
+    await press()
+    expect(sees().ring!.progress).toBeGreaterThan(before)
+  })
+
+  it('two at one door: each reads their own, and whoever is second is not told of a broken pick', async () => {
+    const { press, step, each, sees, truth, door, odile, bram, odilesThumbs } = await atTheLock()
+    Object.assign(odile.pos, { x: 8.5, y: 4.5 })
+    await step(5)
+    await press(odilesThumbs)
+    expect(odile.playerCtl!.channel).toBeDefined()
+    expect(sees()).toMatchObject({ use: 'Unlock', prompt: { text: 'Pick lock · 3.5s' } })
+    expect(sees().ring).toBeUndefined()
+    await step(50)
+    await press()
+    expect(odile.playerCtl!.channel!.ticksLeft).toBeLessThan(bram.playerCtl!.channel!.ticksLeft - 40)
+    expect(sees().ring!.progress).toBeCloseTo(truth().ring!.progress, 1)
+    const words = new Set<string>()
+    each.see = (brams) => words.add(brams.use) && expect(brams.toast).toBeUndefined()
+    await step(60)
+    expect(door.door!.open).toBe(true)
+    expect(sees().ring).toBeUndefined()
+    // Odile stands close: a friend's phone will not swear that the doorway is clear.
+    expect([...words]).toEqual(['Picking…', 'Try door'])
   })
 
   it('a lock that takes its time stays "Picking…" while the host\'s phone is dark, and the ring stands', async () => {

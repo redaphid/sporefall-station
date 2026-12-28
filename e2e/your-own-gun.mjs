@@ -9,9 +9,11 @@
 //   • two of them sort their own at once; what the cards showed is what the guns get
 //   • no controller gets at anybody else's; a finger does
 //   • "Run it back" forgets what was meant for the gun of the run before
+//   • Start pressed over and over loses nobody's order, and a controller that goes dark with
+//     a mod in its hand leaves it to a finger, not to the others
 //   • a dark controller keeps its card, and with nobody beside them the card is the old one
 //
-//   E2E_CHROMIUM=... [BASE_URL=http://127.0.0.1:4173] [ONLY=screens|sort|finger|again|alone] node e2e/your-own-gun.mjs
+//   E2E_CHROMIUM=... [BASE_URL=http://127.0.0.1:4173] [ONLY=screens|sort|breath|hand|finger|again|alone] node e2e/your-own-gun.mjs
 
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -195,6 +197,49 @@ if (part('sort')) {
   await tap(page, 'cass', START)
   await page.waitForTimeout(600)
   check(JSON.stringify([await has(page, 0), await has(page, 2)]) === JSON.stringify(before), 'and the others have what they had', before)
+  await close(page)
+}
+
+if (part('breath')) {
+  console.log('Start, and Start again before the last of it is through')
+  for (const who of ['odile', 'bram']) {
+    const page = await sofa(2)
+    await tap(page, 'odile', START)
+    // Fifteen moves each: more than go through between one Start and the next.
+    const showed = await page.evaluate(async () => {
+      for (let k = 0; k < 15; k++)
+        for (const seat of [0, 1])
+          for (const i of [k % 2, (k % 2) + 1]) document.querySelector(`.sf-crew__gun[data-seat="${seat}"] button[data-i="${i}"]`).click(), await new Promise(requestAnimationFrame)
+      return look().cards.map((x) => [x.seat, x.chips])
+    })
+    await page.evaluate(async ([who, start]) => {
+      for (let k = 0; k < 14; k++) pads[k % 2 ? 'up' : 'down'](who, start), await new Promise(requestAnimationFrame)
+    }, [who, START])
+    await page.waitForTimeout(900)
+    if (!(await page.evaluate(() => look().up))) await tap(page, who, START)
+    else await tap(page, who, START), await page.waitForTimeout(900), await tap(page, who, START)
+    await page.waitForTimeout(200)
+    const now = await page.evaluate(() => look().cards.map((x) => [x.seat, x.chips]))
+    const bySeat = (c) => JSON.stringify([...c].sort((a, b) => a[0] - b[0]))
+    check(now.length === 2 && bySeat(now) === bySeat(showed), `${who} cannot keep their thumb off it, and nobody's order is lost`, [showed, now])
+    await close(page)
+  }
+}
+
+if (part('hand')) {
+  console.log('dark, with a mod in the hand')
+  const page = await sofa(3)
+  await tap(page, 'odile', START)
+  await tap(page, 'bram', UP, A, RIGHT)
+  await page.evaluate(() => pads.out('bram'))
+  await page.waitForTimeout(900)
+  for (const f of ['odile', 'cass']) await tap(page, f, UP, A, RIGHT, RIGHT, A, A, DOWN)
+  const order = async () => (await page.evaluate(() => look())).cards.find((x) => x.seat === 1).chips
+  check(JSON.stringify(await order()) === '["Splinter","Rapid Fire","Tesla Rounds"]', 'nobody else sets it down for them', await order())
+  await page.locator('.sf-crew__gun[data-seat="1"] button[data-i="2"]').click()
+  await page.waitForTimeout(150)
+  check(JSON.stringify(await order()) === '["Tesla Rounds","Rapid Fire","Splinter"]', 'a finger can', await order())
+  await shot(page, 'hand')
   await close(page)
 }
 

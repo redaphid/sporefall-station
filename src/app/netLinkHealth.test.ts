@@ -37,6 +37,7 @@ const rig = (medium: LinkMedium): Rig => {
   const sent: Uint8Array[] = []
   const reader = new StreamReader({ isValidStart: isKnownMsgType })
   const onReopen: Rig['onReopen'] = { value: 'host' }
+  let linked = true
   const r: Rig = {
     client: undefined as unknown as NetClientSession,
     sent,
@@ -44,7 +45,10 @@ const rig = (medium: LinkMedium): Rig => {
     hostSays: (msg) => {
       for (const bytes of frameMessage(msg, MAX_PACKET)) handler?.({ type: 'data', peer: 'host', bytes })
     },
-    drop: (reason) => handler?.({ type: 'peerDisconnected', peer: 'host', reason }),
+    drop: (reason) => {
+      linked = false
+      handler?.({ type: 'peerDisconnected', peer: 'host', reason })
+    },
     onReopen,
     advance: async (ms) => {
       const step = 100
@@ -55,7 +59,6 @@ const rig = (medium: LinkMedium): Rig => {
       }
     },
   }
-  let linked = true
   const transport: Transport = {
     role: 'client',
     medium,

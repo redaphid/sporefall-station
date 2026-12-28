@@ -6,14 +6,18 @@
 
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { check, dial, OUT, phone, playAll } from './crew.mjs'
+import { BASE, check, dial, OUT, phone, playAll, via } from './crew.mjs'
+import { startFaultProxy } from './ws-fault-proxy.mjs'
 
-const lobby = async () => {
-  const host = await (await phone('Odile')).open()
+const road = await startFaultProxy(0, new URL(BASE).origin.replace(/^http/, 'ws'))
+via(`ws://localhost:${road.port}/ws`)
+
+const lobby = async (query) => {
+  const host = await (await phone('Odile', undefined, undefined, 2, query)).open()
   await host.getByRole('button', { name: 'Host online game' }).tap()
   await host.waitForFunction(() => document.querySelector('#room-code')?.textContent?.length === 4, null, { timeout: 60000 })
   const code = await host.evaluate(() => document.querySelector('#room-code').textContent)
-  const bram = await (await phone('Bram')).open()
+  const bram = await (await phone('Bram', undefined, undefined, 2, query)).open()
   await dial(bram, code)
   await aboard(host, 2)
   await sleep(500)
@@ -68,6 +72,25 @@ await playAll({
     check(await playing(r.bram), 'and he is let in as soon as he is back', await said(r.bram))
     check((await crew(r.host)) === '0,1', 'one body each', await crew(r.host))
     await shoot(r, 'late')
+  },
+  // The relay goes on counting a phone that is at the bottom of the sea, so Bram is let in
+  // when he calls again, and then nobody says anything.
+  'his line blinks, and the host has gone without a sound': async () => {
+    const r = await lobby('&p2p=0')
+    await listen(r.bram)
+    road.shut('host', true, { unseen: true })
+    await r.bram.evaluate(() => window.cutLines())
+    const t0 = Date.now()
+    await sleep(60_000)
+    check(/reconnecting…$/.test(await said(r.bram)), 'after a minute he is still told that it is trying', await said(r.bram))
+    await shoot(r, 'nobody-answers')
+    await r.bram.waitForFunction(() => /Host disconnected/.test(document.querySelector('#status')?.textContent), null, { timeout: 60_000 }).catch(() => {})
+    const s = (Date.now() - t0) / 1000
+    await sleep(200) // the listener looks every 30 ms
+    check(/Host disconnected/.test(await said(r.bram)) && s > 85 && s < 105, `after ${s.toFixed(0)} s he is told that it is over`, await said(r.bram))
+    check(/Back to menu/.test(await buttons(r.bram)), 'with a way back', await buttons(r.bram))
+    await shoot(r, 'told')
+    road.shut('host', false)
   },
   'the host goes home': async () => {
     const r = await lobby()

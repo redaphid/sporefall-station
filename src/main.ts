@@ -60,6 +60,7 @@ import { createSwapQueues, withCoopSwaps, withModSwaps, type SwapQueues } from '
 import { createPauseOverlay } from './ui/pauseOverlay'
 import { createPlates } from './ui/plates'
 import { createQuitToMenu } from './app/quitToMenu'
+import { goesOwnWay, goOwnWay } from './app/ownWay'
 import {
   canRequestFullscreen,
   enterFullscreen,
@@ -142,6 +143,8 @@ import { withDraftPicks, type DraftPickSource } from './input/draftPick'
 interface OwnHands {
   walking: boolean
   firing: boolean
+  /** A run is being played, and nothing is over it. As of the last frame. */
+  inRun: boolean
   mouse?: Mouse
 }
 
@@ -369,6 +372,7 @@ const boot = async (): Promise<void> => {
   // bounding rect would be the ROTATED element's axis-aligned box, which is not the
   // origin we want. See ui/orientation.ts.
   const mouse = script || demoBot ? undefined : createMouse()
+  const own: OwnHands = { walking: false, firing: false, inRun: false, mouse }
   const readPointerAim = (): Aim | null => {
     const pointer = mouse?.at()
     const self = pointer && session?.peekView().self
@@ -381,7 +385,7 @@ const boot = async (): Promise<void> => {
     ? createScriptedInput(script)
     : demoBot
       ? { sample: () => (session instanceof HostSession ? demoBot(session.world) : emptyInput()) }
-      : createKeyboard(readPointerAim, mouse?.trigger)
+      : createKeyboard(readPointerAim, mouse?.trigger, () => own.inRun && !goesOwnWay())
   if (!script && !demoBot && navigator.maxTouchPoints > 0) {
     touch = createTouch(uiMount, zoomSink)
     input = mergeInputs(input, touch)
@@ -411,7 +415,6 @@ const boot = async (): Promise<void> => {
     })
   const ungated = input
   // What this player's own hands are doing. A script's or a demo's are nobody's.
-  const own: OwnHands = { walking: false, firing: false, mouse }
   const played = !script && !demoBot
   const hands: InputSource = {
     sample: () => {
@@ -835,7 +838,7 @@ const onlineRelayRoom = (code: RoomCode): string =>
 const backToStartMenu = (): void => {
   const menu = new URL(location.href)
   menu.searchParams.delete('mode')
-  location.assign(menu)
+  goOwnWay(() => location.assign(menu))
 }
 
 /** Where a host's log is kept. Without storage or locks there is none. */
@@ -1364,7 +1367,9 @@ const runLoop = (
     closeNet: () => session.close?.() ?? Promise.resolve(),
     // Out of a test scenario, back to the Test scenarios list.
     goToMenu: () =>
-      location.replace(import.meta.env.BASE_URL + (new URLSearchParams(location.search).has('play') ? TEST_SCENARIOS_HASH : '')),
+      goOwnWay(() =>
+        location.replace(import.meta.env.BASE_URL + (new URLSearchParams(location.search).has('play') ? TEST_SCENARIOS_HASH : '')),
+      ),
     wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   })
   const onMainMenu = (): void => void quitToMenu()
@@ -1460,7 +1465,7 @@ const runLoop = (
       running: APP_VERSION,
       show,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-      goToMenu: () => location.replace(import.meta.env.BASE_URL),
+      goToMenu: () => goOwnWay(() => location.replace(import.meta.env.BASE_URL)),
     })
   }
   const crewCards =
@@ -1685,7 +1690,9 @@ const runLoop = (
         touch?.setLeftHanded(leftHanded)
         const held = touch?.held() ?? { walk: false, shoot: false }
         const covered = menuOpen() || renderer.settingsUi.isOpen() || stateReplay?.active
-        const upright = !covered && !view.gameOver && !!me && !me.dead && !me.playerCtl?.downed
+        const inRun = !covered && !view.gameOver
+        if (own) own.inRun = inRun
+        const upright = inRun && !!me && !me.dead && !me.playerCtl?.downed
         const handsFree = upright && !!own && ((own.walking && !held.walk) || (own.firing && !held.shoot))
         const hands = whoseHands({ tick: view.tick, vis, touched, handsFree })
         // Floor draft: one card row shared by every LOCAL player still holding a
@@ -1715,7 +1722,7 @@ const runLoop = (
         for (const e of view.entities)
           if (e.playerCtl) anchors.push({ pos: e.pos, playerId: e.playerCtl.playerId, dead: e.dead })
         renderer.setReticles(padAimReticles(pads, anchors))
-        const feels = !covered && !view.gameOver && !document.hidden
+        const feels = inRun && !document.hidden
         renderer.setPads(feels ? inHand(pads, navigator.getGamepads?.() ?? [], { slot: mySlot, busy: !!own && (own.walking || own.firing) }) : [])
         // Exposed-but-unjoined pad: nudge the player that any input joins.
         showPadHint(pads.some((p) => p.slot === null))

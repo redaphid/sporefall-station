@@ -7,6 +7,11 @@ import type { InputSource } from './input'
 const pressesControl = (ev: KeyboardEvent): boolean =>
   ev.code === 'Space' && ev.target instanceof Element && ev.target.closest('button, select, input, textarea, a[href]') !== null
 
+/** What the game listens to. Left Ctrl is the roll, and with Ctrl held each of these is
+ * the browser's as well: D keeps a bookmark, F looks for a word, and W, which walks up,
+ * shuts the tab. */
+const OURS = new Set([...'WASDEFGJKLQ'].map((k) => `Key${k}`).concat([...'123456'].map((n) => `Digit${n}`)))
+
 /** WASD/arrows move, J/space attack, K/E interact, L/shift special, 1-6 equip
  * hotbar slot, Q/G throw, F/left-ctrl dodge-roll. The mouse shoots too: `trigger`
  * says whether its button is down (input/mouse.ts).
@@ -17,9 +22,17 @@ const pressesControl = (ev: KeyboardEvent): boolean =>
  * returns null/(0,0) — no mouse yet, or the cursor is on the player — aim falls
  * back to the 8-way WASD movement vector (the legacy behavior, and the reason
  * keyboard fire used to be 8-directional). Absent entirely (headless/tests), the
- * source behaves exactly as before. */
-export const createKeyboard = (readPointerAim?: () => Aim | null, trigger?: () => boolean): InputSource => {
+ * source behaves exactly as before.
+ *
+ * `inRun`: a run is being played, with nothing over it. Only then does a roll keep its
+ * keys from the browser; on a pause card Ctrl and D is a bookmark again. */
+export const createKeyboard = (
+  readPointerAim?: () => Aim | null,
+  trigger?: () => boolean,
+  inRun: () => boolean = () => true,
+): InputSource => {
   const down = new Set<string>()
+  let ctrl = false
   // Taps between samples must not be lost — accumulate edges.
   let attackEdge = false
   let interactEdge = false
@@ -30,6 +43,9 @@ export const createKeyboard = (readPointerAim?: () => Aim | null, trigger?: () =
   let seq = 0
 
   window.addEventListener('keydown', (ev) => {
+    ctrl = ev.ctrlKey
+    // A key that is held says so again and again, and each time it is a shortcut.
+    if (ctrl && OURS.has(ev.code) && inRun()) ev.preventDefault()
     if (ev.repeat || pressesControl(ev)) return
     down.add(ev.code)
     if (ev.code === 'KeyJ' || ev.code === 'Space') attackEdge = true
@@ -42,10 +58,26 @@ export const createKeyboard = (readPointerAim?: () => Aim | null, trigger?: () =
       if (n >= 1 && n <= 6) hotbarEdge = n - 1
     }
   })
-  window.addEventListener('keyup', (ev) => down.delete(ev.code))
-  window.addEventListener('blur', () => down.clear())
+  window.addEventListener('keyup', (ev) => {
+    ctrl = ev.ctrlKey
+    down.delete(ev.code)
+  })
+  const letGo = (): void => {
+    down.clear()
+    ctrl = false
+  }
+  window.addEventListener('blur', letGo)
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') down.clear()
+    if (document.visibilityState === 'hidden') letGo()
+  })
+  // Full screen, a page is told of Ctrl and W and may keep it. In an ordinary window it
+  // never hears: the tab just goes. The most it can do there is have the browser ask, so
+  // it does, when Ctrl is down and there is something to lose.
+  window.addEventListener('beforeunload', (ev) => {
+    if (!ctrl || !inRun()) return
+    ev.preventDefault()
+    ev.returnValue = true // for browsers that only look here
+    letGo() // the question gets the keys, and nobody will tell us when they came up
   })
 
   return {

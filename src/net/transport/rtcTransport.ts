@@ -51,6 +51,9 @@ const HEARTBEAT = new Uint8Array([0])
 const NAME_BYTES = 8
 const nameOf = (msg: Uint8Array): string => String(msg.subarray(0, NAME_BYTES))
 
+/** Nothing to look at, only to be answered: how far is it to them? */
+const MURMUR = new Uint8Array(NAME_BYTES)
+
 /**
  * Largest message `sendDatagram` takes. SCTP over DTLS carries about 1170 bytes
  * of user data per UDP packet in Chrome; a larger message is split, and losing
@@ -165,7 +168,8 @@ interface Link {
   heard?: boolean
   /** The host said no. The link goes when the relay hangs up on them. */
   refused?: boolean
-  /** How many pictures may be on their way to this friend, on this direct link. */
+  /** How many pictures may be on their way to this friend, on this direct link. (The
+   * host sends no receipts, so what a friend says is never held.) */
   pace?: Pace
   /** Their next picture waits for the pace. */
   again?: () => void
@@ -203,7 +207,6 @@ export class RtcTransport implements Transport {
   private links = new Map<PeerId, Link>()
   private heartbeat: ReturnType<typeof setInterval> | null = null
   private beats = 0
-  private murmurs = 0
   private unsub: (() => void) | null = null
   /** The session was told that the host left. Whoever takes the room now is no
    * business of a run that has ended. */
@@ -700,16 +703,13 @@ export class RtcTransport implements Transport {
     again?.()
   }
 
-  /** Nothing to look at, only to be sent back: how far is it to them? */
   private murmurTo(link: Link): string {
-    const murmur = new Uint8Array(NAME_BYTES)
-    new DataView(murmur.buffer).setUint32(4, ++this.murmurs)
     try {
-      link.fast?.send(murmur)
+      link.fast?.send(MURMUR)
     } catch {
       /* the channel is closing */
     }
-    return nameOf(murmur)
+    return nameOf(MURMUR)
   }
 
   private maybeOpen(peer: PeerId, link: Link): void {
@@ -720,7 +720,7 @@ export class RtcTransport implements Transport {
     clearTimeout(link.retry)
     link.retry = undefined
     link.phase = 'p2p'
-    link.pace = this.role === 'host' ? new Pace(() => this.murmurTo(link), true) : undefined
+    link.pace = new Pace(() => this.murmurTo(link), true)
     link.fast.onbufferedamountlow = () => this.room(link)
     link.directSince = link.lastRx = link.lastTx = this.opts.now()
     this.log(upgrade ? `${peer} back on a direct link` : `${peer} direct after ${Math.round(link.directSince - link.born)} ms`)

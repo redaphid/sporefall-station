@@ -102,6 +102,17 @@ const roadTo = async (awayMs) => {
   return road
 }
 
+/** Odile leaves the room. Do they see it? */
+const pictures = async (r, name) => {
+  await r.host.evaluate(() => {
+    const me = world.entities.find((e) => e.playerCtl?.playerId === 0)
+    me.playerCtl.cash = 777
+    me.pos.y += 2
+  })
+  await sleep(1500)
+  await Promise.all([r.host, ...r.friends].map((p, i) => p.screenshot({ path: join(OUT, `thin-line-${name}-${['host', 'bram', 'cleo', 'tam'][i]}.png`) })))
+}
+
 /** Odile's line at so many kbit/s, the relay so far away, for a minute. */
 const evening = async (kbit, awayMs) => {
   const road = await roadTo(awayMs)
@@ -112,14 +123,7 @@ const evening = async (kbit, awayMs) => {
   await sleep((MINUTE - 10) * 1000)
   const late = await look(r, 10)
   console.log(`       after a minute at ${kbit} kbit/s: ${say(late)}`)
-  // Odile leaves the room. Do they see it?
-  await r.host.evaluate(() => {
-    const me = world.entities.find((e) => e.playerCtl?.playerId === 0)
-    me.playerCtl.cash = 777
-    me.pos.y += 2
-  })
-  await sleep(1500)
-  await Promise.all([r.host, ...r.friends].map((p, i) => p.screenshot({ path: join(OUT, `thin-line-${kbit}-${awayMs}-${['host', 'bram', 'cleo', 'tam'][i]}.png`) })))
+  await pictures(r, `${kbit}-${awayMs}`)
   await road.close()
   // Four pages on one machine: ten a second is more than they may manage.
   return { late, share: Math.min(...late.map((f, i) => f.perSecond / well[i].perSecond)) }
@@ -154,6 +158,7 @@ const straight = (kbit, oldest, most, least) => async (name) => {
   check(late.every((f) => f.worst < most), `and never at one older than ${most / 1000} s`, say(late))
   check(late.every((f, i) => f.perSecond >= least * well[i].perSecond), `and at least ${least * 100} in a hundred pictures of it come through`, say(late))
   check((await paths()).join() === 'p2p,p2p,p2p', 'and all three still have it', (await paths()).join())
+  await pictures(r, `straight-${kbit}`)
   await Promise.all([road.close(), udp.close()])
 }
 

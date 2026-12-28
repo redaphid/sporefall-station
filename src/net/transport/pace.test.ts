@@ -550,6 +550,19 @@ describe('the rule by itself', () => {
   })
 })
 
+it('a relay that was stuck answers every one in its turn, and is as far away as before', () => {
+  const pace = new Pace(() => {})
+  const out: number[] = []
+  const go = (t: number): void => (pace.murmur(t), void out.push(t))
+  go(0)
+  pace.echo(400)
+  out.shift()
+  for (let t = 1000; t < 16_000; t += 100) if (pace.mayGo(t)) go(t)
+  expect(out.length).toBeGreaterThan(REMEMBERED)
+  for (const at of out) pace.echo(Math.max(16_000, at + 400))
+  expect((pace as unknown as { nearest: number }).nearest).toBe(400)
+})
+
 describe('the rule on a direct link, which keeps no order and loses things', () => {
   /** The friend is 100 ms away, there and back. Every round has a name. */
   const known = () => {

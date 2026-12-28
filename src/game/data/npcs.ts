@@ -76,6 +76,9 @@ export interface AttackPattern {
   /** Hp one blow must take, after resist, to break the wind-up. Smaller hits
    * land without interrupting it. */
   poise: number
+  /** It runs its whole surge out and hits every body it passes, once each, its own
+   * side too. Without it the first one in the lane takes the blow and ends it. */
+  tramples?: boolean
 }
 
 /** Ticks a body must spend out of aggro before engaging again re-draws: it
@@ -136,9 +139,10 @@ export const NPCS: Record<string, NpcDef> = {
     behavior: 'mireclaw',
     resist: { physical: 0.75, burning: 1.25, poisoned: 0.5, spore: 0 },
     // It used to hit the tick it arrived, so ducking only cost shots: whoever watched it
-    // lost 565 hp by the time it fell, whoever stood and fired 352. Warned, 140 and 340
-    // (scripts/test/windup-probe.ts, 24 duels each).
-    attack: { windup: 22, active: 6, recover: 20, lunge: 9, lane: 0.9, damage: 1.8, poise: 30 },
+    // lost 565 hp by the time it fell, whoever stood and fired 352. Warned, 125 and 349
+    // (scripts/test/windup-probe.ts, 24 duels each). It tramples because its brood is
+    // always round your feet: stopped by the first body, 30 blows in 448 reached anyone.
+    attack: { windup: 22, active: 6, recover: 32, lunge: 9, lane: 0.9, damage: 1.6, poise: 30, tramples: true },
   },
   warden: {
     archetype: 'warden',

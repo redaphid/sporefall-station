@@ -141,7 +141,8 @@ describe.each(['brute', 'boss'])('a co-op client sees the wind-up in time to use
       if (phases.length > 1 && phase === undefined) break
     }
     expect(first - s).toBeLessThanOrEqual(6) // 10 Hz snapshots, plus the link
-    expect(phases.filter((p) => p !== undefined).slice(0, 2)).toEqual(['windup', 'recover'])
+    // The live blow is six ticks and a snapshot is every three: it may show, or not.
+    expect(phases.filter((p) => p !== undefined && p !== 'active').slice(0, 2)).toEqual(['windup', 'recover'])
     expect(d.seen()!.ai, 'the client never holds the AI state itself').toBeUndefined()
   })
 

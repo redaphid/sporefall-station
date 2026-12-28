@@ -117,12 +117,11 @@ describe('the Alpha rears up: with a crew round it', () => {
     expect(crew.map((p) => p.health!.hp), 'one stepped off its line, one stood behind it').toEqual([PLAYER_HP, PLAYER_HP])
   })
 
-  it('a friend who walks into the line takes it instead, once, and only one of them', () => {
-    const { w, boss, crew } = fight([[2.2, 0], [-6, 0]])
+  it('two in its line: it goes over the first and through to the second, once each', () => {
+    const { w, boss, crew } = fight([[1.4, 0], [2.6, 0]])
     reared(w, boss)
-    put(crew[1], boss.pos.x + 1.2, boss.pos.y)
-    step(w, P.windup + P.active)
-    expect(crew.map((p) => p.health!.hp < PLAYER_HP)).toEqual([false, true])
+    step(w, P.windup + P.active + 4)
+    expect(crew.map((p) => p.health!.hp)).toEqual([PLAYER_HP - BLOW, PLAYER_HP - BLOW])
   })
 
   it('it is ready again a cycle later, and by then looks for the nearest afresh', () => {
@@ -195,6 +194,65 @@ describe('the Alpha rears up: what breaks it', () => {
   })
 })
 
+describe('the Alpha rears up: with its brood underfoot', () => {
+  /** Quill behind `n` of its brood, who only want to stand there. */
+  const behind = (n: number) => {
+    const f = fight([[2.6, 0]])
+    reared(f.w, f.boss)
+    const brood = Array.from({ length: n }, (_, i) => {
+      const b = spawnNpc(f.w, 'sporeling', f.boss.pos.x + 1 + i * 0.7, f.boss.pos.y)
+      b.ai!.dormant = true
+      return b
+    })
+    return { ...f, brood }
+  }
+
+  it('they do not shield her: it goes over them, and they pay for it', () => {
+    for (const n of [1, 2]) {
+      const { w, quill, brood } = behind(n)
+      step(w, P.windup + P.active)
+      expect(quill.health!.hp, `behind ${n}`).toBe(PLAYER_HP - BLOW)
+      expect(brood.every((b) => b.dead), `${n} of them`).toBe(true)
+    }
+  })
+
+  it('stepped aside, only the brood is under it', () => {
+    const { w, boss, quill, brood } = behind(2)
+    const until = boss.ai!.attack!.until
+    step(w, P.windup + P.active, (t) => [t < until ? { moveY: 1 } : {}])
+    expect(quill.health!.hp).toBe(PLAYER_HP)
+    expect(brood.some((b) => b.dead)).toBe(true)
+  })
+
+  it('nothing is hit twice in one blow, however long it stays under', () => {
+    const { w, boss, quill } = fight([[1.2, 0]])
+    const crate = spawnNpc(w, 'brute', boss.pos.x + 1.6, boss.pos.y + 0.6) // too tough to fall over
+    crate.ai!.dormant = true
+    crate.health = { hp: 9999, max: 9999, iframes: 0 }
+    reared(w, boss)
+    const hits = new Map<number, number>()
+    for (let i = 0; i < P.windup + P.active; i++) {
+      quill.health!.iframes = crate.health.iframes = 0
+      step(w, 1)
+      for (const e of w.events) if (e.type === 'hit') hits.set(e.targetId, (hits.get(e.targetId) ?? 0) + 1)
+    }
+    expect(hits.get(quill.id)).toBe(1)
+    expect(hits.get(crate.id)).toBe(1)
+  })
+
+  it('a save in the middle of it remembers whom it has been over', () => {
+    const { w, boss, quill } = fight([[1.4, 0]])
+    reared(w, boss)
+    step(w, P.windup)
+    expect(boss.ai!.attack!.over).toEqual([quill.id])
+    const copy = deserializeWorld(JSON.parse(JSON.stringify(serializeWorld(w))))
+    expect(copy.byId.get(boss.id)!.ai!.attack).toEqual(boss.ai!.attack)
+    copy.byId.get(quill.id)!.health!.iframes = 0
+    step(copy, P.active)
+    expect(copy.byId.get(quill.id)!.health!.hp).toBe(PLAYER_HP - BLOW)
+  })
+})
+
 describe('the Alpha rears up: in all three of its moods', () => {
   it('calling its brood does not cost it the blow, nor shorten the warning', () => {
     const { w, boss } = fight([[1.8, 0]])
@@ -214,7 +272,7 @@ describe('the Alpha rears up: in all three of its moods', () => {
     boss.health!.hp = Math.round(boss.health!.max * 0.4)
     step(w, P.windup + P.active)
     expect(quill.health!.hp).toBeLessThan(PLAYER_HP)
-    step(w, P.recover + 30)
+    step(w, P.recover + 45)
     expect(boss.pos.x, 'on its way west').toBeLessThan(12)
     expect(phase(boss)).toBeUndefined()
   })

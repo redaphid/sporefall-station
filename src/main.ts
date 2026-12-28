@@ -4,6 +4,7 @@ import { createMailFirst } from './app/mailFirst'
 import { createEventLog } from './app/eventLog'
 import { createInspect, installInspect, type Inspect } from './app/inspect'
 import { lostRunMenu } from './app/lostRunMenu'
+import { controllerLine, watchControllers } from './app/controllerOff'
 import { playedByHand, watchSight } from './app/outOfSight'
 import { openKeptPlace, type KeptPlace } from './app/keptPlace'
 import { NetClientSession } from './app/netClient'
@@ -1018,18 +1019,20 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
   if (deps.online) watchForHost({ transport, lobby, backToMenu: backToStartMenu })
   session.onLobbyChange = (msg) => lobby.setPlayers(msg.players)
   session.onLevelChange = (level) => deps.renderer.setLevel(level)
+  const sayLine = (): void => lobby.setStatus(session.lineWords())
+  session.onLooking = sayLine
   const ready = new Promise<boolean>((resolve) => {
     session.onPhaseChange = (phase) => {
       dbg.log(`join: phase → ${phase}`)
       if (phase === 'lobby') lobby.setStatus('Connected — waiting for host to start')
-      else if (phase === 'reconnecting') lobby.setStatus(LINK_COPY[transport.medium].reconnecting)
+      else if (phase === 'reconnecting') sayLine()
       else if (phase === 'starting') lobby.setStatus('Surfacing the colony…')
       else if (phase === 'playing') resolve(true)
       else if (phase === 'rejected') {
         giveUp(`Rejected: ${session.rejectReason}`)
         resolve(false)
       } else if (phase === 'ended') {
-        giveUp(session.hostLeft ? 'Host left' : 'Host disconnected')
+        giveUp(session.hostLeft ? 'Host left' : LINK_COPY[transport.medium].lost)
         resolve(false)
       } else if (phase === 'unreachable') {
         // The join handshake is retried now (netClient.ts), but a retry that
@@ -1358,9 +1361,12 @@ const runLoop = (
     const view = session.peekView()
     return view.gameOver || (!!view.self?.dead && !menuGate.seated)
   }
-  const sight = watchSight(document, () => {
+  const pauseItself = (): void => {
     if (canPause && byHand && !noMenuNow()) setPaused(true)
-  })
+  }
+  const sight = watchSight(document, pauseItself)
+  const batteries = watchControllers(() => [...(navigator.getGamepads?.() ?? [])].map((p) => p?.id ?? '').join('|'), pauseItself)
+  let crew: ReadonlySet<number> = new Set()
   const netMenuTitle = (): string => (session instanceof NetClientSession ? session.menuTitle() : 'MENU')
   // `const` (not the parameter) so TypeScript keeps the narrowing inside the
   // closure below.
@@ -1402,7 +1408,8 @@ const runLoop = (
           ownsRoom: session instanceof NetHostSession,
         }),
     weaponThumb: renderer.weaponThumb,
-    back: () => sight.back,
+    back: () => sight.back + batteries.visit(),
+    controllers: () => controllerLine(batteries.words, crew.size < 2),
   })
   window.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape') return
@@ -1655,6 +1662,8 @@ const runLoop = (
         overlay.update(pads)
         const paused = menuOpen()
         sight.frame(paused)
+        crew = new Set(view.entities.flatMap((e) => (e.playerCtl && !e.dead ? [e.playerCtl.playerId] : [])))
+        if (canPause && byHand) batteries.frame(coop.dark(), crew, paused)
         pauseOverlay.update(paused, view)
         // Same visibility rule as the overlay itself: gone while the pause menu
         // is up (Resume owns that), gone on death/game-over (that screen does).

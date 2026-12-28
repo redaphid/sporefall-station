@@ -36,11 +36,14 @@ export const createTape = (host: Taped): Tape => {
   // New Seed / play-again REPLACES the world object; the buffered history then
   // belongs to a world that no longer exists, so start the ring over.
   let seen = host.world
+  /** Every seat that has done anything in this run. */
+  const crew = new Set<number>()
   /** True: the ring begins with the world as it stands now. */
   const rebind = (): boolean => {
     if (host.world === seen) return false
     seen = host.world
     ring = new StateRing(seen, undefined, REEL_TICKS)
+    crew.clear()
     return true
   }
   let film: Film | undefined
@@ -55,9 +58,10 @@ export const createTape = (host: Taped): Tape => {
       pending = undefined
       // A new run's first tick is over by now, and is in the copy it begins with.
       if (!rebind() && inputs) ring.observe(host.world, inputs)
+      for (const slot of inputs?.keys() ?? []) crew.add(slot)
       if (host.world.gameOver === ended) return
       ended = host.world.gameOver
-      film = ended ? filmOf(ring, host.world) : undefined
+      film = ended ? filmOf(ring, host.world, crew.size) : undefined
     },
     get film() {
       return film

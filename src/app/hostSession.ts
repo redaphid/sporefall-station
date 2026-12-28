@@ -147,8 +147,10 @@ export class HostSession implements Session {
     this.inputs.set(0, this.localInput.sample())
     if (sample) {
       // A controller joins once and keeps its place, while runs end and others begin:
-      // whoever plays and has had nobody in this one yet gets somebody.
-      for (const slot of [...sample.joins, ...sample.inputs.keys()]) this.spawnJoined(slot)
+      // whoever plays and has had nobody in this one yet gets somebody. Not in one that is
+      // over: nobody wakes up in it, and the last screen has said who was there. They are
+      // in the next one.
+      if (!this.world.gameOver) for (const slot of [...sample.joins, ...sample.inputs.keys()]) this.spawnJoined(slot)
       for (const [slot, cmd] of sample.inputs) {
         const existing = this.inputs.get(slot)
         this.inputs.set(slot, existing ? mergeCmd(existing, cmd) : cmd)

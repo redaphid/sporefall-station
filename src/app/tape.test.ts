@@ -141,4 +141,23 @@ describe('the end of a run on it', () => {
     }
     expect(late.film).toBeUndefined()
   })
+
+  it('knows how many of you there were, and forgets it with the run', () => {
+    const { s, tape, play } = table()
+    const fall = (): number | undefined => {
+      play(70)
+      doom(s, 0.95)
+      for (let i = 0; i < 2000 && !s.world.gameOver; i++) play(1)
+      return tape.film?.crew
+    }
+    play(5)
+    // Somebody on the third controller, for a moment, long before the end.
+    const hands = new Map([[0, emptyInput()], [2, emptyInput()]])
+    s.onTickInputs!(hands)
+    tickWorld(s.world, hands)
+    tape.afterTick()
+    expect(fall()).toBe(2)
+    s.restart(9)
+    expect(fall()).toBe(1)
+  })
 })

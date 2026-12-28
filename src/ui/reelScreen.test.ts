@@ -2,7 +2,7 @@
 // The house lights. While the film runs, only it is on the glass; the first press of
 // anything ends it, and that press goes no further than that.
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PadLike } from './gamepadMenu'
 import { createReelScreen, REEL_SHOWS, type ReelScreen } from './reelScreen'
 
@@ -114,6 +114,94 @@ describe('any press ends it', () => {
     $('')?.click()
     expect(stop).toHaveBeenCalledTimes(1)
     expect(behind).not.toHaveBeenCalled()
+  })
+
+  describe('with something that has fingers', () => {
+    beforeEach(() => void vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] }))
+    afterEach(() => void vi.useRealTimers())
+    const hands = () => {
+      const all = stage()
+      // The page has been open for a good while.
+      vi.advanceTimersByTime(60_000)
+      all.screen.start('', all.stop)
+      const el = all.$('')!
+      const fire = (type: string, init: PointerEventInit = {}): boolean => el.dispatchEvent(new PointerEvent(type, { pointerId: 1, bubbles: true, cancelable: true, ...init }))
+      /** After `ms` on the film: down, held for `held`, up; and half a second goes by. */
+      const press = (ms: number, held: number, up: string[] = ['pointerup']): number => {
+        vi.advanceTimersByTime(ms)
+        fire('pointerdown')
+        vi.advanceTimersByTime(held)
+        for (const type of up) fire(type, { detail: 1 })
+        vi.advanceTimersByTime(500)
+        return all.stop.mock.calls.length
+      }
+      return { ...all, fire, press }
+    }
+
+    it.each([
+      ['a tap', 60, ['pointerup', 'click']],
+      ['a finger that rests on it, or slides', 900, ['pointerup']],
+      ['the right button, or the wheel', 60, ['pointerup', 'auxclick']],
+    ])('%s: once', (_, held, up) => {
+      expect(hands().press(1000, held, up)).toBe(1)
+    })
+
+    it('and it stays until the click has come down on it, not on a button of the card', () => {
+      const { fire, stop, screen } = hands()
+      vi.advanceTimersByTime(1000)
+      fire('pointerdown')
+      fire('pointerup')
+      expect(stop).not.toHaveBeenCalled()
+      expect(screen.running).toBe(true)
+      fire('click', { detail: 1 })
+      expect(screen.running).toBe(true)
+      vi.advanceTimersByTime(100)
+      expect(stop).toHaveBeenCalledTimes(1)
+      expect(screen.running).toBe(false)
+    })
+
+    it('somebody who taps the button twice sees the film', () => {
+      const { press } = hands()
+      expect(press(120, 70, ['pointerup', 'click'])).toBe(0)
+      expect(press(0, 70, ['pointerup', 'click'])).toBe(1)
+    })
+
+    it('a thumb that was there before, and one that the phone takes for itself, are none', () => {
+      const { fire, press, stop } = hands()
+      vi.advanceTimersByTime(1000)
+      fire('pointerup', { pointerId: 7 })
+      expect(press(0, 60, ['pointercancel'])).toBe(0)
+      fire('pointerup')
+      vi.advanceTimersByTime(500)
+      expect(stop).not.toHaveBeenCalled()
+      expect(press(0, 60)).toBe(1)
+    })
+
+    it('the browser puts up no menu of its own', () => {
+      expect(hands().fire('contextmenu', { button: 2 })).toBe(false)
+    })
+
+    it('two thumbs in its last moment, and one still down, do not end the next one', () => {
+      const { fire, screen, stop } = hands()
+      vi.advanceTimersByTime(1000)
+      for (const pointerId of [1, 2, 3]) fire('pointerdown', { pointerId })
+      for (const pointerId of [1, 2]) fire('pointerup', { pointerId })
+      screen.end()
+      screen.start('', stop)
+      vi.advanceTimersByTime(1000)
+      fire('pointerup', { pointerId: 3 })
+      vi.advanceTimersByTime(500)
+      expect(stop).not.toHaveBeenCalled()
+      expect(screen.running).toBe(true)
+    })
+
+    it('the second film as well', () => {
+      const { press, screen, stop } = hands()
+      expect(press(1000, 60)).toBe(1)
+      screen.start('', stop)
+      expect(press(1000, 60)).toBe(2)
+      expect(screen.running).toBe(false)
+    })
   })
 
   it.each(['Escape', 'Space', 'Enter', 'KeyD', 'F13'])('%s, which does nothing else', (code) => {

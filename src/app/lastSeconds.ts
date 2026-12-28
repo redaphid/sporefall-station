@@ -30,6 +30,9 @@ export interface Film {
   /** Where the run really ended. */
   readonly end: WorldJson
   readonly level: Level
+  /** How many of you had a hand in this run. The dead for good are not in its last
+   * seconds, nor is anything of them left on the floor. */
+  readonly crew: number
 }
 
 /** The blow that ended it, and whose it was. */
@@ -48,9 +51,9 @@ export interface Ending {
 }
 
 /** Call on the tick that ends the run. Nothing, when there is too little to show. */
-export const filmOf = (ring: StateRing, world: World): Film | undefined => {
+export const filmOf = (ring: StateRing, world: World, crew = 1): Film | undefined => {
   const run = ring.lastTicks(REEL_TICKS)
-  return run.frames.length < LEAST_TICKS ? undefined : { run, end: serializeWorld(world), level: world.level }
+  return run.frames.length < LEAST_TICKS ? undefined : { run, end: serializeWorld(world), level: world.level, crew }
 }
 
 const play = (w: World, frame: StateRewind['frames'][number]): void =>

@@ -84,7 +84,8 @@ export const createReels = (t: Theatre): Reels => {
     if (reel.star) t.camera.snapTo(reel.star.pos.x, reel.star.pos.y)
     t.begins()
     if (!reel.star) return close()
-    const crew = reel.world.entities.filter((e) => e.playerCtl).length
+    // Or lie there, in a saved run, with nobody who has picked them up.
+    const crew = Math.max(which.crew, reel.world.entities.filter((e) => e.playerCtl).length)
     t.screen.start(nameOf(ending.blow, reel.star, reel.world.entities), close, crew > 1 ? playerLabel(reel.star.playerCtl!.playerId) : undefined)
   }
 

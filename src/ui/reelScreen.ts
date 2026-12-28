@@ -12,10 +12,16 @@ export const SEE_AGAIN = '▶ See it again'
 export const REELING = 'data-reeling'
 export const REEL_SHOWS = 'data-reel-shows'
 
+/** A second tap so soon after the first is the first: some people press everything twice. */
+const TWICE_MS = 350
+/** The click comes right behind the finger. It is let fall on the film, and not on the
+ * button that is under it when the film is gone. */
+const CLICK_MS = 80
+
 const HOLES = 'repeating-linear-gradient(90deg, transparent 0 9px, #e9e2d0 9px 17px, transparent 17px 26px)'
 const CSS = `
 [${REELING}] > :not([${REEL_SHOWS}]) { display: none !important }
-[data-role=reel] { position:absolute; inset:0; z-index:90; cursor:pointer; touch-action:manipulation; pointer-events:auto; overflow:hidden }
+[data-role=reel] { position:absolute; inset:0; z-index:90; cursor:pointer; touch-action:none; pointer-events:auto; overflow:hidden }
 [data-role=reel-strip] { position:absolute; left:0; right:0; bottom:0; height:46px; background:#0b0c11;
   background-image:${HOLES},${HOLES}; background-size:auto 6px; background-repeat:repeat-x; background-position:0 4px,0 calc(100% - 4px);
   display:flex; align-items:center; justify-content:space-between; gap:14px; box-sizing:border-box;
@@ -73,7 +79,23 @@ export const createReelScreen = (
     ev.stopImmediatePropagation()
     if (!ev.repeat) stop()
   }
-  el.addEventListener('click', stop)
+  // Up again, and not the click: a finger that slides or rests makes none, and neither
+  // do two of the mouse's three buttons.
+  let since = 0
+  const down = new Set<number>()
+  let click: ReturnType<typeof setTimeout> | undefined
+  el.addEventListener('pointerdown', (ev) => {
+    if (performance.now() - since >= TWICE_MS) down.add(ev.pointerId)
+  })
+  el.addEventListener('pointerup', (ev) => {
+    if (down.delete(ev.pointerId)) click ??= setTimeout(stop, CLICK_MS)
+  })
+  el.addEventListener('pointercancel', (ev) => void down.delete(ev.pointerId))
+  // Pressed by something that has no finger: a screen reader, a switch.
+  el.addEventListener('click', (ev) => {
+    if (ev.detail === 0) stop()
+  })
+  el.addEventListener('contextmenu', (ev) => ev.preventDefault())
   // Not into the sticks behind it, which would take the finger for a walk.
   for (const type of ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'mousedown'] as const) el.addEventListener(type, (ev) => ev.stopPropagation())
 
@@ -85,6 +107,7 @@ export const createReelScreen = (
       name.textContent = who
       end = whose ? `the end of ${whose}` : 'the end'
       onStop = stopIt
+      since = performance.now()
       held = heldDown(pads())
       ring.style.display = name.style.display = 'none'
       mount.appendChild(el)
@@ -114,6 +137,9 @@ export const createReelScreen = (
     },
     end() {
       onStop = undefined
+      clearTimeout(click)
+      click = undefined
+      down.clear()
       el.remove()
       mount.removeAttribute(REELING)
       window.removeEventListener('keydown', key, true)

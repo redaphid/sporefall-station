@@ -36,6 +36,25 @@ const open = async ({ size: [width, height] = [740, 360], query = 'mode=solo&dra
   await page.waitForFunction(() => window.world?.tick > 30, null, { timeout: 60000 })
   return page
 }
+/** By the stairs, as everybody goes; the cards on the way are left lying. */
+const stairs = async (page, floor) => {
+  const alone = () => page.evaluate(() => { for (const e of world.entities) if (e.ai) e.dead = true })
+  await alone()
+  while (await page.evaluate((to) => world.floor < to, floor)) {
+    const next = await page.evaluate(() => {
+      const me = world.entities.find((e) => e.playerCtl)
+      delete me.playerCtl.draft
+      Object.assign(world.mission, { complete: true, exitUnlocked: true, lockdownTick: -1e6 })
+      Object.assign(me.pos, { x: world.level.exit.x + 0.5, y: world.level.exit.y + 0.5 })
+      return world.floor + 1
+    })
+    await page.waitForFunction((f) => world.floor === f, next, { timeout: 60000 })
+  }
+  await alone()
+  await page.evaluate(() => { delete world.entities.find((e) => e.playerCtl).playerCtl.draft })
+  await page.waitForFunction(() => world.director, null, { timeout: 60000 })
+  await sleep(1500)
+}
 /** An empty floor, two who do not like you, and no way back up. */
 const trouble = (page, hp = 90) =>
   page.evaluate((hp) => {
@@ -54,6 +73,17 @@ const offered = (page) => button(page).waitFor({ state: 'visible', timeout: 2000
 const running = (page) => page.evaluate(() => !!document.querySelector('[data-role=reel]'))
 const ended = (page) => page.waitForFunction(() => !document.querySelector('[data-role=reel]'), null, { timeout: 60000 })
 const click = (page) => page.evaluate(() => document.querySelector('[data-role=see-again]').click())
+/** One finger down, along `way` with `ms` before each step, and up. */
+const finger = async (page, way, ms) => {
+  const cdp = await page.context().newCDPSession(page)
+  const at = ([x, y]) => [{ x, y, id: 1 }]
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(way[0]) })
+  for (const spot of way) {
+    await sleep(ms)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(spot) })
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+}
 /** All that the end of a run leaves behind: what is kept, and what is said. */
 const left = (page) =>
   page.evaluate(() => {
@@ -139,6 +169,10 @@ const scenes = {
     const presses = {
       'a finger anywhere': () => page.touchscreen.tap(200, 150),
       'a finger on the strip': () => page.touchscreen.tap(400, 345),
+      'a finger that rests on it': () => finger(page, [[200, 150]], 900),
+      'a finger that slides': () => finger(page, [[200, 150], [260, 150], [330, 160], [400, 170]], 60),
+      'the right button of a mouse': () => page.mouse.click(200, 150, { button: 'right' }),
+      'the wheel, pressed': () => page.mouse.click(200, 150, { button: 'middle' }),
       Escape: () => page.keyboard.press('Escape'),
       Space: () => page.keyboard.press('Space'),
       Enter: () => page.keyboard.press('Enter'),
@@ -168,6 +202,76 @@ const scenes = {
     }
   },
 
+  'somebody taps everything twice': async () => {
+    const page = await open()
+    await trouble(page)
+    await over(page)
+    await offered(page)
+    await sleep(1000)
+    const { x, y, width, height } = await button(page).boundingBox()
+    for (let i = 0; i < 2; i++) {
+      await page.touchscreen.tap(x + width / 2, y + height / 2)
+      await sleep(90)
+    }
+    await sleep(700)
+    check(await running(page), 'and sees the film')
+    await page.touchscreen.tap(x + width / 2, y + height / 2)
+    await sleep(500)
+    check(!(await running(page)) && (await button(page).isVisible()), 'which one tap ends, on the very spot where the button is')
+    await sleep(700)
+    check(!(await running(page)), 'and does not start again')
+  },
+
+  // Deck three. The lights go out four seconds before the end, and are still out when
+  // somebody asks to see it again.
+  'the lights go out when they went out': async () => {
+    const page = await open()
+    await stairs(page, 3)
+    const room = await page.evaluate(() => {
+      const { w, solid, complex } = world.level
+      const things = new Set(world.entities.filter((e) => e.kind === 'object').map((e) => Math.floor(e.pos.y) * w + Math.floor(e.pos.x)))
+      const free = (x, y) => !solid[y * w + x] && !things.has(y * w + x)
+      const span = [...Array(11)].map((_, i) => i - 5)
+      for (const { rect: r } of complex.wings)
+        for (let y = r.y + 1; y < r.y + r.h - 1; y++)
+          for (let x = r.x + 5; x < r.x + r.w - 5; x++)
+            if (span.every((d) => free(x + d, y))) {
+              Object.assign(world.entities.find((e) => e.playerCtl).pos, { x: x + 0.5, y: y + 0.5 })
+              world.director.nextVentAt = world.director.nextLightsAt = 1e9
+              return [x, y]
+            }
+    })
+    check(room, 'there is a room in a wing')
+    await sleep(1500)
+    // On fire, which is as sure as a clock: so it is known now when it will be over.
+    await page.evaluate(() => {
+      world.revivesLeft = 0
+      const me = world.entities.find((e) => e.playerCtl)
+      me.health = { hp: 160, max: 160, iframes: 0 }
+      me.fx = { burning: { until: 1e9 } }
+      window.lit = world.tick
+    })
+    await page.waitForFunction(() => world.entities.find((e) => e.playerCtl).health.hp <= 130, null, { timeout: 60000 })
+    await page.evaluate(() => {
+      const { hp } = world.entities.find((e) => e.playerCtl).health
+      world.director.nextLightsAt = Math.round(world.tick + (hp * (world.tick - window.lit)) / (160 - hp)) - 120
+    })
+    await page.waitForFunction(() => world.director.dark, null, { timeout: 60000 })
+    const went = await page.evaluate(() => world.director.dark.until - 12 * 30)
+    await over(page)
+    const end = await page.evaluate(() => world.tick)
+    await offered(page)
+    await click(page)
+    await sleep(300)
+    await shot(page, 'lights-on')
+    const strip = () => page.evaluate(() => Number(/(\d+) s/.exec(document.querySelector('[data-role=reel-strip]')?.textContent)?.[1]))
+    const first = await strip()
+    const dark = (end - went) / 30
+    check(first > dark, `the film begins before that (at ${first} s, and it was dark for the last ${dark.toFixed(1)})`)
+    while ((await strip()) > Math.max(1, Math.floor(dark) - 1)) await sleep(50)
+    await shot(page, 'lights-out')
+  },
+
   'not when somebody has moved the furniture': async () => {
     const page = await open()
     await trouble(page, 240)
@@ -180,22 +284,33 @@ const scenes = {
   },
 
   'a steady picture': async () => {
-    const lengths = []
+    const lasts = []
     for (const calm of [false, true]) {
       const page = await open({ calm })
       await trouble(page)
       await over(page)
       await offered(page)
-      await click(page)
-      const strip = await page.locator('[data-role=reel-strip]').textContent()
-      const t0 = Date.now()
-      await page.waitForFunction(() => /That was it/.test(document.querySelector('[data-role=reel-strip]')?.textContent), null, { timeout: 60000 })
-      lengths.push([(Date.now() - t0) / 1000, Number(/(\d+) s/.exec(strip)[1])])
+      // By the page's own clock: when the strip said what.
+      const said = await page.evaluate(
+        () =>
+          new Promise((done) => {
+            const said = []
+            const look = () => {
+              const words = document.querySelector('[data-role=reel-strip]')?.textContent
+              if (words && words !== said.at(-1)?.[0]) said.push([words, performance.now()])
+              if (/That was it/.test(words)) done(said)
+              else requestAnimationFrame(look)
+            }
+            document.querySelector('[data-role=see-again]').click()
+            look()
+          }),
+      )
+      lasts.push((said.at(-1)[1] - said.at(-2)[1]) / 1000)
       await page.close()
     }
-    const [quick, calm] = lengths
-    check(quick[0] > quick[1] + 0.6, 'slowly at the end', quick)
-    check(Math.abs(calm[0] - calm[1]) < 1.1, 'but at one pace for whoever asked for less motion', calm)
+    const [quick, calm] = lasts
+    check(quick > 2, `slowly at the end: the last second takes ${quick.toFixed(1)}`, quick)
+    check(Math.abs(calm - 1) < 0.3, `but at one pace for whoever asked for less motion: ${calm.toFixed(1)}`, calm)
   },
 
   'four on a sofa': async () => {
@@ -317,10 +432,10 @@ const scenes = {
         if (!inside(name, width, height) || !apart(name, foot)) worst = JSON.stringify({ name, foot })
         if (!apart(name, ring)) worst ||= JSON.stringify({ name, ring })
         if (!apart(name, hp)) worst ||= JSON.stringify({ name, hp })
+        if (i === 0) await shot(page, `who-${at}`)
         await sleep(150)
       }
       check(!worst, `${at}: the name is on the glass, and on nothing`, worst)
-      await shot(page, `who-${at}`)
       await page.close()
     }
   },

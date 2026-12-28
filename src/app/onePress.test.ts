@@ -21,7 +21,7 @@ import { HostSession } from './hostSession'
 import { watchSight } from './outOfSight'
 import type { RenderView } from './session'
 
-const [A, B, START, RIGHT] = [0, 1, 9, 15]
+const [A, B, START, LEFT, RIGHT] = [0, 1, 9, 14, 15]
 type Pad = { index: number; id: string; mapping: string; connected: boolean; axes: number[]; buttons: { pressed: boolean; value: number }[] }
 let pad: Pad
 let list: (Pad | null)[]
@@ -106,7 +106,8 @@ const alone = () => {
   press(A) // sits down
   frame(100)
   return {
-    s, did, mount,
+    s, did,
+    words: () => mount.querySelector('#stats')!.textContent!.replace(/\d+/g, 'n'),
     fall: (): void => {
       s.self.health!.iframes = 0
       applyDamage(s.world, s.self, 9999, 0, 0, 0, s.world.entities.find((e) => e.ai)!.id)
@@ -125,35 +126,47 @@ const alone = () => {
 }
 
 describe('on the floor, alone, under the pause card', () => {
-  it.each([['A', A], ['B', B]])('%s resumes, and that is all it does', (_, resume) => {
+  /** Somebody had been looking at the buttons, so there is a ring on one. */
+  const pointed = () => {
     const t = alone()
     t.fall()
+    press(RIGHT)
+    press(LEFT)
+    expect(document.activeElement?.textContent).toBe('Run it back')
+    return t
+  }
+  it.each([['A', A], ['B', B], ['Start', START]])('%s resumes, and that is all it does', (_, resume) => {
+    const t = pointed()
     t.away()
-    const { runEpoch } = t.s.renderView()
+    const was = [t.s.renderView().runEpoch, t.words()]
     press(resume)
-    expect([t.did, t.s.isPaused, t.s.renderView().runEpoch]).toEqual([[], false, runEpoch])
-    // The card he comes back to waits for still hands, as it does when it first comes up.
-    set(A, true)
-    frame(3)
-    set(A, false)
-    expect(t.did).toEqual([])
+    expect([t.did, t.s.isPaused, t.s.renderView().runEpoch, t.words()]).toEqual([[], false, ...was])
+    // Then the screen that was beneath has the controller back, and asks, as it does.
+    rest()
+    press(RIGHT)
+    press(LEFT)
+    press(A)
+    expect([t.did, t.words()]).toEqual([[], expect.stringContaining('Start over anyway?')])
+    press(RIGHT)
+    press(A)
+    expect(t.did).toEqual(['run it back'])
   })
   it('the button that wakes a dead controller does nothing else', () => {
-    const t = alone()
-    t.fall()
+    const t = pointed()
     list = [null]
     rest()
     expect(t.s.isPaused).toBe(true)
     list = [pad]
+    const was = t.words()
     press(A)
     press(A)
-    expect(t.did).toEqual([])
+    expect([t.did, t.words()]).toEqual([[], was])
   })
-  it('Start stops the station, and starts it', () => {
-    const t = alone()
-    t.fall()
+  it('Start stops the station, and presses nothing', () => {
+    const t = pointed()
+    const was = t.words()
     press(START)
-    expect([t.did, t.s.isPaused]).toEqual([[], true])
+    expect([t.did, t.s.isPaused, t.words()]).toEqual([[], true, was])
     rest()
     press(START)
     expect([t.did, t.s.isPaused]).toEqual([[], false])
@@ -167,12 +180,6 @@ describe('on the floor, alone, under the pause card', () => {
     expect(words()).toBe('Run it back')
     press(A)
     expect(t.did).toEqual([])
-    press(A)
-    expect(t.did).toEqual(['run it back'])
-  })
-  it('and without the menu the last screen hears A as it did', () => {
-    const t = alone()
-    t.fall()
     press(A)
     expect(t.did).toEqual(['run it back'])
   })
@@ -199,6 +206,26 @@ describe('Start on the last screen', () => {
     expect(t.s.isPaused).toBeFalsy()
     frame(60)
     expect([t.did, t.s.isPaused]).toEqual([['run it back'], false])
+  })
+})
+
+describe('may a menu lie over it', () => {
+  const [up, dead] = [{ dead: false }, { dead: true }] as Entity[]
+  const friend = { slot: 1 } as RenderView['watching']
+  it.each([
+    [{ self: up }, true],
+    [{ self: undefined }, true],
+    [{ self: dead }, false],
+    [{ self: dead, watching: friend }, true],
+    [{ self: dead, standIn: up }, true],
+    [{ self: up, gameOver: true }, false],
+    [{ self: dead, watching: friend, standIn: up, gameOver: true }, false],
+  ])('%j: %s', (view, may) => {
+    const v = { gameOver: false, ...view }
+    expect(menuMayOpen(v)).toBe(may)
+    expect([menuShows(true, v, false), menuShows(false, v, false)]).toEqual([may, false])
+    // The host is gone: only that menu has a way out.
+    expect([menuShows(true, v, true), menuShows(false, v, true)]).toEqual([true, false])
   })
 })
 

@@ -126,9 +126,9 @@ snapshots come through:
 | Host's upload | Relay, there and back | Before | Now |
 |---|---|---|---|
 | 100 kbit/s | 60 ms | 32.5 s and growing | 0.7 s, 3 in 10 |
-| 180 kbit/s | 60 ms | 16.8 s and growing | 0.4 s, 5 in 10 |
-| 300 kbit/s | 60 ms | 0.2 s, all | 0.2 s, all |
-| 300 kbit/s | 300 ms | 0.5 s, all | 0.4 s, all |
+| 180 kbit/s | 60 ms | 16.8 s and growing | 0.4 s, 6 in 10 |
+| 300 kbit/s | 60 ms | 0.2 s, all | 0.3 s, all |
+| 300 kbit/s | 300 ms | 0.5 s, all | 0.5 s, all |
 
 The friends on the relay share the host's one line to it, so they wait together and get the
 same rounds. A friend whose own line down is slow is another matter: their snapshots wait

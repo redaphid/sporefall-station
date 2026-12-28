@@ -408,7 +408,7 @@ export class RtcTransport implements Transport {
   private onPeerJoined(peer: PeerId): void {
     if (this.hostLeft) return
     const old = this.links.get(peer)
-    if (old?.adrift) {
+    if (old?.adrift && old.phase === 'p2p') {
       old.adrift = undefined
       this.log(`${peer} back in the room, still on the direct link`)
       return
@@ -418,9 +418,9 @@ export class RtcTransport implements Transport {
     this.meet(peer)
   }
 
-  private meet(peer: PeerId): void {
+  private newLink(): Link {
     const now = this.opts.now()
-    const link: Link = {
+    return {
       phase: 'negotiating',
       announced: false,
       remoteSet: false,
@@ -437,6 +437,10 @@ export class RtcTransport implements Transport {
       lastRx: now,
       lastTx: now,
     }
+  }
+
+  private meet(peer: PeerId): void {
+    const link = this.newLink()
     this.links.set(peer, link)
     this.log(`${peer} joined the room`)
     if (!this.opts.p2p) {
@@ -452,6 +456,11 @@ export class RtcTransport implements Transport {
    * from the relay, and what was on it then is lost: that one starts over. */
   private onPeerLost(peer: PeerId, reason: DropReason): void {
     const link = this.links.get(peer)
+    if (reason === 'error' && this.role === 'client' && !this.hadHost) {
+      if (link) this.forget(link)
+      this.dialAgain(peer)
+      return
+    }
     const brokeOff = reason === 'error' || reason === 'away' || link?.adrift !== undefined
     const unread = this.role === 'host' && reason === 'remote' // see `hearOut`
     if (link?.phase !== 'p2p' || link.held || link.refused || !(brokeOff || unread)) {
@@ -464,6 +473,15 @@ export class RtcTransport implements Transport {
     if (unread) return this.hearOut(peer, link)
     this.log(`${peer} lost by the relay (${reason}), the direct link plays on`)
     if (this.role === 'client') void this.holdLine(peer, link)
+  }
+
+  /** Our line broke before the session heard of its host. It knows of nobody it could
+   * miss, so nobody else is going to dial. */
+  private dialAgain(peer: PeerId): void {
+    this.log(`${peer} lost before we had met`)
+    const link: Link = { ...this.newLink(), adrift: 'error' }
+    this.links.set(peer, link)
+    void this.holdLine(peer, link)
   }
 
   /** They have left, says the relay. On a busy phone that is read in one go with
@@ -483,12 +501,13 @@ export class RtcTransport implements Transport {
     if (link?.announced || this.hadHost || reason === 'left') this.emit({ type: 'peerDisconnected', peer, reason })
   }
 
-  /** A guest whose session notices nothing sees to the line itself, until the relay
-   * has the host again or there is no direct link left to do it for. A host's line
+  /** A guest whose session notices nothing, or has not met anybody yet, sees to the
+   * line itself, until the relay has the host again or there is no direct link left to
+   * do it for. A host's line
    * comes back by itself (WsTransport). */
   private async holdLine(peer: PeerId, link: Link): Promise<void> {
     const drift = ++link.drifts
-    const needed = (): boolean => link.adrift !== undefined && link.drifts === drift && this.links.get(peer) === link
+    const needed = (): boolean => !this.leaving && link.adrift !== undefined && link.drifts === drift && this.links.get(peer) === link
     for (let i = 0; ; i++) {
       await new Promise((r) => setTimeout(r, REDIAL_MS[Math.min(i, REDIAL_MS.length - 1)]))
       if (!needed()) return

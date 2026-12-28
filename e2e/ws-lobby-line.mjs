@@ -112,6 +112,39 @@ await playAll({
     await shoot(r, 'told')
     road.shut('host', false)
   },
+  // Two phones behind two walls take three seconds to find out that there is no short way,
+  // and until then nobody has told his page whether there is anybody there.
+  'his signal goes in the second after Join': async () => {
+    const host = await (await phone('Odile')).open()
+    await host.getByRole('button', { name: 'Host online game' }).tap()
+    await host.waitForFunction(() => document.querySelector('#room-code')?.textContent?.length === 4, null, { timeout: 60000 })
+    const code = await host.evaluate(() => document.querySelector('#room-code').textContent)
+    const him = await phone('Bram')
+    await him.ctx.addInitScript(() => {
+      const Line = window.RTCPeerConnection
+      window.RTCPeerConnection = class extends Line {
+        constructor() {
+          super({ iceServers: [], iceTransportPolicy: 'relay' })
+        }
+      }
+    })
+    const r = { host, bram: await him.open() }
+    await dial(r.bram, code)
+    await listen(r.bram)
+    await sleep(1_000)
+    const before = await said(r.bram)
+    check(new RegExp(`Waiting for the host of ${code}…$`).test(before), 'he waits for her, a second after Join', before)
+    await r.bram.evaluate(() => window.cutLines())
+    const t0 = Date.now()
+    check(await aboard(r.host, 2), `then his signal goes, and his page calls again by itself (${((Date.now() - t0) / 1000).toFixed(1)} s)`)
+    await sleep(Math.max(0, 11_000 - (Date.now() - t0))) // after ten seconds without her it would say so
+    await shoot(r, 'door')
+    check(/Connected — waiting for host to start$/.test(await said(r.bram)) && !/No game/.test(await said(r.bram)), 'nobody tells him that there is no such game', await said(r.bram))
+    check((await aboard(r.host, 2)) && (await aboard(r.bram, 2)), 'two on both lists')
+    await r.host.getByRole('button', { name: 'Start game' }).tap()
+    check((await playing(r.bram)) && (await playing(r.host)), 'Start takes them both')
+    check((await crew(r.host)) === '0,1', 'one body each', await crew(r.host))
+  },
   'the host goes home': async () => {
     const r = await lobby()
     await listen(r.bram)

@@ -28,12 +28,15 @@ const goBack = async (page) => {
   await page.getByRole('button', { name: /Back to your game/ }).tap()
   await page.waitForFunction(() => window.__sporefall?.started, null, { timeout: 30_000 })
 }
-const log = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('sporefall.hosting') ?? 'null'))
+/** A beta keeps a log of its own, so it brings nobody back into the wrong game. */
+const KEY = ['sporefall.hosting', /\/betas\/([^/]+)/.exec(BASE ?? '')?.[1]].filter(Boolean).join('.')
+const log = (page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? 'null'), KEY)
+const write = (page, j) => page.evaluate(([key, j]) => localStorage.setItem(key, JSON.stringify(j)), [KEY, j])
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 /** The log as somebody would find it who comes later, or with another game. */
 const rewrite = async (page, change) => {
   const j = await log(page)
-  await page.evaluate((j) => localStorage.setItem('sporefall.hosting', JSON.stringify(j)), { ...j, ...change(j) })
+  await write(page, { ...j, ...change(j) })
 }
 const phases = (page) =>
   page.evaluate(() => {
@@ -151,7 +154,7 @@ const cases = {
     const line = (floor) => `Back to your game Room ${r.code}, floor ${floor}, with Bram and Cleo`
     check((await first(again)) === line(2), 'the page died within a breath, and the log is down there already', await first(again))
     // A phone that had not got round to it would have found the page before.
-    await again.evaluate((j) => localStorage.setItem('sporefall.hosting', JSON.stringify(j)), { ...top, savedAt: Date.now() })
+    await write(again, { ...top, savedAt: Date.now() })
     await again.reload()
     check((await first(again)) === line(1), '(and now it is as if it were not)', await first(again))
     await goBack(again)
@@ -253,7 +256,7 @@ const cases = {
       await r.host.reload()
       check(/^Solo run/.test(await first(r.host)), `${name} ${what}`, await first(r.host))
       check((await log(r.host)) === null, 'and nothing of it is left on the phone')
-      await r.host.evaluate((j) => localStorage.setItem('sporefall.hosting', JSON.stringify(j)), whole)
+      await write(r.host, whole)
       await r.host.reload()
       await goBack(r.host)
       await until(() => playing(r.page))

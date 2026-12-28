@@ -259,6 +259,15 @@ export class RtcTransport implements Transport {
     await hungUp
   }
 
+  stepOut(): void {
+    if (this.heartbeat) clearInterval(this.heartbeat)
+    this.heartbeat = null
+    this.leaving = true
+    const links = [...this.links.values()] // the relay strikes them off as it goes
+    this.relay.stepOut?.()
+    for (const link of links) this.forget(link)
+  }
+
   /**
    * A connection that is closed throws away what it has not sent yet, and the last
    * word is usually a goodbye. A channel that is closed sends it first, and is closed
@@ -858,8 +867,14 @@ export class RtcTransport implements Transport {
 /** An online transport for the relay room `room`: peer to peer where it can be,
  * the relay where it can't. `?ws=` points at another relay, `?p2p=0` keeps
  * every peer on the relay. */
-export const onlineTransport = (role: 'host' | 'client', room: string, search: string, log?: (msg: string) => void): RtcTransport =>
-  new RtcTransport(new WsTransport(role, room, resolveWsBaseUrl(search)), {
+export const onlineTransport = (
+  role: 'host' | 'client',
+  room: string,
+  search: string,
+  log?: (msg: string) => void,
+  caller?: string,
+): RtcTransport =>
+  new RtcTransport(new WsTransport(role, room, resolveWsBaseUrl(search), undefined, caller), {
     p2p: new URLSearchParams(search).get('p2p') !== '0',
     log,
   })

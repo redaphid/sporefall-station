@@ -178,6 +178,9 @@ export interface Transport {
   start(): Promise<void>
   /** Hang up. `now`: the page is going away and has no time to wait for anybody. */
   stop(now?: boolean): Promise<void>
+  /** Hang up at once, and not for good: the page goes, and has left itself a way
+   * back. The others are to wait, as for a line that broke. */
+  stepOut?(): void
   /**
    * Ordered, reliable-while-connected delivery of one packet.
    * Resolves when the underlying stack accepts it — this paces the send queue.

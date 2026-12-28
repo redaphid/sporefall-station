@@ -39,6 +39,10 @@ const tap = (p, on, label) => p.locator(ROW[on]).getByRole('button', { name: lab
 const shoot = (p, name) => p.screenshot({ path: join(OUT, `leaving-${name}.png`) })
 const playing = (p) => p.evaluate(() => window.__sporefall?.phase === 'playing' && !window.__sporefall.over)
 
+/** A whole pixel on the button. Its corners are round, by 8 pixels: two in from both
+ * edges is beside it already, three is on it. */
+const spot = (from, size, share) => Math.round(from + Math.min(Math.max(size * share, 3.5), size - 3.5))
+
 /** Tap every corner and the middle of Main menu; each time the safe answer must be
  * what is there now, the question whole, and nothing of it cut off or on top of the rest. */
 const everySpot = async (r, on, name) => {
@@ -53,7 +57,7 @@ const everySpot = async (r, on, name) => {
           const b = [...document.querySelectorAll(`${q} button`)].find((b) => b.offsetWidth && b.textContent === 'Main menu').getBoundingClientRect()
           return { x: b.x, y: b.y, width: b.width, height: b.height }
         }, ROW[on])
-        const [x, y] = [b.x + b.width * fx, b.y + b.height * fy]
+        const [x, y] = [spot(b.x, b.width, fx), spot(b.y, b.height, fy)]
         await r.host.touchscreen.tap(x, y)
         await r.host.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
         const under = await r.host.evaluate(([x, y]) => document.elementFromPoint(x, y)?.textContent.slice(0, 20), [x, y])

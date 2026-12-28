@@ -277,11 +277,12 @@ The behaviour below is measured by `e2e/ws-online-reliability.mjs`, which puts
 - **The way back.** Each transport makes up a name of 128 random bits
   (`newCaller`) and says it on every dial. With it the relay gives a caller its own
   old seat back even while it still counts the old line, which on a changed network
-  can take minutes to die; anybody else gets the 409. The name stays in the page's
-  memory and on the relay's side of the line, and goes with them. The host knows a
+  can take minutes to die; anybody else gets the 409. A guest's name stays in the
+  page's memory and on the relay's side of the line, and goes with them; a host's
+  also stands in the captain's log, below. The host knows a
   guest by a digest of theirs, which is the same from line to line. (It is part of
   the address, so it does stand in the Worker's own request log, beside the room
-  code. It is of no use once the page has closed.) A host dials its own room again by
+  code. It is of no use once the page, or the log, is gone.) A host dials its own room again by
   itself, for as long as it hosts: after 0.25, 0.5, 1 and 2 s, then every 5 s. Once
   the code has opened nothing for two seconds, the lobby and the menu say so.
 - **Lines fall.** Measured on the live site on 2026-12-27, from behind our own proxy,
@@ -296,6 +297,32 @@ The behaviour below is measured by `e2e/ws-online-reliability.mjs`, which puts
   also how a dead line is found out: three murmurs unanswered, on a relay that has
   answered before and with the page awake all the while, and the line is left for a
   new one (close code 4005, which says that it is no goodbye).
+- **The captain's log.** The run is in the host's page and nowhere else, so a reload
+  used to end it for everybody. The host of a coded room now writes it down on their
+  own phone (`src/app/captainsLog.ts`): the world, every seat with its secret, the
+  code, and the page's name at the relay. It is written every 10 s and on a new floor
+  or a new friend, between two frames, and once more as the page goes. A page that got
+  that last line down hangs up with 4005 and not with a goodbye, so the crew waits its
+  minute. The start menu then offers "Back to your game" first, and says which room,
+  which floor, with whom and how long ago. Back in, the host asks for the old code twice before
+  trying another; everybody's seat is kept for the 90 s that any lost player gets.
+  - *When there is no way back:* the run is over; the host chose Main menu; an hour has
+    passed; the log is from a game with another `SAVE_VERSION`, `PROTOCOL_VERSION` or
+    level generator (the checksum); or another page on this phone hosts right now. A
+    Web Lock says so. It is taken when the button is pressed, before the room is
+    opened, so of two pages with the button on them one has the run and the other is
+    back at its menu. A beta keeps a log of its own, as it has rooms of its own.
+  - *A full phone:* then there is no log, and a page that goes says goodbye as before.
+  - *What is in it that is secret:* the page's name at the relay and the seats' tokens.
+    They are in this phone's storage and in no link, dump or snapshot.
+  - *What it cannot do:* bring back the moments after the last line, when the page dies
+    without a word. The crew then sees the station jump back by up to 12 s: ten between
+    two lines, and two that a line waits for a quiet moment.
+- **A page that is no more has not said goodbye.** When a page crashes, or the phone
+  takes it for the room, Chrome hangs up in its name with code 1001. The relay took that
+  for a goodbye, and the crew read HOST LEFT a fifth of a second after the crash. It is a
+  broken line now, with its minute (`goodbyeOrBroken`). Our own pages say goodbye with
+  1000, and the ones from before that with no code at all.
 - **An update never catches both sides at once.** A page from before the names, or a
   relay from before them, plays as it did: the guest's blink costs a rejoin, and a
   host is let back in as soon as the relay has seen the old line go. An older relay

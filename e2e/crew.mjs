@@ -3,7 +3,8 @@
 // a built dist/, or the relay of a deployed site.
 //
 // Env: BASE_URL (a deployed site), WS_E2E_PORT (8787), E2E_OUT, E2E_CHROMIUM or
-// PW_CHROME, ONLY (part of a case's name).
+// PW_CHROME, ONLY (part of a case's name), FRIEND_SITE (where the friends have their page
+// from: another build, as in the minutes after a deploy).
 
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -110,7 +111,7 @@ export const inPlay = (page) => page.waitForFunction(() => window.__sporefall?.p
 /** A room with Odile hosting and Bram in it, on a quiet floor, Bram with things to
  * lose. `third` names one more to stand by; `plug` runs first on each page of Bram's;
  * `query` goes on both their addresses. */
-export const room = async ({ hostSite, friendSite, film, third, plug, scale, query } = {}) => {
+export const room = async ({ hostSite, friendSite = process.env.FRIEND_SITE, film, third, plug, scale, query } = {}) => {
   const odile = await phone('Odile', hostSite, film && `${film}-host`, scale, query)
   const host = await odile.open()
   await host.getByRole('button', { name: 'Host online game' }).tap()
@@ -192,7 +193,7 @@ export const playAll = async (cases) => {
     try {
       await play(name)
     } catch (e) {
-      check(false, name, String(e).slice(0, 300))
+      check(false, name, String(e).slice(0, 600))
       for (const [i, page] of open.flatMap((c) => c.pages()).entries()) await page.screenshot({ path: join(OUT, `come-back-fail-${i}.png`) }).catch(() => {})
     }
     for (const ctx of open.splice(0)) await ctx.close().catch(() => {})

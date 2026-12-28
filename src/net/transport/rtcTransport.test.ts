@@ -574,6 +574,19 @@ describe('the relay goes away and the direct link does not', () => {
       await t.stop()
     })
 
+    it('of a host whose page is loaded again: the links go at once, and nobody is told goodbye', async () => {
+      const patient = { silenceMs: 60_000 }
+      const t = await paired({ host: patient, client: patient })
+      const seen = t.clientEvents.length
+      t.host.stepOut()
+      expect(t.net.pcs.map((pc) => pc.connectionState)).toContain('closed')
+      await wait(100)
+      const news = t.clientEvents.slice(seen)
+      expect(news.map((e) => (e.type === 'peerDisconnected' ? e.reason : e.type))).toEqual(['away'])
+      expect(t.client.pathOf('host')).toBeUndefined()
+      await t.stop()
+    })
+
     it('may never come: the host waits a quarter of a second for it, and a friend who is back sooner is met anew', async () => {
       const patient = { silenceMs: 60_000 }
       const t = await paired({ host: patient, client: patient })

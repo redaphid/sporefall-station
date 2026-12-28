@@ -7,6 +7,7 @@ import { lostRunMenu } from './app/lostRunMenu'
 import { controllerLine, watchControllers } from './app/controllerOff'
 import { playedByHand, watchSight } from './app/outOfSight'
 import { openKeptPlace, type KeptPlace } from './app/keptPlace'
+import { keepLog, openLog, readLog, wayBackLine, type CaptainsLog, type LogDeps, type LogEntry } from './app/captainsLog'
 import { NetClientSession } from './app/netClient'
 import { NetHostSession } from './app/netHost'
 import type { RenderView, Session } from './app/session'
@@ -95,6 +96,7 @@ import { BleClientTransport, BleHostTransport } from './net/transport/bleTranspo
 import { BroadcastChannelTransport } from './net/transport/broadcastChannelTransport'
 import { WebBluetoothClientTransport } from './net/transport/webBluetoothTransport'
 import { onlineTransport, RtcTransport } from './net/transport/rtcTransport'
+import { newCaller } from './net/transport/wsWire'
 import { betaSlugFromBase, namespaceRoom } from './app/betaSlug'
 import type { Transport } from './net/types'
 import { beltY } from './render/anim'
@@ -157,6 +159,12 @@ interface StateSharing {
 
 /** The loading line from index.html, up until the menu, an error or the first frame. */
 const loading = bootProgress(document)
+/** What index.html does about a start that fails. It is there before any script is. */
+const starting = window as unknown as {
+  __bootRetry(script: string): void
+  __bootAnew(giveUp: () => void): void
+  __bootAllIn(): void
+}
 
 const boot = async (): Promise<void> => {
   // Confirm this bundle booted so the native OTA layer keeps it (and applies any
@@ -187,7 +195,14 @@ const boot = async (): Promise<void> => {
   // UI chrome (settings gear/panel) mounts on #ui: it must hit-test ABOVE the
   // touch layer's stick zones (also on #ui) — chrome on #app is unreachable by
   // touch (see src/ui/chrome.ts).
-  const renderer = await createRenderer(mount, uiMount, loading.files)
+  // Everything a run will ask for comes in here, while the loading line is up. A page
+  // may sit at the menu for an hour, and a deploy in that hour takes the rest away.
+  const [renderer, sharing, replaying] = await Promise.all([
+    createRenderer(mount, uiMount, loading.files),
+    import('./app/stateShare'),
+    new URLSearchParams(location.search).has('state') ? import('./app/stateReplay') : undefined,
+  ])
+  starting.__bootAllIn()
   // A portrait↔landscape flip changes the stage box; pixi's own resize observer
   // would catch it a frame later, so nudge it in the same turn as the transform.
   stage.onChange = (): void => renderer.resize()
@@ -286,15 +301,33 @@ const boot = async (): Promise<void> => {
   // The third argument adds the Settings entry (opens the panel over the menu
   // with controller navigation armed) — the pad-only player's route to button
   // remapping, e.g. binding the zoom buttons.
-  const startMenu = (): Promise<GameMode> =>
-    pickMode(uiMount, requestFullscreenOnGesture, renderer.settingsUi, {
+  /** The room this phone was hosting when its page went, if the player goes back to it,
+   * and the log it stood in. From the press on, no other page can have either. */
+  let back: LogEntry | undefined
+  let log: CaptainsLog | undefined
+  const startMenu = async (): Promise<GameMode> => {
+    const kept = await readLog(logDeps())
+    const pick = await pickMode(uiMount, requestFullscreenOnGesture, renderer.settingsUi, {
       // Main menu from a test scenario lands back on its list.
       openScenarios: location.hash === TEST_SCENARIOS_HASH,
+      wayBack: kept && wayBackLine(kept),
     })
-  let mode = (params.get('mode') as GameMode | null) ?? (exactWorld ? 'solo' : await startMenu())
+    if (pick !== 'back') return pick
+    log = await openLog(logDeps())
+    back = log?.read()
+    if (back) {
+      online = back.room
+      return 'host'
+    }
+    // Another page was quicker, or that run is over by now.
+    log?.letGo()
+    log = undefined
+    return startMenu()
+  }
   // "Play online" settles into hosting or joining a coded room on the relay;
   // backing out of it returns to the start menu.
   let online: RoomCode | undefined
+  let mode = (params.get('mode') as GameMode | null) ?? (exactWorld ? 'solo' : await startMenu())
   while (mode === 'online') {
     const pick = await pickOnline(uiMount)
     if (!pick) {
@@ -404,8 +437,15 @@ const boot = async (): Promise<void> => {
   }
   input = withMenu(hands, () => menuGate.open)
 
+  /** What our page is called at the relay, as host of a coded room. */
+  const caller = back?.caller ?? newCaller()
+  /** The page is going: true if it has written down where to come back to. */
+  let leavesWayBack = (): boolean => false
   const session = await createSession(mode, {
     seed,
+    caller,
+    back,
+    leavesWayBack: () => leavesWayBack(),
     room: online ? onlineRelayRoom(online) : room,
     online,
     onRoomOpen: (code) => (online = code),
@@ -431,16 +471,28 @@ const boot = async (): Promise<void> => {
   // save AND never writes to it: no persister at all, so neither the autosave
   // nor a restart/death `clear()` can touch the player's real run.
   const store = browserStore()
-  const persister: Persister | undefined =
+  let persister: Persister | undefined =
     store && session instanceof HostSession && persistsRun(link) ? createPersister(store) : undefined
+  // Whoever hosts a coded room keeps a log instead (app/captainsLog.ts): the run is
+  // everybody's, and it is taken up from the start menu, not by itself.
+  const hosting = session instanceof NetHostSession ? session : undefined
+  if (online && hosting) {
+    log ??= await openLog(logDeps())
+    if (log) {
+      const kept = keepLog(log, { room: online, caller }, () => hosting.onPaper(), { news: () => `${hosting.world.floor}:${[...hosting.peersBySlot.keys()].join()}` })
+      persister = kept
+      leavesWayBack = kept.flush
+    }
+  }
   const scenario = link.scenario
-  let resumed = false
+  // Words for a run that did not begin just now. A new code has to be passed on.
+  let resumed = back && `${online === back.room ? 'Back in room' : `Room ${back.room} was taken. Your code now is`} ${online}`
   if (persister && store && session instanceof HostSession && resumesSave(link)) {
     const saved = readSave(store) // null on no/corrupt/version-mismatched save → fresh game
     if (saved) {
       session.resume(saved)
       renderer.setLevel(saved.level)
-      resumed = true
+      resumed = 'Resumed your run'
       console.log(`sporefall: resumed in-progress run (floor ${saved.floor}, tick ${saved.tick})`)
     }
   }
@@ -498,22 +550,19 @@ const boot = async (): Promise<void> => {
   // is deliberately not attempted here. A friend who opens the link plays the
   // captured world solo, which is what reproducing a bug needs.
   //
-  // The import is DYNAMIC so the share/compress code never lands in the boot
-  // chunk of a normal player, and any failure is reported loudly rather than
-  // silently dropping the player into a fresh, wrong world.
+  // Any failure is reported loudly rather than silently dropping the player into
+  // a fresh, wrong world.
   const stateParam = sharedState
   let stateReplay: StateReplay | undefined
-  if (stateParam && injectWorld && session instanceof HostSession) {
+  if (stateParam && replaying && injectWorld && session instanceof HostSession) {
     const host = session
-    const { fetchState } = await import('./app/stateShare')
-    const { startStateReplay } = await import('./app/stateReplay')
-    const payload = await fetchState(stateParam)
+    const payload = await sharing.fetchState(stateParam)
     // Load the world from ~1 s BEFORE the moment when there is run-up to play,
     // so the viewer watches the bug happen; the frame loop below drives the
     // recorded inputs forward and hands control over at the captured frame.
     // With no rewind (sender had no ring armed) we land on the captured frame.
     injectWorld(payload.rewind?.world ?? payload.world)
-    stateReplay = startStateReplay(payload, () => host.world, uiMount)
+    stateReplay = replaying.startStateReplay(payload, () => host.world, uiMount)
     const { note, build } = payload.meta
     console.log(
       `sporefall: loaded shared state ${stateParam} ` +
@@ -664,8 +713,7 @@ const boot = async (): Promise<void> => {
   // plus two `WorldJson` held in memory and, per tick, two ints and a clone of a
   // small input map. Arming on first tap would have been cheaper still, but it
   // hands the FIRST share — the one taken seconds after the bug, the only one
-  // that matters — zero run-up. The module is still a DYNAMIC import, so the
-  // compressor/uploader stay out of the initial parse.
+  // that matters — zero run-up.
   //
   // Host/solo only: `NetClientSession` does not own the world it would upload.
   // An online or Bluetooth HOST does: its ring records every player's commands,
@@ -677,7 +725,7 @@ const boot = async (): Promise<void> => {
   if (sharingHost) {
     const host = sharingHost
     const netHost = session instanceof NetHostSession
-    const { StateRing, shareState } = await arrives(import('./app/stateShare'))
+    const { StateRing, shareState } = sharing
     let ring = new StateRing(host.world)
     // ORDER MATTERS, and getting it wrong is exactly the bug this feature is
     // built to catch. `onTickInputs` fires BEFORE `tickWorld`, so it can only
@@ -800,8 +848,18 @@ const backToStartMenu = (): void => {
   location.assign(menu)
 }
 
+/** Where a host's log is kept. Without storage or locks there is none. */
+const logDeps = (): LogDeps => ({
+  store: browserStore(),
+  locks: navigator.locks as LockManager | undefined,
+  beta: betaSlugFromBase(import.meta.env.BASE_URL),
+})
+
 interface SessionDeps {
   seed: number
+  caller: string
+  back?: LogEntry
+  leavesWayBack: () => boolean
   room: string
   /** Set when the player picked "Play online": the code of the relay room. */
   online?: RoomCode
@@ -831,8 +889,9 @@ interface SessionDeps {
  * mobile WebViews (and it fires for bfcache/backgrounding too, which is the case
  * that matters on a phone).
  */
-const stopTransportOnPagehide = (transport: Transport, goodbye?: () => void): void => {
+const stopTransportOnPagehide = (transport: Transport, goodbye?: () => void, comesBack = (): boolean => false): void => {
   const leave = (): void => {
+    if (transport.stepOut && comesBack()) return transport.stepOut()
     goodbye?.()
     void transport.stop(true).catch(() => {})
   }
@@ -879,6 +938,8 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
     // succeeds, so a host that is not on the air never looks like one.
     const goLive = async (transport: Transport): Promise<NetHostSession> => {
       const session = new NetHostSession(deps.seed, deps.name, deps.input, transport, 'normal', undefined, undefined, deps.opening)
+      // Before anybody is at the door: the crew comes for its seats.
+      if (deps.back) session.takeUp(deps.back.run)
       try {
         await session.start()
       } catch (err) {
@@ -887,7 +948,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
         await transport.stop().catch(() => {})
         throw err
       }
-      stopTransportOnPagehide(transport, () => session.sayBye())
+      stopTransportOnPagehide(transport, () => session.sayBye(), deps.leavesWayBack)
       watchLinkPairs(transport)
       onAir = session
       return session
@@ -896,9 +957,10 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
     if (deps.online) {
       const hosted = await hostOnline({
         firstCode: deps.online,
-        goLive: (code) => goLive(onlineTransport('host', onlineRelayRoom(code), location.search, dbg.log)),
+        goLive: (code) => goLive(onlineTransport('host', onlineRelayRoom(code), location.search, dbg.log, deps.caller)),
         lobby,
         backToMenu: backToStartMenu,
+        again: deps.back !== undefined,
       })
       if (!hosted) return null
       deps.onRoomOpen(hosted.code)
@@ -929,8 +991,10 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
       lobby.setPlayers(players)
     }
     session.onRoomShut = lobby.setRoomShut
-    await lobby.waitForStart()
-    session.beginGame()
+    if (!session.started) {
+      await lobby.waitForStart()
+      session.beginGame()
+    }
     lobby.close()
     deps.renderer.setLevel(session.world.level)
     return session
@@ -1112,14 +1176,6 @@ const createFrameErrorBanner = (mount: HTMLElement): ((text: string | null) => v
   }
 }
 
-/** Every run loads one more script after the menu, where no loading line is up
- * to offer a retry. One that never answers becomes a boot error. */
-const arrives = <T>(part: Promise<T>): Promise<T> =>
-  Promise.race([
-    part,
-    new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Part of it never arrived.')), 20_000)),
-  ])
-
 /** A blocking, visible boot error (e.g. an unknown `?scenario=`). No run is
  * started behind it, so there is nothing to fall back to by accident. */
 const showBootError = (mount: HTMLElement, text: string, onRetry?: () => void): void => {
@@ -1153,18 +1209,23 @@ const showBootError = (mount: HTMLElement, text: string, onRetry?: () => void): 
   mount.appendChild(el)
 }
 
-/** Subtle, self-dismissing "resumed" confirmation shown once when an
- * in-progress run is restored from localStorage. Presentation only. */
-const showResumedToast = (mount: HTMLElement): void => {
+/** Subtle, self-dismissing confirmation shown once when an in-progress run is
+ * restored from localStorage. Presentation only. */
+const showResumedToast = (mount: HTMLElement, text: string): void => {
   const el = document.createElement('div')
-  el.textContent = 'Resumed your run'
+  el.textContent = text
   el.style.cssText =
     'position:absolute;bottom:24px;left:50%;transform:translateX(-50%);z-index:56;' +
     'font:600 13px system-ui;color:#fff;background:#000a;padding:6px 14px;border-radius:9px;' +
     'pointer-events:none;white-space:nowrap;transition:opacity .5s;opacity:1'
   mount.appendChild(el)
-  setTimeout(() => (el.style.opacity = '0'), 2200)
-  setTimeout(() => el.remove(), 2800)
+  // The first picture of a run can take a slow phone longer than these words stay.
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      setTimeout(() => (el.style.opacity = '0'), 3200)
+      setTimeout(() => el.remove(), 3800)
+    }),
+  )
 }
 
 const runLoop = (
@@ -1177,7 +1238,7 @@ const runLoop = (
   touch?: TouchInput,
   debug?: DebugLink,
   persister?: Persister,
-  resumed = false,
+  resumed?: string,
   /** Non-undefined only for a `?state=` link: drives the recorded run-up. */
   stateReplay?: StateReplay,
   /** Rewind ring + capture, fed after each live tick. Host/solo only. */
@@ -1229,7 +1290,8 @@ const runLoop = (
   // Save-game plumbing (solo/host only — `persister` is undefined otherwise).
   // The authoritative world lives on the HostSession and is REPLACED wholesale
   // by restart(); read it fresh each call so we always persist the current run.
-  const hostWorld = (): World | undefined => (session instanceof HostSession ? session.world : undefined)
+  const hostWorld = (): World | undefined =>
+    session instanceof HostSession || session instanceof NetHostSession ? session.world : undefined
   // Set by Main menu: the run was thrown away, so nothing may write it back.
   let abandoned = false
   if (persister) {
@@ -1251,7 +1313,7 @@ const runLoop = (
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') session.letGo?.()
   })
-  if (resumed) showResumedToast(uiMount)
+  if (resumed) showResumedToast(uiMount, resumed)
   // Host/solo can restart in place (transport preserved); a client has no
   // restart() and instead waits for the host's fresh GameStart over the link.
   // Feed the teammate locator read-only camera/screen state so it can project
@@ -1301,7 +1363,7 @@ const runLoop = (
   const quitToMenu = createQuitToMenu({
     abandonRun: () => {
       abandoned = true
-      persister?.clear()
+      persister?.clear(true)
     },
     closeNet: () => session.close?.() ?? Promise.resolve(),
     // Out of a test scenario, back to the Test scenarios list.
@@ -1764,8 +1826,9 @@ void boot().catch((err: unknown) => {
   // A part of the game that would not import: a deploy removed it, or the
   // browser kept the page the host answered in its place.
   const script = /imported module|module script/i.test(why) ? `${location.origin}${import.meta.env.BASE_URL}assets/` : ''
-  showBootError(document.getElementById('ui')!, `The game could not start. ${why}`, () =>
-    (window as unknown as { __bootRetry(script: string): void }).__bootRetry(script),
-  )
+  const say = (): void =>
+    showBootError(document.getElementById('ui')!, `The game could not start. ${why}`, () => starting.__bootRetry(script))
+  if (script) starting.__bootAnew(say)
+  else say()
   throw err
 })

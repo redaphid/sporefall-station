@@ -35,8 +35,9 @@ export interface ReelFrame {
 
 export interface ReelScreen {
   readonly running: boolean
-  /** `name` goes under the ring. `stop` is called once, by the first press. */
-  start(name: string, stop: () => void): void
+  /** `name` goes with the ring; `whose` end it is, where there was more than one of you.
+   * `stop` is called once, by the first press. */
+  start(name: string, stop: () => void, whose?: string): void
   frame(f: ReelFrame): void
   end(): void
 }
@@ -61,6 +62,7 @@ export const createReelScreen = (
   strip.append(says, how)
   how.textContent = 'Press anything to go back'
 
+  let end = 'the end'
   let onStop: (() => void) | undefined
   let held = new Set<string>()
   const stop = (): void => {
@@ -83,8 +85,9 @@ export const createReelScreen = (
     get running() {
       return el.isConnected
     },
-    start(who, stopIt) {
+    start(who, stopIt, whose) {
       name.textContent = who
+      end = whose ? `the end of ${whose}` : 'the end'
       onStop = stopIt
       held = heldDown(pads())
       ring.style.display = name.style.display = 'none'
@@ -93,7 +96,7 @@ export const createReelScreen = (
       window.addEventListener('keydown', key, true)
     },
     frame({ left, culprit }) {
-      const words = left > 0 ? `▶ ${Math.ceil(left)} s to the end` : '■ That was it'
+      const words = left > 0 ? `▶ ${Math.ceil(left)} s to ${end}` : '■ That was it'
       if (says.textContent !== words) says.textContent = words
       ring.style.display = name.style.display = culprit ? '' : 'none'
       if (culprit) {

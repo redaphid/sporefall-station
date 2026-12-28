@@ -78,7 +78,9 @@ export const createReels = (t: Theatre): Reels => {
     on = { reel, log, back: { x: t.camera.x, y: t.camera.y } }
     if (reel.star) t.camera.snapTo(reel.star.pos.x, reel.star.pos.y)
     t.begins()
-    t.screen.start(reel.star ? nameOf(ending.blow, reel.star, reel.world.entities) : '', close)
+    if (!reel.star) return close()
+    const crew = reel.world.entities.filter((e) => e.playerCtl).length
+    t.screen.start(nameOf(ending.blow, reel.star, reel.world.entities), close, crew > 1 ? playerLabel(reel.star.playerCtl!.playerId) : undefined)
   }
 
   return {

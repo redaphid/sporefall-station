@@ -15,11 +15,13 @@ import { filmOf, REEL_TICKS, type Film } from './lastSeconds'
 import { createReels, nameOf } from './reels'
 import type { RenderView } from './session'
 
-const death = (seed = 1): { w: World; film: Film; me: Entity; brute: Entity } => {
+const death = (seed = 1, friends = 0): { w: World; film: Film; me: Entity; brute: Entity } => {
   const w = worldFromRows(walledRoom(24, 14), { seed })
   w.revivesLeft = 0
   const me = spawnPlayer(w, 0, 8, 7)
   me.health = { hp: 60, max: 120, iframes: 0 }
+  // They have all fallen before, somewhere out of the way.
+  for (let i = 1; i <= friends; i++) spawnPlayer(w, i, 3 + i, 12).playerCtl!.downed = { bleedTicks: 900, reviveProgress: 0 }
   const brute = spawnNpc(w, 'brute', 14, 7)
   Object.assign(brute.ai!, { mode: 'aggro', targetId: me.id })
   const ring = new StateRing(w, 30, REEL_TICKS)
@@ -40,7 +42,7 @@ const theatre = (film: Film | undefined, over: { steady?: boolean; heads?: boole
     camera: { x: 3, y: 4, steady: over.steady ?? false, moved: 0, snapTo(x: number, y: number) { this.x = x; this.y = y }, follow(x: number, y: number) { this.x = x; this.y = y; this.moved++ } },
     drawn: [] as { view: RenderView; alpha: number; dt: number }[],
     frames: [] as ReelFrame[],
-    screen: { running: false, name: '', stop: undefined as (() => void) | undefined },
+    screen: { running: false, name: '', stop: undefined as (() => void) | undefined, whose: undefined as string | undefined },
     log: [] as string[],
   }
   const reels = createReels({
@@ -62,8 +64,8 @@ const theatre = (film: Film | undefined, over: { steady?: boolean; heads?: boole
       get running() {
         return s.screen.running
       },
-      start(name, stop) {
-        Object.assign(s.screen, { running: true, name, stop })
+      start(name, stop, whose) {
+        Object.assign(s.screen, { running: true, name, stop, whose })
       },
       frame: (f) => void s.frames.push(f),
       end: () => Object.assign(s.screen, { running: false }),
@@ -143,6 +145,17 @@ describe('the show', () => {
     expect([s.camera.x, s.camera.y]).toEqual([3, 4])
     expect(s.log).toEqual(['begins', 'ends'])
     expect(s.drawn.every(({ view }) => !view.gameOver && view.runEpoch < 0 && view.self?.id === me.id)).toBe(true)
+  })
+
+  it.each([
+    [0, undefined],
+    [1, 'P1'],
+    [3, 'P1'],
+  ])('with %i friends it is the end of %s', (friends, whose) => {
+    const { film } = death(1, friends)
+    const { s } = ready(film)
+    s.watch!()
+    expect(s.screen).toMatchObject({ running: true, whose })
   })
 
   it('every blow of it is heard once, by whoever reads the log', () => {

@@ -60,6 +60,17 @@ describe('the reel on the glass', () => {
     expect($('-strip')!.textContent).toContain('Press anything to go back')
   })
 
+  it('says whose end it is, when there was more than one of you, and not the next time', () => {
+    const { screen, stop, $ } = stage()
+    screen.start('Lurker: 34', stop, 'P3')
+    screen.frame({ left: 2 })
+    expect($('-strip')!.firstChild!.textContent).toBe('▶ 2 s to the end of P3')
+    screen.end()
+    screen.start('Lurker: 34', stop)
+    screen.frame({ left: 2 })
+    expect($('-strip')!.firstChild!.textContent).toBe('▶ 2 s to the end')
+  })
+
   it('points when there is somebody to point at, and says a host`s words as words', () => {
     const { screen, stop, $ } = stage()
     screen.start('<img src=x>: 34', stop)

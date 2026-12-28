@@ -205,6 +205,7 @@ const scenes = {
     check(await running(page), 'up and A, from the third of them: it plays')
     await page.evaluate(() => window.press(2, 0, false))
     await page.locator('[data-role=reel-name]').waitFor({ state: 'visible', timeout: 60000 })
+    check(/to the end of P[1-4]$/.test(await page.evaluate(() => document.querySelector('[data-role=reel-strip]').firstChild.textContent)), 'and says whose end it is')
     await shot(page, 'sofa-who')
     await page.evaluate(() => window.press(3, 1, true))
     await sleep(300)

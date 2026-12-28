@@ -81,7 +81,8 @@ const fallIn = (w: World, before: readonly Entity[]): Ending | undefined => {
   for (const fall of w.events) {
     if (fall.type !== 'death') continue
     const star = about.find((e) => e.id === fall.entityId && e.playerCtl)
-    const blow = w.events.filter((e): e is Hurt => (e.type === 'hit' || e.type === 'shock') && e.targetId === fall.entityId && (e.took ?? e.amount ?? 0) > 0).pop()
+    // The one that felled them is the last they had: nobody hits a body.
+    const blow = w.events.filter((e): e is Hurt => (e.type === 'hit' || e.type === 'shock') && e.targetId === fall.entityId).pop()
     if (!star || !blow) continue
     const { by, byPlayer } = blow
     ending = { star: star.id, blow: { tick: w.tick, hp: blow.took ?? blow.amount ?? 0, by, byPlayer, dealer: dealerOf(blow, star, fall.dir, about) } }

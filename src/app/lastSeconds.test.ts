@@ -76,6 +76,46 @@ describe('who it was', () => {
     expect(developed(film)).toEqual({ star: me.id, blow: { by: 'brute', byPlayer: undefined, dealer: brute.id, tick: w.tick, hp } })
   })
 
+  it('the near one of two in a row, whoever was on the station first', () => {
+    const { w, me } = deck()
+    const back = spawnNpc(w, 'brute', 21, 7)
+    back.ai = undefined
+    const front = angry(w, 'brute', 15, 7, me.id)
+    expect(developed(shoot(w).film)).toMatchObject({ star: me.id, blow: { by: 'brute', dealer: front.id } })
+  })
+
+  it('the fire, not the shot that had its share a moment before', () => {
+    // The fire bites now and then, and the shot takes its time. `off` is how far away it
+    // was let go; `damage` leaves next to nothing, or nearly everything.
+    const set = (off: number, damage: number): { w: World; me: Entity } => {
+      const { w, me } = deck(120)
+      const far = spawnNpc(w, 'warden', 15 + off, 7)
+      far.ai = undefined
+      far.facing = Math.PI
+      spawnProjectile(w, far, damage, 1.2, 40)
+      addStatus(w, me, 'burning', 5000)
+      return { w, me }
+    }
+    const blows = (w: World, me: Entity): string[] => w.events.flatMap((e) => (e.type === 'hit' && e.targetId === me.id ? [String(e.by)] : []))
+    /** What is left of you in the tick in which both land, if there is one. */
+    const left = (off: number): number | undefined => {
+      const { w, me } = set(off, 1)
+      for (let i = 0; i < 400; i++) {
+        const { hp } = me.health!
+        tickWorld(w, new Map())
+        if (blows(w, me).length > 1) return hp
+      }
+      return undefined
+    }
+    const off = Array.from({ length: 40 }, (_, i) => i * 0.05).find((o) => left(o) !== undefined)!
+    const { w, me } = set(off, left(off)! - 1)
+    const { film } = shoot(w)
+    expect(blows(w, me)).toEqual(['warden', 'burning'])
+    const ending = developed(film)
+    expect(ending).toMatchObject({ star: me.id, blow: { by: 'burning', hp: 1 } })
+    expect(ending!.blow.dealer).toBeUndefined()
+  })
+
   it('the one who shot, from behind the one who stood nearer', () => {
     const { w, me } = deck(120)
     const nearer = spawnNpc(w, 'warden', 8, 9.5)
@@ -108,8 +148,13 @@ describe('who it was', () => {
   it('yourself, off the wall in front of you', () => {
     const { w, me } = deck(120)
     me.pos.x = me.prevPos.x = 20
+    // And whoever stood beside you: they fall after you, and it is not their film.
+    const beside = spawnNpc(w, 'warden', 20, 8)
+    beside.ai = undefined
     spawnProjectile(w, me, 0, 0.6, 40, 0, undefined, { explodeRadius: 4, explodeDamage: 400 })
-    expect(developed(shoot(w).film)).toMatchObject({ star: me.id, blow: { by: 'player', byPlayer: me.id, dealer: me.id } })
+    const { film } = shoot(w)
+    expect(film!.end.events.flatMap((e) => (e.type === 'death' ? [e.entityId] : []))).toEqual([me.id, beside.id])
+    expect(developed(film)).toMatchObject({ star: me.id, blow: { by: 'player', byPlayer: me.id, dealer: me.id } })
   })
 
   it('a friend, who fell first', () => {
@@ -132,6 +177,7 @@ describe('who it was', () => {
     far.dead = true
     const other = spawnNpc(w, 'warden', 20, 10)
     other.ai = undefined
+    spawnObject(w, 'barrel', 21, 3) // which is no kind of anybody
     const ending = developed(shoot(w).film)!
     expect(ending).toMatchObject({ star: me.id, blow: { hp: 120 } })
     expect(ending.blow.by).toBeUndefined()
@@ -159,6 +205,30 @@ describe('who it was', () => {
       if (reel.world.tick >= ending.blow.tick) expect(reel.culprit).toBeDefined()
     }
     expect(Math.abs(seen!.y - 7)).toBeLessThan(1)
+  })
+
+  it('somebody who went with you: the ring stays where they stood', () => {
+    const { w, me } = deck(20)
+    me.health!.max = 20
+    spawnObject(w, 'barrel', 9, 7)
+    const near = spawnNpc(w, 'warden', 10.6, 7)
+    near.ai = undefined
+    near.health!.hp = 1
+    near.facing = Math.PI
+    spawnProjectile(w, near, 400, 0.3, 40)
+    const { film } = shoot(w)
+    const ending = developed(film)!
+    expect(ending).toMatchObject({ star: me.id, blow: { by: 'warden', dealer: near.id } })
+    expect(w.byId.has(near.id)).toBe(false)
+    const reel = project(film!, ending, -1)
+    let after = 0
+    while (!reel.over) {
+      reel.advance(SIM_DT)
+      if (reel.world.byId.has(near.id)) continue
+      after++
+      expect(reel.culprit).toMatchObject({ id: near.id, y: expect.closeTo(7, 0) })
+    }
+    expect(after).toBeGreaterThan(10)
   })
 })
 

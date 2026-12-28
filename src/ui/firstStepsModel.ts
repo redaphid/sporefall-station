@@ -9,6 +9,7 @@
 // touched the glass has learned nothing. Once done it is remembered on this device,
 // for these hands: a phone that has taught thumbs still has to teach a keyboard.
 
+import { shelf } from '../app/shelf'
 import { sticksVisible, type StickVisibilityState, type TouchCaps } from '../input/stickVisibility'
 
 export type Hands = 'thumbs' | 'keys'
@@ -124,7 +125,7 @@ export const parseDone = (raw: unknown): Done => {
 
 export const loadDone = (): Done => {
   try {
-    return parseDone(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null'))
+    return parseDone(JSON.parse(shelf()?.getItem(STORAGE_KEY) ?? 'null'))
   } catch {
     return nothingDone() // no storage, or not ours
   }
@@ -132,7 +133,7 @@ export const loadDone = (): Done => {
 
 export const saveDone = (done: Done): void => {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ v: 1, ...done }))
+    shelf()?.setItem(STORAGE_KEY, JSON.stringify({ v: 1, ...done }))
   } catch {
     // Private mode, quota: it will show again next time, that is all.
   }

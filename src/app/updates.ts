@@ -22,8 +22,8 @@ export interface Updates {
    * Check now and wait (at most `timeoutMs`) for a newer build to download
    * (see `WebUpdater.freshen` / `NativeUpdater.freshen`). `'staged'` means it
    * is ready and applies at the next moment the policy allows. Used by deep
-   * links at boot and by pause → Refresh. `'unavailable'` where neither
-   * updater runs (dev server, beta build).
+   * links at boot and by pause → Refresh. `'no-updater'` where neither
+   * updater runs (dev server, beta build): a reload is all there is to it.
    */
   freshen(timeoutMs: number): Promise<CheckOutcome | 'timeout'>
   /** The newer build the last check found published, or null if none was seen. */
@@ -50,7 +50,7 @@ export const startUpdates = (): Updates => {
     // offline copy, and a version check on a bad link may never answer.
     freshen: (timeoutMs) =>
       Promise.race([
-        web?.freshen(timeoutMs) ?? native?.freshen(timeoutMs) ?? Promise.resolve<CheckOutcome>('unavailable'),
+        web?.freshen(timeoutMs) ?? native?.freshen(timeoutMs) ?? Promise.resolve<CheckOutcome>('no-updater'),
         new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), timeoutMs)),
       ]),
     get latest(): string | null {

@@ -45,6 +45,7 @@ describe('the gun before the card', () => {
     const late = createGunMemory()
     const see = (tick: number): void => [memory, late].forEach((m) => m.look({ entities: w.entities, tick, runEpoch: 1 }))
     see(101)
+    expect(memory.before(me, 'heavy')!.mods, 'the first of them is told').toEqual([])
     see(102)
     stackMod(weaponStack(me)!.mods!, 'heavy', 1)
     see(103)

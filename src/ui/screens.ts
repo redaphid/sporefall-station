@@ -18,6 +18,7 @@ import { SIM_RATE } from '../game/types'
 import { buildLoadout, foundWords } from './loadoutModel'
 import { installGamepadMenuNav, MENU_CONFIRM_BUTTONS, PAD_A } from './gamepadMenu'
 import { onStage } from './orientation'
+import { menuMayOpen } from './pauseOverlay'
 import { clearOf, gapIn, middleIn } from './toastSpot'
 import { NEWS_BOTTOM, NEWS_LINE, NEWS_SIZE, NEWS_WIDTH, pastThem } from './bigNews'
 import { SEE_AGAIN } from './reelScreen'
@@ -272,11 +273,14 @@ export const createScreens = (
   seeAgain.addEventListener('click', () => watchReel?.())
   const seat = createSeatBar(mount, btnRow, onNextFriend)
   /** The seat, while its bar is up. A friend on this very screen is playing with the
-   * controller; and Start opens the menu from there, so it must not press as well. */
+   * controller. */
   let seated: Watched | undefined
+  /** A menu lies over this screen, and has the controller to itself. */
+  let beneath = false
   installGamepadMenuNav(() => seated?.beside ? [] : [[seeAgain], [seat.next, restartBtn, newseedBtn, mainMenuBtn, ...startOver.answers]], {
+    suppress: () => beneath,
     get confirmButtons() {
-      return seated ? [PAD_A] : MENU_CONFIRM_BUTTONS
+      return seen && menuMayOpen(seen) ? [PAD_A] : MENU_CONFIRM_BUTTONS
     },
     uninvited: () => true,
     // Nor on any of them for somebody who is about to get up: their thumb is still going.
@@ -723,6 +727,7 @@ export const createScreens = (
       const view: RenderView = { ...drawn, events: readEvents(drawn) }
       guns.look(view)
       seen = view
+      beneath = covered
       depth?.see(view)
       if (view.runEpoch !== floorRun) floorToSay = undefined
       floorRun = view.runEpoch

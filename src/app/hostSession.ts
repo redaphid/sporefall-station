@@ -8,7 +8,7 @@ import type { InputCmd } from '../game/types'
 import type { InputSource } from '../input/input'
 import type { CoopSample } from '../input/gamepadCoop'
 import { mergeCmd } from '../input/mergeCmd'
-import { createSpentPresses } from '../input/spentPresses'
+import { createSpentPresses, createStartIsFree } from '../input/spentPresses'
 import { createHandRest } from './handRest'
 import type { RenderView, Session } from './session'
 import { worldView } from './worldView'
@@ -35,6 +35,7 @@ export class HostSession implements Session {
   private inputs = new Map<number, InputCmd>()
   private readonly hands = createHandRest()
   private readonly spend = createSpentPresses()
+  private readonly startIsFree = createStartIsFree()
   /** M5: net layer deposits latest per-player commands here. */
   readonly remoteInputs = new Map<number, InputCmd>()
 
@@ -139,7 +140,7 @@ export class HostSession implements Session {
     // Start is heard before anything is asked of the first player: what waits for a live
     // command (modSwapQueue.ts) must not go out on the one that Start throws away.
     const sample = this.coop?.sample()
-    if (sample && sample.pauses.length > 0) {
+    if (this.startIsFree(this.world.gameOver) && sample && sample.pauses.length > 0) {
       this.isPaused = !this.isPaused
       if (this.isPaused) this.pausedBy = sample.pauses[0]
     }

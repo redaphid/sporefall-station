@@ -34,6 +34,15 @@ import {
   type ShareState,
 } from './shareModel'
 
+/** The death screen and the end of the run own the moment: no menu over either, unless
+ * they watch a friend from there or somebody beside them plays on. */
+export const menuMayOpen = (view: Pick<RenderView, 'gameOver' | 'self' | 'watching' | 'standIn'>): boolean =>
+  !view.gameOver && (!view.self?.dead || !!view.watching || !!view.standIn)
+
+/** Does an open menu show? `sessionOver`: the host is gone, and only this menu has a way out. */
+export const menuShows = (open: boolean, view: Parameters<typeof menuMayOpen>[0], sessionOver: boolean): boolean =>
+  open && (sessionOver || menuMayOpen(view))
+
 /** Standard-mapping face buttons: A is the bottom one (gamepadMenu.ts), B the right one. */
 const PAD_B = 1
 
@@ -447,10 +456,8 @@ export const createPauseOverlay = (
   let wasPaused = false
   return {
     update(paused, view) {
-      // Never over the death/game-over overlay — that screen owns its own panel —
-      // unless the session is over, when only this menu has a way out.
       const over = actions.sessionOver?.() ?? false
-      const show = paused && (over || (!view.gameOver && (!view.self?.dead || !!view.watching || !!view.standIn)))
+      const show = menuShows(paused, view, over)
       // Opaque when it covers a death screen, so its "Waiting for the host…"
       // does not show through.
       el.style.background = over ? '#0b0b12' : '#0009'

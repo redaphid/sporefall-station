@@ -1,1 +1,1 @@
-export default 'Watching a friend stays smooth for you'
+export default 'Watching a friend stutters less'

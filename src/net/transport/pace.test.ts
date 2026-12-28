@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SendQueue } from '../channel/sendQueue'
 import { StreamReader } from '../framing/chunkedStream'
-import { ASK_MS, EARLY_MS, LATE_MS, LOST_MS, NO_ECHO_MS, Pace, ROOM } from './pace'
+import { Pace, ASK_MS, EARLY_MS, LATE_MS, LOST_MS, NO_ECHO_MS, REMEMBERED, ROOM } from './pace'
 import type { Transport } from '../types'
 import { RtcTransport } from './rtcTransport'
 import { Hub } from './testRelay'
@@ -354,7 +354,7 @@ describe('the rule by itself', () => {
   const rule = () => {
     const said: number[] = []
     let now = 0
-    const pace = new Pace(() => said.push(now))
+    const pace = new Pace(() => void said.push(now))
     const at = (t: number) => {
       now = t
       return { murmur: () => pace.murmur(t), echo: () => pace.echo(t), may: () => pace.mayGo(t) }
@@ -547,5 +547,121 @@ describe('the rule by itself', () => {
     at(5).echo()
     at(6).murmur()
     expect(at(60_000).may()).toBe(true)
+  })
+})
+
+it('a relay that was stuck answers every one in its turn, and is as far away as before', () => {
+  const pace = new Pace(() => {})
+  const out: number[] = []
+  const go = (t: number): void => (pace.murmur(t), void out.push(t))
+  go(0)
+  pace.echo(400)
+  out.shift()
+  for (let t = 1000; t < 16_000; t += 100) if (pace.mayGo(t)) go(t)
+  expect(out.length).toBeGreaterThan(REMEMBERED)
+  for (const at of out) pace.echo(Math.max(16_000, at + 400))
+  expect((pace as unknown as { nearest: number }).nearest).toBe(400)
+})
+
+describe('the rule on a direct link, which keeps no order and loses things', () => {
+  /** The friend is 100 ms away, there and back. Every round has a name. */
+  const known = () => {
+    const asked: number[] = []
+    let now = 0
+    const pace = new Pace(() => (asked.push(now), `question ${asked.length}`), true)
+    const at = (t: number) => {
+      now = t
+      return { sent: (name: string) => pace.sent(t, name), echo: (name: string) => pace.echo(t, name), may: () => pace.mayGo(t) }
+    }
+    at(0).sent('first')
+    at(100).echo('first')
+    return { at, asked }
+  }
+  /** How many go in the same moment. */
+  const fill = (at: ReturnType<typeof known>['at'], t: number): number => {
+    let n = 0
+    for (; n < 100 && at(t).may(); n++) at(t).sent(`${t}/${n}`)
+    return n
+  }
+
+  it('an echo speaks for those before it: they are lost, and nobody is late for it', () => {
+    const { at } = known()
+    expect(fill(at, 1000)).toBe(ROOM)
+    at(1100).echo('1000/9')
+    expect(fill(at, 1100)).toBe(ROOM)
+  })
+
+  it('one that comes after a later one changes nothing, nor does one nobody sent', () => {
+    const { at } = known()
+    fill(at, 1000)
+    at(1100).echo('1000/8')
+    at(1590).echo('1000/3')
+    at(1590).echo('from the last war')
+    // One is still out, and neither of the two has cost a round.
+    expect(fill(at, 1590)).toBe(ROOM - 1)
+  })
+
+  it('a late echo is one round fewer here too, down to one', () => {
+    const { at } = known()
+    for (let i = 0; i < 12; i++) {
+      at(1000 + i * 2000).sent(`slow ${i}`)
+      at(1000 + i * 2000 + 101 + LATE_MS).echo(`slow ${i}`)
+    }
+    expect(at(24_000).may()).toBe(false)
+    at(24_451).echo('question 1')
+    at(24_902).echo('question 2')
+    expect(fill(at, 24_902)).toBe(1)
+  })
+
+  it('all lost: one goes every now and then, and the first that is answered opens the line again', () => {
+    const { at } = known()
+    expect(fill(at, 1000)).toBe(ROOM)
+    const overdue = 100 + LOST_MS
+    expect(at(1000 + overdue).may()).toBe(false)
+    expect(fill(at, 1001 + overdue)).toBe(1)
+    expect(fill(at, 1001 + 2 * overdue)).toBe(0)
+    expect(fill(at, 1002 + 2 * overdue)).toBe(1)
+    at(1102 + 2 * overdue).echo(`${1002 + 2 * overdue}/0`)
+    expect(fill(at, 1102 + 2 * overdue)).toBe(ROOM)
+  })
+
+  it('and not all at once after ten seconds, for the line may only be that full', () => {
+    const { at } = known()
+    fill(at, 1000)
+    let gone = 0
+    for (let t = 1000; t < 31_000; t += 100) gone += fill(at, t)
+    expect(gone).toBeGreaterThan(40)
+    expect(gone).toBeLessThan(51)
+  })
+
+  it('a question that is lost does not hold them up: the next round is the question', () => {
+    const { at, asked } = known()
+    const late = 100 + ASK_MS
+    expect(at(late).may()).toBe(false)
+    expect(asked).toEqual([late])
+    expect(at(late + 100 + LOST_MS).may()).toBe(false)
+    expect(fill(at, late + 101 + LOST_MS)).toBe(1)
+    at(late + 201 + LOST_MS).echo(`${late + 101 + LOST_MS}/0`)
+    expect(fill(at, late + 201 + LOST_MS)).toBe(ROOM)
+  })
+
+  it('an older phone never sends a receipt: all goes, all evening, and the list stays short', () => {
+    let asked = 0
+    const pace = new Pace(() => `question ${++asked}`, true)
+    for (let t = 0; t < 600_000; t += 100) {
+      expect(pace.mayGo(t)).toBe(true)
+      pace.sent(t, String(t))
+    }
+    expect(asked).toBe(0)
+    expect((pace as unknown as { out: unknown[] }).out).toHaveLength(REMEMBERED)
+  })
+
+  it('behind a modem that is two seconds full, one that is not back in half a second is not lost', () => {
+    const { at } = known()
+    at(1000).sent('into the queue')
+    at(3000).echo('into the queue')
+    expect(fill(at, 3000)).toBeGreaterThan(0)
+    for (let t = 3100; t <= 3000 + 2000 + LOST_MS; t += 100) expect(at(t).may(), String(t)).toBe(false)
+    expect(at(3001 + 2000 + LOST_MS).may()).toBe(true)
   })
 })

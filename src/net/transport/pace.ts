@@ -21,6 +21,9 @@ const SOONER_MS = 40
 /** No way round the world is longer. What takes longer is a queue. */
 const FAR_MS = 1000
 
+/** An older friend's phone sends no receipts, and nobody counts up for a whole evening. */
+export const REMEMBERED = 40
+
 /** Without a single echo for this long, stop listening for them. */
 export const NO_ECHO_MS = 10_000
 
@@ -38,31 +41,48 @@ export const NO_ECHO_MS = 10_000
  * distance is the quickest echo so far. The way may have grown longer since, and then none
  * is early any more: the line is let run empty and asked anew. A relay that does not echo
  * is asked for nothing.
+ *
+ * A direct link keeps no order and loses things (`lossy`), so there each round has a name,
+ * and an echo speaks for those before it too. If none comes at all, a round goes now and
+ * then all the same: its echo may be the one that gets through.
  */
 export class Pace {
-  /** When the murmurs went that are still out there. */
-  private out: number[] = []
+  /** The rounds that are still out there: when they went, and their names. */
+  private out: { at: number; name?: string }[] = []
   private heardAt = 0
   private earlyAt = 0
   private nearest: number | undefined
+  /** How long the last echo was away. */
+  private lately = 0
   private room = ROOM
   /** Nothing goes until the distance is known: the last echo to that question. */
   private asking: number | null = null
 
-  constructor(private readonly send: () => void) {}
+  /** `send` puts a murmur on the line, and says what its echo will be called. */
+  constructor(
+    private readonly send: () => string | void,
+    private readonly lossy = false,
+  ) {}
 
   murmur(now: number): void {
-    if (this.out.length === 0) this.heardAt = now
-    this.out.push(now)
-    this.send()
+    this.sent(now, this.send() ?? undefined)
   }
 
-  /** An echo comes in. They keep their order. */
-  echo(now: number): void {
-    const sentAt = this.out.shift()
-    if (sentAt === undefined) return
+  /** Something went that will be echoed. */
+  sent(now: number, name?: string): void {
+    if (this.out.length === 0) this.heardAt = now
+    this.out.push({ at: now, name })
+    if (this.lossy && this.out.length > REMEMBERED) this.out.shift()
+  }
+
+  /** An echo comes in: of the oldest, unless it has a name. */
+  echo(now: number, name?: string): void {
+    const i = name === undefined ? 0 : this.out.findIndex((o) => o.name === name)
+    const heard = this.out[i]
+    if (!heard) return
+    this.out.splice(0, i + 1)
     this.heardAt = now
-    const way = now - sentAt
+    const way = (this.lately = now - heard.at)
     const { nearest = Infinity, asking } = this
     if (asking !== null) {
       if (way > nearest + SOONER_MS && way < asking - SOONER_MS) {
@@ -92,7 +112,8 @@ export class Pace {
       this.murmur(now)
       return false
     }
-    if (now - this.heardAt > NO_ECHO_MS) return true
-    return this.asking === null && this.out.length < this.room && now - this.out[0] <= this.nearest + LOST_MS
+    const allLost = now - this.out.at(-1)!.at > this.lately + LOST_MS
+    if (this.lossy ? allLost : now - this.heardAt > NO_ECHO_MS) return true
+    return this.asking === null && this.out.length < this.room && now - this.out[0].at <= this.nearest + LOST_MS
   }
 }

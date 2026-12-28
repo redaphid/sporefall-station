@@ -13,12 +13,19 @@ let nextId = 1
 export class FakeChannel {
   readyState: RTCDataChannelState = 'connecting'
   bufferedAmount = 0
+  bufferedAmountLowThreshold = 0
   binaryType = 'arraybuffer'
   onmessage: Handler<{ data: ArrayBuffer }> = null
   onopen: Handler<unknown> = null
   onclose: Handler<unknown> = null
+  onbufferedamountlow: Handler<unknown> = null
   peer: FakeChannel | null = null
+  /** On a reliable channel: how long whatever it is given stays on this phone. (The far
+   * end is slow, or its pocket is dark.) Else it is the whole net's `outMs`. */
+  clogMs = 0
   private waiting = new Set<ReturnType<typeof setTimeout>>()
+  /** When the last of it is there. */
+  private thereAt = 0
 
   constructor(
     readonly label: string,
@@ -36,21 +43,31 @@ export class FakeChannel {
     const land = (): void => {
       if (target.readyState === 'open') target.onmessage?.({ data: copy })
     }
-    if (!this.reliable || !this.net.outMs) return queueMicrotask(land)
+    const road = this.net.travels(this, data.length)
+    if (road === 'lost') return
+    if (!this.reliable) return road.there > 0 ? void setTimeout(land, road.there) : queueMicrotask(land)
+    const kept = this.clogMs || this.net.outMs
+    const outMs = kept || road.out
+    this.thereAt = performance.now() + (kept || road.there)
+    if (!outMs) return road.there > 0 ? void setTimeout(land, road.there) : queueMicrotask(land)
     this.bufferedAmount += data.length
     const out = setTimeout(() => {
       this.waiting.delete(out)
+      const was = this.bufferedAmount
       this.bufferedAmount -= data.length
-      land()
-    }, this.net.outMs)
+      if (kept) land()
+      else setTimeout(land, road.there - road.out)
+      if (was > this.bufferedAmountLowThreshold && this.bufferedAmount <= this.bufferedAmountLowThreshold) this.onbufferedamountlow?.({})
+    }, outMs)
     this.waiting.add(out)
   }
 
-  /** A channel that is closed sees its last words out first. */
+  /** A channel that is closed sees its last words there first. */
   close(): void {
-    if (!this.waiting.size) return this.cut()
+    const ms = this.thereAt - performance.now()
+    if (ms <= 0) return this.cut()
     this.readyState = 'closing'
-    setTimeout(() => this.cut(), this.net.outMs)
+    setTimeout(() => this.cut(), ms + 1)
   }
 
   /** Whatever has not gone out never will. The far end hears of it, unless nothing
@@ -139,6 +156,9 @@ export class FakePeerConnection {
   }
 }
 
+/** SCTP, DTLS, UDP and IP in front of every datagram. */
+const HEADERS = 95
+
 export class FakeRtcNet {
   pcs: FakePeerConnection[] = []
   /** ICE never finds a working pair: every peer must fall back to the relay. */
@@ -152,12 +172,34 @@ export class FakeRtcNet {
   /** How long a word on a reliable channel waits in the sender's own buffer. */
   outMs = 0
   sent = { reliable: 0, unreliable: 0 }
+  /** The offerer's one line up, for all their channels together: so many kbit/s, so far
+   * to the other end, and so many ms may wait in the modem before datagrams are lost. */
+  up = { kbit: Infinity, ms: 0, roomMs: Infinity }
+  private free = 0
+  /** And behind it each answerer's own line down, by the order they came in: kbit/s. */
+  down: number[] = []
+  private freeDown: number[] = []
   /** The answerer's channel with this label opens this much later than the
    * rest, so the offerer is up while the answerer is not. */
   slowChannel: { label: string; ms: number } | null = null
 
   readonly makePeerConnection = (config: RTCConfiguration): RTCPeerConnection =>
     new FakePeerConnection(this, config) as unknown as RTCPeerConnection
+
+  /** In how many ms this is out of the house, and there. */
+  travels(from: FakeChannel, bytes: number): { out: number; there: number } | 'lost' {
+    const { kbit, ms, roomMs } = this.up
+    const now = performance.now()
+    const friend = this.pcs.filter((pc) => pc.localDescription?.type === 'offer').findIndex((pc) => pc.channels.includes(from))
+    if (friend < 0) return { out: 0, there: ms }
+    if (!from.reliable && this.free - now > roomMs) return 'lost'
+    if (kbit !== Infinity) this.free = Math.max(this.free, now) + ((bytes + HEADERS) * 8) / kbit
+    const out = Math.max(0, this.free - now)
+    const down = this.down[friend]
+    if (!down) return { out, there: out + ms }
+    this.freeDown[friend] = Math.max(this.freeDown[friend] ?? 0, now + out + ms) + ((bytes + HEADERS) * 8) / down
+    return { out, there: this.freeDown[friend] - now }
+  }
 
   drop(bytes: Uint8Array): boolean {
     if (this.lossRate <= 0) return false

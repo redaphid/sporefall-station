@@ -241,8 +241,9 @@ describe('what waits together arrives in the order it was said', () => {
   }, 60_000)
 
   it('State still lands between the ticks it was sent between', async () => {
-    const { fight, post } = await brawl()
-    await fight(20)
+    const { fight, post, hostSession } = await brawl()
+    // It is said when it has changed, so somebody finds a coin at every step.
+    await fight(20, () => void hostSession.self.playerCtl!.cash++)
     const states = post.landed.filter((m) => m[0] === MsgType.State).map((m) => decodeJson<StateMsg>(m))
     expect(states.length).toBeGreaterThan(30)
     const eventsBefore = (all: Uint8Array[]): number[] => {

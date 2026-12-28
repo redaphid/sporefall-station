@@ -1,4 +1,5 @@
 import type { DropReason, LinkPath, PeerId, Transport, TransportEvent } from '../types'
+import { Pace } from './pace'
 import { REDIAL_MS, resolveWsBaseUrl, WsTransport } from './wsTransport'
 
 /**
@@ -45,6 +46,14 @@ const TAG_SIGNAL = 1
  * game has nothing to say (the lobby). No message type is 0. */
 const HEARTBEAT = new Uint8Array([0])
 
+/** So much of a datagram names it: its kind and its tick. A friend's phone sends that
+ * back behind a zero, and the host knows that it is there. */
+const NAME_BYTES = 8
+const nameOf = (msg: Uint8Array): string => String(msg.subarray(0, NAME_BYTES))
+
+/** Nothing to look at, only to be answered: how far is it to them? */
+const MURMUR = new Uint8Array(NAME_BYTES)
+
 /**
  * Largest message `sendDatagram` takes. SCTP over DTLS carries about 1170 bytes
  * of user data per UDP packet in Chrome; a larger message is split, and losing
@@ -59,9 +68,12 @@ const LAST_WORD_MS = 500
 /** How long a host reads on over the direct link of a friend who has left. */
 const HEAR_OUT_MS = 250
 
-/** Queued bytes past which a datagram is dropped rather than queued: it is
- * newest-wins state, and the next one is already on its way. */
+/** Queued bytes past which a datagram is dropped rather than queued. Where the far end
+ * sends receipts, pictures are held back long before (`pace`). */
 const MAX_BUFFERED = 64 * 1024
+
+/** The same on the reliable channel, about two packets: past it the next one waits. */
+export const CTL_FULL = 2000
 
 /** A direct link that lasts this long has proved itself, and the next retry
  * after it drops starts from the shortest delay again. */
@@ -156,6 +168,13 @@ interface Link {
   heard?: boolean
   /** The host said no. The link goes when the relay hangs up on them. */
   refused?: boolean
+  /** How many pictures may be on their way to this friend, on this direct link. (The
+   * host sends no receipts, so what a friend says is never held.) */
+  pace?: Pace
+  /** Their next picture waits for the pace. */
+  again?: () => void
+  /** Their next packet waits until `ctl` has room again. */
+  onward?: () => void
 }
 
 const enc = new TextEncoder()
@@ -310,19 +329,38 @@ export class RtcTransport implements Transport {
     await this.relay.sendPacket(peer, tagged(TAG_STREAM, bytes))
   }
 
-  /** On a direct link what cannot leave is given up (`sendDatagram`). */
+  /** What the channel has no room for waits with whoever sends it: there small news can
+   * still travel together, a goodbye goes past it, and what has not gone by the time the
+   * link dies goes over the relay. */
+  hasRoom(peer: PeerId, again: () => void): boolean {
+    const link = this.links.get(peer)
+    const { ctl } = link ?? {}
+    if (!link || !ctl || link.phase !== 'p2p' || ctl.bufferedAmount <= CTL_FULL) return true
+    ctl.bufferedAmountLowThreshold = CTL_FULL
+    ctl.onbufferedamountlow = link.onward = again
+    return false
+  }
+
+  /** On a direct link a friend waits for nobody else's pictures (`sendDatagram`). */
   mayShow(peer: PeerId, again: () => void): boolean {
     return this.pathOf(peer) !== 'relay' || (this.relay.mayShow?.(peer, again) ?? true)
   }
 
-  sendDatagram(peer: PeerId, msg: Uint8Array): boolean {
+  sendDatagram(peer: PeerId, msg: Uint8Array, again?: () => void): boolean | 'held' {
     const link = this.links.get(peer)
     if (!link || link.phase !== 'p2p' || link.fast?.readyState !== 'open') return false
     if (msg.length > MAX_DATAGRAM) return false
+    if (again) {
+      // What the browser has not sent yet is no newer for one more behind it.
+      const held = link.fast.bufferedAmount > 0 || link.pace?.mayGo(this.opts.now()) === false
+      link.again = held ? again : undefined
+      if (held) return 'held'
+    }
     if (link.fast.bufferedAmount <= MAX_BUFFERED) {
       try {
         link.fast.send(msg as Uint8Array<ArrayBuffer>)
         link.lastTx = this.opts.now()
+        if (msg.length > 1) link.pace?.sent(link.lastTx, nameOf(msg))
       } catch {
         this.toRelay(peer, link, 'fast send failed')
         return false
@@ -616,7 +654,11 @@ export class RtcTransport implements Transport {
       if (!current()) return
       link.lastRx = this.opts.now()
       const bytes = new Uint8Array(ev.data as ArrayBuffer)
-      if (datagram && bytes.length === 1 && bytes[0] === 0) return
+      if (datagram && this.role === 'client' && bytes.length > 1) this.receipt(ch, bytes)
+      if (datagram && bytes[0] === 0) {
+        if (bytes.length > 1 && link.pace) this.arrived(link, bytes)
+        return
+      }
       if (!datagram && link.held) {
         link.held.push(bytes)
         return
@@ -634,6 +676,39 @@ export class RtcTransport implements Transport {
     if (ch.readyState === 'open') this.maybeOpen(peer, link)
   }
 
+  /** Tell the host that this one is here. */
+  private receipt(fast: RTCDataChannel, msg: Uint8Array): void {
+    const name = msg.subarray(0, NAME_BYTES)
+    const receipt = new Uint8Array(1 + name.length)
+    receipt.set(name, 1)
+    try {
+      fast.send(receipt)
+    } catch {
+      /* the channel is closing: the host will hear of that */
+    }
+  }
+
+  private arrived(link: Link, receipt: Uint8Array): void {
+    link.pace!.echo(this.opts.now(), nameOf(receipt.subarray(1)))
+    this.room(link)
+  }
+
+  /** There may be room for the picture that waits. */
+  private room(link: Link): void {
+    const { again } = link
+    link.again = undefined
+    again?.()
+  }
+
+  private murmurTo(link: Link): string {
+    try {
+      link.fast?.send(MURMUR)
+    } catch {
+      /* the channel is closing */
+    }
+    return nameOf(MURMUR)
+  }
+
   private maybeOpen(peer: PeerId, link: Link): void {
     if (link.phase === 'p2p' || this.links.get(peer) !== link) return
     if (link.ctl?.readyState !== 'open' || link.fast?.readyState !== 'open') return
@@ -642,6 +717,8 @@ export class RtcTransport implements Transport {
     clearTimeout(link.retry)
     link.retry = undefined
     link.phase = 'p2p'
+    link.pace = new Pace(() => this.murmurTo(link), true)
+    link.fast.onbufferedamountlow = () => this.room(link)
     link.directSince = link.lastRx = link.lastTx = this.opts.now()
     this.log(upgrade ? `${peer} back on a direct link` : `${peer} direct after ${Math.round(link.directSince - link.born)} ms`)
     if (upgrade) {
@@ -713,8 +790,10 @@ export class RtcTransport implements Transport {
     const pc = link.pc
     link.pc = undefined
     for (const ch of [link.ctl, link.fast]) {
-      if (ch) ch.onmessage = ch.onopen = ch.onclose = null
+      if (ch) ch.onmessage = ch.onopen = ch.onclose = ch.onbufferedamountlow = null
     }
+    // Not at once: that the stream goes by the relay is to be said ahead of it.
+    if (link.onward) queueMicrotask(link.onward)
     link.ctl = link.fast = undefined
     if (pc) {
       pc.onicecandidate = pc.onconnectionstatechange = pc.ondatachannel = null

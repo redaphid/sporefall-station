@@ -623,7 +623,7 @@ export class NetClientSession implements Session {
   /** Tell the host we are going, so that the crew does not wonder about our
    * phone. Our place is held all the same. */
   sayBye(): void {
-    this.queue?.queueReliable(encodeJson(MsgType.Bye, {}))
+    this.queue?.lastWord(encodeJson(MsgType.Bye, {}))
   }
 
   /** Leave on purpose (Main menu): hang up without the reconnect a drop would

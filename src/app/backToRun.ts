@@ -25,9 +25,8 @@ export const runToGoBackTo = (store: KeyValueStore | undefined): KeptRun | undef
   return undefined
 }
 
-/** Who is still in it, in the order they sit in. */
-const crewOf = ({ world }: KeptRun): Entity[] =>
-  world.entities.filter((e) => e.playerCtl && !e.dead).sort((a, b) => a.playerCtl!.playerId - b.playerCtl!.playerId)
+/** Who is still in it. */
+const crewOf = ({ world }: KeptRun): Entity[] => world.entities.filter((e) => e.playerCtl && !e.dead)
 
 /** The button on the menu: "Back to your solo run", and "Floor 4, 5 cards, yesterday" */
 export const keptRunWords = (kept: KeptRun, now?: number): [name: string, line: string] => {

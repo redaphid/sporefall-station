@@ -82,7 +82,9 @@ export interface Moment {
   can: (trick: Trick) => boolean
   /** The line this answered with last time did find room on the screen. */
   shown: boolean
-  hp: number
+  /** When the white flash of the last blow is over (combat.ts). Fire, poison and spores
+   * eat at you without one, and there is no rolling through those. */
+  struck: number
   rolling: boolean
   /** Ticks until the grenade that comes back by itself is back. */
   cooldown: number
@@ -92,9 +94,9 @@ export interface Moment {
   crowd: () => number
 }
 
-export const trickMoment = (me: Entity, tick: number, entities: readonly Entity[], level: Level | undefined): Pick<Moment, 'tick' | 'hp' | 'rolling' | 'cooldown' | 'carried' | 'crowd'> => ({
+export const trickMoment = (me: Entity, tick: number, entities: readonly Entity[], level: Level | undefined): Pick<Moment, 'tick' | 'struck' | 'rolling' | 'cooldown' | 'carried' | 'crowd'> => ({
   tick,
-  hp: me.health?.hp ?? 0,
+  struck: me.status?.hitFlashUntil ?? 0,
   rolling: isRolling(me, tick),
   cooldown: me.playerCtl?.abilityCooldown ?? 0,
   carried: throwables(me.loadout?.inventory ?? []),
@@ -142,7 +144,7 @@ export const createTricks = (told: Told, save: (told: Told) => void): Tricks => 
         if (m.rolling && !was.rolling) done('roll')
         if (m.cooldown > was.cooldown) done('grenade')
         if (m.carried === was.carried - 1) done('throw')
-        if (m.hp < was.hp) soreUntil = tick + SORE_TICKS
+        if (m.struck > was.struck) soreUntil = tick + SORE_TICKS
         if (m.carried > was.carried) newUntil = tick + NEW_TICKS
       }
       const helps: Record<Trick, () => boolean> = {

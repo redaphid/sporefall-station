@@ -116,6 +116,123 @@ describe('SendQueue snapshots: the newest is the only one worth sending', () => 
   })
 })
 
+describe('SendQueue on a line that says when it has room', () => {
+  const PICTURE = 10
+  const NEWS = 20
+  /** Sends at once, but for pictures, which go only while the line is `open`. */
+  const line = () => {
+    const went: number[][] = []
+    const waiting: (() => void)[] = []
+    const say = { open: false, asked: 0 }
+    const reader = new StreamReader()
+    const transport: Transport = {
+      ...heldTransport().transport,
+      sendPacket: async (_, bytes) => reader.push(bytes, (m) => went.push([...m])),
+      mayShow: (_, again) => {
+        say.asked++
+        if (!say.open) waiting.push(again)
+        return say.open
+      },
+    }
+    const q = new SendQueue(transport, 'p', () => {})
+    const clear = (): void => {
+      say.open = true
+      for (const again of waiting.splice(0)) again()
+    }
+    return { q, went, say, clear }
+  }
+  const msg = (kind: number, n: number) => new Uint8Array([kind, n])
+
+  it('ten pictures made while it had none: the tenth goes, once', async () => {
+    const { q, went, clear } = line()
+    for (let n = 1; n <= 10; n++) {
+      q.queueSnapshot(msg(PICTURE, n))
+      await tick()
+    }
+    expect(went).toEqual([])
+    expect(q.snapshotWaiting).toBe(true)
+    clear()
+    await tick()
+    expect(went).toEqual([[PICTURE, 10]])
+    expect(q.snapshotWaiting).toBe(false)
+    clear()
+    await tick()
+    expect(went).toHaveLength(1)
+  })
+
+  it('news passes the picture that waits, all of it and in order', async () => {
+    const { q, went, clear } = line()
+    q.queueSnapshot(msg(PICTURE, 1))
+    for (let n = 1; n <= 30; n++) q.queueReliable(msg(NEWS, n))
+    await tick()
+    expect(went).toEqual(Array.from({ length: 30 }, (_, i) => [NEWS, i + 1]))
+    clear()
+    await tick()
+    expect(went.at(-1)).toEqual([PICTURE, 1])
+  })
+
+  it('news that comes later goes at once too, and does not wake the picture', async () => {
+    const { q, went, say } = line()
+    q.queueSnapshot(msg(PICTURE, 1))
+    await tick()
+    const { asked } = say
+    q.queueReliable(msg(NEWS, 1))
+    await tick()
+    expect(went).toEqual([[NEWS, 1]])
+    expect(say.asked).toBe(asked)
+  })
+
+  it('the line is asked when the picture is next, and not before', async () => {
+    const { q, went, say } = line()
+    say.open = true
+    for (let n = 1; n <= 3; n++) q.queueReliable(msg(NEWS, n))
+    q.queueSnapshot(msg(PICTURE, 1))
+    await tick()
+    expect(went).toHaveLength(4)
+    expect(say.asked).toBe(1)
+  })
+
+  it('a new picture asks again, in case nobody called', async () => {
+    const { q, went, say } = line()
+    q.queueSnapshot(msg(PICTURE, 1))
+    await tick()
+    say.open = true
+    q.queueSnapshot(msg(PICTURE, 2))
+    await tick()
+    expect(went).toEqual([[PICTURE, 2]])
+  })
+
+  it('a flood of news lets a picture through every few messages, once there is room', async () => {
+    const { q, went, say } = line()
+    say.open = true
+    q.queueReliable(msg(NEWS, 0))
+    q.queueSnapshot(msg(PICTURE, 1))
+    for (let n = 1; n < 40; n++) q.queueReliable(msg(NEWS, n))
+    await tick()
+    expect(went.findIndex(([kind]) => kind === PICTURE)).toBeLessThan(12)
+    expect(went.filter(([kind]) => kind === NEWS)).toHaveLength(40)
+  })
+
+  it('a goodbye has gone when the news has, whatever became of the picture', async () => {
+    const { q, went } = line()
+    q.queueSnapshot(msg(PICTURE, 1))
+    q.queueReliable(msg(NEWS, 1))
+    expect(await settled(q.flushed())).toBe(true)
+    expect(went).toEqual([[NEWS, 1]])
+    expect(await settled(q.flushed())).toBe(true)
+  })
+
+  it('a stopped queue sends nothing when the line calls', async () => {
+    const { q, went, clear } = line()
+    q.queueSnapshot(msg(PICTURE, 1))
+    await tick()
+    q.stop()
+    clear()
+    await tick()
+    expect(went).toEqual([])
+  })
+})
+
 describe('SendQueue joining: a message rides in the one waiting ahead of it', () => {
   /** A type byte, then letters: `join` runs two of one type together. */
   const of = (type: number, letters: string): Uint8Array => new Uint8Array([type, ...new TextEncoder().encode(letters)])

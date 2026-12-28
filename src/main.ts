@@ -1614,6 +1614,8 @@ const runLoop = (
         touchSeen = false
         // Whose hands hold the game, for hints they can use.
         const me = view.self
+        const leftHanded = renderer.leftHanded()
+        touch?.setLeftHanded(leftHanded)
         const held = touch?.held() ?? { walk: false, shoot: false }
         const covered = menuOpen() || renderer.settingsUi.isOpen() || stateReplay?.active
         const upright = !covered && !view.gameOver && !!me && !me.dead && !me.playerCtl?.downed
@@ -1670,7 +1672,7 @@ const runLoop = (
           if (news) saveDone(lessons.done)
           const picture = (step: Step): string | undefined =>
             step === 'walk' ? renderer.entityThumb('player') : me.combat && renderer.weaponThumb(me.combat.weapon)
-          firstSteps.update({ hands, playing, held, picture, at: me.pos, cam: { ...cameraSource(), ...cameraRect(view.level, x) } })
+          firstSteps.update({ hands, playing, held, leftHanded, picture, at: me.pos, cam: { ...cameraSource(), ...cameraRect(view.level, x) } })
         }
         coop.update(view) // cache inventory so the pad can resolve weapon-cycle presses
         screens.update(view, menuOpen(), !view.gameOver && !!draft.offer && !draft.inPlay)

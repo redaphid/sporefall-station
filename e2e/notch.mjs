@@ -185,6 +185,8 @@ await playAll({
     })
     await page.setViewportSize({ width: 568, height: 320 })
     await sleep(500)
+    // A lamp comes on at more than twice its size: measured once it has settled.
+    await page.waitForFunction(() => document.querySelector('[data-lamp][data-lit]') && !document.querySelector('[data-lamp]').parentElement.getAnimations({ subtree: true }).length)
     const news = await page.evaluate(PILED)
     check(news.length === 0 && (await page.locator('[data-alarm-cost]').isVisible()), 'the alarm says what it costs, on the smallest phone', news.join('; '))
     await all(page, 'play')

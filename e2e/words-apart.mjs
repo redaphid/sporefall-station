@@ -13,6 +13,7 @@
 //   • the goal in plain view with the news right over it: its mark gives way, then
 //     comes back
 //
+// LEFT=1: the same for the left-handed, the thumbs and the buttons the other way round.
 // Run: ./e2e/run-words-apart.sh   Pictures land in $E2E_OUT/words-apart/.
 // The same film on an older build shows what it was like (it fails there).
 
@@ -87,7 +88,9 @@ for (const { label, safe, ...ctxOpts } of SCREENS) {
   if (only && !label.includes(only)) continue
   console.log(label)
   const { width: w, height: h } = ctxOpts.viewport
-  const page = await (await browser.newContext(ctxOpts)).newPage()
+  const ctx = await browser.newContext(ctxOpts)
+  if (process.env.LEFT) await ctx.addInitScript(() => localStorage.setItem('sporefall.settings', '{"leftHanded":true}'))
+  const page = await ctx.newPage()
   const errs = []
   page.on('pageerror', (e) => errs.push(String(e)))
   await page.goto(`${BASE}/?mode=solo&seed=7&draft=off&debug`, { waitUntil: 'commit' })

@@ -91,8 +91,9 @@ class Hum {
 
 export interface PadHaptics {
   /** Every frame: the controllers that hum now. One that is not among them any more is
-   * stilled at once. */
-  hold(pads: readonly PadInHand[]): void
+   * stilled at once. `over`: the run is. Its last blow is still felt, and rings out;
+   * what goes on behind the last screen is not. */
+  hold(pads: readonly PadInHand[], over?: boolean): void
   /** The events of the ticks since the last call, to whom they happened. */
   handle(view: Pick<RenderView, 'entities' | 'events'>, apart?: (ax: number, bx: number) => boolean): void
   /** This player's hands feel it already, so the phone on the table need not. */
@@ -106,12 +107,15 @@ export interface PadHaptics {
 export const createPadHaptics = (getSettings: () => GameSettings, now: () => number = () => performance.now()): PadHaptics => {
   let held: readonly PadInHand[] = []
   const hums = new Map<number, Hum>()
+  let wasOver = false
   return {
-    hold(pads) {
+    hold(inHand, over = false) {
+      const pads = over && wasOver ? [] : inHand
+      wasOver = over
       held = pads
       for (const [pad, hum] of hums) {
         if (pads.some((p) => p.pad === pad)) continue
-        hum.stop()
+        if (!over) hum.stop()
         hums.delete(pad)
       }
       for (const { pad, motor } of pads) {

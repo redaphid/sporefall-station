@@ -14,7 +14,7 @@ import { cardsAtTheFoot, hudBoxes, markGlassEdges, markHudBox, markLooseBox, NEW
 import { CARD_WIDTH, createLoadoutPanel, RUN_OVER_BOX, type WeaponThumb } from './loadoutPanel'
 import { createGunMemory } from './gunMemory'
 import { FOUND_TICKS } from './plateModel'
-import { SIM_RATE } from '../game/types'
+import { SIM_RATE, type EntityId } from '../game/types'
 import { buildLoadout, foundWords } from './loadoutModel'
 import { installGamepadMenuNav, MENU_CONFIRM_BUTTONS, PAD_A } from './gamepadMenu'
 import { onStage } from './orientation'
@@ -478,6 +478,9 @@ export const createScreens = (
   let floorToSay: { floor: number; words?: string; until?: number } | undefined
   let floorSign: { floor: number; words: string } | undefined
   let floorRun: number | undefined
+  /** What each of this run's crew is called, also when they are not there any more: who
+   * shot whom is settled when everybody is dead. */
+  const crewOf = new Map<EntityId, string>()
   const updateFloor = ({ tick }: RenderView, cards: boolean, covered: boolean): void => {
     if (floorSign && (banner.style.opacity !== '1' || banner.textContent !== floorSign.words)) floorSign = undefined
     if (cards && floorSign) {
@@ -729,8 +732,12 @@ export const createScreens = (
       seen = view
       beneath = covered
       depth?.see(view)
-      if (view.runEpoch !== floorRun) floorToSay = undefined
+      if (view.runEpoch !== floorRun) {
+        floorToSay = undefined
+        crewOf.clear()
+      }
       floorRun = view.runEpoch
+      for (const { id, playerCtl } of view.entities) if (playerCtl) crewOf.set(id, playerLabel(playerCtl.playerId))
       // Restart affordance: up at game-over AND the moment the local player is
       // downed/dead, so they can bail the level without waiting out the bleed-out.
       const affordance = restartAffordance(view)
@@ -800,10 +807,7 @@ export const createScreens = (
       whatGotYou.update(affordance.visible && !together ? fall : undefined, {
         nameOf: themeDisplayName,
         selfId: view.self?.id,
-        teammate: (id) => {
-          const mate = view.entities.find((e) => e.id === id)?.playerCtl
-          return mate && playerLabel(mate.playerId)
-        },
+        teammate: (id) => crewOf.get(id),
       })
       const bottom = affordance.reason ? TOAST_BOTTOM_RUN_OVER : view.watching ? TOAST_BOTTOM_SEATED : TOAST_BOTTOM
       if (bottom !== toastBottom) {
@@ -848,6 +852,7 @@ export const createScreens = (
         const top = strip ? `${modStrip.offsetTop + strip + 6}px` : RUN_OVER_TOP
         if (overlay.style.getPropertyValue('--sf-run-over-top') !== top) overlay.style.setProperty('--sf-run-over-top', top)
         loadout.fit()
+        whatGotYou.fit(middleRow.clientHeight)
         wentBefore.fit(overlay.clientHeight)
         crewLast.fit(overlay.clientWidth, overlay.clientHeight)
       }

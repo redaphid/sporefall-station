@@ -14,13 +14,20 @@ import { spawnPlayer } from '../game/player'
 import { spawnNpc } from '../game/populate'
 import { detonate } from '../game/systems/combat'
 import { walledRoom, worldFromRows } from '../game/testkit'
-import { emptyInput } from '../game/types'
+import { emptyInput, type SimEvent } from '../game/types'
 import type { PadInHand } from '../input/padsInHand'
 import type { HapticCmd } from './haptics'
 
-const phone = vi.hoisted((): { pulses: unknown[] } => ({ pulses: [] }))
+const phone = vi.hoisted((): { pulses: unknown[]; deaths: number[] } => ({ pulses: [], deaths: [] }))
 vi.mock('pixi.js', async (load) => (await import('./rendererTestkit')).fakePixi(await load()))
 vi.mock('./themeLoader', async () => (await import('./rendererTestkit')).fakeThemeLoader)
+vi.mock('./sound', () => ({
+  Sound: class {
+    handle(events: readonly SimEvent[], hear: (ev: SimEvent) => { vol: number }): void {
+      phone.deaths.push(...events.filter((ev) => ev.type === 'death').map((ev) => hear(ev).vol))
+    }
+  },
+}))
 vi.mock('./hapticsDriver', () => ({
   nativeHapticDriver: () => ({ isNative: () => true, now: () => performance.now(), impact: (cmd: unknown) => phone.pulses.push(cmd) }),
 }))
@@ -32,7 +39,7 @@ beforeAll(async () => {
 })
 beforeEach(() => {
   localStorage.clear()
-  phone.pulses.length = 0
+  phone.pulses.length = phone.deaths.length = 0
 })
 
 const motor = () => {
@@ -104,6 +111,65 @@ describe('a monster and two controllers', () => {
     frames(200)
     expect(lost(bram)).not.toBe(hurt)
     expect(b.asked.length).toBe(had)
+  })
+})
+
+describe('the blow there is no getting up from', () => {
+  /** One scratch from it, and somebody beside him to give it. */
+  const bitten = async (revives: number, perFrame = 1) => {
+    const it = await deck(perFrame)
+    it.s.world.revivesLeft = revives
+    it.bram.health!.hp = 1
+    const mutant = spawnNpc(it.s.world, 'mutant', 51.2, 10)
+    return { ...it, mutant, gone: () => it.bram.dead || !!it.bram.playerCtl!.downed }
+  }
+
+  it.each([[2, 1], [2, 6], [0, 1], [0, 6]])('is felt, with %i to come and %i ticks to a frame, and in no other hands', async (revives, perFrame) => {
+    const { s, bram, a, b, frames, gone } = await bitten(revives, perFrame)
+    while (!gone() && s.world.tick < 300) frames(1)
+    expect(gone()).toBe(true)
+    // With none left the body is swept off the deck in that same tick.
+    expect(s.world.entities.includes(bram)).toBe(revives > 0)
+    expect(b.asked).toHaveLength(1)
+    expect(b.asked[0].strongMagnitude).toBeGreaterThan(0)
+    expect(a.asked).toEqual([])
+  })
+
+  it.each([2, 0])('is heard at the other end of the hall, where Odile stands, with %i to come', async (revives) => {
+    const { s, bram, frames, gone } = await bitten(revives)
+    while (!gone() && s.world.tick < 300) frames(1)
+    expect(s.world.entities.includes(bram)).toBe(revives > 0)
+    expect(phone.deaths).toHaveLength(1)
+    expect(phone.deaths[0]).toBeGreaterThanOrEqual(0.35)
+  })
+
+  it('and whoever is gone feels nothing more', async () => {
+    const { s, b, frames, gone } = await bitten(0)
+    while (!gone() && s.world.tick < 300) frames(1)
+    const until = performance.now() + 400 // well past any hum
+    while (performance.now() < until) frames(1)
+    frames(1, () => detonate(s.world, 50, 10, 2, 0, 0))
+    expect(b.asked).toHaveLength(1)
+  })
+
+  it('ends the run: it rings out, and what goes on behind the last screen is not felt', async () => {
+    const { s, renderer, odile, mutant, a, b, hands, gone } = await bitten(0)
+    odile.dead = true // long before
+    // As main.ts does it, every frame: whose hands, and whether it is over.
+    const frame = (first?: () => void): void => {
+      s.tick()
+      first?.()
+      renderer.setPads(hands, s.world.gameOver)
+      renderer.draw({ ...s.renderView(), eventLog: [{ tick: s.world.tick, events: s.world.events.slice() }] }, 0.5, 1 / 60)
+    }
+    while (!gone() && s.world.tick < 300) frame()
+    expect(s.world.gameOver).toBe(true)
+    expect(b.asked).toHaveLength(1)
+    const until = performance.now() + 400
+    while (performance.now() < until) frame()
+    frame(() => detonate(s.world, 50, 10, 2, 0, 0))
+    mutant.dead = true
+    expect([a.asked.length, b.asked.length, b.reset.mock.calls.length]).toEqual([0, 1, 0])
   })
 })
 

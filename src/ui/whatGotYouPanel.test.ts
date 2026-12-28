@@ -105,6 +105,134 @@ describe('the panel', () => {
   })
 })
 
+describe('where there is not room for all three', () => {
+  /** Laid out by hand as a phone does it: the title is 13 high, a line 29, and 12 more
+   * where "last blow" stands under it; 5 between them. */
+  const measure = (el: HTMLElement): void => {
+    for (const [i, c] of ([...el.children] as HTMLElement[]).entries())
+      Object.defineProperty(c, 'offsetHeight', {
+        get: () => (c.style.display === 'none' ? 0 : c.dataset.spare !== undefined ? 7 : i === 0 ? 13 : c.querySelector('[data-track]')!.parentElement!.nextElementSibling ? 41 : 29),
+      })
+  }
+  const nameIn = (c: Element): string => c.textContent!.match(/[A-Z]{3,}/)![0]
+  const laid = (culprits: Culprit[]) => {
+    const panel = createWhatGotYouPanel()
+    panel.update(culprits, names)
+    measure(panel.el)
+    const all = (): string[] => [...panel.el.querySelectorAll<HTMLElement>('[data-culprit]')].map(nameIn)
+    /** What a phone shows: from the top as far as it goes. The rest wraps out of sight. */
+    const seen = (room: number): string[] => {
+      panel.fit(room)
+      let y = 0
+      const kept: string[] = []
+      for (const c of [...panel.el.children] as HTMLElement[]) {
+        if (c.style.display === 'none') continue
+        y += c.offsetHeight + (y ? 5 : 0)
+        if (y > room) break
+        if (c.dataset.culprit !== undefined) kept.push(nameIn(c))
+      }
+      return kept
+    }
+    /** What it would like to have. */
+    const asks = (): number => ([...panel.el.children] as HTMLElement[]).filter((c) => c.style.display !== 'none').reduce((y, c) => y + c.offsetHeight + (y ? 5 : 0), 0)
+    const label = () => panel.el.querySelector<HTMLElement>('[data-last]')!
+    const bar = () => label().closest('[data-culprit]')!.querySelector<HTMLElement>('[data-track]')!.style.display
+    return { panel, all, seen, asks, label, bar }
+  }
+  const THREE = [by('brute', 60), by('robot', 40), by('mutant', 3, { last: true })]
+
+  it('first "last blow" gives up its line: it stands where the bar was', () => {
+    const { seen, label, bar } = laid(THREE)
+    expect(seen(127)).toEqual(['BRUTE', 'ROBOT', 'MUTANT']) // 13 + 34 + 34 + 46
+    expect(bar()).toBe('flex')
+    for (const room of [126, 115]) {
+      expect(seen(room)).toEqual(['BRUTE', 'ROBOT', 'MUTANT'])
+      expect(bar()).toBe('none')
+      expect(label().parentElement!.textContent!.replace(/\s+/g, ' ').trim()).toBe('last blow 3')
+    }
+  })
+
+  it('then it is two: the worst, and the one that landed last', () => {
+    const { seen, bar } = laid(THREE)
+    expect(seen(114)).toEqual(['BRUTE', 'MUTANT'])
+    expect(bar()).toBe('flex') // and there is room for its line again
+    expect(seen(93)).toEqual(['BRUTE', 'MUTANT'])
+    expect(bar()).toBe('flex')
+    for (const room of [92, 81]) {
+      expect(seen(room)).toEqual(['BRUTE', 'MUTANT'])
+      expect(bar()).toBe('none')
+    }
+  })
+
+  it('one: whoever did most of it, and none: nothing half', () => {
+    const { seen } = laid(THREE)
+    expect(seen(80)).toEqual(['BRUTE'])
+    expect(seen(47)).toEqual(['BRUTE'])
+    expect(seen(46)).toEqual([])
+    expect(seen(1)).toEqual([])
+  })
+
+  it('and back again when the phone is turned: all three, the worst first', () => {
+    const { seen, all, bar } = laid(THREE)
+    seen(90)
+    expect(all()).toEqual(['BRUTE', 'MUTANT', 'ROBOT']) // the one that is out of sight comes last
+    expect(seen(200)).toEqual(['BRUTE', 'ROBOT', 'MUTANT'])
+    expect(bar()).toBe('flex')
+  })
+
+  it('asks for the same room however little it got, or it would never get it back', () => {
+    const { panel, asks } = laid(THREE)
+    const whole = asks()
+    for (const room of [120, 100, 85, 50, 300]) {
+      panel.fit(room)
+      expect(asks(), `${room}`).toBe(whole)
+    }
+  })
+
+  it('the last blow was the worst one, or nobody knows whose it was: the worst two', () => {
+    expect(laid([by('brute', 60, { last: true }), by('robot', 40), by('mutant', 3)]).seen(100)).toEqual(['BRUTE', 'ROBOT'])
+    expect(laid([by('brute', 60), by('robot', 40), by('mutant', 3)]).seen(100)).toEqual(['BRUTE', 'ROBOT'])
+  })
+
+  it('a creature`s row moves whole: its bar, its number and its last blow go with it', () => {
+    const { panel, seen } = laid(THREE)
+    seen(100)
+    const second = panel.el.querySelectorAll<HTMLElement>('[data-culprit]')[1]
+    expect(second.textContent).toContain('last blow')
+    expect(second.querySelector<HTMLElement>('[data-bar]')!.style.width).toBe('5%')
+    expect(panel.el.querySelectorAll('[data-culprit]')).toHaveLength(3)
+  })
+
+  it('is asked every frame and moves nothing until something changed', () => {
+    const { panel } = laid(THREE)
+    panel.fit(90)
+    const moved = vi.spyOn(panel.el, 'append')
+    for (let i = 0; i < 100; i++) panel.fit(90)
+    expect(moved).not.toHaveBeenCalled()
+    panel.fit(200)
+    expect(moved).toHaveBeenCalledTimes(1)
+  })
+
+  it('no height yet, no height at all, nothing to say: it leaves things alone', () => {
+    const { panel, all } = laid(THREE)
+    for (const room of [0, -5, NaN]) panel.fit(room)
+    expect(all()).toEqual(['BRUTE', 'ROBOT', 'MUTANT'])
+    panel.update(undefined, names)
+    panel.fit(90)
+    expect(panel.el.style.display).toBe('none')
+    createWhatGotYouPanel().fit(90)
+  })
+
+  it('a second fall in the same room is fitted anew', () => {
+    const { panel } = laid(THREE)
+    panel.fit(90)
+    panel.update([by('robot', 60), by('brute', 40), by('warden', 3, { last: true })], names)
+    measure(panel.el)
+    panel.fit(90)
+    expect(panel.el.querySelectorAll('[data-culprit]')[1].textContent).toContain('WARDEN')
+  })
+})
+
 describe('on the run-over screen', () => {
   let mount: HTMLElement
   let tick = 0
@@ -169,5 +297,30 @@ describe('on the run-over screen', () => {
     expect(panel().querySelectorAll('[data-culprit]')).toHaveLength(1)
     expect(panel().textContent).toContain('30')
     expect(panel().textContent).not.toContain('100')
+  })
+
+  describe('a friend whose bullet it was', () => {
+    const odile = makeEntity('player', 'player', 101, 100)
+    odile.id = 8
+    odile.playerCtl = { playerId: 1 } as Entity['playerCtl']
+    const shot: SimEvent = { type: 'hit', x: 0, y: 0, targetId: 7, amount: 30, by: 'player', byPlayer: 8 }
+    const withHer = (v: RenderView, there = true): RenderView => ({ ...v, entities: there ? [...v.entities, odile] : v.entities })
+
+    it('is P2, also when she is gone for good by the time you fall', () => {
+      const screens = createScreens(mount)
+      screens.update(withHer(view(false)))
+      screens.update(withHer(view(false, [shot]), false))
+      screens.update(withHer(view(true, [hit(20, 'robot'), fell]), false))
+      expect(panel().textContent).toContain('P2')
+      expect(panel().textContent).not.toContain('teammate')
+    })
+
+    it('and in the next run that number is nobody until somebody has it', () => {
+      const screens = createScreens(mount)
+      screens.update(withHer(view(false)))
+      screens.update({ ...view(false, [shot]), runEpoch: 2 } as RenderView)
+      screens.update({ ...view(true, [fell]), runEpoch: 2 } as RenderView)
+      expect(panel().textContent).toContain('A teammate')
+    })
   })
 })

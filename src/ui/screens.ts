@@ -6,11 +6,14 @@ import { routToast } from '../render/groupBeatsModel'
 import { themeDisplayName } from '../render/themeState'
 import { downedText } from './downedModel'
 import { BOSS_CARD_MS, bossBar, bossRevealName, latchBossId, playerOutOfFight } from './bossModel'
-import { arrowAnchor, boxAround, locatorMarkers, meets, ownBody, playerLabel, stepAside, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
+import { arrowAnchor, bossBody, boxAround, locatorMarkers, meets, ownBody, playerLabel, stepAside, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
 import { markUiChrome } from './chrome'
 import { createSeatBar } from './seatBar'
-import { cardsAtTheFoot, hudBoxes, markGlassEdges, markHudBox, markLooseBox, NEWS, RUN_OVER_TEXT, RUN_OVER_TITLE, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
+import { cardsAtTheFoot, hudBoxes, markGlassEdges, markHudBox, markLooseBox, NEWS, RUN_OVER_TEXT, RUN_OVER_TITLE, shortStage, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
 import { CARD_WIDTH, createLoadoutPanel, RUN_OVER_BOX, type WeaponThumb } from './loadoutPanel'
+import { createGunMemory } from './gunMemory'
+import { FOUND_TICKS } from './plateModel'
+import { SIM_RATE } from '../game/types'
 import { buildLoadout, foundWords } from './loadoutModel'
 import { installGamepadMenuNav, MENU_CONFIRM_BUTTONS, PAD_A } from './gamepadMenu'
 import { onStage } from './orientation'
@@ -263,27 +266,34 @@ export const createScreens = (
    * their places round the middle of it; two of you are never both there, and one alone
    * is not when the deck ends and the camera stops. */
   let seen: RenderView | undefined
-  const peopleHere = (): Box[] => {
+  const theGlass = (): CameraState | undefined => {
     const cam = cameraSource?.()
     const eyes = seen && eyesOf(seen)
-    if (!cam || !seen || !eyes) return []
-    const at = { ...cam, ...cameraRect(seen.level, eyes.pos.x) }
-    return seatsHere(seen).filter((e) => !e.dead).map((e) => ownBody(e.pos, at))
+    return cam && seen && eyes && { ...cam, ...cameraRect(seen.level, eyes.pos.x) }
+  }
+  const peopleHere = (): Box[] => {
+    const cam = theGlass()
+    return cam && seen ? seatsHere(seen).filter((e) => !e.dead).map((e) => ownBody(e.pos, cam)) : []
+  }
+  /** Big words stand where their style puts them, or `up` or down from there, past every
+   * one of `people`. How far they went. */
+  const stepPast = (el: HTMLElement, who: (typeof NEWS)[number], up: number, people: readonly Box[], since = 0): number => {
+    const go = (down: number): void => {
+      el.style.setProperty('--sf-news-down', `${down}px`)
+      standNews(el, who, up)
+    }
+    go(0)
+    const words = standsAt(mount, who)
+    if (!words || people.length === 0) return 0
+    const down = pastThem(words, people, [...hudBoxes(mount), ...printed('toast')], mount.offsetHeight, since)
+    if (down !== 0) go(down)
+    return down
   }
   /** Over the middle, or past whoever of you stands there. Looked up once for each
    * message: words that run from people are harder to read than words in their way. */
   let newsDown = 0
   const placeBanner = (since = 0): void => {
-    newsDown = 0
-    banner.style.setProperty('--sf-news-down', '0px')
-    standNews(banner, 'banner', 0)
-    const words = standsAt(mount, 'banner')
-    const people = peopleHere()
-    if (!words || people.length === 0) return
-    newsDown = pastThem(words, people, [...hudBoxes(mount), ...printed('toast')], mount.offsetHeight, since)
-    if (newsDown === 0) return
-    banner.style.setProperty('--sf-news-down', `${newsDown}px`)
-    standNews(banner, 'banner', 0)
+    newsDown = stepPast(banner, 'banner', 0, peopleHere(), since)
   }
 
   let bannerTimer: ReturnType<typeof setTimeout> | undefined
@@ -342,7 +352,8 @@ export const createScreens = (
     standNews(toast, 'toast', 0)
     const words = standsAt(mount, 'toast')
     if (!words || toastBottom === TOAST_BOTTOM_RUN_OVER) return
-    const hud = [...hudBoxes(mount), ...printed('banner')]
+    const news = [...printed('banner'), ...printed('boss-card')]
+    const hud = [...hudBoxes(mount), ...news]
     const taken = [...hud, ...peopleHere()]
     const [w, h] = [mount.offsetWidth, mount.offsetHeight]
     const feet = h / 2 + UNDERFOOT
@@ -352,8 +363,9 @@ export const createScreens = (
       put(0, '50%', `${gap.right - gap.left}px`)
       toast.style.left = `${middleIn(gap, toast.offsetWidth, w)}px`
     } else {
-      // Over their heads is where the news is said. Only cards at the foot send it up there.
-      const over = cardsAtTheFoot(mount)
+      // Over their heads is where the news is said. Only cards at the foot send it up there,
+      // or the news itself, come down to their feet.
+      const over = cardsAtTheFoot(mount) || news.some((b) => b.top > h / 2)
       const { up, aside } = low ?? (over ? clearOf(words, w, taken, 0) : undefined) ?? clearOf(words, w, hud, over ? 0 : feet) ?? { up: 0, aside: 0 }
       put(up, aside ? `${w / 2 + aside}px` : '50%')
     }
@@ -455,7 +467,7 @@ export const createScreens = (
     screenKey = key
     if (banner.style.opacity === '1') placeBanner()
     if (toast.style.opacity === '1') placeToast()
-    if (bossCard.style.opacity === '1') standNews(bossCard, 'boss-card')
+    if (bossCard.style.opacity === '1') placeBossCard()
   }
   const sealHint = createSealHint(themeDisplayName)
   const worldHint = createWorldHint(themeDisplayName)
@@ -513,18 +525,27 @@ export const createScreens = (
   bossCard.style.cssText =
     // Below the mission chip, which a boss's bar has pushed down: a small phone has
     // no third of the screen to spare above him.
-    'position:absolute;top:max(30%, calc(var(--sf-safe-top, 0px) + 112px));left:50%;transform:translate(-50%,-50%) scale(.85);color:#c98ae8;' +
-    `font:900 min(34px,${onStage('8vmin')}) system-ui;` +
+    'position:absolute;top:calc(max(30%, calc(var(--sf-safe-top, 0px) + 112px)) + var(--sf-news-down, 0px));left:50%;transform:translate(-50%,-50%) scale(.85);color:#c98ae8;' +
     'letter-spacing:.04em;text-shadow:0 0 18px #a05ae0,0 3px 8px #000;pointer-events:none;' +
     'opacity:0;transition:opacity .35s,transform .35s;text-align:center;white-space:nowrap;z-index:70'
   mount.appendChild(bossCard)
   let bossCardTimer: ReturnType<typeof setTimeout> | undefined
+  /** Not across him it announces, nor across any of you. */
+  const placeBossCard = (): void => {
+    const cam = theGlass()
+    const boss = seen?.entities.find((e) => e.id === bossId)
+    stepPast(bossCard, 'boss-card', 0.5, [...peopleHere(), ...(cam && boss ? [bossBody(boss.pos, cam)] : [])])
+  }
   const showBossCard = (name: string): void => {
-    bossCard.innerHTML = `${name}<div style="font:700 14px system-ui;letter-spacing:.28em;color:#e8d5f5;opacity:.85;margin-top:4px">APEX PREDATOR</div>`
+    // Between what hangs from the top of the smallest phone and the hair of whoever plays
+    // there is one line, and that one is his name.
+    const least = shortStage()
+    bossCard.style.font = least ? '900 22px/1.1 system-ui' : `900 min(34px,${onStage('8vmin')}) system-ui`
+    bossCard.innerHTML = name + (least ? '' : `<div style="font:700 14px system-ui;letter-spacing:.28em;color:#e8d5f5;opacity:.85;margin-top:4px">APEX PREDATOR</div>`)
     makeWay() // its door has just opened, and that is still being said
     bossCard.style.opacity = '1'
     bossCard.style.transform = 'translate(-50%,-50%) scale(1)'
-    standNews(bossCard, 'boss-card')
+    placeBossCard()
     clearTimeout(bossCardTimer)
     bossCardTimer = setTimeout(hideBossCard, BOSS_CARD_MS)
   }
@@ -635,7 +656,7 @@ export const createScreens = (
     // On the smallest phone the run-over screen leaves no other room than what it greys out.
     const lit = markers.length && shownReason ? hudBoxes(mount, undefined, true) : boxes
     const print = markers.length
-      ? [ownBody(eyes.pos, { ...cam, ...cameraRect(view.level, eyes.pos.x) }), ...['goal', 'choosing'].flatMap((who) => standsAt(mount, who) ?? [])]
+      ? [ownBody(eyes.pos, { ...cam, ...cameraRect(view.level, eyes.pos.x) }), ...['goal', 'mark', 'choosing'].flatMap((who) => standsAt(mount, who) ?? [])]
       : []
     const news = markers.length ? NEWS.flatMap((who) => standsAt(mount, who) ?? []) : []
     const key = markers
@@ -652,12 +673,14 @@ export const createScreens = (
   let toastBottom = TOAST_BOTTOM
   let lastEventTick = -1
   const readEvents = createEventReader()
+  const guns = createGunMemory()
   return {
     get asking() {
       return startOver.line !== undefined || mainMenuBtn.dataset.armed !== undefined
     },
     update(drawn: RenderView, covered = false, cards = false): void {
       const view: RenderView = { ...drawn, events: readEvents(drawn) }
+      guns.look(view)
       seen = view
       depth?.see(view)
       if (view.runEpoch !== floorRun) floorToSay = undefined
@@ -668,6 +691,7 @@ export const createScreens = (
       runOver = affordance.visible
       restandNews(cards)
       if (!view.waiting) updateWaiting(undefined, false) // before the news, which may want its place
+      updateBoss(view) // first: his name keeps clear of his bar, and of him
       if (view.tick !== lastEventTick) {
         lastEventTick = view.tick
         // Suppressed while the local player is out of the fight: in co-op a
@@ -693,10 +717,13 @@ export const createScreens = (
           else if (ev.type === 'doorsReleased') tellFloor(unsealedText(ev.count))
           else if (ev.type === 'lockdown') tellFloor('LOCKDOWN — THE LAUNCH BAY IS SEALED')
           else if (ev.type === 'lockdownLifted') tellFloor('LOCKDOWN LIFTED — LAUNCH BAY OPEN')
-          else if (ev.type === 'modPickup' && ev.byId === view.self?.id) {
+          else if ((ev.type === 'modPickup' || ev.type === 'draftPick') && ev.byId === view.self?.id) {
+            const gun = ev.maxed ? undefined : guns.before(view.self, ev.modId)
             // The others here read it on their own plates (plateModel.ts).
-            const { what, but } = foundWords(view.self, ev.modId, ev.maxed)
-            showToast(forWhom(view, view.self, but ? `${what} — ${but}` : `${what}!`))
+            if (ev.type === 'modPickup') {
+              const { what, but, does } = foundWords(view.self, ev.modId, ev.maxed, gun)
+              showToast(forWhom(view, view.self, but ? `${what} — ${but}` : does ? `${what}: ${does}` : `${what}!`), does ? (FOUND_TICKS * 1000) / SIM_RATE : undefined)
+            }
           }
           const modToast = modifierToast(ev)
           if (modToast) showToast(modToast)
@@ -709,7 +736,6 @@ export const createScreens = (
       if (worldToast) showToast(worldToast, 3000)
       const sealToast = sealHint.update(view)
       if (sealToast) showToast(sealToast, 3000)
-      updateBoss(view)
       updateLocator(view)
       updateModifier(view)
 

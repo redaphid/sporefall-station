@@ -130,8 +130,9 @@ console.log('with a friend on another phone')
 }
 
 /** A run by itself at `query`, and how many shots player one has fired in it. */
-const alone = async (query, { touch = false, width = 1280, height = 720 } = {}) => {
+const alone = async (query, { touch = false, width = 1280, height = 720, left = false } = {}) => {
   const page = await (await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch })).newPage()
+  if (left) await page.addInitScript(() => localStorage.setItem('sporefall.settings', '{"leftHanded":true}'))
   await page.addInitScript(PADS)
   await page.goto(`${BASE}/?mode=solo&seed=7${query}`)
   await page.waitForFunction(() => window.world?.tick > 30, null, { timeout: 60000 })
@@ -197,8 +198,8 @@ for (const [name, query, cards] of [['cards up', '', 3], ['gun in hand', GUN, 0]
 }
 
 console.log('a thumb on the glass')
-for (const [name, query, cards] of [['cards up', '', 3], ['gun in hand', GUN, 0]]) {
-  const page = await alone(query, { touch: true, width: 852, height: 393 })
+for (const [name, query, cards, left] of [['cards up', '', 3], ['gun in hand', GUN, 0], ['cards up, left-handed', '', 3, true], ['gun in hand, left-handed', GUN, 0, true]]) {
+  const page = await alone(query, { touch: true, width: 852, height: 393, left })
   const cdp = await page.context().newCDPSession(page)
   const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
   const middle = async (role, name) => {
@@ -210,7 +211,7 @@ for (const [name, query, cards] of [['cards up', '', 3], ['gun in hand', GUN, 0]
   await touch('touchEnd')
   await page.waitForTimeout(500)
   const resume = await middle('button', 'Resume')
-  const other = { x: 768, y: 300, id: 2 }
+  const other = { x: left ? 84 : 768, y: 300, id: 2 }
   await touch('touchStart', resume)
   await page.waitForTimeout(500)
   const on = await did(page)

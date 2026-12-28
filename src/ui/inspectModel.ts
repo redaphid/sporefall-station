@@ -17,9 +17,10 @@ import { BEHAVIORS, DEFAULT_BEHAVIOR } from '../game/systems/behaviors'
 import { dispositionToward, initialPlayerHate, determineRel } from '../game/systems/relationships'
 import { weaponStack } from '../game/systems/inventory'
 import { hasKeycard, pickTicks } from '../game/systems/interaction'
+import { draftCards, draftLoadout } from '../game/systems/draft'
 import { SIM_RATE } from '../game/types'
 import { indoorArtKey, isIndoorLevel } from '../render/indoorSkin'
-import { selfModVerdict } from './loadoutModel'
+import { cardDoes, selfModVerdict } from './loadoutModel'
 import { sealHintText, sealOf } from './sealHintModel'
 
 export interface InfoRow {
@@ -348,8 +349,11 @@ export const buildInfoCard = (e: Entity, ctx: InfoCardCtx = {}, nameFor: (archet
       // A world weapon-mod pickup reads like "❄️ Cryo Rounds — freezes… (mod)".
       rows.push({ label: 'Mod', value: `${mod.icon} ${mod.name}` })
       rows.push({ label: 'Rarity', value: pretty(mod.rarity) })
-      const v = selfModVerdict(ctx.self, mod.id)
-      if (v && v.kind !== 'live') rows.push({ label: 'On your weapon', value: v.reason })
+      const gun = draftLoadout(ctx.self)
+      const v = gun && gun.weapon.id !== 'fists' ? draftCards([mod.id], gun)[0].verdict : undefined
+      // The row folds and ends flush right: there the gap must not hang on behind.
+      const does = v?.kind === 'live' ? cardDoes(gun!, mod.id)?.replace('\u2003', ' ') : v?.reason
+      if (does) rows.push({ label: 'On your weapon', value: does })
       card.tagline = modSays(mod)
     } else {
       rows.push({ label: 'Item', value: `${itemName(e.pickup.itemId)}${e.pickup.qty > 1 ? ` ×${e.pickup.qty}` : ''}` })

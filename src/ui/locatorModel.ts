@@ -1,4 +1,4 @@
-import { TILE_PX } from '../render/art'
+import { ARCHETYPE_SCALE, TILE_PX } from '../render/art'
 import { storeyBadge } from '../game/stairs'
 import { appliedCenter } from '../render/cameraModel'
 
@@ -266,6 +266,13 @@ export const ownBody = (self: { x: number; y: number }, cam: CameraState): Box =
   return { left: x - 20, top: y - 44, right: x + 20, bottom: y + 16 }
 }
 
+/** The boss's: as much bigger as he is drawn, from the feet up. */
+export const bossBody = (at: { x: number; y: number }, cam: CameraState): Box => {
+  const { left, top, right, bottom } = ownBody(at, cam)
+  const [middle, big] = [(left + right) / 2, ARCHETYPE_SCALE.boss]
+  return { left: middle - (middle - left) * big, top: bottom - (bottom - top) * big, right: middle + (right - middle) * big, bottom }
+}
+
 /** Clear space between two arrows that stand side by side. */
 const ARROW_GAP = 4
 /** A step along the bearing, toward the player, counts for this many steps to the side. */
@@ -301,7 +308,7 @@ export const stepAside = (
   const inside = (b: Box, x: number, y: number): boolean => x > b.left && x < b.right && y > b.top && y < b.bottom
   const others = taken.map(grown(ARROW_GAP))
   if (!others.some((b) => inside(b, at.x, at.y))) return at
-  const all = [...others, ...hud.map(grown(0))]
+  const all = [...others, ...hud.map(grown(1))] // it is put down on a whole px
   const [mx, my] = [half.w + GLASS_GAP, half.h + GLASS_GAP]
   const fits = (x: number, y: number): boolean => x >= mx && x <= screenW - mx && y >= my && y <= screenH - my && !all.some((b) => inside(b, x, y))
   const [cos, sin] = [Math.cos(angle), Math.sin(angle)]

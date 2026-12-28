@@ -140,13 +140,15 @@ export class HostSession implements Session {
 
   tick(): void {
     this.inputs.clear()
+    // Start is heard before anything is asked of the first player: what waits for a live
+    // command (modSwapQueue.ts) must not go out on the one that Start throws away.
+    const sample = this.coop?.sample()
+    if (sample && sample.pauses.length > 0) {
+      this.isPaused = !this.isPaused
+      if (this.isPaused) this.pausedBy = sample.pauses[0]
+    }
     this.inputs.set(0, this.localInput.sample())
-    if (this.coop) {
-      const sample = this.coop.sample()
-      if (sample.pauses.length > 0) {
-        this.isPaused = !this.isPaused
-        if (this.isPaused) this.pausedBy = sample.pauses[0]
-      }
+    if (sample) {
       // A controller joins once and keeps its place, while runs end and others begin:
       // whoever plays and has had nobody in this one yet gets somebody.
       for (const slot of [...sample.joins, ...sample.inputs.keys()]) this.spawnJoined(slot)

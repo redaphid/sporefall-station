@@ -56,6 +56,8 @@ export const phone = async (name, site = BASE, film, scale = 2, query = '') => {
   })
   // Headless pages are all "visible" at once, so a tab is put behind by hand.
   open.push(ctx)
+  // LEFT=1: whoever holds it is left-handed.
+  if (process.env.LEFT) await ctx.addInitScript(() => localStorage.setItem('sporefall.settings', '{"leftHanded":true}'))
   await ctx.addInitScript(() => {
     let behind = false
     Object.defineProperty(document, 'visibilityState', { get: () => (behind ? 'hidden' : 'visible') })

@@ -5,9 +5,14 @@
 // What a phone writes on its buttons, a keyboard and a controller were never told.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeEntity, type Entity } from '../game/entity'
+import { coopRig } from '../app/earshotTestkit'
 import { spawnPlayer } from '../game/player'
 import { spawnNpc } from '../game/populate'
+import { applyDamage, FLASH_TICKS } from '../game/systems/combat'
+import { igniteCell } from '../game/systems/fire'
 import { addItem } from '../game/systems/inventory'
+import { spawnSporeBurst } from '../game/systems/spore'
+import { addStatus } from '../game/systems/statusFx'
 import { runTicks, walledRoom, worldFromRows } from '../game/testkit'
 import type { InputCmd } from '../game/types'
 import type { World } from '../game/world'
@@ -28,6 +33,13 @@ const foe = (w: World, x: number, y: number, archetype = 'mutant'): Entity => {
   const e = spawnNpc(w, archetype, x, y)
   e.ai = undefined
   return e
+}
+
+/** Something strikes him, by the rules: it hurts, and he goes white. */
+const blow = (w: World, me: Entity, amount: number): void => {
+  if (me.status!.hitFlashUntil >= w.tick + FLASH_TICKS) w.tick++ // two blows are never one
+  me.health!.iframes = 0
+  expect(applyDamage(w, me, amount, me.pos.x + 1, me.pos.y, 0, -1)).toBe(amount)
 }
 
 /** The screen beside the real rules: every tick is looked at once. */
@@ -65,21 +77,100 @@ describe('when each is said', () => {
   it('a blow lands: roll. He rolls, for real, and it is never said again', () => {
     const { w, me } = room()
     const s = watch(w, me)
-    me.health!.hp -= 9
+    blow(w, me, 9)
     expect(s.run(1)).toBe('roll')
     expect(s.run(10)).toBe('roll')
     expect(s.run(1, { roll: true, moveX: 1 })).toBeUndefined()
     expect(s.told.keys.roll).toBe(ENOUGH)
     s.run(PEACE_TICKS + 1)
-    me.health!.hp -= 9
+    blow(w, me, 9)
     expect(s.run(1)).toBeUndefined()
     expect(s.lines()).toEqual(['roll'])
+  })
+
+  it.each(['burning', 'poisoned', 'spore'] as const)('%s eats at him, and there is no rolling through that: not a word', (kind) => {
+    const { w, me } = room()
+    const s = watch(w, me)
+    addStatus(w, me, kind, 400)
+    s.run(300)
+    expect(me.health!.hp).toBeLessThan(me.health!.max - 4)
+    expect(s.lines()).toEqual([])
+  })
+
+  it('nor of the fire he stands in, or a floor full of spores', () => {
+    for (const lay of [igniteCell, spawnSporeBurst]) {
+      const { w, me } = room()
+      const s = watch(w, me)
+      for (let i = 0; i < 200; i++) {
+        lay(w, Math.floor(me.pos.x), Math.floor(me.pos.y))
+        s.run(1)
+      }
+      expect(me.health!.hp).toBeLessThan(me.health!.max - 4)
+      expect(s.lines()).toEqual([])
+    }
+  })
+
+  it('something bites him while he burns: that still says it, then and not before', () => {
+    const { w, me } = room()
+    me.health!.hp = me.health!.max = 900
+    const s = watch(w, me)
+    addStatus(w, me, 'burning', 900)
+    s.run(60)
+    expect(s.lines()).toEqual([])
+    spawnNpc(w, 'mutant', me.pos.x + 1.2, me.pos.y)
+    let bitten = false
+    for (let i = 0; i < 300 && !bitten; i++) {
+      const say = s.run(1)
+      bitten = me.status!.hitFlashUntil > w.tick
+      expect(say).toBe(bitten ? 'roll' : undefined)
+    }
+    expect(bitten).toBe(true)
+  })
+
+  it('a new floor, and the flash of the last one is forgotten: nobody struck him', () => {
+    const { w, me } = room()
+    const s = watch(w, me)
+    blow(w, me, 9)
+    s.run(STAY_TICKS + PEACE_TICKS)
+    const heard = s.lines().length
+    me.status!.hitFlashUntil = 0
+    expect(s.run(5)).toBeUndefined()
+    expect(s.lines()).toHaveLength(heard)
+  })
+
+  it('a friend`s phone tells the two apart as well', async () => {
+    const rig = await coopRig({ makeWorld: () => worldFromRows(walledRoom(24, 14), { hostile: false }) })
+    const { world } = rig.hostSession
+    const theirs = world.entities.filter((e) => e.playerCtl)[1]
+    const tricks = createTricks(nothingTold(), () => {})
+    const lines: (Trick | undefined)[] = []
+    let hp = Infinity
+    let bites = 0
+    rig.guest.readers.push((view) => {
+      if (!view.self) return
+      if (view.self.health!.hp < hp) bites++
+      hp = view.self.health!.hp
+      const say = tricks.see({ ...trickMoment(view.self, view.tick, view.entities, view.level), hands: 'keys', playing: true, can: () => true, shown: lines.at(-1) !== undefined })
+      if (say !== lines.at(-1)) lines.push(say)
+    })
+    const play = (frames: number) => rig.play({ frames, hostDraws: (i) => i % 2 === 0, guestDraws: (i) => i % 2 === 0, lag: () => 4 })
+    await play(60)
+    addStatus(world, theirs, 'burning', 900)
+    await play(60 * 5)
+    expect(bites).toBeGreaterThan(8) // seen to burn, on their own phone
+    expect(lines.filter(Boolean)).toEqual([])
+    theirs.health!.iframes = 0
+    world.events.length = 0
+    applyDamage(world, theirs, 5, 1, 1, 0, -1)
+    rig.ring(...world.events.splice(0))
+    await play(30)
+    expect(lines.filter(Boolean)).toEqual(['roll'])
   })
 
   it('pressing it while no roll comes of it teaches nothing: stunned, he stays where he is', () => {
     const { w, me } = room()
     const s = watch(w, me)
-    me.health!.hp -= 9
+    blow(w, me, 9)
     me.status = { ...me.status!, stun: 60 }
     s.run(1, { roll: true, moveX: 1 })
     expect(s.told.keys.roll).toBe(0)
@@ -142,7 +233,7 @@ describe('when each is said', () => {
     const { w, me } = room()
     const s = watch(w, me)
     for (const [x, y] of [[8.5, 6.5], [9.2, 6.5], [8.5, 7.2]]) foe(w, x, y)
-    me.health!.hp -= 9
+    blow(w, me, 9)
     expect(s.run(1)).toBe('roll')
     s.run(1, { roll: true, moveY: 1 })
     expect(s.run(PEACE_TICKS - 1)).toBeUndefined()
@@ -155,7 +246,7 @@ describe('how long, and how often', () => {
   const sore = () => {
     const { w, me } = room()
     const s = watch(w, me)
-    return { ...s, hurt: () => void (me.health!.hp -= 5), me }
+    return { ...s, hurt: () => void (blow(w, me, 5)), me }
   }
 
   it('stays long enough to be read though the pain has gone, then goes, and has been said once', () => {
@@ -213,7 +304,7 @@ describe('how long, and how often', () => {
     for (let i = 0; i < 8; i++) {
       me.health!.hp = 100
       s.see()
-      me.health!.hp -= 5
+      blow(w, me, 5)
       expect(s.run(1)).toBe('roll')
       s.run(200)
     }
@@ -227,7 +318,7 @@ describe('how long, and how often', () => {
   ])('not to %s', (_who, more) => {
     const { w, me } = room()
     const s = watch(w, me, nothingTold(), more)
-    me.health!.hp -= 9
+    blow(w, me, 9)
     s.run(100)
     expect(s.lines()).toEqual([])
     expect(s.saved).toEqual([])
@@ -247,29 +338,29 @@ describe('how long, and how often', () => {
   it('a new run, or a tab that was away: nothing follows from before', () => {
     const { w, me } = room()
     const s = watch(w, me)
-    me.health!.hp -= 50
+    blow(w, me, 50)
     s.see({ tick: w.tick + 500 })
     expect(s.see({ tick: w.tick + 501 })).toBeUndefined()
-    me.health!.hp -= 5
+    blow(w, me, 5)
     s.see({ tick: 1 })
     expect(s.see({ tick: 2 })).toBeUndefined()
-    me.health!.hp -= 5
+    blow(w, me, 5)
     expect(s.see({ tick: 3 })).toBe('roll') // nor is the old run's quiet kept
     s.see({ tick: 500 })
     expect(s.see({ tick: 501 })).toBeUndefined()
-    me.health!.hp -= 5
+    blow(w, me, 5)
     expect(s.see({ tick: 502 })).toBe('roll')
   })
 
   it('the quiet after a line is not kept for the next run', () => {
     const { w, me } = room()
     const s = watch(w, me)
-    me.health!.hp -= 9
+    blow(w, me, 9)
     s.run(READ_TICKS + 60)
-    me.health!.hp -= 9
+    blow(w, me, 9)
     expect(s.run(1)).toBeUndefined() // still quiet
     s.see({ tick: 1 })
-    me.health!.hp -= 9
+    blow(w, me, 9)
     expect(s.see({ tick: 2 })).toBe('roll')
   })
 
@@ -278,7 +369,7 @@ describe('how long, and how often', () => {
     const told = nothingTold()
     told.keys.roll = ENOUGH
     const s = watch(w, me, told, { hands: 'pad' })
-    me.health!.hp -= 9
+    blow(w, me, 9)
     expect(s.run(1)).toBe('roll')
     s.run(1, { roll: true, moveX: 1 })
     expect(told.pad.roll).toBe(ENOUGH)

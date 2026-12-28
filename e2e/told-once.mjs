@@ -10,6 +10,8 @@
 //   • a controller: its own buttons, and the new one after a remap
 //   • it lies on no other HUD, not on him, not on somebody who is down
 //   • thumbs, and somebody still learning to walk, get nothing
+//   • he burns, and there is no rolling through that: not a word
+//   • what it costs, with forty of them about
 //
 // Run: BASE_URL=http://127.0.0.1:PORT node e2e/told-once.mjs   ONLY=<part of a name>
 
@@ -28,6 +30,21 @@ const check = (what, got, want) => {
   const ok = typeof want === 'function' ? want(got) : JSON.stringify(got) === JSON.stringify(want)
   console[ok ? 'log' : 'error'](`  ${ok ? 'ok  ' : 'FAIL'} ${what}: ${JSON.stringify(got)}${ok || typeof want === 'function' ? '' : `, wanted ${JSON.stringify(want)}`}`)
   if (!ok) failures++
+}
+
+/** How long the work of each frame took. Runs before the game does. */
+const CLOCK = () => {
+  window.took = []
+  const real = window.requestAnimationFrame.bind(window)
+  window.requestAnimationFrame = (f) => real((t) => {
+    const at = performance.now()
+    f(t)
+    const ms = performance.now() - at
+    // Several things ask for the same frame: it cost what they cost together.
+    const last = window.took.at(-1)
+    if (last?.t === t) last.ms += ms
+    else window.took.push({ t, ms })
+  })
 }
 
 const HELPERS = () => {
@@ -104,6 +121,7 @@ const scene = async (name, { viewport, touch = false, pads = 0, before = {} }, p
   console.log(name)
   const ctx = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, deviceScaleFactor: touch ? 2 : 1 })
   await ctx.addInitScript(PADS)
+  await ctx.addInitScript(CLOCK)
   await ctx.addInitScript((known) => {
     for (const [k, v] of Object.entries(known)) if (localStorage.getItem(k) === null) localStorage.setItem(k, JSON.stringify(v))
   }, { 'sporefall.firstSteps': WALKED, ...before })
@@ -137,13 +155,20 @@ const scene = async (name, { viewport, touch = false, pads = 0, before = {} }, p
   const peace = () => ticks(455)
   const shot = (n) => page.screenshot({ path: join(OUT, `${name.replace(/[^a-z0-9]+/gi, '-')}-${n}.png`) })
   await open()
-  await play({ page, open, says, ticks, peace, shot, press: (b, on, i = 0) => page.evaluate(([i, b, on]) => window.press(i, b, on), [i, b, on]) })
+  const cdp = await ctx.newCDPSession(page)
+  const slower = (rate) => cdp.send('Emulation.setCPUThrottlingRate', { rate })
+  await play({ page, open, says, ticks, peace, shot, slower, press: (b, on, i = 0) => page.evaluate(([i, b, on]) => window.press(i, b, on), [i, b, on]) })
   check('it never lay on anything', await page.evaluate(() => [...window.lay]), [])
   check('no page errors', errs, [])
   await ctx.close()
 }
 
-const hurt = (page) => page.evaluate(() => void (window.me().health.hp -= 12))
+/** As the rules leave him when a blow has landed: less of him, and white. */
+const hurt = (page) => page.evaluate(() => {
+  const me = window.me()
+  me.health.hp -= 12
+  me.status.hitFlashUntil = world.tick + 3
+})
 const TV = { width: 1280, height: 720 }
 
 await scene('keys 1280x720', { viewport: TV }, async ({ page, open, says, ticks, peace, shot }) => {
@@ -176,6 +201,15 @@ await scene('keys 1280x720', { viewport: TV }, async ({ page, open, says, ticks,
   await page.evaluate(() => (window.heap(4), void window.me().loadout.inventory.push({ itemId: 'grenade', qty: 2 })))
   await ticks(90)
   check('all three again after a reload: not a word', await page.evaluate(() => window.told), [])
+})
+
+await scene('he burns 1280x720', { viewport: TV }, async ({ page, says, ticks }) => {
+  const before = await page.evaluate(() => ((window.me().fx = { ...window.me().fx, burning: { until: world.tick + 600 } }), window.me().health.hp))
+  await ticks(120)
+  check('it eats at him', await page.evaluate(() => window.me().health.hp), (hp) => hp < before - 4)
+  check('and there is no rolling through that: not a word', await page.evaluate(() => window.told), [])
+  await hurt(page)
+  await says('something bites him while he burns', 'F roll through it')
 })
 
 await scene('controller 1280x720', { viewport: TV, pads: 1 }, async ({ page, says, peace, shot, press }) => {
@@ -256,6 +290,58 @@ await scene('a friend is down at the foot', { viewport: TV, pads: 2 }, async ({ 
   await says('told all the same', 'LB roll through it')
   await shot('1')
 })
+
+// What it costs to look out for all three, on a processor four times slower: forty of
+// them about, and the grenade ready.
+const FORTY = { 'sporefall.tricks': { v: 1, keys: { roll: 5, grenade: 5, throw: 5 } } }
+const cost = {}
+for (const [what, before] of [['all three known', FORTY], ['nothing known', {}]])
+  await scene(`forty near, four times slower, ${what}`, { viewport: TV, before }, async ({ page, says, slower }) => {
+    await page.evaluate(() => {
+      const { x, y } = window.me().pos
+      // Two by two: near enough to each other to be counted, and never three in one blast.
+      const at = Array.from({ length: 40 }, (_, i) => ({ x: x + 3 + Math.floor((i % 8) / 2) * 3.4 + (i % 2) * 1.2, y: y - 5 + Math.floor(i / 8) * 2.6 }))
+      window.forty = at.map((p) => {
+        sporefall.verb(`spawn npc mutant ${p.x} ${p.y}`)
+        const e = world.entities.at(-1)
+        e.ai = undefined
+        return [e, p]
+      })
+      const game = window.__sporefall
+      const tick = game.tick.bind(game)
+      game.tick = () => (tick(), window.forty.forEach(([e, p]) => Object.assign(e.pos, p)))
+    })
+    await slower(4)
+    const frame = async () => {
+      await page.waitForTimeout(1500)
+      await page.evaluate(() => void (window.took.length = 0))
+      await page.waitForTimeout(5000)
+      const took = (await page.evaluate(() => window.took.map((f) => f.ms))).sort((a, b) => a - b)
+      return { half: +took[took.length >> 1].toFixed(1), most: +took[Math.floor(took.length * 0.95)].toFixed(1), frames: took.length }
+    }
+    check('nothing to say', await page.evaluate(() => window.said()), null)
+    const quiet = await frame()
+    cost[what] = quiet
+    console.log(`       a frame's work, ms, ${what}, nothing up: ${JSON.stringify(quiet)}`)
+    if (what !== 'nothing known') return
+    await hurt(page)
+    await says('a blow lands', 'F roll through it', 9000)
+    // Held up for as long as it takes to measure: struck again and again.
+    await page.evaluate(() => {
+      window.took.length = 0
+      window.up = []
+      const see = () => (window.said() && window.up.push(window.took.at(-1)?.ms ?? 0), requestAnimationFrame(see))
+      see()
+    })
+    await page.waitForTimeout(5000)
+    const up = (await page.evaluate(() => window.up)).sort((a, b) => a - b)
+    const half = +up[up.length >> 1].toFixed(1)
+    console.log(`       with the line up: ${half} (${up.length} frames)`)
+    const known = cost['all three known']
+    if (!known) return
+    check('looking out for them costs next to nothing', quiet.half, (n) => n <= known.half * 1.15 + 1)
+    check('nor does the line', half, (n) => n <= known.half * 1.25 + 2)
+  })
 
 await browser.close()
 if (!played) console.error('no scene has that name')

@@ -221,7 +221,7 @@ describe("the captain's log", () => {
 
 describe('when it is written', () => {
   const world = createWorld(7, 1)
-  beforeEach(() => void (world.gameOver = false))
+  beforeEach(() => void Object.assign(world, { gameOver: false, floor: 1 }))
   const desk = () => {
     let clock = 0
     let news = 'a'
@@ -267,7 +267,7 @@ describe('when it is written', () => {
     expect(d.lines).toHaveLength(2)
   })
 
-  it('at once worth a line: a new floor, a new friend', () => {
+  it('at once worth a line: a new friend', () => {
     const d = desk()
     d.frame()
     d.idle()
@@ -277,6 +277,29 @@ describe('when it is written', () => {
     d.idle()
     d.frame()
     expect([d.lines.length, d.waiting()]).toEqual([2, 0])
+  })
+
+  it('down the stairs: written in that very frame, once, whatever else was waiting', () => {
+    const d = desk()
+    d.frame()
+    expect([d.lines.length, d.waiting()]).toEqual([0, 1])
+    world.floor = 2
+    d.tell('2')
+    d.frame()
+    expect(d.lines).toEqual([d.r])
+    d.idle() // it has been said
+    for (let i = 0; i < 100; i++) d.frame()
+    expect([d.lines.length, d.waiting()]).toEqual([1, 0])
+    world.floor = 3
+    d.frame()
+    expect(d.lines).toHaveLength(2)
+  })
+
+  it('the floor a page wakes up on is no news, however deep', () => {
+    world.floor = 6
+    const d = desk()
+    d.frame()
+    expect([d.lines.length, d.waiting()]).toEqual([0, 1])
   })
 
   it('the last line needs no waiting, and answers for the way back', () => {

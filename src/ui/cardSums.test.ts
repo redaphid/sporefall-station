@@ -65,6 +65,8 @@ describe('what a card says is what the pause card says after it', () => {
       press(w, { draftPick: 0 })
       expect(me().playerCtl!.draft, id).toBeUndefined()
       const after = pauseCard(me())
+      // "14 → ~14" is no news.
+      for (const { from, to } of sums) expect(from.replace('~', ''), id).not.toBe(to.replace('~', ''))
       for (const key of ['damage', 'fireRate', 'spread', 'speed', 'knockback']) {
         const [then, now] = [before, after].map((pulls) => [...new Set(pulls.map((p) => p.words[key]))])
         const sum = sums.find((s) => s.key === key)
@@ -175,6 +177,12 @@ describe('behind an element', () => {
     expect(turnBehind(rivet, list('heavy', 'frost', 'shock'), 'heavy')).toBeUndefined()
     expect(turnBehind(rivet, list('frost', 'pierce', 'bounce', 'homing'), 'heavy')).toBeUndefined()
     expect(turnBehind(rivet, list('frost'), 'bogus')).toBeUndefined()
+  })
+
+  it('a gun that lets two of them off at one pull has no every second', () => {
+    expect(turnBehind(WEAPONS.scatterFunnel, list('frost'), 'heavy')).toBeUndefined()
+    expect(turnBehind(WEAPONS.scatterFunnel, list('frost'), 'shock')).toBeUndefined()
+    expect(turnBehind(WEAPONS.scatterFunnel, list('frost', 'shock'), 'heavy')).toEqual({ every: 2, swap: 'shock' })
   })
 
   it('two elements take turns, and there is nothing to be done about it', () => {

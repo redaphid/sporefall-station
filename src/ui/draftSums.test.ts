@@ -202,6 +202,17 @@ describe('on a short stage', () => {
     expect(rarity()).toBe('')
   })
 
+  it('judged with the clock on it, the first line to fall off the glass', () => {
+    let said = ''
+    stage(() => {
+      said = text(el.querySelector('.draft-screen'))
+      return 300
+    })
+    deal(seat)
+    expect(said).toContain('auto-takes the highlighted card in 9s')
+    expect(said).toContain('14 → 18 dmg')
+  })
+
   it('judged anew for each hand, and never on a big stage', () => {
     let tall = 350
     stage(() => tall)

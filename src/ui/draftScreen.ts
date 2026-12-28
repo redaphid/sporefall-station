@@ -545,8 +545,10 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
         tight = false
         applyLayout(next)
       }
-      if (next === 'full' && (measureCompact() || turned)) fitHand()
       if (hintEl && hintEl.textContent !== hint) hintEl.textContent = hint
+      if (timer) timer.textContent = `auto-takes the highlighted card in ${Math.max(0, secondsLeft)}s`
+      // Measured with its last line in: that one is the first to fall off the glass.
+      if (next === 'full' && (measureCompact() || turned)) fitHand()
       cardEls.forEach((card, i) => {
         const here = seats.filter((s) => s.cursor === i)
         // The ring is what a button takes, so it is faint until a button takes it. The
@@ -581,7 +583,6 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
           line.replaceChildren(line.children[0], ...sumLine(lines))
           line.style.visibility = lines.length > 0 ? '' : 'hidden'
         }
-      if (timer) timer.textContent = `auto-takes the highlighted card in ${Math.max(0, secondsLeft)}s`
     },
   }
   return screen

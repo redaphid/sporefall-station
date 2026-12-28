@@ -243,7 +243,7 @@ const SUMS: { key: string; unit: string; overall: (cycle: readonly ExecutedPull[
  * gun has to recharge behind the last.
  */
 export const cardSums = ({ weapon, mods }: DraftLoadout, modId: string): CardSum[] => {
-  if (weapon.id === 'fists' || !MODS[modId]) return []
+  if (weapon.id === 'fists') return []
   const cycles = [mods, stackMod(mods.map((m) => ({ ...m })), modId, 1)].map((list) => executedCycle(weapon, list))
   return SUMS.flatMap(({ key, unit, overall, fmt, lower }) => {
     const words = cycles.map((cycle) => {

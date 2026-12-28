@@ -228,7 +228,6 @@ export interface Turn {
 /** An element ends a shot, and whatever is taken after it rides the next one alone.
  * Undefined where `modId` rides every shot, or none, or was in front already. */
 export const turnBehind = (weapon: WeaponDef, mods: readonly WeaponMod[], modId: string): Turn | undefined => {
-  if (!MODS[modId]) return undefined
   const installed = stackMod(mods.map((m) => ({ ...m })), modId, 1)
   const { shape, pulls } = pullCycle(weapon, installed)
   const live = liveEntries(installed, shape.slots)

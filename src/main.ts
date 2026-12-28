@@ -1319,6 +1319,7 @@ const runLoop = (
     cameraSource,
     onFocus: beginFocus,
     focusSource: () => focus?.target,
+    overHead: renderer.overHead,
   })
   // Annotation + inspect overlay. Pointer listeners live on the canvas container
   // (#app — receives desktop clicks and, when a controller hides the touch

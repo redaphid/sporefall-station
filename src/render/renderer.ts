@@ -86,6 +86,9 @@ export interface GameRenderer {
    * a PNG data URL from the live theme's art. Cached; undefined when extraction
    * isn't possible (headless). Without the empty room round the art. */
   weaponThumb(weaponId: string): string | undefined
+  /** The top of a body's head as drawn (tiles), and whether a "!" or the like hangs there
+   * already. Undefined for a thing that has no head. */
+  overHead(id: number): { x: number; y: number; taken: boolean } | undefined
   /** Where a world tile coord is ACTUALLY drawn, in screen px — read straight
    * off the world container's live transform (post edge-clamp, post shake).
    * The e2e ground truth that DOM overlays (mission marker, locator) must
@@ -548,6 +551,10 @@ export const createRenderer = async (
     setTheme,
     entityThumb,
     weaponThumb,
+    overHead(id) {
+      const head = entities.headOf(id)
+      return head && { ...head, taken: verbMarkers.marked.has(id) }
+    },
     settingsUi: {
       open: () => settingsPanel.openForPad(),
       close: () => settingsPanel.close(),

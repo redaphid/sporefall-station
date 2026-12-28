@@ -98,9 +98,9 @@ vanish a minute though they are there, and how many of them are back within a se
 If everybody burns, aims and shoots at once, the host leaves out the farthest until it is
 `MAX_DATAGRAM` (1100) again; the crew and the mission's target stand first in the list and
 are never what goes. For one friend that is 10 KB a second, for a host with three of them
-some 245 kbit/s up instead of 120. On a direct link a datagram that cannot leave is dropped.
+some 245 kbit/s up instead of 126. On a direct link a datagram that cannot leave is dropped.
 Over the relay nothing holds snapshots back but the socket: a host whose line up is
-thinner than that falls behind for good, as one below 120 did before.
+thinner than that falls behind for good, as one below 126 did before.
 
 `maxPacket` is 64 KiB on the WebSocket, so framing almost never splits a frame.
 

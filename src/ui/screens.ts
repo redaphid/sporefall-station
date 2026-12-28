@@ -475,20 +475,25 @@ export const createScreens = (
   // The name of the floor. A crew that takes the stairs is dealt its cards in the
   // same breath, and "FLOOR 4" was said and gone underneath them. It is said to
   // whoever has put their cards down, and waits for news that is up already.
-  let floorToSay: { floor: number; words?: string; until?: number } | undefined
+  // On a friend's phone the lift is down a moment before the picture comes, and only the
+  // picture says whether they are in it: nobody is told how deep they got by hearsay
+  // (deepest.ts). `fresh`: it came with no cards, and goes over whatever is up.
+  let floorToSay: { floor: number; words?: string; until?: number; fresh?: boolean } | undefined
   let floorSign: { floor: number; words: string } | undefined
   let floorRun: number | undefined
   /** What each of this run's crew is called, also when they are not there any more: who
    * shot whom is settled when everybody is dead. */
   const crewOf = new Map<EntityId, string>()
-  const updateFloor = ({ tick }: RenderView, cards: boolean, covered: boolean): void => {
+  const updateFloor = ({ tick, self }: RenderView, cards: boolean, covered: boolean): void => {
     if (floorSign && (banner.style.opacity !== '1' || banner.textContent !== floorSign.words)) floorSign = undefined
     if (cards && floorSign) {
       hideBanner()
       floorToSay ??= floorSign
       floorSign = undefined
     }
-    if (!floorToSay || cards || covered) return
+    if (cards && floorToSay) floorToSay.fresh = false
+    if (!floorToSay || cards || covered || !self) return
+    if (floorToSay.fresh) return sayFloor(floorToSay)
     floorToSay.until ??= tick + STALE_FLOOR_TICKS
     if (tick > floorToSay.until) floorToSay = undefined
     else if (bossCard.style.opacity !== '1' && (banner.style.opacity !== '1' || waitSign?.words === banner.textContent)) sayFloor(floorToSay)
@@ -763,10 +768,7 @@ export const createScreens = (
           if (ev.type === 'missionComplete' || ev.type === 'stationAlert' || ev.type === 'floorChange') hideBossCard()
           if (ev.type === 'missionComplete') tellFloor('MISSION COMPLETE')
           else if (ev.type === 'stationAlert') tellFloor('STATION ALERT — GET TO THE LAUNCH BAY')
-          else if (ev.type === 'floorChange') {
-            floorToSay = { floor: ev.floor }
-            if (!cards) sayFloor(floorToSay) // over whatever the last floor was saying
-          }
+          else if (ev.type === 'floorChange') floorToSay = { floor: ev.floor, fresh: true }
           else if (ev.type === 'doorsReleased') tellFloor(unsealedText(ev.count))
           else if (ev.type === 'lockdown') {
             // The third lamp and the lock are one moment. The lock has the middle of

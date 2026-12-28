@@ -1559,7 +1559,7 @@ const runLoop = (
     draw: (view, alpha, dt) => {
       renderer.setUseSigns([])
       renderer.setReticles([])
-      renderer.setPads([])
+      renderer.setPads([], true) // it was felt when it was real
       renderer.draw(view, alpha, dt)
       hud.update(view)
     },

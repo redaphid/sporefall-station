@@ -119,6 +119,13 @@ describe('and a card says how much, for this gun and this much of the mod', () =
     expect(warn()).toBeUndefined()
   })
 
+  it('a card answers for its own blast, and not for the one you already carry', () => {
+    const on = (card: string, ...has: string[]): string | undefined =>
+      draftCards([card], { weapon: WEAPONS.rivetDriver, mods: has.map((id) => ({ id, stacks: 1 })), health: 120 })[0].warn
+    expect(on('explosive', 'detonator')).toBe(on('explosive'))
+    expect(on('detonator', 'explosive')).toBe('Up close you lose 20% health')
+  })
+
   it('a shock is no blast: it says what it said', () => {
     expect(draftCards(['shock'], { weapon: WEAPONS.rivetDriver, mods: [], health: 120 })[0].warn).toBe(MODS.shock.warn)
   })

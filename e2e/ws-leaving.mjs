@@ -159,9 +159,13 @@ await playAll({
     const before = await r.host.evaluate(() => window.__sporefall.peekView().runEpoch)
     // With "Press again" still up beside it: the row must not slide from under the thumb.
     await tap(r.host, 'floor', 'Run it back')
+    await sleep(300)
+    // Not for Bram's sake, who is gone: Odile is about to get up.
+    check(/^You're up again in \d+s\. Start over anyway\?$/.test(await words(r.host, 'floor')), 'Run it back asks, and Bram is not in it', await words(r.host, 'floor'))
+    await tap(r.host, 'floor', 'End the run')
     await sleep(1200)
     await shoot(r.host, 'gone-again')
     const after = await r.host.evaluate(() => window.__sporefall.peekView().runEpoch)
-    check(after === before + 1, 'Run it back: at once', [before, after, await words(r.host, 'floor'), ...(await labels(r.host, 'floor'))])
+    check(after === before + 1, 'End the run: at once', [before, after, await words(r.host, 'floor'), ...(await labels(r.host, 'floor'))])
   },
 })

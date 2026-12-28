@@ -218,7 +218,19 @@ for (const how of Object.keys(HANDS)) {
       await HANDS[how].press(page)
       await sleep(600)
       const now = await look(page)
-      check(now.here && now.run !== was.run && now.card === '', `${name}: then one press runs it back`, JSON.stringify(now))
+      if (forGood) return void check(now.here && now.run !== was.run && now.card === '', `${name}: then one press runs it back`, JSON.stringify(now))
+      // About to get up again: that run is not over, and no press ends it by itself.
+      check(now.run === was.run && now.card !== '' && now.ring === '', `${name}: then a press alone does nothing, for nothing is chosen`, JSON.stringify(now))
+      await (how === 'Space' ? page.locator('#restart').focus() : push(page, RIGHT))
+      await sleep(200)
+      await HANDS[how].press(page)
+      await sleep(400)
+      const asks = await page.locator('#stats').textContent()
+      check(/^You're up again in \d+s\. Start over anyway\?$/.test(asks), `${name}: chosen on purpose, it asks`, asks)
+      await HANDS[how].press(page)
+      await sleep(600)
+      const on = await look(page)
+      check(on.run === was.run && on.card !== '' && !/anyway/.test(await page.locator('#stats').textContent()), `${name}: and the same press again keeps the run`, JSON.stringify(on))
     }
   }
   cases[`host left, ${how}`] = async (name) => {
@@ -281,8 +293,12 @@ for (const [thumb, held] of [['held on', true], ['tapping', false], ['tapping (a
     if (!held && rest > 550) return void check(false, `${name}: too slow a thumb to prove anything`, `${rest} ms between two touches: try again on a quieter machine`)
     check(s.here && !s.armed && s.run === was.run && s.card !== '', `${name}: and it has pressed nothing`, JSON.stringify(s))
     await page.locator('#restart').tap()
+    await sleep(300)
+    const end = page.getByRole('button', { name: 'End the run' })
+    check(await end.isVisible(), `${name}: a tap on "Run it back" counts at once, and asks`, JSON.stringify(await look(page)))
+    await end.tap()
     await sleep(600)
-    check((await look(page)).run !== was.run, `${name}: a tap on "Run it back" counts at once`, JSON.stringify(await look(page)))
+    check((await look(page)).run !== was.run, `${name}: and the answer ends it`, JSON.stringify(await look(page)))
   }
 }
 

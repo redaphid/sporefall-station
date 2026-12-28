@@ -100,6 +100,16 @@ describe('the price it names is the price', () => {
     }
   })
 
+  it('a ram is a gun to whoever loses it', () => {
+    const { w, people: [me] } = party(1)
+    me.playerCtl!.cash = 0
+    me.loadout!.inventory.splice(1, 1, { itemId: 'cageRam', qty: 1, mods: [] }) // and nothing on it
+    down(w, me)
+    expect(read(w, me)).toBe("You'll get up on your own in 30s, minus guns")
+    runTicks(w, new Map(), 900)
+    expect(guns(me)).toEqual([PLAYER_START_WEAPON])
+  })
+
   it('says it like a person', () => {
     const { w, people: [me] } = party(1)
     HAD.mods(me)

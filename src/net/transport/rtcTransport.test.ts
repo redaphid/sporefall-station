@@ -854,7 +854,7 @@ describe('the line breaks before a guest has met their host', () => {
     const stuck = (config: RTCConfiguration): RTCPeerConnection => {
       const pc = net.makePeerConnection(config)
       const close = pc.close.bind(pc)
-      let fail = (_: Error): void => {}
+      let fail: (why: Error) => void = () => {}
       pc.setRemoteDescription = () => new Promise((_, no) => (fail = no))
       pc.close = () => (close(), fail(new Error('the connection was closed')))
       return pc

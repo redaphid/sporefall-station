@@ -19,7 +19,7 @@ import type { DraftLoadout } from '../game/systems/draft'
 import { weaponStack } from '../game/systems/inventory'
 import { executedCycle, executedPull, executedShot, modVerdict, turnBehind, type ExecutedPull, type ExecutedShot, type ModVerdict, type Turn } from '../game/systems/modEffect'
 import { cycleCasts, sequenceShape } from '../game/systems/modSequence'
-import { modPickupColor } from '../render/modColors'
+import { modRimColor } from '../render/modColors'
 import { SIM_RATE } from '../game/types'
 
 /** A 0xRRGGBB number → a `#rrggbb` CSS string (single conversion point). */
@@ -47,7 +47,7 @@ export interface LoadoutMod {
   desc: string
   stacks: number
   rarity: ModRarity
-  /** The mod's signature gem colour as `#rrggbb` (from modPickupColor). */
+  /** Its gem's colour as `#rrggbb`, light enough for a card (modRimColor). */
   color: string
   /** What the mod does on this weapon when it fires. */
   verdict: ModVerdict
@@ -68,8 +68,9 @@ export interface LoadoutModel {
   unarmed: boolean
   glyph: string
   /** A wand of two or more casts: stats and effects describe the next shot
-   * only, since each cast fires just its own mods. One cast: every shot. */
-  statsScope: 'every shot' | 'next shot'
+   * only, since each cast fires just its own mods. One cast: every shot. What is
+   * swung is not shot. */
+  statsScope: 'every shot' | 'next shot' | 'next swing'
   stats: LoadoutStat[]
   /** Everything one pull (or swing) sends out, in the order it leaves. */
   pull: PelletKind[]
@@ -185,6 +186,14 @@ const buildBehaviors = (casts: readonly ExecutedShot[]): LoadoutBehavior[] => {
     for (const t of r.triggers) add({ key: `trigger:${t.event}`, icon: '☠️', label: carrying(`On ${t.event}: blast`, t.explode?.element) })
   }
   return out
+}
+
+/** The same body with its gun as it will be once some moves are through. */
+export const inOrder = (e: Entity, order: <T>(mods: readonly T[]) => T[]): Entity => {
+  const stack = weaponStack(e)
+  if (!stack?.mods) return e
+  const inventory = e.loadout!.inventory.map((s) => (s === stack ? { ...s, mods: order(stack.mods!) } : s))
+  return { ...e, loadout: { ...e.loadout!, inventory } }
 }
 
 /** The rows of one trigger pull, each beside what the bare weapon does. */
@@ -339,7 +348,7 @@ export const buildLoadout = (e: Entity | undefined): LoadoutModel | null => {
         desc: modSays(d),
         stacks: m.stacks,
         rarity: d.rarity,
-        color: toCssHex(modPickupColor(d.id)),
+        color: toCssHex(modRimColor(d.id)),
         verdict: modVerdict(def, mods, d.id),
       }
     })
@@ -350,7 +359,7 @@ export const buildLoadout = (e: Entity | undefined): LoadoutModel | null => {
     kind: def.kind,
     unarmed,
     glyph: def.kind === 'ranged' ? '🔫' : unarmed ? '👊' : '🗡️',
-    statsScope: cycleCasts(mods, sequenceShape(def)) > 1 ? 'next shot' : 'every shot',
+    statsScope: cycleCasts(mods, sequenceShape(def)) <= 1 ? 'every shot' : def.kind === 'melee' ? 'next swing' : 'next shot',
     stats: statsOf(def, pull),
     pull: kindsOf(pull.casts),
     mods: chips,

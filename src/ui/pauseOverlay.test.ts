@@ -8,8 +8,9 @@ import { HostSession } from '../app/hostSession'
 import { emptyInput } from '../game/types'
 import { spawnPlayer } from '../game/player'
 import { arm } from '../game/testkit'
+import { weaponStack } from '../game/systems/inventory'
 import { createGamepadCoop } from '../input/gamepadCoop'
-import { createModSwapQueue } from '../input/modSwapQueue'
+import { createModSwapQueue, withModSwaps } from '../input/modSwapQueue'
 import { FOCUS_SHADOW } from './gamepadMenu'
 import { createPauseOverlay } from './pauseOverlay'
 
@@ -65,13 +66,13 @@ afterEach(() => {
 
 /** A solo run wired the way main.ts wires it, with a pistol carrying three mods. */
 const rig = (opts: { canResume?: () => boolean; ownsRoom?: boolean } = {}) => {
-  const session = new HostSession(18, { sample: () => emptyInput() }, createGamepadCoop(() => pads))
+  const swaps = createModSwapQueue()
+  const session: HostSession = new HostSession(18, withModSwaps({ sample: () => emptyInput() }, swaps, () => !session.isPaused), createGamepadCoop(() => pads))
   arm(session.self, 'rivetDriver').mods = [
     { id: 'frost', stacks: 1 },
     { id: 'heavy', stacks: 1 },
     { id: 'shock', stacks: 1 },
   ]
-  const swaps = createModSwapQueue()
   const calls: string[] = []
   const overlay = createPauseOverlay(document.body, {
     onResume: () => {
@@ -175,6 +176,50 @@ describe('pause menu with only a controller', () => {
     expect(r.calls).toEqual(['resume'])
     r.frame([])
     expect(r.session.world.tick).toBeGreaterThan(tick)
+  })
+
+  it('the card above the strip is about the order the strip shows', () => {
+    const r = rig()
+    const card = (): string[] => [...document.querySelectorAll<HTMLElement>('.sf-pause__gun [data-mod-id]')].map((c) => c.dataset.modId!)
+    const effects = (): string => document.querySelector('.sf-gun-more')!.textContent
+    const mods = (): string[] => weaponStack(r.session.self!)!.mods!.map((m) => m.id)
+    r.open()
+    expect(card()).toEqual(['frost', 'heavy', 'shock'])
+    expect(effects()).toContain('frozen on hit')
+    r.press(UP)
+    r.press(A)
+    r.press(RIGHT)
+    r.press(RIGHT)
+    r.press(A)
+    expect(card()).toEqual(['shock', 'heavy', 'frost'])
+    expect(effects()).toContain('electrified on hit')
+    expect(effects()).not.toContain('frozen')
+    expect(mods()).toEqual(['frost', 'heavy', 'shock']) // the run stands still
+    // Painted when it changes and not sixty times a second: somebody may be scrolling it.
+    const drawn = document.querySelector('.sf-gun')
+    for (let i = 0; i < 5; i++) r.frame([])
+    expect(document.querySelector('.sf-gun')).toBe(drawn)
+    r.press(B)
+    r.press(START)
+    expect(mods()).toEqual(['shock', 'heavy', 'frost'])
+    expect(card()).toEqual(['shock', 'heavy', 'frost'])
+    expect(document.querySelector('.sf-gun')).not.toBe(drawn)
+  })
+
+  it('and about another gun when they have come back with one', () => {
+    const r = rig()
+    const name = (): string => document.querySelector('.sf-gun-name')!.textContent
+    r.open()
+    expect(name()).toBe('Rivet Driver')
+    r.press(B)
+    arm(r.session.self, 'coilRepeater')
+    r.press(START)
+    expect(name()).toBe('Coil Repeater')
+    expect(document.querySelectorAll('.sf-pause__gun [data-mod-id]')).toHaveLength(0)
+    r.press(B)
+    r.session.self!.combat!.weapon = 'fists'
+    r.press(START)
+    expect(name()).toBe('Unarmed')
   })
 
   it('B resumes from anywhere on the menu, the strip included', () => {

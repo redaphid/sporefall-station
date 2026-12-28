@@ -111,6 +111,9 @@ describe('its two numbers are what the gun fires with', () => {
   it('a gun that fires its mods in turns says that these are the next shot', () => {
     expect(numbers(card(holding('rivetDriver', one('frost', 'shock'))))[2]).toBe('next shot')
     expect(numbers(card(holding('rivetDriver', one('frost'))))).toHaveLength(2)
+    // A ram has never shot anybody.
+    expect(numbers(card(holding('cageRam', one('frost', 'incendiary'))))[2]).toBe('next swing')
+    expect(numbers(card(holding('cageRam', one('frost'))))).toHaveLength(2)
   })
 
   it('something to hit with has them too, and so have bare hands', () => {

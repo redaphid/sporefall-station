@@ -109,6 +109,7 @@ import { createHud } from './ui/hud'
 import { createUseSigns } from './ui/useSigns'
 import { createFirstSteps } from './ui/firstSteps'
 import { createTrickLine, trickKey } from './ui/tricks'
+import { createPlatesWord, platesTold, savePlatesTold } from './ui/platesModel'
 import { createTricks, loadTold, saveTold, trickMoment } from './ui/tricksModel'
 import { createDepthLog, loadDeepest, saveDeepest } from './ui/deepest'
 import { createHands, createLessons, loadDone, saveDone, type Step } from './ui/firstStepsModel'
@@ -1200,6 +1201,8 @@ const runLoop = (
   const firstSteps = createFirstSteps(uiMount, lessons.done)
   const tricks = createTricks(loadTold(), saveTold)
   const trickLine = createTrickLine(uiMount)
+  const platesWord = createPlatesWord(platesTold(), savePlatesTold)
+  let ofTheHide: string | undefined
   let lineShown = false
   const hud = createHud(uiMount, swaps ? (a, b) => swaps.own.push(a, b) : undefined)
   const plates = createPlates(uiMount)
@@ -1688,11 +1691,12 @@ const runLoop = (
             ...trickMoment(me, view.tick, view.entities, view.level),
             hands: able,
             playing,
-            can: (trick) => !!able && trickKey(trick, able) !== undefined,
+            can: (trick) => !ofTheHide && !!able && trickKey(trick, able) !== undefined,
             shown: lineShown,
           })
           const down = view.entities.filter((e) => e !== me && e.playerCtl?.downed && !e.dead).map((e) => e.pos)
-          lineShown = trickLine({ say, hands: able, bodies: [me.pos, ...down], cam })
+          ofTheHide = platesWord({ tick: view.tick, ...renderer.turnedMine(), free: playing && !say && down.length === 0, shown: lineShown })
+          lineShown = trickLine({ say, hands: able, words: ofTheHide, bodies: [me.pos, ...down], cam })
         }
         coop.update(view) // cache inventory so the pad can resolve weapon-cycle presses
         screens.update(view, menuOpen(), !view.gameOver && !!draft.offer && !draft.inPlay)

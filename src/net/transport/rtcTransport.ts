@@ -173,8 +173,8 @@ interface Link {
   pace?: Pace
   /** Their next picture waits for the pace. */
   again?: () => void
-  /** Who waits until `ctl` has room again. */
-  full: (() => void)[]
+  /** Their next packet waits until `ctl` has room again. */
+  onward?: () => void
 }
 
 const enc = new TextEncoder()
@@ -330,7 +330,7 @@ export class RtcTransport implements Transport {
       try {
         link.ctl.send(bytes as Uint8Array<ArrayBuffer>)
         link.lastTx = this.opts.now()
-        return this.taken(link, link.ctl)
+        return
       } catch {
         this.toRelay(peer, link, 'ctl send failed')
       }
@@ -338,18 +338,16 @@ export class RtcTransport implements Transport {
     await this.relay.sendPacket(peer, tagged(TAG_STREAM, bytes))
   }
 
-  /** When the line has taken what the channel was given. Until then the next waits with
-   * whoever sends it: there small news can still travel together, and what has not
-   * gone by the time the link dies goes over the relay. */
-  private taken(link: Link, ctl: RTCDataChannel): Promise<void> | void {
-    if (ctl.bufferedAmount <= CTL_FULL) return
+  /** What the channel has no room for waits with whoever sends it: there small news can
+   * still travel together, a goodbye goes past it, and what has not gone by the time the
+   * link dies goes over the relay. */
+  hasRoom(peer: PeerId, again: () => void): boolean {
+    const link = this.links.get(peer)
+    const { ctl } = link ?? {}
+    if (!link || !ctl || link.phase !== 'p2p' || ctl.bufferedAmount <= CTL_FULL) return true
     ctl.bufferedAmountLowThreshold = CTL_FULL
-    ctl.onbufferedamountlow = () => this.goOn(link)
-    return new Promise((taken) => link.full.push(taken))
-  }
-
-  private goOn(link: Link): void {
-    for (const taken of link.full.splice(0)) taken()
+    ctl.onbufferedamountlow = link.onward = again
+    return false
   }
 
   /** On a direct link a friend waits for nobody else's pictures (`sendDatagram`). */
@@ -434,7 +432,6 @@ export class RtcTransport implements Transport {
       peerMarked: false,
       retries: 0,
       drifts: 0,
-      full: [],
       declined: false,
       pair: null,
       born: now,
@@ -804,7 +801,8 @@ export class RtcTransport implements Transport {
     for (const ch of [link.ctl, link.fast]) {
       if (ch) ch.onmessage = ch.onopen = ch.onclose = ch.onbufferedamountlow = null
     }
-    this.goOn(link)
+    // Not at once: that the stream goes by the relay is to be said ahead of it.
+    if (link.onward) queueMicrotask(link.onward)
     link.ctl = link.fast = undefined
     if (pc) {
       pc.onicecandidate = pc.onconnectionstatechange = pc.ondatachannel = null

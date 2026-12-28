@@ -139,6 +139,31 @@ const pocket = async (host, ms) => {
   await cdp.detach()
 }
 
+/** "Main menu", when there is a great deal to tell and the line takes next to nothing any
+ * more. (What there is to tell is a stand-in: letters of no kind, which nobody opens.) */
+const goesHome = async (r, udp) => {
+  udp.thin(2)
+  await r.host.evaluate(() => {
+    for (const { queue } of window.__sporefall.peersBySlot.values()) for (let i = 0; i < 300; i++) queue.queueReliable(new Uint8Array(600))
+  })
+  await sleep(500)
+  const pressed = Date.now()
+  const told = Promise.all(
+    r.friends.map(async (f) => {
+      const title = () => document.querySelector('[data-role="pause-title"]')?.textContent === 'HOST LEFT'
+      return (await f.waitForFunction(title, null, { timeout: 20_000 }).then(() => true, () => false)) ? Date.now() - pressed : Infinity
+    }),
+  )
+  const home = await r.host.evaluate(async () => {
+    const now = performance.now()
+    await Promise.race([window.__sporefall.close(), new Promise((f) => setTimeout(f, 15_000))])
+    return Math.round(performance.now() - now)
+  })
+  console.log(`       the host goes home: ${home} ms, and the friends read it after ${(await told).join(', ')} ms`)
+  check(home < 900, 'the host is home within a second, whatever the line still owes', String(home))
+  check((await told).every((ms) => ms < 2000), 'and nobody wonders where they went', (await told).join())
+}
+
 const straight = (kbit, oldest, most, least) => async (name) => {
   console.log(`     ${name}`)
   const road = await roadTo(60)
@@ -159,6 +184,7 @@ const straight = (kbit, oldest, most, least) => async (name) => {
   check(late.every((f, i) => f.perSecond >= least * well[i].perSecond), `and at least ${least * 100} in a hundred pictures of it come through`, say(late))
   check((await paths()).join() === 'p2p,p2p,p2p', 'and all three still have it', (await paths()).join())
   await pictures(r, `straight-${kbit}`)
+  await goesHome(r, udp)
   await Promise.all([road.close(), udp.close()])
 }
 

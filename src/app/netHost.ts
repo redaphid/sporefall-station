@@ -234,7 +234,7 @@ export class NetHostSession implements Session {
    * wait for a game that nobody holds any more. */
   sayBye(): void {
     const bye = encodeJson(MsgType.Bye, {})
-    for (const p of this.peers.values()) p.queue.queueReliable(bye)
+    for (const p of this.peers.values()) p.queue.lastWord(bye)
   }
 
   /** Leave on purpose (Main menu): tell every peer the host left, let that

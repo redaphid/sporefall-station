@@ -189,6 +189,11 @@ export interface Transport {
   on(handler: (e: TransportEvent) => void): () => void
   peers(): PeerId[]
   /**
+   * Is there room on the way of `sendPacket` for one more? If not, `again` is called when
+   * it is worth asking anew. A transport that paces by its promise says nothing: always.
+   */
+  hasRoom?(peer: PeerId, again: () => void): boolean
+  /**
    * Send one whole message on an unreliable, unordered lane, if one is open to
    * `peer` right now. Returns false when there is none, or the message would not
    * fit one datagram, and the caller falls back to `sendPacket`. With `again`, the lane

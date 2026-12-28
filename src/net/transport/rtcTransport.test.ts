@@ -920,42 +920,70 @@ describe('pictures on a direct link: the friend says which have come', () => {
 describe('the reliable lane on a thin direct link', () => {
   const quiet: RtcOptions = { iceTimeoutMs: 1000, silenceMs: 60_000, heartbeatMs: 10_000 }
 
-  it('takes about two packets, and the next waits until they are out', async () => {
+  /** Whoever has news for the guest: as much as there is room for, then whenever called. */
+  const teller = (t: Awaited<ReturnType<typeof setup>>, bytes: number, count: number) => {
+    const guest = t.guest()
+    const went: number[] = []
+    let calls = 0
+    const t0 = Date.now()
+    const tell = (): void => {
+      calls++
+      while (went.length < count && t.host.hasRoom(guest, tell)) {
+        void t.host.sendPacket(guest, new Uint8Array(bytes).fill(went.length + 1))
+        went.push(Date.now() - t0)
+      }
+    }
+    tell()
+    return { went, tell, calls: () => calls }
+  }
+
+  it('takes about two packets, and calls for the next when they are out', async () => {
     const t = await setup({ host: quiet, client: quiet })
     await wait(10)
-    const guest = t.guest()
     t.net.up.kbit = 80 // ten bytes a millisecond
-    const went: number[] = []
-    const t0 = Date.now()
-    const send = async (n: number) => {
-      await t.host.sendPacket(guest, new Uint8Array(1000).fill(n))
-      went.push(Date.now() - t0)
-    }
-    await send(1)
-    await send(2)
-    expect(went).toEqual([0, 0])
-    const third = send(3)
+    const { went, tell, calls } = teller(t, 1000, 4)
+    expect(went).toEqual([0, 0, 0])
+    tell() // asking twice is no reason to be called twice
     await wait(100)
-    expect(went).toHaveLength(2)
-    await wait(20)
-    await third
     expect(went).toHaveLength(3)
-    await wait(400)
-    expect(dataOf(t.clientEvents).map((d) => d.bytes[0])).toEqual([1, 2, 3])
+    await wait(20)
+    expect(went).toHaveLength(4)
+    expect(calls()).toBe(3)
+    await wait(500)
+    expect(dataOf(t.clientEvents).map((d) => d.bytes[0])).toEqual([1, 2, 3, 4])
+    expect(t.host.hasRoom(t.guest(), () => {})).toBe(true)
     await t.stop()
   })
 
-  it('whoever waits when the line dies does not wait for ever', async () => {
+  it('whoever waits when the line dies is called, and goes by the relay', async () => {
     const t = await setup({ host: quiet, client: quiet })
     await wait(10)
     t.net.up.kbit = 1
-    let done = 0
-    for (let i = 0; i < 3; i++) void t.host.sendPacket(t.guest(), new Uint8Array(CTL_FULL)).then(() => done++)
-    await wait(20)
-    expect(done).toBe(1)
+    const { went } = teller(t, CTL_FULL + 1, 3)
+    expect(went).toHaveLength(1)
+    const post: string[] = []
+    const { relay } = t.host as unknown as { relay: Transport }
+    const send = relay.sendPacket.bind(relay)
+    relay.sendPacket = (to, bytes) => {
+      post.push(bytes.length > CTL_FULL ? 'news' : new TextDecoder().decode(bytes.subarray(1)))
+      return send(to, bytes)
+    }
     t.net.kill()
     await wait(20)
-    expect(done).toBe(3)
+    expect(went).toHaveLength(3)
+    await wait(200)
+    expect(dataOf(t.clientEvents).map((d) => d.bytes[0])).toEqual([2, 3])
+    // Or what is still on its way over the old line could come in behind it.
+    expect(post.slice(0, 3)).toEqual([expect.stringContaining('relay'), 'news', 'news'])
+    await t.stop()
+  })
+
+  it('on the relay, and for somebody nobody knows, there is always room', async () => {
+    const t = await setup({ host: { ...quiet, p2p: false }, client: quiet })
+    await wait(10)
+    expect(t.host.pathOf(t.guest())).toBe('relay')
+    expect(teller(t, 5000, 9).went).toHaveLength(9)
+    expect(t.host.hasRoom('nobody', () => {})).toBe(true)
     await t.stop()
   })
 })

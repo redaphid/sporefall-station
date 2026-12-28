@@ -475,16 +475,17 @@ export const createScreens = (
   // The name of the floor. A crew that takes the stairs is dealt its cards in the
   // same breath, and "FLOOR 4" was said and gone underneath them. It is said to
   // whoever has put their cards down, and waits for news that is up already.
-  // On a friend's phone the lift is down a moment before the picture comes, and only the
-  // picture says whether they are in it: nobody is told how deep they got by hearsay
-  // (deepest.ts). `fresh`: it came with no cards, and goes over whatever is up.
+  // On a friend's phone the news comes first, then the picture that says whether they are
+  // in the lift, and up to half a second later the number of the floor. Nobody is told how
+  // deep they got by hearsay (deepest.ts), so it waits for all three.
+  // `fresh`: it came with no cards, and goes over whatever is up.
   let floorToSay: { floor: number; words?: string; until?: number; fresh?: boolean } | undefined
   let floorSign: { floor: number; words: string } | undefined
   let floorRun: number | undefined
   /** What each of this run's crew is called, also when they are not there any more: who
    * shot whom is settled when everybody is dead. */
   const crewOf = new Map<EntityId, string>()
-  const updateFloor = ({ tick, self }: RenderView, cards: boolean, covered: boolean): void => {
+  const updateFloor = ({ tick, floor, self }: RenderView, cards: boolean, covered: boolean): void => {
     if (floorSign && (banner.style.opacity !== '1' || banner.textContent !== floorSign.words)) floorSign = undefined
     if (cards && floorSign) {
       hideBanner()
@@ -492,7 +493,7 @@ export const createScreens = (
       floorSign = undefined
     }
     if (cards && floorToSay) floorToSay.fresh = false
-    if (!floorToSay || cards || covered || !self) return
+    if (!floorToSay || cards || covered || !self || floor < floorToSay.floor) return
     if (floorToSay.fresh) return sayFloor(floorToSay)
     floorToSay.until ??= tick + STALE_FLOOR_TICKS
     if (tick > floorToSay.until) floorToSay = undefined

@@ -18,6 +18,8 @@ const DARKROOM_MS = 5
 const DARKROOM_SHARE = 1 / 3
 /** Round whoever did it: from this far under the feet to as far over the head, in tiles. */
 const RING_CLEAR = 0.3
+/** And never tighter than this: what is low is long. */
+const RING_LEAST = 1
 /** Whoever has no head, a node, a barrel that is gone: as if so high. */
 const HEADLESS = 0.7
 /** From the middle of a body on the floor to its soles. */
@@ -119,8 +121,9 @@ export const createReels = (t: Theatre): Reels => {
       else {
         const top = t.headOf(culprit.id)?.y ?? culprit.y - HEADLESS
         const foot = culprit.y + FEET
-        const at = px({ x: culprit.x, y: (top + foot) / 2 })
-        const edge = px({ x: culprit.x, y: foot + RING_CLEAR })
+        const mid = (top + foot) / 2
+        const at = px({ x: culprit.x, y: mid })
+        const edge = px({ x: culprit.x, y: mid + Math.max(RING_LEAST, foot + RING_CLEAR - mid) })
         t.screen.frame({ left: reel.left, culprit: { ...at, size: edge.y - at.y } })
       }
       if (reel.over) close()

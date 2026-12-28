@@ -249,6 +249,8 @@ describe('the ring', () => {
       expect(y - size).toBeLessThan(px(heads ? 5 : at.y - 0.6))
       expect(y + size).toBeGreaterThan(px(at.y + 0.3))
       expect(size).toBeLessThan(px(4) - px(0))
+      // Nor a paw outside, however low they are.
+      if (!heads) expect(size).toBeCloseTo(px(1) - px(0), 6)
     }
   })
 

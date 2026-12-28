@@ -270,7 +270,7 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
       caret.style.opacity = head?.taken || underNews(mount, at) ? '0' : '1'
       // A friend's arrow goes round it. While it waits its place is kept, or the arrow
       // would hop in and out of it.
-      if (inView) stand(mount, 'mark', at)
+      stand(mount, 'mark', at)
     } else behind = false
     if (!inView) {
       caret.style.display = 'none'

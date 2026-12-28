@@ -77,6 +77,8 @@ export interface WhatGotYouPanel {
 }
 
 const GAP = 5
+/** What "last blow" takes for a line of its own. */
+const OWN_LINE = 12
 
 const rowHtml = (row: Row, most: number, thumb?: (artKey: string) => string | undefined): string => {
   const url = row.art && thumb?.(row.art)
@@ -89,12 +91,12 @@ const rowHtml = (row: Row, most: number, thumb?: (artKey: string) => string | un
       <div style="flex:1;min-width:0">
         <div style="font:700 12px/15px system-ui;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(row.name)}</div>
         <div style="display:flex;align-items:center;gap:6px;height:14px">
-          <div style="flex:1;display:flex">
+          <div data-track style="flex:1;display:flex">
             <div data-bar style="width:${Math.max(3, Math.round((row.hp / most) * 100))}%;height:7px;border-radius:0 3px 3px 0;background:#e0483f"></div>
           </div>
           <span style="flex:none;min-width:2em;text-align:right;font:800 12px/14px system-ui">${row.hp}</span>
         </div>
-        ${row.last ? '<div style="font:11px/12px system-ui;color:#c4c8d4">last blow</div>' : ''}
+        ${row.last ? '<div data-last style="flex:1;font:11px/12px system-ui;color:#c4c8d4">last blow</div>' : ''}
       </div>
     </div>`
 }
@@ -126,20 +128,33 @@ export const createWhatGotYouPanel = (thumb?: (artKey: string) => string | undef
       const most = Math.max(...rows.map((r) => r.hp))
       el.innerHTML =
         '<div style="flex:none;width:100%;font:700 11px/13px system-ui;letter-spacing:.1em;color:#aeb2be;text-align:left">WHAT GOT YOU</div>' +
-        rows.map((r) => rowHtml(r, most, thumb)).join('')
+        rows.map((r) => rowHtml(r, most, thumb)).join('') +
+        `<div data-spare style="flex:none;width:100%;height:${OWN_LINE - GAP}px;display:none"></div>`
       const lines = el.querySelectorAll<HTMLElement>('[data-culprit]')
       line = new Map(named(culprits, MAX_ROWS).map((c, i) => [c, lines[i]]))
     },
     fit(room) {
       if (!shown?.length || room === fitted || !(room > 0)) return
       fitted = room
-      // The rows that do not fit stay, wrapped out of sight, so how much room this asks
-      // for does not hang on how much it got. Those that do fit stand first.
-      const title = (el.firstElementChild as HTMLElement).offsetHeight
-      const high = (kept: Culprit[]): number => kept.reduce((sum, c) => sum + GAP + line.get(c)!.offsetHeight, title)
+      // What does not fit stays, wrapped out of sight, so how much room this asks for
+      // does not hang on how much it got. What does fit stands first.
+      const spare = el.querySelector<HTMLElement>('[data-spare]')!
+      const last = el.querySelector<HTMLElement>('[data-last]')
+      const track = last?.closest('[data-culprit]')?.querySelector<HTMLElement>('[data-track]')
+      const fits = (n: number, tight: boolean): boolean => {
+        // Before anybody is left out, "last blow" gives up its line and takes its bar's place.
+        if (last && track) {
+          if (tight) track.before(last)
+          else track.parentElement!.after(last)
+          track.style.display = tight ? 'none' : 'flex'
+          spare.style.display = tight ? 'block' : 'none'
+        }
+        const title = (el.firstElementChild as HTMLElement).offsetHeight
+        return named(shown!, n).reduce((sum, c) => sum + GAP + line.get(c)!.offsetHeight, title) <= room
+      }
       let n = line.size
-      while (n > 1 && high(named(shown, n)) > room) n--
-      el.append(...new Set([...named(shown, n), ...line.keys()].map((c) => line.get(c)!)))
+      while (!fits(n, false) && !fits(n, true) && n > 1) n--
+      el.append(...new Set([...named(shown, n), ...line.keys()].map((c) => line.get(c)!)), spare)
     },
   }
 }

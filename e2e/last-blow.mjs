@@ -30,18 +30,33 @@ const HELPERS = () => {
     set: (all, k, v) => ((all[k] = v), k === 'length' && v === 0 && next.splice(0).forEach((e) => all.push(e)), true),
   })
   /** `blows`: who, and what it took. The last of them is the last. */
-  window.fall = (blows, over) => {
+  window.fall = (blows, over, gun) => {
     const p = window.me()
+    if (gun) {
+      p.loadout = { inventory: [{ itemId: 'scatterFunnel', qty: 9, mods: gun.map((id) => ({ id, stacks: 1 })) }], activeSlot: 0 }
+      p.combat.weapon = 'scatterFunnel'
+    }
     for (const [by, took, byPlayer] of blows) next.push({ type: 'hit', x: p.pos.x, y: p.pos.y, targetId: p.id, amount: took, took, by, byPlayer })
     next.push({ type: 'death', x: p.pos.x, y: p.pos.y, entityId: p.id })
     setTimeout(() => {
       p.health.hp = 0
-      if (over) {
+      if (over === 'gone') {
+        // For good, and a friend plays on.
+        world.revivesLeft = 0
+        p.dead = true
+      } else if (over) {
         world.revivesLeft = 0
         for (const e of world.entities) if (e.playerCtl) ((e.health.hp = 0), (e.dead = true))
         world.gameOver = true
       } else p.playerCtl.downed = { bleedTicks: 900, reviveProgress: 0 }
     }, 100)
+  }
+  window.withMate = () => {
+    const mate = structuredClone(window.me())
+    Object.assign(mate, { id: 99001 })
+    mate.playerCtl.playerId = 1
+    world.entities.push(mate)
+    world.byId.set(mate.id, mate)
   }
   window.look = () => {
     const el = document.querySelector('[data-role="what-got-you"]')
@@ -79,16 +94,18 @@ const shown = async (page, what, worst, last) => {
 }
 
 const THREE = [['gloamhound', 55], ['warden', 40], ['sporeling', 3]]
+/** Its strip of mods lies above, and takes a line from what is below it. */
+const LONG = ['heavy', 'rapid', 'frost', 'choke', 'pierce', 'homing', 'bounce', 'velocity', 'explosive', 'split']
 const SCREENS = { small: [568, 320], '360': [740, 360], '375': [667, 375], phone: [852, 393], tall: [932, 430], upright: [390, 844], laptop: [1280, 720, false] }
 const SCENES = {
   ...Object.fromEntries(
     Object.entries(SCREENS).map(([name, size]) => [
       name,
       async () => {
-        for (const over of [false, true]) {
+        for (const [what, over, gun] of [['down', false], ['out', true], ['down with a long gun', false, LONG], ['out with a long gun', true, LONG]]) {
           const { ctx, page, errs } = await open(size)
-          await page.evaluate(([a, b]) => window.fall(a, b), [THREE, over])
-          await shown(page, `${size[0]}x${size[1]} ${over ? 'out' : 'down'}`, 'Gloamhound', 'Sporeling')
+          await page.evaluate((a) => window.fall(...a), [THREE, over, gun])
+          await shown(page, `${size[0]}x${size[1]} ${what}`, 'Gloam Hound', 'Spore Mite')
           check(errs.length === 0, 'the page threw nothing', errs)
           await ctx.close()
         }
@@ -98,23 +115,27 @@ const SCENES = {
   turned: async () => {
     const { ctx, page } = await open([740, 360])
     await page.evaluate(([a, b]) => window.fall(a, b), [THREE, true])
-    await shown(page, 'held one way', 'Gloamhound', 'Sporeling')
+    await shown(page, 'held one way', 'Gloam Hound', 'Spore Mite')
     await page.setViewportSize({ width: 430, height: 932 })
-    await shown(page, 'turned to a tall one', 'Gloamhound', 'Sporeling')
+    await shown(page, 'turned to a tall one', 'Gloam Hound', 'Spore Mite')
     await page.setViewportSize({ width: 740, height: 360 })
-    await shown(page, 'and back', 'Gloamhound', 'Sporeling')
+    await shown(page, 'and back', 'Gloam Hound', 'Spore Mite')
     await ctx.close()
+  },
+  'plays on': async () => {
+    // As the Night Quartermaster met it: a line of news above, a friend still up.
+    for (const size of [[740, 360], [667, 375], [568, 320]]) {
+      const { ctx, page } = await open(size)
+      await page.evaluate(() => (window.withMate(), window.__verb('modifier hunted')))
+      await page.waitForTimeout(500)
+      await page.evaluate((a) => window.fall(...a), [THREE, 'gone', LONG])
+      await shown(page, `${size.join('x')} for good, and a friend plays on`, 'Gloam Hound', 'Spore Mite')
+      await ctx.close()
+    }
   },
   friend: async () => {
     const { ctx, page } = await open([852, 393])
-    await page.evaluate(() => {
-      const p = window.me()
-      const mate = structuredClone(p)
-      Object.assign(mate, { id: 99001 })
-      mate.playerCtl.playerId = 1
-      world.entities.push(mate)
-      world.byId.set(mate.id, mate)
-    })
+    await page.evaluate(() => window.withMate())
     await page.waitForTimeout(500)
     // They go first, and for good.
     await page.evaluate(() => {
@@ -124,7 +145,7 @@ const SCENES = {
     })
     await page.waitForTimeout(500)
     await page.evaluate(([a, b]) => window.fall(a, b), [[['gloamhound', 55], ['player', 30, 99001]], true])
-    await shown(page, 'shot by a friend who went first', 'Gloamhound', 'P2')
+    await shown(page, 'shot by a friend who went first', 'Gloam Hound', 'P2')
     await ctx.close()
   },
 }

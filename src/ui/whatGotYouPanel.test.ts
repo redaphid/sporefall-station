@@ -106,65 +106,97 @@ describe('the panel', () => {
 })
 
 describe('where there is not room for all three', () => {
-  /** A panel laid out by hand: the title is 13 high, a line 30, and 5 between them. */
-  const laid = (culprits: Culprit[], line: (i: number) => number = () => 30) => {
+  /** Laid out by hand as a phone does it: the title is 13 high, a line 29, and 12 more
+   * where "last blow" stands under it; 5 between them. */
+  const measure = (el: HTMLElement): void => {
+    for (const [i, c] of ([...el.children] as HTMLElement[]).entries())
+      Object.defineProperty(c, 'offsetHeight', {
+        get: () => (c.style.display === 'none' ? 0 : c.dataset.spare !== undefined ? 7 : i === 0 ? 13 : c.querySelector('[data-track]')!.parentElement!.nextElementSibling ? 41 : 29),
+      })
+  }
+  const nameIn = (c: Element): string => c.textContent!.match(/[A-Z]{3,}/)![0]
+  const laid = (culprits: Culprit[]) => {
     const panel = createWhatGotYouPanel()
     panel.update(culprits, names)
-    ;([...panel.el.children] as HTMLElement[]).forEach((c, i) => Object.defineProperty(c, 'offsetHeight', { value: i ? line(i - 1) : 13 }))
-    const all = (): string[] => [...panel.el.querySelectorAll<HTMLElement>('[data-culprit]')].map((r) => r.textContent!.match(/[A-Z]{3,}/)![0])
+    measure(panel.el)
+    const all = (): string[] => [...panel.el.querySelectorAll<HTMLElement>('[data-culprit]')].map(nameIn)
     /** What a phone shows: from the top as far as it goes. The rest wraps out of sight. */
     const seen = (room: number): string[] => {
       panel.fit(room)
       let y = 0
       const kept: string[] = []
       for (const c of [...panel.el.children] as HTMLElement[]) {
+        if (c.style.display === 'none') continue
         y += c.offsetHeight + (y ? 5 : 0)
         if (y > room) break
-        if (c.dataset.culprit !== undefined) kept.push(c.textContent!.match(/[A-Z]{3,}/)![0])
+        if (c.dataset.culprit !== undefined) kept.push(nameIn(c))
       }
       return kept
     }
-    return { panel, all, seen }
+    /** What it would like to have. */
+    const asks = (): number => ([...panel.el.children] as HTMLElement[]).filter((c) => c.style.display !== 'none').reduce((y, c) => y + c.offsetHeight + (y ? 5 : 0), 0)
+    const label = () => panel.el.querySelector<HTMLElement>('[data-last]')!
+    const bar = () => label().closest('[data-culprit]')!.querySelector<HTMLElement>('[data-track]')!.style.display
+    return { panel, all, seen, asks, label, bar }
   }
   const THREE = [by('brute', 60), by('robot', 40), by('mutant', 3, { last: true })]
 
-  it('two: the worst, and the one that landed last', () => {
-    const { seen } = laid(THREE)
-    expect(seen(118)).toEqual(['BRUTE', 'ROBOT', 'MUTANT']) // 13 + 3 x 35
-    expect(seen(117)).toEqual(['BRUTE', 'MUTANT'])
-    expect(seen(83)).toEqual(['BRUTE', 'MUTANT'])
+  it('first "last blow" gives up its line: it stands where the bar was', () => {
+    const { seen, label, bar } = laid(THREE)
+    expect(seen(127)).toEqual(['BRUTE', 'ROBOT', 'MUTANT']) // 13 + 34 + 34 + 46
+    expect(bar()).toBe('flex')
+    for (const room of [126, 115]) {
+      expect(seen(room)).toEqual(['BRUTE', 'ROBOT', 'MUTANT'])
+      expect(bar()).toBe('none')
+      expect(label().parentElement!.textContent!.replace(/\s+/g, ' ').trim()).toBe('last blow 3')
+    }
+  })
+
+  it('then it is two: the worst, and the one that landed last', () => {
+    const { seen, bar } = laid(THREE)
+    expect(seen(114)).toEqual(['BRUTE', 'MUTANT'])
+    expect(bar()).toBe('flex') // and there is room for its line again
+    expect(seen(93)).toEqual(['BRUTE', 'MUTANT'])
+    expect(bar()).toBe('flex')
+    for (const room of [92, 81]) {
+      expect(seen(room)).toEqual(['BRUTE', 'MUTANT'])
+      expect(bar()).toBe('none')
+    }
   })
 
   it('one: whoever did most of it, and none: nothing half', () => {
     const { seen } = laid(THREE)
-    expect(seen(82)).toEqual(['BRUTE'])
-    expect(seen(47)).toEqual([])
+    expect(seen(80)).toEqual(['BRUTE'])
+    expect(seen(47)).toEqual(['BRUTE'])
+    expect(seen(46)).toEqual([])
     expect(seen(1)).toEqual([])
   })
 
   it('and back again when the phone is turned: all three, the worst first', () => {
-    const { seen, all } = laid(THREE)
+    const { seen, all, bar } = laid(THREE)
     seen(90)
     expect(all()).toEqual(['BRUTE', 'MUTANT', 'ROBOT']) // the one that is out of sight comes last
     expect(seen(200)).toEqual(['BRUTE', 'ROBOT', 'MUTANT'])
+    expect(bar()).toBe('flex')
+  })
+
+  it('asks for the same room however little it got, or it would never get it back', () => {
+    const { panel, asks } = laid(THREE)
+    const whole = asks()
+    for (const room of [120, 100, 85, 50, 300]) {
+      panel.fit(room)
+      expect(asks(), `${room}`).toBe(whole)
+    }
   })
 
   it('the last blow was the worst one, or nobody knows whose it was: the worst two', () => {
-    expect(laid([by('brute', 60, { last: true }), by('robot', 40), by('mutant', 3)]).seen(90)).toEqual(['BRUTE', 'ROBOT'])
-    expect(laid([by('brute', 60), by('robot', 40), by('mutant', 3)]).seen(90)).toEqual(['BRUTE', 'ROBOT'])
-  })
-
-  it('lines of two sizes: what fits is measured, not counted', () => {
-    // The last one's name takes two lines: 13 + 35 + 45 = 93.
-    const { seen } = laid(THREE, (i) => (i === 2 ? 40 : 30))
-    expect(seen(93)).toEqual(['BRUTE', 'MUTANT'])
-    // With no room for the last one the next worst has it, rather than nobody.
-    expect(seen(92)).toEqual(['BRUTE', 'ROBOT'])
+    expect(laid([by('brute', 60, { last: true }), by('robot', 40), by('mutant', 3)]).seen(100)).toEqual(['BRUTE', 'ROBOT'])
+    expect(laid([by('brute', 60), by('robot', 40), by('mutant', 3)]).seen(100)).toEqual(['BRUTE', 'ROBOT'])
   })
 
   it('a creature`s row moves whole: its bar, its number and its last blow go with it', () => {
     const { panel, seen } = laid(THREE)
-    seen(90)
+    seen(100)
     const second = panel.el.querySelectorAll<HTMLElement>('[data-culprit]')[1]
     expect(second.textContent).toContain('last blow')
     expect(second.querySelector<HTMLElement>('[data-bar]')!.style.width).toBe('5%')
@@ -195,7 +227,7 @@ describe('where there is not room for all three', () => {
     const { panel } = laid(THREE)
     panel.fit(90)
     panel.update([by('robot', 60), by('brute', 40), by('warden', 3, { last: true })], names)
-    ;([...panel.el.children] as HTMLElement[]).forEach((c, i) => Object.defineProperty(c, 'offsetHeight', { value: i ? 30 : 13 }))
+    measure(panel.el)
     panel.fit(90)
     expect(panel.el.querySelectorAll('[data-culprit]')[1].textContent).toContain('WARDEN')
   })

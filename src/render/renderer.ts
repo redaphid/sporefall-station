@@ -594,6 +594,7 @@ export const createRenderer = async (
     setLevel(level: Level): void {
       currentLevel = level
       entities.setLevel(level)
+      distortion.clear() // its waves are in the old level's places, by the old run's clock
       tilemap.build(level, art)
       indoor = isIndoorLevel(level)
       entities.setIndoor(indoor)
@@ -701,8 +702,9 @@ export const createRenderer = async (
         const stop = burst(stops, ticks)
         contact = Math.floor(stop) > 0
         hitstop = camera.steady ? 0 : addHitstop(hitstop, stop)
-        // `until` is the host's tick; a guest's own count runs on across runs.
-        darkWing = updateDarkWing(darkWing, view.events, view.simTick ?? view.tick)
+        // Whoever has the world knows which wing is dark. A guest has only heard it said;
+        // and `until` is the host's tick, for a guest's own count runs on across runs.
+        darkWing = 'blackout' in view ? updateDarkWing(null, view.blackout ? [view.blackout] : [], view.tick) : updateDarkWing(darkWing, view.events, view.simTick ?? view.tick)
         darkLayer.clear()
         if (darkWing) {
           const r = darkWing.rect
@@ -715,6 +717,8 @@ export const createRenderer = async (
         // Distortion primitives (backbuffer pipeline): expire, then spawn from
         // this tick's events and refresh the sustained (fire-cell / deep-stack
         // round) prims. Pool-capped; pure functions of the tick + world state.
+        // The clock went back: these ripples are of a time that has not come yet.
+        if (ticks < 0) distortion.clear()
         distortion.update(view.tick)
         for (const spec of specsForEvents(view.events, view.tick)) distortion.spawn(spec, view.tick)
         for (const spec of sustainedSpecs(view.entities)) distortion.spawn(spec, view.tick)

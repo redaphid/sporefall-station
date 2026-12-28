@@ -2,6 +2,7 @@ import { HostSession, type CoopSource } from './app/hostSession'
 import { cameraRect } from './game/stairs'
 import { createMailFirst } from './app/mailFirst'
 import { createEventLog } from './app/eventLog'
+import { failedStarts } from './app/failedStarts'
 import { createInspect, installInspect, type Inspect } from './app/inspect'
 import { lostRunMenu } from './app/lostRunMenu'
 import { controllerLine, watchControllers, type CardLine } from './app/controllerOff'
@@ -55,7 +56,11 @@ import { buildPlayWorld } from './playable/start'
 import { deserializeWorld, serializeWorld, type WorldJson } from './game/serialize'
 import type { World } from './game/world'
 import { backLine, keptRunWords, markMidRun, runToGoBackTo, takeMidRun } from './app/backToRun'
-import { createPersister, type KeyValueStore, type Persister } from './app/persistence'
+import type { Film } from './app/lastSeconds'
+import { createReels } from './app/reels'
+import { createTape } from './app/tape'
+import { createPersister, type Persister } from './app/persistence'
+import { shelf } from './app/shelf'
 import { loadSettings } from './app/settings'
 import { createSwapQueues, withCoopSwaps, withModSwaps, type SwapQueues } from './input/modSwapQueue'
 import { createPauseOverlay, menuShows } from './ui/pauseOverlay'
@@ -131,6 +136,7 @@ import {
 import { createLobbyUi, pickHost, pickMode, type GameMode } from './ui/menu'
 import { TEST_SCENARIOS_HASH } from './ui/testScenarios'
 import { createLids } from './ui/seatBar'
+import { createReelScreen } from './ui/reelScreen'
 import { createScreens, restartAffordance } from './ui/screens'
 import { createOverlay } from './ui/overlay'
 import { currentScale, installStage, lockLandscape } from './ui/orientation'
@@ -156,8 +162,11 @@ interface OwnHands {
  * running because something can capture it, and a capture is only worth having
  * because the ring gave it run-up. */
 interface StateSharing {
-  /** Called from the frame loop after every live tick. */
-  afterTick(): void
+  /** Called from the frame loop after every live tick, or with what a link pressed in
+   * a tick that it played itself. */
+  afterTick(replayed?: Map<number, InputCmd>): void
+  /** The end of this run, once it has one and there is enough of it to show. */
+  readonly film: Film | undefined
   /** Capture → self-check → upload. Rejects with the real reason. */
   share(note?: string): Promise<ShareResult>
 }
@@ -171,6 +180,10 @@ const starting = window as unknown as {
   __bootAllIn(): void
 }
 
+const failures = failedStarts()
+/** The start has failed, and a new build may have the page. */
+let letRepairIn = (): void => {}
+
 const boot = async (): Promise<void> => {
   // Confirm this bundle booted so the native OTA layer keeps it (and applies any
   // newer bundle it fetched). Non-blocking; no-op on web / dev live-reload.
@@ -183,6 +196,7 @@ const boot = async (): Promise<void> => {
   // background, and the swap lands at a moment where a reload costs nothing —
   // the player never taps anything. See src/app/updatePolicy.ts.
   const updates = startUpdates()
+  letRepairIn = () => updates.reportMoment('startFailed', 0)
 
   const mount = document.getElementById('app')!
   const uiMount = document.getElementById('ui')!
@@ -255,6 +269,17 @@ const boot = async (): Promise<void> => {
   // Sitting at the picker is the cheapest possible moment to swap in a new
   // build: no run exists yet. If one is already downloaded, it applies here.
   updates.reportMoment('modePicker', 0)
+  // Not while they type a friend's room code, or set their buttons from the menu.
+  let typing = false
+  const atWork = (): boolean => typing || renderer.settingsUi.isOpen()
+  const settings = {
+    ...renderer.settingsUi,
+    open: () => {
+      updates.reportMoment('menuPage', 0)
+      renderer.settingsUi.open()
+    },
+  }
+  const menuMoment = setInterval(() => updates.reportMoment(atWork() ? 'menuPage' : 'modePicker', 0), 500)
   // ── Deep links always win (src/app/deepLink.ts) ───────────────────────────
   // A link naming a scenario / shared state / world is honoured on the CURRENT
   // build: the service worker may have served the previous one, and `?mode=`
@@ -274,8 +299,8 @@ const boot = async (): Promise<void> => {
   // The menu and the lobbies draw their own screens. Only a link straight into a
   // run keeps the line up, until its first frame.
   // So does a page that went from under a run of their own: it takes them back there.
-  const leftBuild = takeMidRun(browserStore('session'))
-  const straightBack = leftBuild !== undefined && !params.has('mode') && resumesSave(link) && !!runToGoBackTo(browserStore())
+  const leftBuild = takeMidRun(shelf('tab'))
+  const straightBack = leftBuild !== undefined && !params.has('mode') && resumesSave(link) && !!runToGoBackTo(shelf())
   if (params.has('mode') ? params.get('mode') !== 'solo' : !params.has('state') && !params.has('world') && !straightBack) loading.done()
   if (link.scenario !== null && !isKnownScenario(link.scenario)) {
     // Never fall back to an ordinary run (or to the save): that is what made a
@@ -315,8 +340,8 @@ const boot = async (): Promise<void> => {
   let log: CaptainsLog | undefined
   const startMenu = async (): Promise<GameMode> => {
     const kept = await readLog(logDeps())
-    const own = runToGoBackTo(browserStore())
-    const pick = await pickMode(uiMount, requestFullscreenOnGesture, renderer.settingsUi, {
+    const own = runToGoBackTo(shelf())
+    const pick = await pickMode(uiMount, requestFullscreenOnGesture, settings, {
       // Main menu from a test scenario lands back on its list.
       openScenarios: location.hash === TEST_SCENARIOS_HASH,
       wayBack: kept && wayBackLine(kept),
@@ -339,7 +364,10 @@ const boot = async (): Promise<void> => {
   let online: RoomCode | undefined
   let mode = (params.get('mode') as GameMode | null) ?? (exactWorld || straightBack ? 'solo' : await startMenu())
   while (mode === 'online') {
+    typing = true
+    updates.reportMoment('menuPage', 0)
     const pick = await pickOnline(uiMount)
+    typing = false
     if (!pick) {
       mode = await startMenu()
       continue
@@ -350,6 +378,7 @@ const boot = async (): Promise<void> => {
   // Past the picker, nothing between here and the frame loop can honestly
   // promise a safe moment (lobby handshakes, BLE connects), so fall back to the
   // conservative one until the loop starts reporting real ones.
+  clearInterval(menuMoment)
   updates.reportMoment('inRun', 0)
 
   // Player 0 = keyboard (+ touch). Gamepads are owned by the co-op manager,
@@ -481,7 +510,7 @@ const boot = async (): Promise<void> => {
   // (`?scenario=`, `?state=`, `?world=`, `?seed=`, `?script=`) takes precedence over the
   // save AND never writes to it: no persister at all, so neither the autosave
   // nor a restart/death `clear()` can touch the player's real run.
-  const store = browserStore()
+  const store = shelf()
   let persister: Persister | undefined =
     store && session instanceof HostSession && persistsRun(link) ? createPersister(store) : undefined
   // Whoever hosts a coded room keeps a log instead (app/captainsLog.ts): the run is
@@ -718,10 +747,10 @@ const boot = async (): Promise<void> => {
   // Armed always rather than lazily on first tap, and the cost is why that is
   // affordable: one `serializeWorld` per 30 ticks (1 s) against the autosave's
   // existing one per 45 — the same order as a cost every device already pays —
-  // plus two `WorldJson` held in memory and, per tick, two ints and a clone of a
-  // small input map. Arming on first tap would have been cheaper still, but it
-  // hands the FIRST share — the one taken seconds after the bug, the only one
-  // that matters — zero run-up.
+  // plus some ten `WorldJson` held in memory (the last eight seconds, which the end of
+  // a run is shown from) and, per tick, two ints and a clone of a small input map.
+  // Arming on first tap would have been cheaper still, but it hands the FIRST share —
+  // the one taken seconds after the bug, the only one that matters — zero run-up.
   //
   // Host/solo only: `NetClientSession` does not own the world it would upload.
   // An online or Bluetooth HOST does: its ring records every player's commands,
@@ -733,45 +762,15 @@ const boot = async (): Promise<void> => {
   if (sharingHost) {
     const host = sharingHost
     const netHost = session instanceof NetHostSession
-    const { StateRing, shareState } = sharing
-    let ring = new StateRing(host.world)
-    // ORDER MATTERS, and getting it wrong is exactly the bug this feature is
-    // built to catch. `onTickInputs` fires BEFORE `tickWorld`, so it can only
-    // STASH the composed slot→command map — the ground-truth input the world is
-    // a pure function of. The ring is fed AFTER the tick (see `afterTick` below,
-    // called from the frame loop next to `debug?.afterTick()`), because a
-    // checkpoint taken pre-tick is misaligned by one tick against the inputs
-    // recorded alongside it, and a replay from it drifts. The capture-time
-    // self-check caught precisely that during development.
-    let pending: Map<number, InputCmd> | undefined
-    host.onTickInputs = (inputs) => {
-      pending = new Map([...inputs].map(([slot, cmd]) => [slot, { ...cmd }]))
-    }
-    // New Seed / play-again REPLACES the world object; the buffered history then
-    // belongs to a world that no longer exists, so start the ring over.
-    let seen = host.world
-    const rebindRing = (): void => {
-      if (host.world !== seen) {
-        seen = host.world
-        ring = new StateRing(host.world)
-      }
-    }
+    const { shareState } = sharing
+    const tape = createTape(host)
     shareHistory = {
-      observe: (w, inputs) => {
-        rebindRing()
-        ring.observe(w, inputs)
-      },
-      reset: (w) => {
-        rebindRing()
-        ring.reset(w)
-      },
+      observe: (w, inputs) => tape.ring.observe(w, inputs),
+      reset: (w) => tape.ring.reset(w),
     }
     // The one capture path. The button and the console verb both land here, so
     // there is nothing to keep in sync and no second implementation to drift.
-    const share = async (note?: string): Promise<ShareResult> => {
-      rebindRing()
-      return shareState(host.world, { note }, ring, undefined, netHost)
-    }
+    const share = (note?: string): Promise<ShareResult> => shareState(host.world, { note }, tape.ring, undefined, netHost)
     ;(window as unknown as { sporefallShare: unknown }).sporefallShare = async (note?: string) => {
       const r = await share(note)
       console.log(
@@ -781,14 +780,11 @@ const boot = async (): Promise<void> => {
       )
       return r
     }
-    // Fed from the frame loop AFTER each tick, so the recorded inputs and the
-    // checkpoint they are replayed from describe the same instant.
     stateRing = {
-      afterTick: () => {
-        rebindRing()
-        if (!pending) return
-        ring.observe(host.world, pending)
-        pending = undefined
+      // Fed from the frame loop after each tick (app/tape.ts says why after).
+      afterTick: (replayed) => tape.afterTick(replayed),
+      get film() {
+        return tape.film
       },
       share,
     }
@@ -828,22 +824,11 @@ const boot = async (): Promise<void> => {
   )
 }
 
-/** localStorage (or this tab's own) as a `KeyValueStore`, or `undefined` where it is unavailable
- * (SSR / privacy-locked WebView) — persistence then silently no-ops. */
-const browserStore = (kind: 'local' | 'session' = 'local'): KeyValueStore | undefined => {
-  try {
-    if (kind === 'session') return typeof sessionStorage !== 'undefined' ? sessionStorage : undefined
-    return typeof localStorage !== 'undefined' ? localStorage : undefined
-  } catch {
-    return undefined // access itself can throw in locked-down webviews
-  }
-}
-
 /** The place this phone may have left in the run on `transport`. Bluetooth hosts
  * have no room name, but the secret fits only the host that gave it out. Tabs on
  * one computer are each their own player. */
 const placeIn = (transport: Transport, room: string): Promise<KeptPlace> | undefined => {
-  const store = browserStore()
+  const store = shelf()
   if (!store || transport.medium === 'local') return undefined
   return openKeptPlace(transport.medium === 'online' ? room : transport.medium, { store, locks: navigator.locks, page: document })
 }
@@ -861,7 +846,7 @@ const backToStartMenu = (): void => {
 
 /** Where a host's log is kept. Without storage or locks there is none. */
 const logDeps = (): LogDeps => ({
-  store: browserStore(),
+  store: shelf(),
   locks: navigator.locks as LockManager | undefined,
   beta: betaSlugFromBase(import.meta.env.BASE_URL),
 })
@@ -1202,7 +1187,7 @@ const showBootError = (mount: HTMLElement, text: string, onRetry?: () => void): 
   msg.style.maxWidth = '640px'
   msg.textContent = text
   const home = document.createElement('a')
-  home.href = '/'
+  home.href = import.meta.env.BASE_URL // a beta has a menu of its own
   home.textContent = 'Go to the main menu'
   home.style.cssText = 'color:#8fd;font-weight:700;font-size:16px;padding:10px 16px'
   el.append(msg)
@@ -1314,7 +1299,7 @@ const runLoop = (
       if (w && !abandoned) persister.flush(w)
     }
     window.addEventListener('pagehide', () => {
-      if (byHand && session instanceof HostSession && !abandoned && !leaving && !session.world.gameOver) markMidRun(browserStore('session'), APP_VERSION)
+      if (byHand && session instanceof HostSession && !abandoned && !leaving && !session.world.gameOver) markMidRun(shelf('tab'), APP_VERSION)
     })
     // pagehide + visibilitychange:hidden are the reliable "app is going away"
     // signals in BOTH desktop Chrome and the Capacitor Android WebView (Android
@@ -1472,12 +1457,19 @@ const runLoop = (
   const sharing = stateRing
   // Set by Refresh and never cleared: the page is on its way to the picker.
   let leaving = false
+  const saveNow = (): void => {
+    const w = hostWorld()
+    if (w) persister?.flush(w)
+  }
+  /** Refresh comes back to this run. A link's own run is kept nowhere, nor is any on a
+   * phone with no room left; one that is over is nothing to ask about. */
+  const runKept = (): boolean => {
+    saveNow()
+    return !!persister?.down || !!hostWorld()?.gameOver
+  }
   const onRefresh = (show: (text: string) => void): void => {
     void runRefresh({
-      save: () => {
-        const w = hostWorld()
-        if (w) persister?.flush(w)
-      },
+      save: saveNow,
       leave: () => {
         // An updater's own reload keeps the current URL, so point it at the picker first.
         history.replaceState(null, '', import.meta.env.BASE_URL)
@@ -1509,7 +1501,7 @@ const runLoop = (
     onMainMenu,
     // A net menu has no wand strip: its swaps would ride a command the gate drops.
     ...(canPause
-      ? { onNewSeed, onRestart, onRefresh, onShare: sharing ? (note?: string) => sharing.share(note) : undefined, modSwaps: swaps?.own, crew: crewCards }
+      ? { onNewSeed, onRestart, onRefresh, runKept, onShare: sharing ? (note?: string) => sharing.share(note) : undefined, modSwaps: swaps?.own, crew: crewCards }
       : {
           title: netMenuTitle,
           // Once a client's session has ended there is no run to go back to.
@@ -1594,6 +1586,31 @@ const runLoop = (
   const eventLog = createEventLog()
   const simWorld = (): World | undefined => ('world' in session ? (session as HostSession).world : undefined)
 
+  const reels = createReels({
+    film: () => stateRing?.film,
+    screen: createReelScreen(uiMount),
+    offer: screens.offerReel,
+    camera: renderer.camera,
+    glass: () => ({ w: renderer.app.screen.width, ui: uiMount.clientWidth }),
+    worldToScreen: renderer.worldToScreen,
+    headOf: renderer.overHead,
+    draw: (view, alpha, dt) => {
+      renderer.setUseSigns([])
+      renderer.setReticles([])
+      // Felt as it was, by the same hands. Else the phone on the table would hum for them.
+      renderer.setPads(document.hidden ? [] : inHand(coop.debug(), navigator.getGamepads?.() ?? [], { slot: view.self?.playerCtl?.playerId, busy: false }))
+      renderer.draw(view, alpha, dt)
+      hud.update(view)
+    },
+    // The updater takes the last screen for a good moment to load the page anew.
+    begins: () => {
+      updates.reportMoment('inRun', 0)
+      aimRing.update(undefined)
+    },
+    // Those of the reel are the picture's last; what came in meanwhile is old news.
+    ends: () => eventLog.forget(),
+  })
+
   let acc = 0
   let last = performance.now()
   // Alone, there is no post to wait for: the browser gives the turns, and Pixi draws in a
@@ -1627,7 +1644,10 @@ const runLoop = (
           // input is ignored until it reconverges on the captured frame; the
           // banner from stateReplay.ts is what stops the viewer concluding the
           // game has hung.
-          if (stateReplay?.active) stateReplay.step()
+          if (stateReplay?.active) {
+            const pressed = stateReplay.step()
+            stateRing?.afterTick(pressed)
+          }
           else {
             session.tick()
             stateRing?.afterTick() // record AFTER the tick — see the arming block
@@ -1644,6 +1664,8 @@ const runLoop = (
           const w = hostWorld()
           if (w) persister.maybeSave(w)
         }
+        reels.develop(dt)
+        if (reels.show(dt)) return
         const alpha = acc / SIM_DT
         const drawn = session.renderView()
         if (!simWorld()) eventLog.frame(drawn.tick, drawn.events)
@@ -1668,6 +1690,7 @@ const runLoop = (
         if (view.level !== currentLevel) {
           currentLevel = view.level
           renderer.setLevel(view.level)
+          couch.arrive()
         }
         const localIds = new Set(padIds)
         if (view.self?.playerCtl) localIds.add(view.self.playerCtl.playerId)
@@ -1823,9 +1846,11 @@ const runLoop = (
             leaving,
             runOver: restartAffordance(view).visible,
             floorChanging: floorFrames > 0,
+            kept: !!persister?.down,
             paused,
           }),
-          networked ? Math.max(0, anchors.length - 1) : 0,
+          // Bodies do not say who is there: whoever is dead for good still looks on.
+          networked ? Math.max(1, anchors.length - 1) : 0,
         )
         const hide = playing && !own?.mouse?.arrow()
         if (hide !== cursorHidden) {
@@ -1853,14 +1878,19 @@ const runLoop = (
   requestAnimationFrame(frame)
 }
 
-void boot().catch((err: unknown) => {
+void boot().then(failures.forget, (err: unknown) => {
   // The run never started, so there is only a blank page behind this.
   const why = frameErrorMessage(err)
   // A part of the game that would not import: a deploy removed it, or the
   // browser kept the page the host answered in its place.
   const script = /imported module|module script/i.test(why) ? `${location.origin}${import.meta.env.BASE_URL}assets/` : ''
-  const say = (): void =>
-    showBootError(document.getElementById('ui')!, `The game could not start. ${why}`, () => starting.__bootRetry(script))
+  const say = (): void => {
+    showBootError(document.getElementById('ui')!, `The game could not start. ${why}`, () => {
+      failures.forget()
+      starting.__bootRetry(script)
+    })
+    if (failures.mayGoOn()) letRepairIn()
+  }
   if (script) starting.__bootAnew(say)
   else say()
   throw err

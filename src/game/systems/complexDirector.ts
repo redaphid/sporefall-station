@@ -211,9 +211,11 @@ export const wingForPoint = (level: Level, x: number, y: number): number => {
   return best
 }
 
+export type LightsOut = Extract<SimEvent, { type: 'lightsOut' }>
+
 /** The blackout as it was announced, while a wing is dark: whoever comes in now
  * has not heard it. */
-export const blackoutInForce = (w: World): SimEvent | undefined => {
+export const blackoutInForce = (w: World): LightsOut | undefined => {
   const dark = w.director?.dark
   const rect = dark && w.level.complex?.wings[dark.wing]?.rect
   if (!rect) return undefined

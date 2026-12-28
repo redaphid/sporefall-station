@@ -117,7 +117,7 @@ describe('she is down and he is not', () => {
   })
 
   it('and no new build is put in under his feet', () => {
-    const at = (v: RenderView): string => momentOf({ leaving: false, floorChanging: false, paused: false, runOver: restartAffordance(v).visible })
+    const at = (v: RenderView): string => momentOf({ leaving: false, floorChanging: false, kept: true, paused: false, runOver: restartAffordance(v).visible })
     expect(at(view({ downed: true }))).toBe('inRun')
     expect(at(view({ downed: true }, { downed: true }))).toBe('runOver')
   })

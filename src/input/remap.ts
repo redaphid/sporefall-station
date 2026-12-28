@@ -27,6 +27,7 @@
  */
 
 import { defaultButtons, type PadProfile } from './padProfile'
+import { shelf } from '../app/shelf'
 import { migrateLegacyKey } from '../app/storageMigration'
 
 export type ButtonMap = ReturnType<typeof defaultButtons>
@@ -178,9 +179,10 @@ const LEGACY_STORAGE_KEY = 'sor.padmap'
 
 export const loadButtonMap = (): ButtonMap => {
   try {
-    if (typeof localStorage === 'undefined') return defaultButtonMap()
-    migrateLegacyKey(localStorage, STORAGE_KEY, LEGACY_STORAGE_KEY)
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const store = shelf()
+    if (!store) return defaultButtonMap()
+    migrateLegacyKey(store, STORAGE_KEY, LEGACY_STORAGE_KEY)
+    const raw = store.getItem(STORAGE_KEY)
     if (!raw) return defaultButtonMap()
     return clampButtonMap(JSON.parse(raw))
   } catch {
@@ -190,8 +192,7 @@ export const loadButtonMap = (): ButtonMap => {
 
 export const saveButtonMap = (map: ButtonMap): void => {
   try {
-    if (typeof localStorage === 'undefined') return
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ v: 1, map: clampButtonMap({ v: 1, map }) }))
+    shelf()?.setItem(STORAGE_KEY, JSON.stringify({ v: 1, map: clampButtonMap({ v: 1, map }) }))
   } catch {
     // Private-mode / quota failures are non-fatal; the map just won't persist.
   }

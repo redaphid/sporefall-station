@@ -213,13 +213,17 @@ export const keepLog = (
   let over = false
   let floor: number | undefined
   let told = ''
+  let down = false
   const write = (): boolean => {
     due = now() + LOG_EVERY_MS
     told = news()
     const page = run()
-    return log.write(page && { room, caller, run: page })
+    return (down = log.write(page && { room, caller, run: page }))
   }
   return {
+    get down() {
+      return down
+    },
     maybeSave(world) {
       // The run is lost: that page goes at once, or it would bring back the minute before.
       // And the stairs go down at once, or it would bring everybody back up them. Nobody

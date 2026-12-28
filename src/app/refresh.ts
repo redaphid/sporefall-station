@@ -15,6 +15,7 @@ export type RefreshStatus =
   | { readonly kind: 'offline' }
   | { readonly kind: 'slow' }
   | { readonly kind: 'failed' }
+  | { readonly kind: 'fresh' }
 
 export const refreshText = (s: RefreshStatus): string => {
   switch (s.kind) {
@@ -30,6 +31,8 @@ export const refreshText = (s: RefreshStatus): string => {
       return 'Update still downloading, restarting on this build'
     case 'failed':
       return 'Update failed, restarting on this build'
+    case 'fresh':
+      return 'Loading it anew…'
   }
 }
 
@@ -52,6 +55,8 @@ export const settledStatus = (outcome: RefreshOutcome, latest: string | null, ru
     case 'incomplete':
     case 'downloading':
       return { kind: 'failed' }
+    case 'no-updater':
+      return { kind: 'fresh' }
   }
 }
 

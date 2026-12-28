@@ -123,6 +123,8 @@ interface InspectState {
   id: number
   mode: InspectMode
   openedTick: number
+  /** Where it stands: ids and ticks mean something else in the next level. */
+  level: RenderView['level']
   /** Tick we noticed the entity dead/gone — drives the destroyed lingering. */
   deadTick?: number
   /** Last screen anchor, kept when the entity vanishes mid-inspect. */
@@ -173,8 +175,8 @@ export const createOverlay = (mount: HTMLElement, cameraSource?: CameraSource, o
     if (lastView) clearSelection(lastView.entities)
   }
 
-  const openOn = (id: number, mode: InspectMode, tick: number): void => {
-    inspect = { id, mode, openedTick: tick, sx: -9999, sy: -9999 }
+  const openOn = (id: number, mode: InspectMode, { tick, level }: RenderView): void => {
+    inspect = { id, mode, openedTick: tick, level, sx: -9999, sy: -9999 }
     lastCard = undefined
     lastCardKey = ''
     openedAtMs = performance.now()
@@ -209,7 +211,7 @@ export const createOverlay = (mount: HTMLElement, cameraSource?: CameraSource, o
     }
     clearSelection(view.entities)
     setSelected(hit, true)
-    openOn(hit.id, mode, view.tick)
+    openOn(hit.id, mode, view)
   }
 
   // The mouse asks with its right button, which is the one event every machine
@@ -394,6 +396,7 @@ export const createOverlay = (mount: HTMLElement, cameraSource?: CameraSource, o
   })
 
   const updatePopup = (view: RenderView, cam: CameraState | undefined, vw: number, vh: number): void => {
+    if (inspect && inspect.level !== view.level) close()
     if (!inspect) {
       card.style.display = 'none'
       return

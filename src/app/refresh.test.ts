@@ -156,6 +156,7 @@ describe('settledStatus: one line for every outcome', () => {
     'already-staged',
     'timeout',
     'no-answer',
+    'no-updater',
   ]
 
   it.each(outcomes)('%s has a non-empty status', (outcome) => {
@@ -167,6 +168,10 @@ describe('settledStatus: one line for every outcome', () => {
       const updating = settledStatus(outcome, NEWER, RUNNING).kind === 'updating'
       expect(updating, outcome).toBe(outcome === 'staged' || outcome === 'already-staged')
     }
+  })
+
+  it('a beta has nobody to ask, and does not call somebody offline who is not', () => {
+    expect(refreshText(settledStatus('no-updater', null, RUNNING))).toBe('Loading it anew…')
   })
 
   it('falls back to a build-less line when the new build number is unknown', () => {

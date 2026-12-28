@@ -8,6 +8,7 @@ import { createHealFlash } from './healFlash'
 import { hotbarSlots } from './hotbarModel'
 import { BUTTONS_LEFT, markHudBox, markVeiled, TOP_COLUMN_WIDTH } from './hudRoom'
 import { points } from './plateModel'
+import { REEL_SHOWS } from './reelScreen'
 import { reviveBadge, type ReviveBadge } from './reviveModel'
 import { buildSequence } from './sequenceModel'
 import { createSequenceStrip } from './sequenceStrip'
@@ -40,6 +41,7 @@ export const createHud = (mount: HTMLElement, onModSwap?: (a: number, b: number)
     `max-width:max(96px, calc(50% - ${TOP_COLUMN_WIDTH} / 2 - var(--sf-safe-left, 0px) - 20px))`
   markHudBox(root)
   markVeiled(root)
+  root.setAttribute(REEL_SHOWS, '')
   root.innerHTML = `
     <div style="display:flex;gap:2px">
       <b data-role="whose" style="display:none;box-sizing:border-box;height:16px;padding:0 5px;border-radius:3px;color:#14161c;font:800 12px/16px system-ui;text-shadow:none"></b>

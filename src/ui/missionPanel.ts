@@ -21,7 +21,7 @@ import { eyesOf, type RenderView } from '../app/session'
 import { STEADY } from '../app/steady'
 import { cameraRect, onViewerStorey, storeyBadge } from '../game/stairs'
 import { isLate, missionObjectives, missionChipLines, missionChipText, resolveLink, type Objective, type ObjectiveLink } from './missionModel'
-import { arrowAnchor, boxAround, ownBody, pointMarker, stepAside, underHud, type CameraState } from './locatorModel'
+import { arrowAnchor, boxAround, ownBody, pointMarker, projectToScreen, stepAside, underHud, type CameraState } from './locatorModel'
 import { playerOutOfFight } from './bossModel'
 import { markUiChrome, handBackKeys } from './chrome'
 import { hudBoxes, markHudBox, markLooseBox, stand, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
@@ -39,6 +39,8 @@ export interface MissionPanelOpts {
   onFocus?: (link: ObjectiveLink) => void
   /** The link currently being camera-focused (main.ts owns the FocusState). */
   focusSource?: () => ObjectiveLink | undefined
+  /** The top of a body's head (tiles), and whether something else hangs over it just now. */
+  overHead?: (id: number) => { x: number; y: number; taken: boolean } | undefined
 }
 
 const GOLD = '#ffd76a'
@@ -65,8 +67,10 @@ const injectCss = (): void => {
   document.head.appendChild(style)
 }
 
-/** The mark's foot stands this far over what it marks, and it bobs up this far from there. */
+/** The mark's foot stands this far over what it marks, and it bobs up this far from there.
+ * Over somebody with a head it hangs clear of that instead: a face says what comes next. */
 const LIFT = 18
+const CLEAR = 3
 const BOB = 4
 
 export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = {}): MissionPanel => {
@@ -248,16 +252,22 @@ export const createMissionPanel = (mount: HTMLElement, opts: MissionPanelOpts = 
         say(caret, words)
         caretHalf = { w: caret.offsetWidth / 2, h: caret.offsetHeight / 2 }
       }
-      caret.style.left = `${Math.round(m.sx)}px`
-      caret.style.top = `${Math.round(m.sy - LIFT)}px`
+      const head = objective?.link?.targetId === undefined ? undefined : opts.overHead?.(objective.link.targetId)
+      const top = head && projectToScreen(head.x, head.y, cam!)
+      const x = top?.x ?? m.sx
+      // A tall one at the upper edge keeps it on the glass.
+      const foot = top ? Math.max(top.y - CLEAR, caretHalf.h * 2 + BOB) : m.sy - LIFT
+      caret.style.left = `${Math.round(x)}px`
+      caret.style.top = `${Math.round(foot)}px`
       // In view, but behind the readouts: a mark there is print over print. The
       // arrow does it from beside them, pointing in.
       const roam = { w: caretHalf.w, h: caretHalf.h + BOB / 2 }
-      const at = boxAround({ x: m.sx, y: m.sy - LIFT - roam.h }, roam)
+      const at = boxAround({ x, y: foot - roam.h }, roam)
       behind = underHud(at, hud, behind)
       if (behind) inView = false
-      // On the words of an announcement it waits, as the arrows do, until they have gone.
-      caret.style.opacity = underNews(mount, at) ? '0' : '1'
+      // On the words of an announcement it waits, as the arrows do, until they have gone,
+      // and so it does while a "!" has the place over the head.
+      caret.style.opacity = head?.taken || underNews(mount, at) ? '0' : '1'
     } else behind = false
     if (!inView) caret.style.display = 'none'
     if (m && !inView) {

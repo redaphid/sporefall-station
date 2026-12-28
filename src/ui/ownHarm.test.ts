@@ -129,6 +129,12 @@ describe('and says it everywhere the mod is described', () => {
     expect(card(full).warn).toBe(MODS.explosive.warn)
   })
 
+  it('nor of one that would only be a bare swing: there is no blast in it to stand too near', () => {
+    const card = draftCards(['explosive'], { weapon: WEAPONS.cageRam, mods: [{ id: 'frost', stacks: 1 }] })[0]
+    expect(card).toMatchObject({ verdict: { kind: 'penalty', reason: 'only adds a bare swing' } })
+    expect(card.warn).toBeUndefined()
+  })
+
   it('the same hand, a stowed card and then a spent one: the warning goes with it', () => {
     const el = document.createElement('div')
     const screen = createDraftScreen(el, () => {})

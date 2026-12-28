@@ -4,6 +4,8 @@
 // right cluster, and every control hides under an active gamepad.
 
 import { beforeEach, describe, expect, it } from 'vitest'
+import type { RenderView } from '../app/session'
+import { makeEntity } from '../game/entity'
 import { aimFires, createTouch } from './touch'
 
 const mount = (): HTMLElement => {
@@ -112,7 +114,23 @@ describe('touch controls — #3 the action buttons are a compact, non-overlappin
 
   it('renders exactly the four action verbs', () => {
     createTouch(root)
-    expect(labels(root).sort()).toEqual(['ROLL', 'SPC', 'THRW', 'USE'])
+    expect(labels(root).sort()).toEqual(['ROLL', 'SPC', 'THROW', 'USE'])
+  })
+
+  it('the throw button is written anew when the number changes, and only then', () => {
+    const touch = createTouch(root)
+    const self = makeEntity('player', 'player', 0, 0)
+    self.loadout = { inventory: [{ itemId: 'grenade', qty: 2 }], activeSlot: -1 }
+    const see = () => touch.update({ entities: [], self } as unknown as RenderView)
+    const button = buttons(root).find((b) => b.textContent === 'THROW')!
+    see()
+    expect([button.textContent, button.style.opacity || '1']).toEqual(['THROW ×2', '1'])
+    const [word] = button.childNodes
+    see()
+    expect(button.firstChild).toBe(word)
+    self.loadout.inventory = []
+    see()
+    expect([button.textContent, button.style.opacity]).toEqual(['THROW', '0.4'])
   })
 
   it('every button is small (≤ 56px) — noticeably smaller than the old 64–84px', () => {

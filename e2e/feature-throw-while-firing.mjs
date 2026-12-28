@@ -1,7 +1,7 @@
 /**
  * Five grenades, five presses, one long burst of fire, on a phone. The thumb leans
  * on the aim stick, which is also the trigger, and never quite lets go: three times
- * it hops over to THRW and straight back, and twice a second finger does the
+ * it hops over to THROW and straight back, and twice a second finger does the
  * reaching while it stays where it is. Every press must throw.
  *
  * The real build with real touches, on a fake clock: 60 frames to the second on any
@@ -46,7 +46,7 @@ for (let i = 0; i < 400 && !(await page.evaluate(() => window.world?.tick > 5));
 await context.clock.pauseAt((await page.evaluate(() => Date.now())) + 500)
 
 const cdp = await context.newCDPSession(page)
-const button = await page.getByText('THRW', { exact: true }).boundingBox()
+const button = await page.getByText(/^THROW/).boundingBox()
 const THROW = { x: button.x + button.width / 2, y: button.y + button.height / 2, id: 2 }
 const STICK = { x: 560, y: 250, id: 1 }
 const PULLED = { ...STICK, x: STICK.x + 45 }
@@ -70,7 +70,7 @@ const pull = async () => {
   await rings([PULLED])
 }
 const beats = [[10, pull]]
-/** The thumb hops off the trigger, onto THRW and back: a fifth of a second. */
+/** The thumb hops off the trigger, onto THROW and back: a fifth of a second. */
 const hop = (at) => beats.push(
   [at, async () => { await touch('touchEnd', []); await rings([]) }],
   [at + 4, async () => { await touch('touchStart', [THROW]); await rings([THROW]) }],

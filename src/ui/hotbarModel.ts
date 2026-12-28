@@ -43,5 +43,6 @@ export const hotbarSlots = (inv: ItemStack[], activeSlot: number): HotbarSlot[] 
     .map((s, index) => ({ index, itemId: s.itemId, label: itemName(s.itemId), qty: s.qty, active: index === activeSlot, mods: modBadge(s) }))
     .filter((s) => !hidden(s.itemId))
 
-/** Whether the player is carrying anything throwable (grenade/molotov/etc). */
-export const hasThrowable = (inv: ItemStack[]): boolean => inv.some((s) => itemClass(s.itemId) === 'throwable')
+/** How many things to throw the player is carrying. */
+export const throwables = (inv: readonly ItemStack[]): number =>
+  inv.reduce((sum, s) => sum + (itemClass(s.itemId) === 'throwable' ? s.qty : 0), 0)

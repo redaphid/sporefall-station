@@ -3,6 +3,7 @@
 // an input. The client never touches its own loadout.
 
 import { describe, expect, it, vi } from 'vitest'
+import type { DraftHand } from '../game/entity'
 import { emptyInput, type InputCmd } from '../game/types'
 import { weaponStack } from '../game/systems/inventory'
 import { DRAFT_TICKS, floorDraftOffer, OPENING_DRAFT_STREAM } from '../game/systems/draft'
@@ -182,6 +183,23 @@ describe('choosing a card by stick, over the link', () => {
       await step(host, bob, 4)
       expect(avatar.playerCtl!.draft!.cursor, `phase ${phase}`).toBe(1)
       expect(shownTo(bob), `phase ${phase}`).toBe(1)
+    }
+  })
+
+  it('a mouse on the last card of a friend`s phone brings the ring there, on both', async () => {
+    for (let phase = 0; phase < 15; phase++) {
+      let seen: () => DraftHand | undefined = () => undefined
+      const picks = withDraftPicks(makeInput().source, () => seen())
+      const { host, bob, avatar } = await startPair(picks)
+      seen = () => bob.session.peekView().self?.playerCtl?.draft
+      await step(host, bob, 3)
+      descend(host)
+      await step(host, bob, 16 + phase)
+      picks.point(2)
+      await step(host, bob, 6)
+      expect([avatar.playerCtl!.draft!.cursor, shownTo(bob)], `phase ${phase}`).toEqual([2, 2])
+      await step(host, bob, 30)
+      expect(avatar.playerCtl!.draft!.cursor, `phase ${phase}`).toBe(2)
     }
   })
 

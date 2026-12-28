@@ -411,7 +411,7 @@ const boot = async (): Promise<void> => {
   const swaps = createSwapQueues()
   let paused = (): boolean => false
   input = withModSwaps(input, swaps.own, () => !paused())
-  const draftPicks = withDraftPicks(input)
+  const draftPicks = withDraftPicks(input, () => session?.peekView().self?.playerCtl?.draft)
   input = draftPicks
   // A net session's menu opens over a sim it cannot stop. While it is up, the
   // local player stands still rather than acting on presses meant for the menu.
@@ -1282,7 +1282,7 @@ const runLoop = (
     if (!hand || !draftPicks) return
     answered.mark(hand.until, view.runEpoch, view.tick)
     draftPicks.pick(index)
-  })
+  }, (index) => draftPicks?.point(index))
   // The OS cursor is hidden over the canvas while they can shoot, and a ring marks
   // the spot instead (ui/aimRing.ts). It is back whenever there is something to
   // click: a menu, a hand of cards, the end of the run. Overlays live on #ui (a

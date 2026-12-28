@@ -280,7 +280,9 @@ const SUM_FONT = 'font:700 12.5px/1.25 system-ui;color:#c3c8d4'
 const oneSum = (cards: readonly HandCard[]): boolean =>
   cards.every(({ sums }) => sums.every((s) => JSON.stringify(s) === JSON.stringify(sums[0])))
 
-export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) => void): DraftScreen => {
+/** `onPoint`: the mouse has come to this card. Not a finger, which takes what it lands
+ * on, and not an arrow that was lying there when the cards came up under it. */
+export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) => void, onPoint?: (index: number) => void): DraftScreen => {
   const root = document.createElement('div')
   root.className = 'draft-screen'
   root.dataset.role = 'draft-screen'
@@ -392,6 +394,9 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
       if (c.idle) card.dataset.inert = '1'
       card.appendChild(rar)
       card.onclick = () => onPick(i)
+      card.onpointermove = (e) => {
+        if (e.pointerType === 'mouse' && (e.movementX || e.movementY)) onPoint?.(i)
+      }
       row.appendChild(card)
       cardEls.push(card)
       chipRows.push(chips)

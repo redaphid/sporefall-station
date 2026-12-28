@@ -2,6 +2,7 @@
 // this table has a pencil. The gun knows what it comes to, so the card says it.
 //
 //   • a card's numbers, before it is taken, are the pause card's numbers after it
+//   • a second copy says what it adds to the first: "2 → 4 bounces"
 //   • behind an element it says how often it rides, and what to change places with: done
 //     in the pause card, it rides every shot
 //   • guns that are not alike: a line for each player under the cards, in their colour,
@@ -129,6 +130,13 @@ for (const [size, width, height] of SCREENS) {
     check(ice.cards.map((c) => !!c.advice).join() === 'true,true,false', 'and what to do, where something can be done', ice.cards)
     check(ice.cards.every((c) => c.sums.length > 0), 'with the sum', ice.cards)
     check(ice.wrong.length === 0, 'every word in its place', ice.wrong)
+
+    // One of each already, behind the ice. No card has more to say than these.
+    await page.evaluate(() => (window.arm(0, 'rivetDriver', ['frost', 'explosive', 'homing', 'detonator']), window.deal(['explosive', 'homing', 'detonator'])))
+    const again = await hand(page)
+    await shot('again')
+    check(JSON.stringify(again.cards.map((c) => c.sums)) === '[["14 → 28 blast dmg ▲","1.6 → 3.2 tiles reach ▲"],["172 → 344°/s turn ▲"],["24 → 48 blast dmg ▲"]]', 'a second copy says what it adds', again.cards)
+    check(again.wrong.length === 0, 'every word in its place', again.wrong)
   })
 }
 
@@ -160,6 +168,14 @@ for (const [size, width, height] of SCREENS) {
       if (now.wrong.length) wrong.push([id, ...now.wrong])
       const long = Math.max(0, ...now.lines.map((l) => l.length))
       if (long > longest) (longest = long), await shot('longest')
+    }
+    for (const id of ['bounce', 'pierce', 'homing', 'explosive', 'split', 'lifesteal', 'detonator', 'splinterShot']) {
+      await page.evaluate((id) => ([0, 1, 2, 3].forEach((n) => window.arm(n, n === 2 ? 'scatterFunnel' : 'rivetDriver', n === 1 ? ['frost', id] : [id])), window.deal([id, 'heavy', 'overload'], [0, 0, 0, 0])), id)
+      await page.waitForFunction((id) => document.querySelector('.draft-card')?.dataset.modId === id, id, { timeout: 5000 })
+      await page.waitForTimeout(150)
+      const now = await page.evaluate(() => window.hand())
+      if (now.wrong.length) wrong.push([`${id} again`, ...now.wrong])
+      if (id === 'explosive') await shot('again')
     }
     check(longest > 40, `the longest line has ${longest} letters`, longest)
     check(wrong.length === 0, 'whatever is dealt, every word in its place', wrong)

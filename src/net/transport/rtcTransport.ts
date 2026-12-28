@@ -310,6 +310,11 @@ export class RtcTransport implements Transport {
     await this.relay.sendPacket(peer, tagged(TAG_STREAM, bytes))
   }
 
+  /** On a direct link what cannot leave is given up (`sendDatagram`). */
+  mayShow(peer: PeerId, again: () => void): boolean {
+    return this.pathOf(peer) !== 'relay' || (this.relay.mayShow?.(peer, again) ?? true)
+  }
+
   sendDatagram(peer: PeerId, msg: Uint8Array): boolean {
     const link = this.links.get(peer)
     if (!link || link.phase !== 'p2p' || link.fast?.readyState !== 'open') return false

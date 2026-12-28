@@ -191,6 +191,12 @@ export interface Transport {
    * fit one datagram, and the caller falls back to `sendPacket`.
    */
   sendDatagram?(peer: PeerId, msg: Uint8Array): boolean
+  /**
+   * May a picture (newest-wins state) leave for `peer` now? If not, `again` is called
+   * when it is worth asking anew, and the picture had better be a new one by then. A
+   * transport without an opinion says nothing: always.
+   */
+  mayShow?(peer: PeerId, again: () => void): boolean
   /** Which path carries `peer`, for transports that have more than one. */
   pathOf?(peer: PeerId): LinkPath | undefined
   /** Client transports: re-establish the link to the same host after a drop.

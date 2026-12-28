@@ -176,11 +176,21 @@ describe('a message at the foot of the screen', () => {
 
   it('the big news has come down there itself: over their head, for that place is free now', () => {
     for (const who of ['banner', 'boss-card'] as const) {
-      const news = box(192, 200, 376, 262)
-      stand(mount, who, news)
+      // On its place, or over its place with a friend's health under that.
+      for (const [news, p2] of [[box(192, 200, 376, 262)], [box(192, 170, 376, 222), box(300, 226, 556, 308)]]) {
+        stand(mount, who, news)
+        const health = p2 && plate(p2)
+        found()
+        expect(meets(words(), news) || (!!p2 && meets(words(), p2)), who).toBe(false)
+        expect(words().bottom).toBeLessThan(H / 2 - 30)
+        health?.remove()
+      }
+      // Up there, where it belongs, it keeps its place to itself.
+      stand(mount, who, box(192, 90, 376, 116))
+      const all = [box(12, 190, 200, 308), box(370, 190, 556, 308)].map((b) => plate(b))
       found()
-      expect(meets(words(), news), who).toBe(false)
-      expect(words().bottom).toBeLessThan(H / 2 - 30)
+      expect(place()).toEqual(NATURAL)
+      all.forEach((p) => p.remove())
       stand(mount, who)
       found()
       expect(place()).toEqual(NATURAL)

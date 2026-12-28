@@ -360,8 +360,8 @@ export const createScreens = (
       toast.style.left = `${middleIn(gap, toast.offsetWidth, w)}px`
     } else {
       // Over their heads is where the news is said. Only cards at the foot send it up there,
-      // or the news itself, come down to where this would have been said.
-      const over = !low && (cardsAtTheFoot(mount) || news.some((b) => meets(b, words))) ? (clearOf(words, w, taken, 0) ?? clearOf(words, w, hud, 0)) : undefined
+      // or the news itself, come down to their feet.
+      const over = !low && (cardsAtTheFoot(mount) || news.some((b) => b.top > h / 2)) ? (clearOf(words, w, taken, 0) ?? clearOf(words, w, hud, 0)) : undefined
       const { up, aside } = low ?? over ?? { up: 0, aside: 0 }
       put(up, aside ? `${w / 2 + aside}px` : '50%')
     }

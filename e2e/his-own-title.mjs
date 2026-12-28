@@ -156,12 +156,12 @@ for (const [name, size] of SCREENS) {
     if (under.length) bad.under.push([i, under.map((f) => (f.boss ? 'him' : 'you')), s.name, s.feet])
     if (onto.length) bad.onto.push([i, s.name, onto])
     if (s.name.l < 0 || s.name.t < 0 || s.name.r > width || s.name.b > height) bad.off.push([i, s.name])
-    if (!s.toast || meets(s.toast, s.name)) bad.toast.push([i, s.toast, s.name])
+    if (!s.toast || meets(s.toast, s.name) || s.huds.some((b) => meets(b, s.toast))) bad.toast.push([i, s.toast, s.name, s.huds.filter((b) => s.toast && meets(b, s.toast))])
     await hush()
   }
   check(bad.under.length === 0, `seven ways to meet him, and his name is on nobody (${moved} times somewhere else than usual)`, bad.under)
   check(bad.onto.length === 0 && bad.off.length === 0, 'nor on his bar or your health, and it is on the glass', [bad.onto, bad.off])
-  check(bad.toast.length === 0, 'and the message of the doors goes round it', bad.toast)
+  check(bad.toast.length === 0, 'and the message of the doors goes round it, and not onto anybody’s health', bad.toast)
   check(errors.length === 0, 'no errors', errors)
   await context.close()
 

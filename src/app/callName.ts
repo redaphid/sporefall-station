@@ -1,4 +1,4 @@
-/** As much as fits on one line of the smallest phone's lobby. */
+/** Plenty for a name; a narrow row of the lobby ends a long one with "…" by itself. */
 export const NAME_MOST = 24
 
 /** And as much as anybody listens to: a Hello longer than a message may be is never sent. */
@@ -19,7 +19,8 @@ const SEEN = /[\p{L}\p{N}\p{P}\p{S}]/u
  *
  * A name comes out of the address (`?name=`) or off the wire, and goes to every phone in
  * the room, into every GameStart and into the host's log. One of sixteen thousand letters
- * made the GameStart too long to send, and the others stood in the lobby for good.
+ * made the GameStart too long to send: the others were told to go, and not where. They
+ * stood in the dark with their buttons.
  */
 export const callName = (said: unknown, slot: number): string => {
   if (typeof said !== 'string') return `Player ${slot + 1}`

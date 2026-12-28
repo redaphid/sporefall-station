@@ -75,6 +75,39 @@ const cases = {
       if (!query) await Promise.all([shot(r.host, 'host-again'), shot(r.page, 'friend-again')])
     }
   },
+  'a thumb that is not done': async (name) => {
+    const r = await room({ third: 'Cleo' })
+    const old = [r.old, await seen(r.host), await seen(r.third)]
+    await phases(r.page)
+    await phases(r.third)
+    const together = async (how) => {
+      const ms = await until(async () => (await playing(r.page)) && (await playing(r.third)))
+      const now = [await settled(r.page), await seen(r.host), await seen(r.third)]
+      check(ms !== null && same(now, old), `${name}, ${how}: everybody in their own body`, JSON.stringify([old, now]))
+      const all = await crew(r.host)
+      check(all.length === 3 && all.every((e) => e.stun === 0), 'three of them, and nobody stands there stunned', JSON.stringify(all))
+    }
+    const line = `Back to your game Room ${r.code}, floor 1, with Bram and Cleo`
+    await r.host.reload()
+    await first(r.host)
+    await r.host.reload()
+    check((await first(r.host)) === line, `${name}: the menu loaded again still knows the way`, await first(r.host))
+    await goBack(r.host)
+    await together('twice before the button')
+    await r.host.reload()
+    await first(r.host)
+    await goBack(r.host)
+    await r.host.reload() // the friends had no time to be met
+    check((await first(r.host)) === line, 'gone again on the doorstep: it still knows who was with them', await first(r.host))
+    await goBack(r.host)
+    await together('and once more before the friends were in')
+    await r.host.reload()
+    await first(r.host)
+    await goBack(r.host)
+    await together('and as soon as they were')
+    const heard = [await r.page.evaluate(() => window.phases), await r.third.evaluate(() => window.phases)]
+    check(!heard.flat().includes('ended'), 'and nobody was told that the host had left', JSON.stringify(heard))
+  },
   'the page dies without a word': async (name) => {
     const r = await room()
     await sleep(11_000) // the log is written now and then; this page is out of luck
@@ -101,7 +134,7 @@ const cases = {
     const ms = await until(async () => /HOST LEFT/.test(await words(r.page)), 80_000)
     check(ms > 50_000, `${name}: Bram waits ${Math.round(ms / 1000)} s, and then is told`, String(ms))
     await goBack(r.host)
-    for (let press = 0; press < 2; press++) await r.page.locator('[data-role="pause-main-menu"]').tap()
+    await r.page.locator('[data-role="pause-main-menu"]').tap() // once: there is no run left to lose
     await first(r.page)
     await r.bram.online(r.page)
     await dial(r.page, r.code)

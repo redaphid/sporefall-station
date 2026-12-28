@@ -167,9 +167,10 @@ describe('a message at the foot of the screen', () => {
   })
 
   it('no room under their feet, none beside: in the middle, as ever, for over their head is where the news is said', () => {
-    plate(box(12, 190, 180, 308))
-    plate(box(390, 190, 556, 308))
+    const both = [box(12, 190, 200, 308), box(370, 190, 556, 308)]
+    both.forEach((b) => plate(b))
     found()
+    expect(both.some((b) => meets(words(), b)), 'as before').toBe(true)
     expect(place()).toEqual(NATURAL)
   })
 

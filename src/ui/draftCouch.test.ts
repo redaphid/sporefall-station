@@ -15,6 +15,7 @@ import { runTicks } from '../game/testkit'
 import { emptyInput, type InputCmd } from '../game/types'
 import { createWorld, tickWorld, type World } from '../game/world'
 import { setupFloor } from '../game/systems/missions'
+import { cardsAtTheFoot } from './hudRoom'
 import { createDraftScreen, localDraft, type DraftLayout } from './draftScreen'
 
 const run = (players: number): World => {
@@ -121,7 +122,11 @@ describe('floor draft at the couch', () => {
     document.body.appendChild(el)
     const screen = createDraftScreen(el, () => {})
     const { offer } = player(w, 0).playerCtl!.draft!
-    const inTheWay = () => [...el.querySelectorAll<HTMLElement>('[data-hud-box]')]
+    const inTheWay = () => {
+      const all = [...el.querySelectorAll<HTMLElement>('[data-hud-box]')]
+      expect(cardsAtTheFoot(el), 'and what it is').toBe(all.length > 0)
+      return all
+    }
     screen.update(offer, [{ playerId: 1, cursor: 0 }], 10, 'full')
     expect(inTheWay()).toEqual([])
     screen.update(offer, [{ playerId: 1, cursor: 0 }], 10, 'strip')

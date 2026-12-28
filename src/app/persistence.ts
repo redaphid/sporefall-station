@@ -175,8 +175,13 @@ export const createPersister = (
   // -Infinity so the first eligible call saves promptly, then cadence takes over.
   let lastSavedTick = -Infinity
   let down = false
+  // The last screen has its sea of fog too, and that moves. A page left open on it would
+  // write its dead run down for good, over the one they play in another by now.
+  let over = false
   const save = (world: World): void => {
+    if (world.gameOver && over) return
     down = writeSave(store, world, now())
+    over = world.gameOver && down
     lastSavedTick = world.tick
   }
   return {
@@ -194,6 +199,7 @@ export const createPersister = (
     clear() {
       clearSave(store)
       down = false
+      over = false
       lastSavedTick = -Infinity
     },
   }

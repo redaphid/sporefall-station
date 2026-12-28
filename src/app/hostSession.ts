@@ -113,6 +113,7 @@ export class HostSession implements Session {
     const crew = saved.entities.filter((e) => e.playerCtl).sort((a, b) => a.playerCtl!.playerId - b.playerCtl!.playerId)
     for (const [seat, e] of crew.entries()) e.playerCtl!.playerId = seat
     this.world = saved
+    this.seed = saved.seed // "Run it back" is this station again, not the one the new page would have had
     this.self = crew.length > 0 ? crew[0] : this.self
   }
 

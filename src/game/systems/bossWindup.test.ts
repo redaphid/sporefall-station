@@ -6,6 +6,7 @@
 // Ansa Quill again, a floor deeper than the brute: "Same trick, more legs."
 
 import { describe, expect, it } from 'vitest'
+import { WEAPONS } from '../data/items'
 import { NPCS } from '../data/npcs'
 import type { AttackPhase, Entity } from '../entity'
 import { PLAYER_HP, spawnPlayer } from '../player'
@@ -124,6 +125,20 @@ describe('the Alpha rears up: with a crew round it', () => {
     expect(crew.map((p) => p.health!.hp)).toEqual([PLAYER_HP - BLOW, PLAYER_HP - BLOW])
   })
 
+  it('two shoulder to shoulder in front of it: both on the same tick, once each', () => {
+    const { w, boss, crew } = fight([[1.8, -0.38], [1.8, 0.38]])
+    reared(w, boss)
+    const hits: number[][] = [[], []]
+    for (let i = 0; i < CYCLE - 1; i++) {
+      const was = crew.map((p) => p.health!.hp)
+      step(w, 1)
+      crew.forEach((p, slot) => p.health!.hp < was[slot] && hits[slot].push(w.tick))
+    }
+    expect(hits[0]).toHaveLength(1)
+    expect(hits[1]).toEqual(hits[0])
+    expect(crew.map((p) => p.health!.hp)).toEqual([PLAYER_HP - BLOW, PLAYER_HP - BLOW])
+  })
+
   it('it is ready again a cycle later, and by then looks for the nearest afresh', () => {
     const { w, boss, crew } = fight([[1.8, 0], [-9, 0]])
     reared(w, boss)
@@ -191,6 +206,45 @@ describe('the Alpha rears up: what breaks it', () => {
     applyDamage(w, boss, 10_000, quill.pos.x, quill.pos.y, 0, quill.id)
     step(w, P.active + 4)
     expect(quill.health!.hp).toBe(PLAYER_HP)
+  })
+})
+
+describe('the Alpha rears up: with its back or its nose to a wall', () => {
+  it('the blow ends at the wall: it is never in it, is spent on time, and the one stood there is hit once', () => {
+    for (const stands of [true, false]) {
+      const { w, boss, quill } = fight([[1.4, 0]])
+      put(boss, 23.2, 13.5)
+      put(quill, 24.6, 13.5)
+      const s = reared(w, boss)
+      const spent: number[] = []
+      for (let i = 0; i < CYCLE; i++) {
+        step(w, 1, (t) => [!stands && t < s + P.windup ? { moveY: 1 } : {}])
+        expect(boss.pos.x, 'the wall starts at 25').toBeLessThan(25)
+        if (phase(boss) === 'recover') spent.push(boss.ai!.attack!.since)
+      }
+      expect(new Set(spent)).toEqual(new Set([s + P.windup + P.active]))
+      expect(quill.health!.hp).toBe(stands ? PLAYER_HP - BLOW : PLAYER_HP)
+    }
+  })
+
+  it('a friend on the far side of a wall is not under it, though the line runs on past them', () => {
+    const rows = walledRoom(26, 26).map((row, y) => (y === 0 || y === 25 ? row : `${row.slice(0, 16)}#${row.slice(17)}`))
+    const w = worldFromRows(rows, { seed: 7 })
+    const boss = spawnNpc(w, 'boss', 14.1, 13.5)
+    boss.ai!.summonAt = 1_000_000
+    w.mission.bossRevealed = true
+    const [here, behind] = [0, 1].map((slot) => spawnPlayer(w, slot, 3.5, 3.5 + slot))
+    for (const p of [here, behind]) p.health!.iframes = 0
+    put(here, 15.5, 13.5)
+    put(behind, 17.36, 13.5)
+    const s = reared(w, boss)
+    // Out of its way, so nothing but the wall stops it.
+    step(w, CYCLE - 1, (t) => [t < s + P.windup ? { moveY: 1 } : {}])
+    const reach = Math.hypot(behind.pos.x - boss.pos.x, behind.pos.y - boss.pos.y) - behind.radius - boss.radius
+    expect(reach, 'near enough, but for the wall').toBeLessThan(WEAPONS[boss.combat!.weapon].range)
+    expect(here.health!.hp).toBe(PLAYER_HP)
+    expect(behind.health!.hp).toBe(PLAYER_HP)
+    expect(boss.pos.x).toBeLessThan(16)
   })
 })
 

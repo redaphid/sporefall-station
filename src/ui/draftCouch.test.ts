@@ -15,6 +15,7 @@ import { runTicks } from '../game/testkit'
 import { emptyInput, type InputCmd } from '../game/types'
 import { createWorld, tickWorld, type World } from '../game/world'
 import { setupFloor } from '../game/systems/missions'
+import { cardsAtTheFoot } from './hudRoom'
 import { createDraftScreen, localDraft, type DraftLayout } from './draftScreen'
 
 const run = (players: number): World => {
@@ -112,6 +113,66 @@ describe('floor draft at the couch', () => {
     screen.update(offer, [{ playerId: 1, cursor: 2 }], 9, 'full')
     expect(screen.layout).toBe('full')
     expect((el.querySelector('.draft-screen') as HTMLElement).style.pointerEvents).toBe('auto')
+  })
+
+  it('as a strip it says that it is in the way, and no longer once it fills the screen or is gone', () => {
+    const w = run(2)
+    takeExit(w)
+    const el = document.createElement('div')
+    document.body.appendChild(el)
+    const screen = createDraftScreen(el, () => {})
+    const { offer } = player(w, 0).playerCtl!.draft!
+    const inTheWay = () => {
+      const all = [...el.querySelectorAll<HTMLElement>('[data-hud-box]')]
+      expect(cardsAtTheFoot(el), 'and what it is').toBe(all.length > 0)
+      return all
+    }
+    screen.update(offer, [{ playerId: 1, cursor: 0 }], 10, 'full')
+    expect(inTheWay()).toEqual([])
+    screen.update(offer, [{ playerId: 1, cursor: 0 }], 10, 'strip')
+    expect(inTheWay()).toHaveLength(1)
+    // All of it, and nothing but it: the cards and the seconds, not the whole width of the glass.
+    const [hand] = inTheWay()
+    expect(hand.querySelectorAll('.draft-card')).toHaveLength(3)
+    expect(hand.textContent).toContain('auto-takes')
+    expect(hand).not.toBe(el.querySelector('.draft-screen'))
+    // The same cards over everything again: there is nothing to keep clear of now.
+    screen.update(offer, [{ playerId: 1, cursor: 0 }], 10, 'full')
+    expect(inTheWay()).toEqual([])
+    screen.update(offer, [{ playerId: 1, cursor: 0 }], 10, 'strip')
+    // Another hand while the strip is up: that one, not the one before.
+    screen.update([...offer].reverse(), [{ playerId: 1, cursor: 0 }], 10, 'strip')
+    expect(inTheWay()).toHaveLength(1)
+    expect(inTheWay()[0]).not.toBe(hand)
+    screen.update(offer, [{ playerId: 1, cursor: 0 }], 10, 'full')
+    expect(inTheWay()).toEqual([])
+    screen.update(offer, [{ playerId: 1, cursor: 0 }], 10, 'strip')
+    screen.update(null, [], 0)
+    expect(inTheWay()).toEqual([])
+    el.remove()
+  })
+
+  it('on the smallest phone the strip is a picture and a name, and a warning; on the next one it says more again', () => {
+    const w = run(2)
+    takeExit(w)
+    const el = document.createElement('div')
+    const screen = createDraftScreen(el, () => {})
+    const words = () => [...el.querySelectorAll<HTMLElement>('.draft-card')].map((c) => [...c.children].slice(1).filter((x) => (x as HTMLElement).style.display !== 'none').map((x) => x.className))
+    const [was, wasHigh] = [window.innerWidth, window.innerHeight]
+    const on = (width: number, height: number, layout: DraftLayout) => {
+      Object.assign(window, { innerWidth: width, innerHeight: height })
+      screen.update(['explosive', 'frost', 'rapid'], [{ playerId: 1, cursor: 0 }], 10, 'full')
+      screen.update(['explosive', 'frost', 'rapid'], [{ playerId: 1, cursor: 0 }], 10, layout)
+      return words()
+    }
+    const least = [['', 'draft-name', 'draft-warn'], ['', 'draft-name'], ['', 'draft-name']]
+    expect(on(568, 320, 'strip')).toEqual(least)
+    expect(on(320, 568, 'strip'), 'held upright').toEqual(least)
+    expect(on(740, 360, 'strip')).toEqual([['', 'draft-name', 'draft-warn'], ['', 'draft-name', 'draft-rarity'], ['', 'draft-name', 'draft-rarity']])
+    expect(on(568, 320, 'full')[1]).toEqual(['', 'draft-name', 'draft-blurb', 'draft-rarity'])
+    // Whose card it is stays in sight on all of them.
+    expect(el.querySelector('.draft-card')!.firstElementChild!.textContent).toBe('P2')
+    Object.assign(window, { innerWidth: was, innerHeight: wasHigh })
   })
 
   it('a remote peer who picked does not shrink this screen: only local players count', () => {

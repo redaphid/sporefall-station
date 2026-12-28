@@ -403,6 +403,9 @@ export class NetClientSession implements Session {
    * here and not on the entity: a boss that leaves our interest radius drops out
    * of the snapshots, and comes back as a brand-new entity. */
   private revealedBoss?: { id: number; maxHp: number }
+  /** The lock under our own hands. The snapshots say nothing of it, so it is made
+   * from the news, and counted down here. */
+  private channel?: NonNullable<Entity['playerCtl']>['channel']
   /** This host's hits say which of them were blows. */
   private blowsTold = false
   private state: StateMsg = nothingSaid(1)
@@ -893,6 +896,7 @@ export class NetClientSession implements Session {
         // of GameStart and never reaches that line, and the failure mode this
         // averts is a client frozen on a dead screen for the rest of the run.
         this.lastSnapTick = -1
+        this.channel = undefined // whatever became of it, the news of that is lost
         this.setPhase('playing')
         break
       }
@@ -904,6 +908,7 @@ export class NetClientSession implements Session {
           if (e.type === 'bossReveal' && e.entityId === this.revealedBoss?.id) continue
           this.eventsOut.push(e)
           if (e.type === 'hit') this.flash(e)
+          this.hearOfLock(e)
           if (e.type === 'floorChange') this.changeFloor(e.floor)
           else if (e.type === 'bossReveal') this.revealedBoss = { id: e.entityId, maxHp: e.maxHp }
         }
@@ -980,10 +985,23 @@ export class NetClientSession implements Session {
       this.cameDown = this.self ?? this.cameDown
       this.self = undefined
     }
-    this.revealedBoss = undefined // ids are recycled: the next boss announces itself
+    this.revealedBoss = this.channel = undefined // ids are recycled: the next boss announces itself
     this.stairLock = false
     this.ackedLock = false
     this.onLevelChange?.(this.level)
+  }
+
+  private hearOfLock(e: SimEvent): void {
+    if (e.type === 'pickStart' && e.byId === this.selfId) {
+      this.channel = { kind: 'lockpick', targetId: e.entityId, ticksLeft: e.ticks, total: e.ticks }
+    } else if (e.type === 'pickCancel' && e.byId === this.selfId && e.reason !== 'gone') this.channel = undefined
+  }
+
+  /** It is done when the door is seen to be open, by whoever's hands, and not when that
+   * is heard: the news is faster, and in between there would be a lock to pick again. */
+  private workTheLock(channel: NonNullable<typeof this.channel>): void {
+    if (!this.entities.get(channel.targetId)?.door?.locked) this.channel = undefined
+    else if (channel.ticksLeft > 1 && !this.waiting()) channel.ticksLeft--
   }
 
   /** The white flash and the flinch start with the blow's own spark and sound.
@@ -1295,6 +1313,7 @@ export class NetClientSession implements Session {
     } finally {
       this.sampling = false
     }
+    if (this.channel) this.workTheLock(this.channel)
     // Everything pressed at a stopped world would reach the host at once when its
     // phone wakes. We stand where we are, and may look about.
     if (this.waiting()) cmd = { ...emptyInput(), aimX: cmd.aimX, aimY: cmd.aimY }
@@ -1420,6 +1439,7 @@ export class NetClientSession implements Session {
       this.self.playerCtl.abilityCooldown = hud.abilityCd
       if (hud.draft) this.self.playerCtl.draft = hud.draft
       else delete this.self.playerCtl.draft
+      this.self.playerCtl.channel = this.channel
       if (this.self.combat) this.self.combat.weapon = hud.weapon
       else this.self.combat = { weapon: hud.weapon, cooldown: 0 }
     }

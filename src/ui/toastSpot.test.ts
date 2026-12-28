@@ -2,7 +2,7 @@
 // P2 wanted to know how much of it there was.
 import { describe, expect, it } from 'vitest'
 import { meets, type Box } from './locatorModel'
-import { APART, aStepAside, gapIn, MARGIN, middleIn, NARROWEST, STEP, upBy } from './toastSpot'
+import { APART, aStepAside, clearOf, gapIn, MARGIN, middleIn, NARROWEST, STEP } from './toastSpot'
 
 const box = (left: number, top: number, right: number, bottom: number): Box => ({ left, top, right, bottom })
 /** The smallest phone, and the plates as they were measured on it. */
@@ -13,6 +13,12 @@ const FULL = box(388, 216, 556, 308)
 const FEET = 176
 
 describe('up, out of the way', () => {
+  const upBy = (words: Box, taken: Box[], ceiling: number): number | undefined => {
+    const at = clearOf(words, W, taken, ceiling)
+    expect(at?.aside ?? 0).toBe(0)
+    return at?.up
+  }
+
   it('nothing there: not a pixel', () => {
     expect(upBy(WORDS, [], FEET)).toBe(0)
     expect(upBy(WORDS, [box(459, 200, 560, 300)], FEET), 'touching is not lying on').toBe(0)
@@ -43,6 +49,46 @@ describe('up, out of the way', () => {
     const wall = Array.from({ length: 40 }, (_, i) => box(0, i * 8, W, i * 8 + 8))
     expect(upBy(WORDS, wall, FEET)).toBeUndefined()
     expect(upBy(WORDS, wall, -Infinity), 'not even with all the sky to go to').toBe(WORDS.bottom + APART)
+  })
+})
+
+describe('up, and a step aside up there', () => {
+  // 568x320: a hand of cards at the foot, player two over the end of it.
+  const [SAID, CARDS, P2] = [box(174, 254, 394, 276), box(118, 224, 450, 320), box(388, 145, 556, 213)]
+  const put = ({ up, aside }: { up: number; aside: number }): Box => box(SAID.left + aside, SAID.top - up, SAID.right + aside, SAID.bottom - up)
+
+  it('over the cards, and beside the plate that hangs down there', () => {
+    const at = clearOf(SAID, W, [CARDS, P2], 188)!
+    expect(put(at)).toEqual({ left: P2.left - APART - 220, top: 196, right: P2.left - APART, bottom: CARDS.top - APART })
+    expect(clearOf(SAID, W, [P2, CARDS], 188), 'whoever is named first').toEqual(at)
+  })
+
+  it('low and aside before high and in the middle', () => {
+    const at = clearOf(SAID, W, [box(388, 200, 556, 308)], 100)!
+    expect(at).toEqual({ up: 0, aside: -12 })
+  })
+
+  it('in the middle if the middle is free, though it is wider somewhere else', () => {
+    const [left, right] = [box(100, 200, 160, 300), box(400, 200, 420, 300)]
+    expect(clearOf(box(174, 254, 394, 276), 1280, [left, right], 188)).toEqual({ up: 0, aside: 0 })
+  })
+
+  it('as low as can be, and not over something that was never in the way', () => {
+    const high = box(0, 150, 200, 160)
+    const at = { up: SAID.bottom - (CARDS.top - APART), aside: 0 }
+    expect(clearOf(SAID, W, [CARDS, high], 0)).toEqual(at)
+    expect(clearOf(SAID, W, [high, CARDS], 0)).toEqual(at)
+  })
+
+  it('never lower than they stand, though there is room down there', () => {
+    const [over, foot] = [box(0, 230, W, 262), box(0, 300, W, 320)]
+    expect(clearOf(SAID, W, [over, foot], 100)).toEqual({ up: SAID.bottom - (over.top - APART), aside: 0 })
+  })
+
+  it('more than a step at every height: over all of it', () => {
+    const wide = box(330, 145, 556, 213)
+    expect(clearOf(SAID, W, [CARDS, wide], 188)).toBeUndefined()
+    expect(clearOf(SAID, W, [CARDS, wide], 0)).toEqual({ up: SAID.bottom - (145 - APART), aside: 0 })
   })
 })
 

@@ -4,6 +4,7 @@
 // skid off it (render/plates.ts), and once on this device it is said in words, with
 // what does get through. After that they know, or they have been told.
 
+import { shelf } from '../app/shelf'
 import { firesBite } from '../render/plates'
 
 /** So many of your own shots, this close together, and it is worth a word. */
@@ -69,7 +70,7 @@ const STORAGE_KEY = 'sporefall.plates'
 
 export const platesTold = (): boolean => {
   try {
-    return localStorage.getItem(STORAGE_KEY) === '1'
+    return shelf()?.getItem(STORAGE_KEY) === '1'
   } catch {
     return false
   }
@@ -77,7 +78,7 @@ export const platesTold = (): boolean => {
 
 export const savePlatesTold = (): void => {
   try {
-    localStorage.setItem(STORAGE_KEY, '1')
+    shelf()?.setItem(STORAGE_KEY, '1')
   } catch {
     // Private mode, quota: they will hear it again next time.
   }

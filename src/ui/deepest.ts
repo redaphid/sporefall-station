@@ -8,6 +8,7 @@
 // The mark is made on arrival, not at the end. Whoever closes the page on floor 8 has
 // been on floor 8.
 
+import { shelf } from '../app/shelf'
 import type { RenderView } from '../app/session'
 
 const STORAGE_KEY = 'sporefall.deepest'
@@ -24,7 +25,7 @@ export const parseDeepest = (raw: unknown): number => {
 
 export const loadDeepest = (): number => {
   try {
-    return parseDeepest(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null'))
+    return parseDeepest(JSON.parse(shelf()?.getItem(STORAGE_KEY) ?? 'null'))
   } catch {
     return 0 // no storage, or not ours
   }
@@ -34,7 +35,7 @@ export const loadDeepest = (): number => {
 export const saveDeepest = (floor: number): void => {
   if (floor <= loadDeepest()) return
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ v: 1, floor }))
+    shelf()?.setItem(STORAGE_KEY, JSON.stringify({ v: 1, floor }))
   } catch {
     // No room for the new number. The old one stands: short by a floor, and still theirs.
   }

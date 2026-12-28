@@ -43,7 +43,7 @@ describe('the safe-moment list itself', () => {
   })
 
   it('partitions the moment space — every moment is explicitly safe or unsafe', () => {
-    expect([...UNSAFE_MOMENTS].sort()).toEqual(['inRun', 'paused', 'runOver'])
+    expect([...UNSAFE_MOMENTS].sort()).toEqual(['inRun', 'menuPage', 'paused', 'runOver'])
     expect(SAFE_MOMENTS.length + UNSAFE_MOMENTS.length).toBe(UPDATE_MOMENTS.length)
   })
 
@@ -138,6 +138,7 @@ describe('momentOf — naming the moment from what the frame knows', () => {
     leaving: false,
     runOver: false,
     floorChanging: false,
+    kept: true,
     paused: false,
     ...o,
   })
@@ -150,6 +151,10 @@ describe('momentOf — naming the moment from what the frame knows', () => {
 
   it('names the run-over overlay', () => expect(momentOf(inputs({ runOver: true }))).toBe('runOver'))
   it('names the floor break', () => expect(momentOf(inputs({ floorChanging: true }))).toBe('floorTransition'))
+  it('the stairs are no such moment for a run that is kept nowhere', () => {
+    expect(momentOf(inputs({ floorChanging: true, kept: false }))).toBe('inRun')
+    expect(momentOf(inputs({ floorChanging: true, kept: false, paused: true }))).toBe('paused')
+  })
   it('names a pause as a pause, not a menu', () => expect(momentOf(inputs({ paused: true }))).toBe('paused'))
 
   it('never reports a safe moment while merely paused mid-floor', () => {
@@ -183,7 +188,12 @@ describe('momentOf — naming the moment from what the frame knows', () => {
       for (const runOver of bools)
         for (const floorChanging of bools)
           for (const paused of bools)
-            expect(UPDATE_MOMENTS).toContain(momentOf({ leaving, runOver, floorChanging, paused }))
+            for (const kept of bools) {
+              const moment = momentOf({ leaving, runOver, floorChanging, kept, paused })
+              expect(UPDATE_MOMENTS).toContain(moment)
+              // Nowhere but on their own word does it take a run that would not be there again.
+              if (!kept && !leaving) expect(isSafeMoment(moment)).toBe(false)
+            }
   })
 })
 

@@ -9,6 +9,7 @@
 //     does not close it; after a breath one does, and the run goes on
 //   • the hand of cards waits with the very same seconds on it
 //   • a card he had opened himself is the same card
+//   • what was being said when it rang is there to be read when he plays on
 //   • so it is over YOU'RE DOWN, whose seconds wait; and nothing over the last screen
 //   • no pause for a mere loss of focus, for a page opened behind another, for a link or a
 //     debugger, or in a game friends share
@@ -171,6 +172,36 @@ const SCENES = {
     await sleep(300)
     check(!(await stands(page)).card, 'and closes as he opened it', (await stands(page)).card)
     await page.close()
+  },
+  async 'the name he had not read'() {
+    for (const [name, screen] of [['phone', { width: 852, height: 393 }], ['small phone', { width: 568, height: 320 }]]) {
+      const page = await fight(SOLO, screen)
+      const says = () => page.ev(() => {
+        const el = document.querySelector('[data-role="boss-card"]')
+        const { opacity, visibility } = getComputedStyle(el)
+        return +opacity > 0.9 && visibility === 'visible' && el.textContent
+      })
+      await page.ev(() => {
+        // One of them has eaten something, and the others have seen what.
+        const [one, ...others] = world.entities.filter((e) => e.ai && e.health)
+        for (const e of others) e.dead = true
+        Object.assign(one, { archetype: 'boss', health: { hp: 400, max: 400, iframes: 0 } })
+        one.ai.behavior = 'mireclaw'
+        Object.assign(one.pos, { x: me().pos.x + 2, y: me().pos.y })
+      })
+      check(await page.until(() => document.querySelector('[data-role="boss-card"]').style.opacity === '1', null, 9000), `${name}: something large steps out`, await says())
+      const gone = await call(page, 6000)
+      check(gone.seen === 'hidden' && (await stands(page)).card && !(await says()), `${name}: it rings; back on the pause card, and nothing shines through it`, await says())
+      await page.shot(`name-${screen.width}-paused`)
+      await sleep(750)
+      await page.key('Space')
+      await sleep(600)
+      const now = await says()
+      check(!(await stands(page)).card && /Alpha/.test(now), `${name}: he plays on, and reads who it is`, now)
+      await page.shot(`name-${screen.width}-back`)
+      check(await page.until(() => document.querySelector('[data-role="boss-card"]').style.opacity === '0', null, 4000), `${name}: and then it goes, as ever`, await says())
+      await page.close()
+    }
   },
   async 'the hand of cards'() {
     const page = await open('mode=solo&seed=7')

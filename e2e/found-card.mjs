@@ -44,6 +44,11 @@ const HELPERS = (safe) => {
     range.selectNodeContents(el)
     return [...range.getClientRects()].filter((r) => r.width > 1).map((r) => ({ l: r.left, t: r.top, r: r.right, b: r.bottom }))
   }
+  /** Where a spot in the world is on the glass. A phone held upright has the stage on its side. */
+  window.onGlass = (x, y) => {
+    const at = __project(x, y)
+    return innerWidth < innerHeight ? { x: innerWidth - at.y, y: at.x } : at
+  }
   const toast = document.querySelector('[data-role="toast"]')
   window.said = () => (+getComputedStyle(toast).opacity > 0.5 ? toast.textContent.replaceAll(/[\u00a0\u2003]/g, ' ') : '')
   /** What the line lies on, this frame. */
@@ -51,10 +56,11 @@ const HELPERS = (safe) => {
     const lines = inkOf(toast)
     const on = []
     const meets = (a, b) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 1 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 2
-    const me = __project(slot(0).pos.x, slot(0).pos.y)
+    const [feet, head] = [0, -1].map((up) => onGlass(slot(0).pos.x, slot(0).pos.y + up))
+    const her = { l: Math.min(feet.x, head.x) - 6, r: Math.max(feet.x, head.x) + 6, t: Math.min(feet.y, head.y) - 6, b: Math.max(feet.y, head.y) + 6 }
     for (const l of lines) {
       if (l.l < 2 || l.t < 2 || l.r > innerWidth - 2 || l.b > innerHeight - 2) on.push('the edge of the glass')
-      if (meets(l, { l: me.x - 9, r: me.x + 9, t: me.y - 30, b: me.y + 4 })) on.push('her')
+      if (meets(l, her)) on.push('her')
       for (const e of document.querySelectorAll('[data-hud-box]')) {
         if ('glassEdge' in e.dataset || getComputedStyle(e).visibility === 'hidden') continue
         const r = e.getBoundingClientRect()
@@ -184,7 +190,7 @@ for (const { label, safe, sofa, ...opts } of SCREENS) {
   await page.evaluate(() => (gun(0).mods = [{ id: 'frost', stacks: 1 }]))
   const at = await page.evaluate(() => {
     const p = lay('heavy', 0, -2)
-    return __project(p.x, p.y)
+    return onGlass(p.x, p.y)
   })
   await wait(500)
   if (opts.hasTouch) {

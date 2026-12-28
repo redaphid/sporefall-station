@@ -231,6 +231,36 @@ const scenes = {
     }
   },
 
+  'it sounds as it did, and then it is quiet': async () => {
+    const page = await open()
+    await page.evaluate(() => {
+      window.heard = []
+      for (const make of ['createOscillator', 'createBufferSource']) {
+        const real = AudioContext.prototype[make]
+        AudioContext.prototype[make] = function (...a) {
+          heard.push(performance.now())
+          return real.apply(this, a)
+        }
+      }
+    })
+    await page.keyboard.press('KeyM') // the first press of anything opens the ears
+    await trouble(page)
+    await over(page)
+    const alive = await page.evaluate(() => heard.length)
+    await offered(page)
+    await sleep(1500)
+    const card = await page.evaluate(() => heard.splice(0).length)
+    await click(page)
+    await ended(page)
+    await sleep(100)
+    const film = await page.evaluate(() => heard.splice(0).length)
+    await sleep(2000)
+    const after = await page.evaluate(() => heard.splice(0).length)
+    check(alive > 3 && film > 3, 'blows are heard in it', { alive, film })
+    check(film <= card + 3, 'and no more than there were', { film, card })
+    check(after === 0, 'and nothing at all over the card', { after })
+  },
+
   'on every glass': async () => {
     for (const [width, height] of SIZES) {
       const page = await open({ size: [width, height] })

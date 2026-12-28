@@ -7,7 +7,7 @@ import { themeDisplayName } from '../render/themeState'
 import { downedText, getsUp } from './downedModel'
 import { BOSS_CARD_MS, bossBar, bossRevealName, latchBossId, playerOutOfFight } from './bossModel'
 import { arrowAnchor, bossBody, boxAround, locatorMarkers, meets, ownBody, playerLabel, stepAside, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
-import { markUiChrome } from './chrome'
+import { CORNER_REACH, markUiChrome, widenTap } from './chrome'
 import { createSeatBar } from './seatBar'
 import { cardsAtTheFoot, hudBoxes, markGlassEdges, markHudBox, markLooseBox, NEWS, RUN_OVER_TEXT, RUN_OVER_TITLE, shortStage, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
 import { CARD_WIDTH, createLoadoutPanel, RUN_OVER_BOX, type WeaponThumb } from './loadoutPanel'
@@ -19,6 +19,7 @@ import { installGamepadMenuNav, MENU_CONFIRM_BUTTONS, PAD_A } from './gamepadMen
 import { onStage } from './orientation'
 import { clearOf, gapIn, middleIn } from './toastSpot'
 import { NEWS_BOTTOM, NEWS_LINE, NEWS_SIZE, NEWS_WIDTH, pastThem } from './bigNews'
+import { SEE_AGAIN } from './reelScreen'
 import { createReviveDial } from './reviveDial'
 import { createStartOverAsk } from './startOver'
 import { createTwoPressGroup, MAIN_MENU_ARMED_LABEL, MAIN_MENU_LABEL } from './twoPress'
@@ -43,6 +44,8 @@ export interface Screens {
   update(view: RenderView, covered?: boolean, cards?: boolean): void
   /** Something on the run-over card has been asked and not answered. */
   readonly asking: boolean
+  /** The end of this run can be seen again (app/lastSeconds.ts), or no longer. */
+  offerReel(watch: (() => void) | undefined): void
 }
 
 /** Why the restart overlay is up (drives its heading), or null when it's down. */
@@ -254,17 +257,29 @@ export const createScreens = (
     quitGroup.wire(mainMenuBtn, MAIN_MENU_ARMED_LABEL, onMainMenu, onRestart && (() => startOver.leave(mainMenuBtn, onMainMenu)))
     btnRow.appendChild(mainMenuBtn)
   }
+  /** In the corner the pause button has left, so that nothing else moves for it. */
+  const seeAgain = document.createElement('button')
+  seeAgain.dataset.role = 'see-again'
+  seeAgain.textContent = SEE_AGAIN
+  seeAgain.style.cssText =
+    'position:absolute;right:calc(var(--sf-safe-right, 0px) + 52px);top:calc(var(--sf-safe-top, 0px) + 10px);height:34px;padding:0 13px;' +
+    'border-radius:8px;border:1px solid #ffd76a;background:#1b1e28;color:#ffd76a;font:600 14px system-ui;white-space:nowrap;cursor:pointer;display:none'
+  widenTap(seeAgain, CORNER_REACH.pause)
+  markHudBox(seeAgain, 'corner')
+  overlay.appendChild(seeAgain)
+  let watchReel: (() => void) | undefined
+  seeAgain.addEventListener('click', () => watchReel?.())
   const seat = createSeatBar(mount, btnRow, onNextFriend)
   /** The seat, while its bar is up. A friend on this very screen is playing with the
    * controller; and Start opens the menu from there, so it must not press as well. */
   let seated: Watched | undefined
-  installGamepadMenuNav(() => seated?.beside ? [] : [seat.next, restartBtn, newseedBtn, mainMenuBtn, ...startOver.answers], {
+  installGamepadMenuNav(() => seated?.beside ? [] : [[seeAgain], [seat.next, restartBtn, newseedBtn, mainMenuBtn, ...startOver.answers]], {
     get confirmButtons() {
       return seated ? [PAD_A] : MENU_CONFIRM_BUTTONS
     },
     uninvited: () => true,
     // Nor on any of them for somebody who is about to get up: their thumb is still going.
-    shy: (b) => b === mainMenuBtn || (rising && (b === restartBtn || b === newseedBtn)),
+    shy: (b) => b === mainMenuBtn || b === seeAgain || (rising && (b === restartBtn || b === newseedBtn)),
   })
   // Each on its own, not as one group: on a small phone the room that is left for
   // a teammate's arrow is beside the buttons, under the ends of the long line.
@@ -698,6 +713,10 @@ export const createScreens = (
   return {
     get asking() {
       return startOver.line !== undefined || mainMenuBtn.dataset.armed !== undefined
+    },
+    offerReel(watch) {
+      watchReel = watch
+      seeAgain.style.display = watch ? '' : 'none'
     },
     update(drawn: RenderView, covered = false, cards = false): void {
       const view: RenderView = { ...drawn, events: readEvents(drawn) }

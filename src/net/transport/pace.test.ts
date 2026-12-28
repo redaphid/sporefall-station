@@ -566,16 +566,11 @@ it('a relay that was stuck answers every one in its turn, and is as far away as 
 describe('the rule on a direct link, which keeps no order and loses things', () => {
   /** The friend is 100 ms away, there and back. Every round has a name. */
   const known = () => {
-    const asked: number[] = []
-    let now = 0
-    const pace = new Pace(() => (asked.push(now), `question ${asked.length}`), true)
-    const at = (t: number) => {
-      now = t
-      return { sent: (name: string) => pace.sent(t, name), echo: (name: string) => pace.echo(t, name), may: () => pace.mayGo(t) }
-    }
+    const pace = new Pace()
+    const at = (t: number) => ({ sent: (name: string) => pace.sent(t, name), echo: (name: string) => pace.echo(t, name), may: () => pace.mayGo(t) })
     at(0).sent('first')
     at(100).echo('first')
-    return { at, asked }
+    return { at }
   }
   /** How many go in the same moment. */
   const fill = (at: ReturnType<typeof known>['at'], t: number): number => {
@@ -607,10 +602,7 @@ describe('the rule on a direct link, which keeps no order and loses things', () 
       at(1000 + i * 2000).sent(`slow ${i}`)
       at(1000 + i * 2000 + 101 + LATE_MS).echo(`slow ${i}`)
     }
-    expect(at(24_000).may()).toBe(false)
-    at(24_451).echo('question 1')
-    at(24_902).echo('question 2')
-    expect(fill(at, 24_902)).toBe(1)
+    expect(fill(at, 24_000)).toBe(1)
   })
 
   it('all lost: one goes every now and then, and the first that is answered opens the line again', () => {
@@ -634,25 +626,59 @@ describe('the rule on a direct link, which keeps no order and loses things', () 
     expect(gone).toBeLessThan(51)
   })
 
-  it('a question that is lost does not hold them up: the next round is the question', () => {
-    const { at, asked } = known()
+  it('nobody stops to ask how far it is: the round is the question, and goes alone', () => {
+    const { at } = known()
     const late = 100 + ASK_MS
-    expect(at(late).may()).toBe(false)
-    expect(asked).toEqual([late])
+    expect(fill(at, late)).toBe(1)
+    at(late + 100).echo(`${late}/0`)
+    expect(fill(at, late + 100)).toBe(ROOM)
+  })
+
+  it('a question that is lost does not hold them up: the next round is the question', () => {
+    const { at } = known()
+    const late = 100 + ASK_MS
+    expect(fill(at, late)).toBe(1)
     expect(at(late + 100 + LOST_MS).may()).toBe(false)
     expect(fill(at, late + 101 + LOST_MS)).toBe(1)
     at(late + 201 + LOST_MS).echo(`${late + 101 + LOST_MS}/0`)
     expect(fill(at, late + 201 + LOST_MS)).toBe(ROOM)
   })
 
+  it('a friend who has moved further away: asked twice, and then believed', () => {
+    const { at } = known()
+    const far = 100 + LATE_MS + 50
+    for (let i = 0, t = 1000; i < 12; i++, t += 1000) {
+      at(t).sent(`far ${i}`)
+      at(t + far).echo(`far ${i}`)
+    }
+    for (const t of [20_000, 20_000 + far]) {
+      expect(fill(at, t), 'nothing else with it').toBe(1)
+      at(t + far).echo(`${t}/0`)
+    }
+    // One at a time no longer: they are all in time for the distance.
+    let t = 20_000 + 2 * far
+    for (let i = 0; i < ROOM; i++, t += far) {
+      expect(fill(at, t)).toBe(Math.min(ROOM, 1 + i))
+      at(t + far).echo(`${t}/${Math.min(ROOM, 1 + i) - 1}`)
+    }
+  })
+
+  it('news has filled the line for good: one picture at a time, as soon as the last is there, and never none', () => {
+    const { at } = known()
+    let gone = 0
+    for (let t = 1000, there = 0; t < 61_000; t += 100) {
+      if (there && t >= there) (at(t).echo(`${there - 2000}/0`), (there = 0))
+      if (fill(at, t)) (gone++, (there = t + 2000))
+    }
+    expect(gone).toBeGreaterThanOrEqual(29)
+  })
+
   it('an older phone never sends a receipt: all goes, all evening, and the list stays short', () => {
-    let asked = 0
-    const pace = new Pace(() => `question ${++asked}`, true)
+    const pace = new Pace()
     for (let t = 0; t < 600_000; t += 100) {
       expect(pace.mayGo(t)).toBe(true)
       pace.sent(t, String(t))
     }
-    expect(asked).toBe(0)
     expect((pace as unknown as { out: unknown[] }).out).toHaveLength(REMEMBERED)
   })
 

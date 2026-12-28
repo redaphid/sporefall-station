@@ -86,11 +86,12 @@ const evening = async (kbit: number, { ms = 30, paced = true, friends = 3, direc
   if (!direct) hub.up = { ...hub.up, kbit }
   else Object.assign(net, { lossRate: loss, up: { ...net.up, kbit } })
   /** Seconds between the host's world and each friend's, at the worst; and pictures a second. */
-  const watch = async (seconds: number) => {
+  const watch = async (seconds: number, each?: () => void) => {
     const had = crew.map(() => new Set<number>())
     const old = crew.map(() => 0)
     await run(seconds, () => {
       alive()
+      each?.()
       crew.forEach((f, i) => {
         had[i].add(newest(f))
         old[i] = Math.max(old[i], (host.world.tick - newest(f)) / 30)
@@ -157,6 +158,23 @@ describe('the same three, each on a direct link, past the relay', () => {
     const [paced, plain] = [await evening(5000, { direct: true, loss }), await evening(5000, { direct: true, loss, paced: false })]
     const [now, before] = [await paced.watch(20), await plain.watch(20)]
     now.forEach((s, i) => expect(s.perSecond).toBeGreaterThanOrEqual(before[i].perSecond - fewer))
+  })
+
+  it.each([1000, 1500])('and %i bytes of news a second for each: the pictures do not stand still behind it', async (bytes) => {
+    const { host, watch, direct3, net } = await evening(100, { direct: true })
+    net.up.flying = 2000 // of each: together up to one and a half seconds in the modem, as in Chrome
+    // The marsh by itself is not that loud. These are letters of no kind, which nobody opens.
+    let owed = 0
+    const seen = await watch(45, () => {
+      for (owed += bytes / 30; owed >= 250; owed -= 250) {
+        for (const { queue } of host.peersBySlot.values()) queue.queueReliable(new Uint8Array(250))
+      }
+    })
+    expect(direct3()).toBe(true)
+    for (const s of seen) {
+      expect(s.old).toBeLessThan(5)
+      expect(s.perSecond).toBeGreaterThan(0.3)
+    }
   })
 
   it('one of them has a thin line of their own: that is their affair, and the other two see everything', async () => {

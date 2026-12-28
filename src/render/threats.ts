@@ -36,7 +36,7 @@ export interface Sight {
 }
 
 /** Attacks on sight, and looks it. */
-const openlyHostile = (archetype: string): boolean => {
+export const openlyHostile = (archetype: string): boolean => {
   const def = NPCS[archetype]
   return def?.hostility === 'always' && !def.dormant && !def.wakeOn?.includes('power-cut')
 }

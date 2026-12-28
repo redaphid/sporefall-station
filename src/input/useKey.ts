@@ -12,12 +12,17 @@ export const padUseKey = (): string | undefined => {
   return bound === undefined ? undefined : buttonName(bound)
 }
 
-/** `slot`: the player this screen follows. A second pad on the couch plays
- * somebody else, and its buttons are no help to this one. */
-export const useKey = (vis: StickVisibilityState, caps: TouchCaps, pads: readonly Pick<CoopDebugPad, 'slot'>[], slot: number | undefined): string | undefined => {
+/** What the player this screen follows (`slot`) presses buttons on, or nothing on a
+ * touch screen. A second pad on the couch plays somebody else, and its buttons are no
+ * help to this one. */
+export const buttonsOf = (vis: StickVisibilityState, caps: TouchCaps, pads: readonly Pick<CoopDebugPad, 'slot'>[], slot: number | undefined): 'keys' | 'pad' | undefined => {
   if (sticksVisible(vis, caps)) return undefined
-  if (vis.lastActor !== 'pad' || !pads.some((p) => p.slot !== null && p.slot === slot)) return 'E'
-  return padUseKey()
+  return vis.lastActor === 'pad' && pads.some((p) => p.slot !== null && p.slot === slot) ? 'pad' : 'keys'
+}
+
+export const useKey = (...hands: Parameters<typeof buttonsOf>): string | undefined => {
+  const on = buttonsOf(...hands)
+  return on === 'keys' ? 'E' : on && padUseKey()
 }
 
 /** The button on a controller that takes a card: fire, or Use where fire has none. */

@@ -11,7 +11,7 @@ import { MODS, stackMod, type BulletBehavior, type ResolvedTrigger } from '../da
 import type { WeaponMod } from '../entity'
 import { PLAYER_MELEE_MULT } from '../player'
 import { resolveWeapon, type CarriedElements, type ResolvedWeapon } from './resolveWeapon'
-import { pelletShares, planCasts, planPull, type SequenceShape } from './modSequence'
+import { isPayloadMod, liveEntries, pelletShares, planCasts, planPull, type SequenceShape } from './modSequence'
 
 /** The fields of a resolved weapon that `fireWeapon` reads. Both kinds read
  * damage, cooldown, element and triggers. Only a swing reads knockback: a
@@ -130,15 +130,17 @@ const pullCycle = (weapon: WeaponDef, mods: readonly WeaponMod[]): { shape: Sequ
   return { shape, pulls }
 }
 
-/** Every pull of one full cycle, as the player fires them in steady state: what flies,
- * and how long until the next. A cast's own cooldown is only felt through its pull's. */
-const playedCycle = (weapon: WeaponDef, mods: readonly WeaponMod[]): unknown[] => {
+/** Every pull of one full cycle, as a player fires them in steady state. One, for a
+ * gun whose every shot is the same. */
+export const executedCycle = (weapon: WeaponDef, mods: readonly WeaponMod[]): ExecutedPull[] => {
   const { pulls } = pullCycle(weapon, mods)
-  return (pulls.length > 0 ? pulls.map((p) => p.from) : [0]).map((from) => {
-    const pull = executedPull(weapon, mods, from)
-    return { ...pull, casts: pull.casts.map((c) => ({ ...c, cooldownTicks: 0 })) }
-  })
+  return (pulls.length > 0 ? pulls.map((p) => p.from) : [0]).map((from) => executedPull(weapon, mods, from))
 }
+
+/** That cycle as the player gets to feel it: a cast's own cooldown is only felt
+ * through its pull's. */
+const playedCycle = (weapon: WeaponDef, mods: readonly WeaponMod[]): unknown[] =>
+  executedCycle(weapon, mods).map((pull) => ({ ...pull, casts: pull.casts.map((c) => ({ ...c, cooldownTicks: 0 })) }))
 
 /** The shot a mod rides in, with and without it. A pull's cooldown is the
  * slowest of its casts, raised to the recharge when the pull wraps (as in
@@ -215,3 +217,27 @@ export const modVerdict = (weapon: WeaponDef, mods: readonly WeaponMod[], modId:
   return { kind: 'penalty', reason: worse.length === 1 ? `only lowers ${worse[0]}` : 'only makes it worse' }
 }
 
+/** What a mod gets for being taken behind an element. */
+export interface Turn {
+  /** It rides one shot in this many. */
+  every: number
+  /** The element to change places with, where that puts it to work. */
+  swap?: string
+}
+
+/** An element ends a shot, and whatever is taken after it rides the next one alone.
+ * Undefined where `modId` rides every shot, or none, or was in front already. */
+export const turnBehind = (weapon: WeaponDef, mods: readonly WeaponMod[], modId: string): Turn | undefined => {
+  const installed = stackMod(mods.map((m) => ({ ...m })), modId, 1)
+  const { shape, pulls } = pullCycle(weapon, installed)
+  const live = liveEntries(installed, shape.slots)
+  const at = live.findIndex((i) => installed[i].id === modId)
+  const ends = live.slice(0, Math.max(0, at)).filter((i) => isPayloadMod(installed[i].id))
+  if (pulls.length < 2 || ends.length === 0) return undefined
+  // Two elements take turns, whichever is first.
+  if (isPayloadMod(modId)) return { every: pulls.length }
+  const [here, there] = [live[at], ends[ends.length - 1]]
+  const swapped = installed.map((m, i) => (i === here ? installed[there] : i === there ? installed[here] : m))
+  const helps = modVerdict(weapon, swapped, modId).kind === 'live'
+  return { every: pulls.length, ...(helps && { swap: installed[there].id }) }
+}

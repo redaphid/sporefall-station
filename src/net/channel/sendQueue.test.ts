@@ -182,6 +182,16 @@ describe('SendQueue on a line that says when it has room', () => {
     expect(say.asked).toBe(asked)
   })
 
+  it('the line is asked when the picture is next, and not before', async () => {
+    const { q, went, say } = line()
+    say.open = true
+    for (let n = 1; n <= 3; n++) q.queueReliable(msg(NEWS, n))
+    q.queueSnapshot(msg(PICTURE, 1))
+    await tick()
+    expect(went).toHaveLength(4)
+    expect(say.asked).toBe(1)
+  })
+
   it('a new picture asks again, in case nobody called', async () => {
     const { q, went, say } = line()
     q.queueSnapshot(msg(PICTURE, 1))

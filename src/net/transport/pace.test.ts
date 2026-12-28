@@ -471,6 +471,16 @@ describe('the rule by itself', () => {
     expect(then(23_001 + LOST_MS).may()).toBe(false)
   })
 
+  it('of two answers the quicker is believed: the way does not grow while one asks', () => {
+    const { then } = allLate(700)
+    then(0).may()
+    then(500).echo()
+    then(1400).echo()
+    then(1400).murmur()
+    expect(then(1400 + 500 + LOST_MS).may()).toBe(true)
+    expect(then(1401 + 500 + LOST_MS).may()).toBe(false)
+  })
+
   it('one early echo now and then, and nobody stops to ask', () => {
     const { said, at } = known()
     for (let t = 1000; t < 60_000; t += 500) {

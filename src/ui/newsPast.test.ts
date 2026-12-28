@@ -287,6 +287,20 @@ describe('on the screen', () => {
       enter(crew, him)
       clear(crew, him)
       expect(went()).toBe(0)
+      expect([name().top, name().bottom]).toEqual([NAME_AT - TALL / 2, NAME_AT + TALL / 2])
+    })
+
+    it('a window pulled to another size while it is up: it looks again', () => {
+      const [crew, him] = [[player(0, 100, 102)], boss(108, 97)]
+      enter(crew, him)
+      expect(went()).toBe(0)
+      him.pos.x = 101
+      vi.stubGlobal('innerWidth', window.innerWidth + 40)
+      show([...crew, him])
+      show([...crew, him])
+      expect(went()).not.toBe(0)
+      clear(crew, him)
+      vi.unstubAllGlobals()
     })
 
     it('not across him', () => {
@@ -340,12 +354,13 @@ describe('on the screen', () => {
 
     it('what is said at the foot of the screen goes round it too', () => {
       // Two in the middle and he above them: his name has nowhere to go but down.
-      const crew = [player(0, 100, 100), player(1, 101, 98.2)]
+      const crew = [player(0, 100, 101.5), player(1, 101, 98.2)]
       const him = boss(100, 95.5)
       enter(crew, him, [{ type: 'doorsReleased', count: 11 }])
       expect(went()).toBeGreaterThan(0)
       clear(crew, him)
       expect(el('toast').style.opacity).toBe('1')
+      expect(name().bottom, 'where the message would have stood').toBeGreaterThan(H - TOAST_LOW - LINE)
       expect(meets(standsAt(mount, 'toast')!, name())).toBe(false)
       expect(hides('toast', crew)).toBe(false)
     })

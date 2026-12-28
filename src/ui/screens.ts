@@ -348,7 +348,8 @@ export const createScreens = (
     standNews(toast, 'toast', 0)
     const words = standsAt(mount, 'toast')
     if (!words || toastBottom === TOAST_BOTTOM_RUN_OVER) return
-    const hud = [...hudBoxes(mount), ...printed('banner'), ...printed('boss-card')]
+    const news = [...printed('banner'), ...printed('boss-card')]
+    const hud = [...hudBoxes(mount), ...news]
     const taken = [...hud, ...peopleHere()]
     const [w, h] = [mount.offsetWidth, mount.offsetHeight]
     const feet = h / 2 + UNDERFOOT
@@ -358,8 +359,9 @@ export const createScreens = (
       put(0, '50%', `${gap.right - gap.left}px`)
       toast.style.left = `${middleIn(gap, toast.offsetWidth, w)}px`
     } else {
-      // Over their heads is where the news is said. Only cards at the foot send it up there.
-      const over = !low && cardsAtTheFoot(mount) ? (clearOf(words, w, taken, 0) ?? clearOf(words, w, hud, 0)) : undefined
+      // Over their heads is where the news is said. Only cards at the foot send it up there,
+      // or the news itself, come down to where this would have been said.
+      const over = !low && (cardsAtTheFoot(mount) || news.some((b) => meets(b, words))) ? (clearOf(words, w, taken, 0) ?? clearOf(words, w, hud, 0)) : undefined
       const { up, aside } = low ?? over ?? { up: 0, aside: 0 }
       put(up, aside ? `${w / 2 + aside}px` : '50%')
     }

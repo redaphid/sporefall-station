@@ -134,7 +134,7 @@ export const createWhatGotYouPanel = (thumb?: (artKey: string) => string | undef
       line = new Map(named(culprits, MAX_ROWS).map((c, i) => [c, lines[i]]))
     },
     fit(room) {
-      if (!shown?.length || room === fitted || !(room > 0)) return
+      if (!shown?.length || room === fitted) return
       fitted = room
       // What does not fit stays, wrapped out of sight, so how much room this asks for
       // does not hang on how much it got. What does fit stands first.

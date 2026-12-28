@@ -1,4 +1,4 @@
-import { TILE_PX } from '../render/art'
+import { ARCHETYPE_SCALE, TILE_PX } from '../render/art'
 import { storeyBadge } from '../game/stairs'
 import { appliedCenter } from '../render/cameraModel'
 
@@ -264,6 +264,13 @@ export const underHud = (box: Box, hud: readonly Box[], was: boolean): boolean =
 export const ownBody = (self: { x: number; y: number }, cam: CameraState): Box => {
   const { x, y } = projectToScreen(self.x, self.y, cam)
   return { left: x - 20, top: y - 44, right: x + 20, bottom: y + 16 }
+}
+
+/** The boss's: as much bigger as he is drawn, from the feet up. */
+export const bossBody = (at: { x: number; y: number }, cam: CameraState): Box => {
+  const { left, top, right, bottom } = ownBody(at, cam)
+  const [middle, big] = [(left + right) / 2, ARCHETYPE_SCALE.boss]
+  return { left: middle - (middle - left) * big, top: bottom - (bottom - top) * big, right: middle + (right - middle) * big, bottom }
 }
 
 /** Clear space between two arrows that stand side by side. */

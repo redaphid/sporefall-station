@@ -32,6 +32,8 @@ import { VerbMarkerLayer } from './verbMarkerLayer'
 import { createMinds } from './minds'
 import { createHaptics } from './haptics'
 import { nativeHapticDriver } from './hapticsDriver'
+import { createPadHaptics } from './padHaptics'
+import type { PadInHand } from '../input/padsInHand'
 import { healthLost, HurtEdge, shareOf } from './hurtEdge'
 import {
   addHitstop,
@@ -84,6 +86,9 @@ export interface GameRenderer {
    * a PNG data URL from the live theme's art. Cached; undefined when extraction
    * isn't possible (headless). Without the empty room round the art. */
   weaponThumb(weaponId: string): string | undefined
+  /** The top of a body's head as drawn (tiles), and whether a "!" or the like hangs there
+   * already. Undefined for a thing that has no head. */
+  overHead(id: number): { x: number; y: number; taken: boolean } | undefined
   /** Where a world tile coord is ACTUALLY drawn, in screen px — read straight
    * off the world container's live transform (post edge-clamp, post shake).
    * The e2e ground truth that DOM overlays (mission marker, locator) must
@@ -93,6 +98,9 @@ export interface GameRenderer {
    * (computed by input/aim.padAimReticles). Pass [] to clear. Presentation
    * only — the sim never sees them. */
   setReticles(reticles: readonly { x: number; y: number }[]): void
+  /** The controllers that are in somebody's hands now, and hum for them (input/padsInHand.ts).
+   * Pass [] when there is nothing to feel: whatever still hums stops. */
+  setPads(pads: readonly PadInHand[]): void
   /** The Use tags to draw this frame (ui/useSigns.ts), and the button that does Use in
    * each player's hands, for the signs at a lock. Pass [] to clear. */
   setUseSigns(signs: readonly UseSign[], keyOf?: (slot: number) => string | undefined): void
@@ -497,12 +505,18 @@ export const createRenderer = async (
       pipeline.setMode(shaderFx())
     },
     themeList,
+    undefined,
+    undefined,
+    () => {
+      if (!padHaptics.tryOut(navigator.getGamepads?.() ?? [])) haptics.tryOut()
+    },
   )
   let settings = settingsPanel.settings()
   const steadily = createSteady()
   /** The ripples are the picture moving: a steady one is drawn as it is. */
   const shaderFx = (): ShaderFxMode => urlFx ?? (camera.steady ? 'off' : settings.shaderFx)
   const haptics = createHaptics(nativeHapticDriver(), () => settings)
+  const padHaptics = createPadHaptics(() => settings)
 
   const viewRect = { x: 0, y: 0, w: 0, h: 0 }
   let levelW = 0
@@ -539,6 +553,10 @@ export const createRenderer = async (
     setTheme,
     entityThumb,
     weaponThumb,
+    overHead(id) {
+      const head = entities.headOf(id)
+      return head && { ...head, taken: verbMarkers.marked.has(id) }
+    },
     settingsUi: {
       open: () => settingsPanel.openForPad(),
       close: () => settingsPanel.close(),
@@ -553,6 +571,7 @@ export const createRenderer = async (
     setReticles(reticles): void {
       reticleList = reticles
     },
+    setPads: padHaptics.hold,
     setUseSigns(signs, keys = () => undefined): void {
       useSigns = signs
       keyOf = keys
@@ -673,7 +692,9 @@ export const createRenderer = async (
           darkLayer.rect(r.x * TILE_PX, r.y * TILE_PX, r.w * TILE_PX, r.h * TILE_PX).fill({ color: 0x02040a, alpha: DARK_ALPHA })
         }
         sound.handle(view.events, hearingIn(view, viewRect, onStorey))
-        haptics.handle(view.events, view.self, felt)
+        padHaptics.handle(view, (a, b) => multi && storeyOf(a) !== storeyOf(b))
+        // One hit, one hum: whoever has it in their hands needs no second from the phone.
+        if (!padHaptics.holds(view.self?.playerCtl?.playerId)) haptics.handle(view.events, view.self, felt)
         // Distortion primitives (backbuffer pipeline): expire, then spawn from
         // this tick's events and refresh the sustained (fire-cell / deep-stack
         // round) prims. Pool-capped; pure functions of the tick + world state.

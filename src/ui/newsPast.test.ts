@@ -11,7 +11,7 @@ import { makeEntity, type Entity } from '../game/entity'
 import type { SimEvent } from '../game/types'
 import { pastThem } from './bigNews'
 import { markHudBox, standsAt } from './hudRoom'
-import { meets, ownBody, type Box } from './locatorModel'
+import { bossBody, meets, ownBody, type Box } from './locatorModel'
 import { createScreens } from './screens'
 
 const box = (left: number, top: number, right: number, bottom: number): Box => ({ left, top, right, bottom })
@@ -123,7 +123,7 @@ describe('on the screen', () => {
     screens.update({
       entities: crew, events: events as SimEvent[], tick: ++tick, runEpoch: 1, level: { w: 200, h: 200, exit: { x: 100, y: 20 } },
       floor: 3, missionText: 'Hold on', missionComplete: false, gameOver: false, self: crew[0],
-      ...(crew.length > 1 && { sofa: crew.slice(1).map((e) => e.playerCtl!.playerId) }), ...over,
+      ...(crew.length > 1 && { sofa: crew.slice(1).flatMap((e) => e.playerCtl?.playerId ?? []) }), ...over,
     } as unknown as RenderView)
   const ALERT = { type: 'stationAlert', doorsOpened: 9, hunters: 3 }
   const FOUND = { type: 'modPickup', byId: 1, modId: 'frost', stacks: 5, maxed: true }
@@ -246,5 +246,122 @@ describe('on the screen', () => {
     expect([el('banner'), el('toast')].map((e) => e.style.opacity)).toEqual(['1', '1'])
     expect([hides('banner', crew), hides('toast', crew)]).toEqual([false, false])
     expect(meets(standsAt(mount, 'toast')!, standsAt(mount, 'banner')!)).toBe(false)
+  })
+
+  // Odile said it to Bram as well: "Who?" It was written across him.
+  describe('the boss comes in, and his name over the picture', () => {
+    const NAME_AT = 162 // 30% down, and that is its middle
+    const TALL = 62
+    const REVEAL = { type: 'bossReveal', entityId: 9 }
+    const boss = (x: number, y: number): Entity => Object.assign(makeEntity('npc', 'boss', x, y) as Entity, { id: 9, health: { hp: 700, max: 700, iframes: 0 } })
+    const glass = () => ({ ...cam, zoom: 1, screenW: W, screenH: H, levelW: 200, levelH: 200 })
+    const name = (): Box => standsAt(mount, 'boss-card')!
+    const went = (): number => num('boss-card', '--sf-news-down')
+    const enter = (crew: Entity[], him: Entity, more: unknown[] = []): void => show([...crew, him], [REVEAL, ...more])
+    const clear = (crew: Entity[], him: Entity): void => {
+      expect(el('boss-card').style.opacity).toBe('1')
+      expect(hides('boss-card', crew), 'across somebody').toBe(false)
+      expect(meets(bossBody(him.pos, glass()), name()), 'across him').toBe(false)
+      expect(name().top >= 0 && name().bottom <= H).toBe(true)
+    }
+
+    beforeEach(() => {
+      Object.defineProperties(el('boss-card'), {
+        offsetWidth: { get: () => 260 },
+        offsetHeight: { get: () => TALL },
+        offsetLeft: { get: () => W / 2 },
+        offsetTop: { get: () => NAME_AT + went() },
+      })
+      // His bar hangs from the top of the glass with the mission under it, as soon as it is lit.
+      const bar = el('boss-bar')
+      bar.getBoundingClientRect = () => (bar.style.display === 'flex' ? { left: 310, top: 10, right: 650, bottom: 80, width: 340, height: 70, x: 310, y: 10 } : { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 }) as DOMRect
+    })
+
+    it('he is as big in the sum as in the picture', () => {
+      expect(ownBody({ x: 100, y: 100 }, glass())).toEqual(box(460, 226, 500, 286))
+      expect(bossBody({ x: 100, y: 100 }, glass())).toEqual(box(450, 196, 510, 286))
+    })
+
+    it('nobody under it: it stands where it always did', () => {
+      const [crew, him] = [[player(0, 100, 101)], boss(108, 97)]
+      enter(crew, him)
+      clear(crew, him)
+      expect(went()).toBe(0)
+      expect([name().top, name().bottom]).toEqual([NAME_AT - TALL / 2, NAME_AT + TALL / 2])
+    })
+
+    it('a window pulled to another size while it is up: it looks again', () => {
+      const [crew, him] = [[player(0, 100, 102)], boss(108, 97)]
+      enter(crew, him)
+      expect(went()).toBe(0)
+      him.pos.x = 101
+      vi.stubGlobal('innerWidth', window.innerWidth + 40)
+      show([...crew, him])
+      show([...crew, him])
+      expect(went()).not.toBe(0)
+      clear(crew, him)
+      vi.unstubAllGlobals()
+    })
+
+    it('not across him', () => {
+      const [crew, him] = [[player(0, 100, 102)], boss(101, 97)]
+      enter(crew, him)
+      expect(went()).not.toBe(0)
+      clear(crew, him)
+    })
+
+    it('nor across one of two who stand higher', () => {
+      const [crew, him] = [[player(0, 98, 103), player(1, 101, 97)], boss(110, 97)]
+      enter(crew, him)
+      expect(went()).not.toBe(0)
+      clear(crew, him)
+    })
+
+    it('nor onto his bar, though that was not there a moment ago', () => {
+      // The way up is the shorter one, and the bar is in it.
+      const [crew, him] = [[player(0, 100, 104)], boss(101, 98)]
+      enter(crew, him)
+      expect(went()).toBeGreaterThan(0)
+      clear(crew, him)
+      expect(name().top).toBeGreaterThanOrEqual(80)
+    })
+
+    it('on the smallest phone there is room for one line, and that is his name; on any other he has his title', () => {
+      const [crew, him] = [[player(0, 100, 101)], boss(108, 97)]
+      for (const [w, h, title] of [[960, 540, true], [740, 360, true], [568, 320, false], [320, 568, false]] as const) {
+        vi.stubGlobal('innerWidth', w)
+        vi.stubGlobal('innerHeight', h)
+        enter(crew, him)
+        const { textContent, style } = el('boss-card')
+        expect([textContent!.replace('APEX PREDATOR', '') !== '', textContent!.includes('APEX PREDATOR'), style.font.includes('22px')], `${w}x${h}`).toEqual([true, title, !title])
+        vi.advanceTimersByTime(4000)
+      }
+      vi.unstubAllGlobals()
+    })
+
+    it('then it stands still, and with him gone it is back where it belongs', () => {
+      const [crew, him] = [[player(0, 100, 102)], boss(101, 97)]
+      enter(crew, him)
+      const first = went()
+      him.pos.y = 99
+      show([...crew, him])
+      expect(went()).toBe(first)
+      vi.advanceTimersByTime(4000)
+      him.pos.x = 112
+      enter(crew, him)
+      expect(went()).toBe(0)
+    })
+
+    it('what is said at the foot of the screen goes round it too', () => {
+      // Two in the middle and he above them: his name has nowhere to go but down.
+      const crew = [player(0, 100, 100), player(1, 101, 98.2)]
+      const him = boss(100, 95.5)
+      enter(crew, him, [{ type: 'doorsReleased', count: 11 }])
+      expect(went()).toBeGreaterThan(0)
+      clear(crew, him)
+      expect(el('toast').style.opacity).toBe('1')
+      expect(meets(standsAt(mount, 'toast')!, name())).toBe(false)
+      expect(hides('toast', crew)).toBe(false)
+    })
   })
 })

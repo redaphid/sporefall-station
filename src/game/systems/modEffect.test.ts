@@ -102,7 +102,31 @@ describe('the wand: slots, casts and the recharge', () => {
   })
 
   it('a faster cast that wraps a two-cast cycle is outlasted by the recharge', () => {
-    expect(modVerdict(WEAPONS.rivetDriver, [m('frost'), m('rapid')], 'rapid')).toEqual({ kind: 'inert', reason: 'recharge hides it' })
+    expect(modVerdict(WEAPONS.rivetDriver, [m('frost'), m('pierce'), m('rapid')], 'rapid')).toEqual({ kind: 'inert', reason: 'recharge hides it' })
+  })
+
+  it.each(['frost', 'incendiary', 'shock'])('alone behind %s, a mod that does nothing by itself is a shot of nothing', (element) => {
+    for (const id of ['choke', 'rapid']) {
+      expect(modVerdict(WEAPONS.rivetDriver, [m(element)], id), `${id}, still on the floor`).toEqual({ kind: 'penalty', reason: 'only adds a bare shot' })
+      expect(modVerdict(WEAPONS.rivetDriver, [m(element), m(id)], id), `${id}, on the gun`).toEqual({ kind: 'penalty', reason: 'only adds a bare shot' })
+    }
+    expect(modVerdict(WEAPONS.cageRam, [m(element)], 'pierce')).toEqual({ kind: 'penalty', reason: 'only adds a bare swing' })
+  })
+
+  it('in front of the element, or behind it in company, it takes nothing from anybody', () => {
+    expect(modVerdict(WEAPONS.rivetDriver, [m('choke'), m('frost')], 'choke')).toEqual({ kind: 'inert', reason: 'no effect on this weapon' })
+    expect(modVerdict(WEAPONS.rivetDriver, [m('rapid'), m('frost')], 'rapid')).toEqual({ kind: 'live' })
+    expect(modVerdict(WEAPONS.rivetDriver, [m('frost'), m('pierce'), m('choke')], 'choke')).toEqual({ kind: 'inert', reason: 'no effect on this weapon' })
+  })
+
+  it('with the gun full it is stowed, and a stowed one costs nothing', () => {
+    const full = [m('pierce'), m('bounce'), m('homing'), m('frost')]
+    expect(modVerdict(WEAPONS.rivetDriver, full, 'choke')).toEqual({ kind: 'inert', reason: 'stowed: swap it in' })
+  })
+
+  it('ice on a gun that fires ice anyway: behind another element it is only one more shot', () => {
+    expect(modVerdict(WEAPONS.frostCondenser, [m('heavy')], 'frost')).toEqual({ kind: 'inert', reason: 'no effect on this weapon' })
+    expect(modVerdict(WEAPONS.frostCondenser, [m('incendiary')], 'frost')).toEqual({ kind: 'penalty', reason: 'only adds a bare shot' })
   })
 
   it('a one-cast wand never recharges, so its fire-rate mod counts (#115)', () => {

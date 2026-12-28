@@ -144,6 +144,9 @@ interface Ghost extends Seat {
   expiresAtTick: number
   /** The tick their phone last spoke. */
   heardAtTick: number
+  /** Nobody has moved in this body yet: whom it was given to. The relay calls a phone
+   * by the same name on its next line. */
+  unmoved?: PeerId
 }
 
 const REJOIN_GRACE_TICKS = 90 * 30
@@ -753,12 +756,12 @@ export class NetHostSession implements Session {
     // remember the slot so the same player can rejoin within the grace window.
     if (this.started && p.slot >= 0 && p.entityId !== undefined) {
       const { slot, name, token, entityId, left } = p
-      this.keepSeat({ slot, name, token, entityId, left }, this.world.tick - p.quietTicks)
+      this.keepSeat({ slot, name, token, entityId, left }, this.world.tick - p.quietTicks, p.hasInput || this.transport.medium !== 'online' ? undefined : p.peer)
     }
   }
 
-  private keepSeat(seat: Seat, heardAtTick: number): void {
-    this.ghosts.set(seat.slot, { ...seat, heardAtTick, expiresAtTick: this.world.tick + REJOIN_GRACE_TICKS })
+  private keepSeat(seat: Seat, heardAtTick: number, unmoved?: PeerId): void {
+    this.ghosts.set(seat.slot, { ...seat, heardAtTick, expiresAtTick: this.world.tick + REJOIN_GRACE_TICKS, unmoved })
     const avatar = this.world.byId.get(seat.entityId)
     if (avatar?.status) avatar.status.stun = REJOIN_GRACE_TICKS
   }
@@ -894,11 +897,18 @@ export class NetHostSession implements Session {
         return
       }
 
+      // The same phone knocks once more, and in the body we gave it nobody has moved: it
+      // never heard that it was let in. Our own was asleep, and reads both knocks now.
+      // A ticket that has to be right is still looked at for itself.
+      const theirs = [...this.ghosts.values()].find((g) => g.unmoved === p.peer)
+      const asAnyone = !hello.rejoin || !!hello.rejoin.orNew
+      const claim = theirs && asAnyone ? { slot: theirs.slot, token: theirs.token, orNew: true } : hello.rejoin
+
       // Mid-game rejoin: reclaim the ghost slot if the token matches.
-      if (this.started && hello.rejoin) {
-        const refusal = this.comeBack(p, hello.rejoin)
+      if (this.started && claim) {
+        const refusal = this.comeBack(p, claim)
         if (!refusal) return
-        if (!hello.rejoin.orNew) {
+        if (!claim.orNew) {
           this.refuse(p, refusal)
           return
         }

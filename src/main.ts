@@ -1447,10 +1447,7 @@ const runLoop = (
   }
   /** Refresh comes back to this run. A link's own run is kept nowhere, nor is any on a
    * phone with no room left. */
-  const runKept = (): boolean => {
-    saveNow()
-    return !!persister?.down
-  }
+  const runKept = (): boolean => !!persister?.down
   const onRefresh = (show: (text: string) => void): void => {
     void runRefresh({
       save: saveNow,

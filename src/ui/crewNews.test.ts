@@ -24,19 +24,22 @@ const stage = () => {
   me.health = { hp: 100, max: 100, iframes: 0 }
   me.playerCtl = { playerId: 0 } as Entity['playerCtl']
   let tick = 0
-  const draw = (over: Partial<RenderView> = {}): void =>
+  let floor = 1
+  const draw = (over: Partial<RenderView> = {}): void => {
+    for (const ev of over.events ?? []) if (ev.type === 'floorChange') floor = ev.floor
     screens.update({
       entities: [me],
       events: [],
       tick: ++tick,
       runEpoch: 1,
       level: { w: 40, h: 40, exit: { x: 5, y: 5 } },
-      floor: 1,
+      floor,
       missionText: 'Purge the Alpha',
       gameOver: false,
       self: me,
       ...over,
     } as unknown as RenderView)
+  }
   const up = (name: string): string | undefined => {
     const el = mount.querySelector<HTMLElement>(`[data-role="${name}"]`)!
     return el.style.opacity === '1' ? el.textContent! : undefined

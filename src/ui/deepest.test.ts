@@ -123,6 +123,15 @@ describe('the mark in the wall', () => {
     expect(kept).toEqual([2])
   })
 
+  it('by whoever is left at this screen: player one is out for good, and player two takes it on', () => {
+    const { log, kept, at } = lift(1)
+    at(2, { self: bram(true), standIn: bram() })
+    expect(kept).toEqual([2])
+    expect(log.nameOf(2)).toBe('FLOOR 2 — DEEPEST YET')
+    at(3, { self: bram(true), standIn: bram(true) })
+    expect(kept).toEqual([2])
+  })
+
   it('somebody lying down has got there all the same', () => {
     const { kept, at } = lift()
     const self = bram()

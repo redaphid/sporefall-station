@@ -154,7 +154,7 @@ seconds:
 
 | Host's upload | Before | Now |
 |---|---|---|
-| 100 kbit/s | 7 to 15 s, one of three thrown back to the relay | 1.2 to 1.6 s, 1 in 5 |
+| 100 kbit/s | 7 to 15 s, one of three thrown back to the relay | 1.2 to 1.8 s, 1 in 5 |
 | 180 kbit/s | 4 to 21 s | 0.5 s, 1 in 2 |
 | 300 kbit/s | 2.4 s, 7 in 10 | 0.3 s, all |
 

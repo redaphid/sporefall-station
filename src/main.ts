@@ -2,6 +2,7 @@ import { HostSession, type CoopSource } from './app/hostSession'
 import { cameraRect } from './game/stairs'
 import { createMailFirst } from './app/mailFirst'
 import { createEventLog } from './app/eventLog'
+import { failedStarts } from './app/failedStarts'
 import { createInspect, installInspect, type Inspect } from './app/inspect'
 import { lostRunMenu } from './app/lostRunMenu'
 import { controllerLine, watchControllers } from './app/controllerOff'
@@ -57,7 +58,8 @@ import type { World } from './game/world'
 import type { Film } from './app/lastSeconds'
 import { createReels } from './app/reels'
 import { createTape } from './app/tape'
-import { createPersister, readSave, type KeyValueStore, type Persister } from './app/persistence'
+import { createPersister, readSave, type Persister } from './app/persistence'
+import { shelf } from './app/shelf'
 import { loadSettings } from './app/settings'
 import { createSwapQueues, withCoopSwaps, withModSwaps, type SwapQueues } from './input/modSwapQueue'
 import { createPauseOverlay, menuShows } from './ui/pauseOverlay'
@@ -177,6 +179,10 @@ const starting = window as unknown as {
   __bootAllIn(): void
 }
 
+const failures = failedStarts()
+/** The start has failed, and a new build may have the page. */
+let letRepairIn = (): void => {}
+
 const boot = async (): Promise<void> => {
   // Confirm this bundle booted so the native OTA layer keeps it (and applies any
   // newer bundle it fetched). Non-blocking; no-op on web / dev live-reload.
@@ -189,6 +195,7 @@ const boot = async (): Promise<void> => {
   // background, and the swap lands at a moment where a reload costs nothing —
   // the player never taps anything. See src/app/updatePolicy.ts.
   const updates = startUpdates()
+  letRepairIn = () => updates.reportMoment('startFailed', 0)
 
   const mount = document.getElementById('app')!
   const uiMount = document.getElementById('ui')!
@@ -261,6 +268,17 @@ const boot = async (): Promise<void> => {
   // Sitting at the picker is the cheapest possible moment to swap in a new
   // build: no run exists yet. If one is already downloaded, it applies here.
   updates.reportMoment('modePicker', 0)
+  // Not while they type a friend's room code, or set their buttons from the menu.
+  let typing = false
+  const atWork = (): boolean => typing || renderer.settingsUi.isOpen()
+  const settings = {
+    ...renderer.settingsUi,
+    open: () => {
+      updates.reportMoment('menuPage', 0)
+      renderer.settingsUi.open()
+    },
+  }
+  const menuMoment = setInterval(() => updates.reportMoment(atWork() ? 'menuPage' : 'modePicker', 0), 500)
   // ── Deep links always win (src/app/deepLink.ts) ───────────────────────────
   // A link naming a scenario / shared state / world is honoured on the CURRENT
   // build: the service worker may have served the previous one, and `?mode=`
@@ -318,7 +336,7 @@ const boot = async (): Promise<void> => {
   let log: CaptainsLog | undefined
   const startMenu = async (): Promise<GameMode> => {
     const kept = await readLog(logDeps())
-    const pick = await pickMode(uiMount, requestFullscreenOnGesture, renderer.settingsUi, {
+    const pick = await pickMode(uiMount, requestFullscreenOnGesture, settings, {
       // Main menu from a test scenario lands back on its list.
       openScenarios: location.hash === TEST_SCENARIOS_HASH,
       wayBack: kept && wayBackLine(kept),
@@ -340,7 +358,10 @@ const boot = async (): Promise<void> => {
   let online: RoomCode | undefined
   let mode = (params.get('mode') as GameMode | null) ?? (exactWorld ? 'solo' : await startMenu())
   while (mode === 'online') {
+    typing = true
+    updates.reportMoment('menuPage', 0)
     const pick = await pickOnline(uiMount)
+    typing = false
     if (!pick) {
       mode = await startMenu()
       continue
@@ -351,6 +372,7 @@ const boot = async (): Promise<void> => {
   // Past the picker, nothing between here and the frame loop can honestly
   // promise a safe moment (lobby handshakes, BLE connects), so fall back to the
   // conservative one until the loop starts reporting real ones.
+  clearInterval(menuMoment)
   updates.reportMoment('inRun', 0)
 
   // Player 0 = keyboard (+ touch). Gamepads are owned by the co-op manager,
@@ -482,7 +504,7 @@ const boot = async (): Promise<void> => {
   // (`?scenario=`, `?state=`, `?world=`, `?seed=`, `?script=`) takes precedence over the
   // save AND never writes to it: no persister at all, so neither the autosave
   // nor a restart/death `clear()` can touch the player's real run.
-  const store = browserStore()
+  const store = shelf()
   let persister: Persister | undefined =
     store && session instanceof HostSession && persistsRun(link) ? createPersister(store) : undefined
   // Whoever hosts a coded room keeps a log instead (app/captainsLog.ts): the run is
@@ -797,21 +819,11 @@ const boot = async (): Promise<void> => {
   )
 }
 
-/** localStorage as a `KeyValueStore`, or `undefined` where it is unavailable
- * (SSR / privacy-locked WebView) — persistence then silently no-ops. */
-const browserStore = (): KeyValueStore | undefined => {
-  try {
-    return typeof localStorage !== 'undefined' ? localStorage : undefined
-  } catch {
-    return undefined // access itself can throw in locked-down webviews
-  }
-}
-
 /** The place this phone may have left in the run on `transport`. Bluetooth hosts
  * have no room name, but the secret fits only the host that gave it out. Tabs on
  * one computer are each their own player. */
 const placeIn = (transport: Transport, room: string): Promise<KeptPlace> | undefined => {
-  const store = browserStore()
+  const store = shelf()
   if (!store || transport.medium === 'local') return undefined
   return openKeptPlace(transport.medium === 'online' ? room : transport.medium, { store, locks: navigator.locks, page: document })
 }
@@ -829,7 +841,7 @@ const backToStartMenu = (): void => {
 
 /** Where a host's log is kept. Without storage or locks there is none. */
 const logDeps = (): LogDeps => ({
-  store: browserStore(),
+  store: shelf(),
   locks: navigator.locks as LockManager | undefined,
   beta: betaSlugFromBase(import.meta.env.BASE_URL),
 })
@@ -1170,7 +1182,7 @@ const showBootError = (mount: HTMLElement, text: string, onRetry?: () => void): 
   msg.style.maxWidth = '640px'
   msg.textContent = text
   const home = document.createElement('a')
-  home.href = '/'
+  home.href = import.meta.env.BASE_URL // a beta has a menu of its own
   home.textContent = 'Go to the main menu'
   home.style.cssText = 'color:#8fd;font-weight:700;font-size:16px;padding:10px 16px'
   el.append(msg)
@@ -1429,12 +1441,19 @@ const runLoop = (
   const sharing = stateRing
   // Set by Refresh and never cleared: the page is on its way to the picker.
   let leaving = false
+  const saveNow = (): void => {
+    const w = hostWorld()
+    if (w) persister?.flush(w)
+  }
+  /** Refresh comes back to this run. A link's own run is kept nowhere, nor is any on a
+   * phone with no room left; one that is over is nothing to ask about. */
+  const runKept = (): boolean => {
+    saveNow()
+    return !!persister?.down || !!hostWorld()?.gameOver
+  }
   const onRefresh = (show: (text: string) => void): void => {
     void runRefresh({
-      save: () => {
-        const w = hostWorld()
-        if (w) persister?.flush(w)
-      },
+      save: saveNow,
       leave: () => {
         // An updater's own reload keeps the current URL, so point it at the picker first.
         history.replaceState(null, '', import.meta.env.BASE_URL)
@@ -1463,7 +1482,7 @@ const runLoop = (
     onMainMenu,
     // A net menu has no wand strip: its swaps would ride a command the gate drops.
     ...(canPause
-      ? { onNewSeed, onRestart, onRefresh, onShare: sharing ? (note?: string) => sharing.share(note) : undefined, modSwaps: swaps?.own, crew: crewCards }
+      ? { onNewSeed, onRestart, onRefresh, runKept, onShare: sharing ? (note?: string) => sharing.share(note) : undefined, modSwaps: swaps?.own, crew: crewCards }
       : {
           title: netMenuTitle,
           // Once a client's session has ended there is no run to go back to.
@@ -1807,9 +1826,11 @@ const runLoop = (
             leaving,
             runOver: restartAffordance(view).visible,
             floorChanging: floorFrames > 0,
+            kept: !!persister?.down,
             paused,
           }),
-          networked ? Math.max(0, anchors.length - 1) : 0,
+          // Bodies do not say who is there: whoever is dead for good still looks on.
+          networked ? Math.max(1, anchors.length - 1) : 0,
         )
         const hide = playing && !own?.mouse?.arrow()
         if (hide !== cursorHidden) {
@@ -1837,14 +1858,19 @@ const runLoop = (
   requestAnimationFrame(frame)
 }
 
-void boot().catch((err: unknown) => {
+void boot().then(failures.forget, (err: unknown) => {
   // The run never started, so there is only a blank page behind this.
   const why = frameErrorMessage(err)
   // A part of the game that would not import: a deploy removed it, or the
   // browser kept the page the host answered in its place.
   const script = /imported module|module script/i.test(why) ? `${location.origin}${import.meta.env.BASE_URL}assets/` : ''
-  const say = (): void =>
-    showBootError(document.getElementById('ui')!, `The game could not start. ${why}`, () => starting.__bootRetry(script))
+  const say = (): void => {
+    showBootError(document.getElementById('ui')!, `The game could not start. ${why}`, () => {
+      failures.forget()
+      starting.__bootRetry(script)
+    })
+    if (failures.mayGoOn()) letRepairIn()
+  }
   if (script) starting.__bootAnew(say)
   else say()
   throw err

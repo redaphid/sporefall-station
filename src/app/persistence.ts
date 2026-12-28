@@ -108,12 +108,13 @@ export const clearSave = (store: KeyValueStore): void => {
 }
 
 /** Serialize + write the world to the save slot. Non-fatal on quota/private-mode
- * failure — the run simply won't persist. */
-export const writeSave = (store: KeyValueStore, world: World, now: number): void => {
+ * failure — the run simply won't persist, and this says so (false). */
+export const writeSave = (store: KeyValueStore, world: World, now: number): boolean => {
   try {
     store.setItem(SAVE_KEY, JSON.stringify(makeEnvelope(world, now)))
+    return true
   } catch {
-    // Private-mode / quota failures are non-fatal; the run just won't persist.
+    return false
   }
 }
 
@@ -161,6 +162,8 @@ export interface Persister {
   /** Discard the save and reset the throttle (new run / game-over overwrite).
    * `forGood`: there is no new run, the player walked out of this one. */
   clear(forGood?: boolean): void
+  /** The run is safely down: whoever comes back finds it. */
+  readonly down: boolean
 }
 
 export const createPersister = (
@@ -171,11 +174,20 @@ export const createPersister = (
   const now = opts.now ?? (() => Date.now())
   // -Infinity so the first eligible call saves promptly, then cadence takes over.
   let lastSavedTick = -Infinity
+  let down = false
+  // The last screen has its sea of fog too, and that moves. A page left open on it would
+  // write its dead run down for good, over the one they play in another by now.
+  let over = false
   const save = (world: World): void => {
-    writeSave(store, world, now())
+    if (world.gameOver && over) return
+    down = writeSave(store, world, now())
+    over = world.gameOver && down
     lastSavedTick = world.tick
   }
   return {
+    get down() {
+      return down
+    },
     maybeSave(world) {
       if (world.tick - lastSavedTick >= intervalTicks) save(world)
     },
@@ -186,6 +198,7 @@ export const createPersister = (
     },
     clear() {
       clearSave(store)
+      down = false
       lastSavedTick = -Infinity
     },
   }

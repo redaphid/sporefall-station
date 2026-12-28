@@ -5,6 +5,7 @@
 //
 //   thin(kbit)   what the host says goes up one line for all the friends, and it carries
 //                no more than this. What does not fit waits, as in a phone's modem.
+//   narrow(who, kbit)   and behind it one friend's own line, which is nobody else's affair.
 //   room(ms)     as much as this may wait there; what comes on top is lost.
 //   delay(ms)    one way, both ways.
 //
@@ -25,6 +26,9 @@ export const startUdpRoad = () => {
   let free = 0
   let open = true
   const gates = new Map()
+  /** Whose port that is, and the lines that are thinner than the host's. */
+  const whose = new Map()
+  const lines = new Map()
   const road = { lost: 0, carried: 0 }
 
   /** Our port that leads to theirs. */
@@ -41,8 +45,15 @@ export const startUdpRoad = () => {
         const now = Date.now()
         if (free - now > roomMs) return void road.lost++
         road.carried++
-        free = Math.max(free, now) + ((packet.length + HEADERS) * 8) / kbit
-        setTimeout(() => open && socket.send(packet, port, HERE), free - now + delayMs)
+        const bits = (packet.length + HEADERS) * 8
+        free = Math.max(free, now) + bits / kbit
+        let there = free
+        const own = lines.get(whose.get(port))
+        if (own) {
+          if (own.free - now > roomMs) return void road.lost++
+          there = own.free = Math.max(own.free, free) + bits / own.kbit
+        }
+        setTimeout(() => open && socket.send(packet, port, HERE), there - now + delayMs)
       })
       gates.set(
         port,
@@ -54,16 +65,22 @@ export const startUdpRoad = () => {
 
   return Object.assign(road, {
     thin: (k) => (kbit = k),
+    narrow: (who, k) => void lines.set(who, { kbit: k, free: 0 }),
     room: (ms) => (roomMs = ms),
     delay: (ms) => (delayMs = ms),
     behind: () => Math.max(0, free - Date.now()),
-    /** Before the page of a `phone` (crew.mjs) is opened. */
+    /** Before the page of a `phone` (crew.mjs) is opened. The host's `role` is 'host', a friend's their name. */
     lead: async ({ ctx }, role) => {
       await ctx.exposeFunction('gateTo', gate)
+      await ctx.exposeFunction('livesAt', (port) => void whose.set(port, role))
       await ctx.addInitScript(
         ([role, here]) => {
           const Line = window.RTCPeerConnection
           window.RTCPeerConnection = class extends Line {
+            constructor(...a) {
+              super(...a)
+              this.addEventListener('icecandidate', (e) => e.candidate?.port && window.livesAt(e.candidate.port))
+            }
             setRemoteDescription(d) {
               return super.setRemoteDescription({ type: d.type, sdp: d.sdp.replace(/^a=candidate.*\r\n/gm, '') })
             }

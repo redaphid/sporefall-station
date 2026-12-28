@@ -4,7 +4,7 @@
 //   • from the tap to the open door a friend's button says what the host's would, and
 //     not "Unlock" once more in the blink before the door is seen to open
 //   • somebody else is at the same door and has it open first: no "Unlock" either
-//   • shoved off it, they may start again
+//   • they walk off in the middle, come back, and may start again
 //
 // Real pages over the real relay. `node e2e/friend-picks-a-lock.mjs`; env as in crew.mjs.
 
@@ -22,7 +22,9 @@ const kneel = (host, slot) =>
     for (const e of world.entities) {
       if (!e.door || e.door.done) continue
       const at = [[-1, 0], [1, 0], [0, -1], [0, 1]].map(([dx, dy]) => [e.pos.x + dx, e.pos.y + dy]).find(([x, y]) => open(x, y))
-      if (!at) continue
+      // On its own, with room on the far side: between two doors the button says "Use".
+      const alone = world.entities.every((o) => o === e || !o.interact || Math.hypot(o.pos.x - e.pos.x, o.pos.y - e.pos.y) > 3.2)
+      if (!at || !alone || !open(2 * e.pos.x - at[0], 2 * e.pos.y - at[1])) continue
       Object.assign(e.door, { open: false, locked: true, lockLevel: 3, done: true })
       delete e.door.sealKind
       delete e.door.overgrown
@@ -87,21 +89,34 @@ await playAll({
     await shoot(r.page, 'two')
     check(/^Picking… > (Close|Try door|Blocked)$/.test(await said), 'the host has it open first: no lock to pick again in between', await said)
   },
-  'shoved off it': async () => {
+  'walks off in the middle': async () => {
     const r = await room()
-    await kneel(r.host, 1)
+    const id = await kneel(r.host, 1)
     await wait(r.page, 'Unlock')
     await button(r.page).tap()
     await sleep(1200)
     const during = await word(r.page)
-    await r.host.evaluate(() => {
-      const me = world.entities.find((e) => e.playerCtl?.playerId === 1)
-      const door = world.entities.find((e) => e.id === me.playerCtl.channel.targetId)
-      // A shove, away from the door: far enough to count, near enough to try again.
-      me.pos.x += Math.sign(me.pos.x - door.pos.x) * 0.2
-      me.pos.y += Math.sign(me.pos.y - door.pos.y) * 0.2
-    })
+    // A thumb on the walk stick: away from the door for half a second, and back to it.
+    const cdp = await r.page.context().newCDPSession(r.page)
+    const away = await r.page.evaluate((id) => {
+      const { self, entities } = window.__sporefall.peekView()
+      const door = entities.find((e) => e.id === id)
+      return [Math.sign(Math.round(self.pos.x - door.pos.x)), Math.sign(Math.round(self.pos.y - door.pos.y))]
+    }, id)
+    const STICK = [83, 291]
+    const push = async (way, ms) => {
+      const at = (k) => [{ x: STICK[0] + away[0] * k, y: STICK[1] + away[1] * k }]
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(40 * way) })
+      await sleep(ms)
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    }
+    await push(1, 250)
+    await sleep(400)
+    const after = await word(r.page)
+    await push(-1, 500)
     check(during === 'Picking…', 'the friend is at it', during)
-    check(await wait(r.page, 'Unlock'), 'a shove, and they may start again', await word(r.page))
+    check(after !== 'Picking…', 'and walks off: not at it any more', after)
+    check(await wait(r.page, 'Unlock'), 'back at the door it is there to be picked', await word(r.page))
   },
 })

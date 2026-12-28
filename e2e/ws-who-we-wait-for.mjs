@@ -46,6 +46,9 @@ const choose = async (p) => {
   await p.locator('.draft-card').nth(1).tap()
   await p.waitForFunction(() => !document.querySelector('.draft-card')?.offsetWidth)
   await sleep(900)
+  // "FLOOR 2" has waited for the cards to go, and small words step aside for it.
+  await p.waitForFunction(() => { const e = document.querySelector('[data-role="banner"]'); return !e?.offsetWidth || +getComputedStyle(e).opacity < 0.05 }, null, { timeout: 8000 })
+  await sleep(200)
 }
 /** The words over a friend's head on this phone, or nothing. */
 const words = (p) => p.evaluate(() => { const e = document.querySelector('[data-role="choosing-tag"]'); return e?.style.opacity === '1' ? e.textContent : '' })

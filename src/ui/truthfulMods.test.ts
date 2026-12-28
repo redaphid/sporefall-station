@@ -46,7 +46,8 @@ describe('loadout', () => {
     const gunner = player(w, 0)
     expect(chip(gunner, 'frost')).toEqual({ kind: 'live' })
     expect(chip(gunner, 'shock')).toEqual({ kind: 'live' })
-    expect(chip(gunner, 'choke')).toEqual({ kind: 'inert', reason: 'no effect on this weapon' })
+    // Behind the last element it is a third shot, with no element and nothing to tighten.
+    expect(chip(gunner, 'choke')).toEqual({ kind: 'penalty', reason: 'only adds a bare shot' })
     const model = buildLoadout(gunner)!
     expect(model.statsScope).toBe('next shot')
     expect(model.behaviors.filter((b) => b.key === 'onhit').map((b) => b.label)).toEqual(['frozen on hit'])
@@ -94,7 +95,7 @@ describe('the HUD strip', () => {
   it('flags the choke riding a single-pellet cast', () => {
     const w = coop()
     const strip = buildSequence(player(w, 0), w.tick)!
-    expect(strip.entries.find((e) => e.id === 'choke')!.verdict).toBe('no effect on this weapon')
+    expect(strip.entries.find((e) => e.id === 'choke')!.verdict).toBe('only adds a bare shot')
     expect(strip.entries.find((e) => e.id === 'frost')!.verdict).toBeUndefined()
   })
 })
@@ -122,6 +123,16 @@ describe('pickups', () => {
     runTicks(w, new Map(), 1)
     const ev = w.events.find((e) => e.type === 'modPickup')
     expect(ev).toMatchObject({ byId: bruiser.id, modId: 'homing', maxed: false })
+    // Behind the fire it is a swing of its own, every other time, and a cold one.
+    expect(selfModVerdict(bruiser, 'homing')).toEqual({ kind: 'penalty', reason: 'only adds a bare swing' })
+  })
+
+  it('and with no element on the weapon it is only dead weight', () => {
+    const w = coop()
+    const bruiser = player(w, 1)
+    weaponStack(bruiser)!.mods = [m('bulk')]
+    dropMod(w, 'homing', bruiser.pos.x, bruiser.pos.y)
+    runTicks(w, new Map(), 1)
     expect(selfModVerdict(bruiser, 'homing')).toEqual({ kind: 'inert', reason: 'no effect on melee' })
   })
 

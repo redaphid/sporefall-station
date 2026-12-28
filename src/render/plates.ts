@@ -57,7 +57,7 @@ export interface Skid {
 }
 
 /** How far out from its middle the hide is, px. */
-const HIDE_PX = 9
+const HIDE_PX = 5
 
 /** 0..1, the same on every phone. */
 const scatter = (id: number, tick: number): number => {

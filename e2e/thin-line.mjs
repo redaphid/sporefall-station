@@ -4,7 +4,8 @@
 //
 // Four phones over the real relay, Odile's upload held at so many kbit/s (thin() in
 // ws-fault-proxy.mjs). After a minute: how old is the newest picture on each friend's
-// phone, and how many come in a second?
+// phone, and how many come in a second? Then her phone sleeps for half a minute, with the
+// relay's echoes unread in it; and an evening with Bram on a direct line and two on the relay.
 //
 // Env: see crew.mjs.
 
@@ -17,9 +18,10 @@ const FLOOR = 4
 const MINUTE = Number(process.env.SECONDS ?? 60)
 const TICK_MS = 1000 / 30
 
-const party = async (road) => {
+/** `direct` have a line of their own to Odile, past the road: a thin one is not theirs. */
+const party = async (road, direct = []) => {
   via(`ws://localhost:${road.port}/ws`)
-  const open = async (name) => (await phone(name, BASE, undefined, 1, '&p2p=0')).open()
+  const open = async (name) => (await phone(name, BASE, undefined, 1, direct.includes(name) ? '' : '&p2p=0')).open()
   const host = await open('Odile')
   await host.getByRole('button', { name: 'Host online game' }).tap()
   await host.waitForFunction(() => document.querySelector('#room-code')?.textContent?.length === 4, null, { timeout: 60_000 })
@@ -76,17 +78,26 @@ const look = async ({ host, friends }, seconds) => {
   const until = Date.now() + seconds * 1000
   while (Date.now() < until) {
     const [now, ...ticks] = await Promise.all([host.evaluate(() => world.tick), ...friends.map((f) => f.evaluate(() => window.__sporefall.lastSnapTick))])
-    ticks.forEach((t, i) => (age[i].push((now - t) * TICK_MS), had[i].add(t)))
+    ticks.forEach((t, i) => {
+      if (t < 0) return // let in again this moment, and shown nothing yet
+      age[i].push((now - t) * TICK_MS)
+      had[i].add(t)
+    })
     await sleep(20)
   }
   return age.map((a, i) => ({ middle: a.sort((x, y) => x - y)[a.length >> 1], worst: a.at(-1), perSecond: had[i].size / seconds }))
 }
 const say = (l) => l.map((f) => `${(f.middle / 1000).toFixed(1)} s (${(f.worst / 1000).toFixed(1)}), ${f.perSecond.toFixed(1)}/s`).join(' | ')
 
-/** Odile's line at so many kbit/s, the relay so far away, for a minute. */
-const evening = async (kbit, awayMs) => {
+const roadTo = async (awayMs) => {
   const road = await startFaultProxy(0, new URL(BASE).origin.replace(/^http/, 'ws'))
   road.delay(awayMs / 2)
+  return road
+}
+
+/** Odile's line at so many kbit/s, the relay so far away, for a minute. */
+const evening = async (kbit, awayMs) => {
+  const road = await roadTo(awayMs)
   const r = await party(road)
   const well = await look(r, 10)
   console.log(`       with room on the line: ${say(well)}`)
@@ -107,8 +118,55 @@ const evening = async (kbit, awayMs) => {
   return { late, share: Math.min(...late.map((f, i) => f.perSecond / well[i].perSecond)) }
 }
 
-await playAll(
-  Object.fromEntries(
+/** Odile's phone in her pocket: nothing runs on her page and nothing it is sent is read. */
+const pocket = async (host, ms) => {
+  const cdp = await host.context().newCDPSession(host)
+  await cdp.send('Debugger.enable')
+  await cdp.send('Debugger.pause')
+  await sleep(ms)
+  await cdp.send('Debugger.resume')
+  await cdp.detach()
+}
+
+const others = {
+  'her phone sleeps for half a minute': async (name) => {
+    console.log(`     ${name}`)
+    const road = await roadTo(60)
+    const r = await party(road)
+    road.thin('host', 300)
+    await sleep(5000)
+    const before = await look(r, 10)
+    console.log(`       before it: ${say(before)}`)
+    await pocket(r.host, 30_000)
+    const woke = Date.now()
+    const second = await look(r, 2)
+    console.log(`       the first two seconds: ${say(second)}`)
+    const after = await look(r, 10)
+    console.log(`       and the ten after them: ${say(after)} (${((Date.now() - woke) / 1000).toFixed(0)} s awake)`)
+    await road.close()
+    check(after.every((f) => f.middle < 500), 'two seconds after she wakes nobody looks at an old room', say(after))
+    check(after.every((f, i) => f.perSecond > 0.85 * before[i].perSecond), 'and every picture comes through again', say(after))
+  },
+  'one on a direct line, two on the relay, at 180 kbit': async (name) => {
+    console.log(`     ${name}`)
+    const road = await roadTo(60)
+    const r = await party(road, ['Odile', 'Bram'])
+    const paths = await Promise.all(r.friends.map((f) => f.evaluate(() => sporefall.session().link?.path)))
+    check(paths.join() === 'p2p,relay,relay', 'Bram has a direct line, Cleo and Tam have none', paths.join())
+    const well = await look(r, 10)
+    console.log(`       with room on the line: ${say(well)}`)
+    road.thin('host', 180)
+    await sleep((MINUTE - 10) * 1000)
+    const late = await look(r, 10)
+    console.log(`       after a minute at 180 kbit/s: ${say(late)}`)
+    await road.close()
+    check(late[0].perSecond > 0.85 * well[0].perSecond && late[0].middle < 300, 'Bram gets every picture, and at once', say(late))
+    check(late.slice(1).every((f) => f.middle < 800), 'the two on the relay look at a room no older than 0.8 s', say(late))
+  },
+}
+
+await playAll({
+  ...Object.fromEntries(
     [
       [100, 60, 15, 1.5],
       [180, 60, 40, 0.8],
@@ -124,4 +182,5 @@ await playAll(
       },
     ]),
   ),
-)
+  ...others,
+})

@@ -508,6 +508,40 @@ describe('the rule by itself', () => {
     expect(at(ASK_MS + 701 + NO_ECHO_MS).may()).toBe(true)
   })
 
+  it.each([100, 600])('half a minute in a pocket, the echoes unread, %i ms there and back: full speed again in three seconds', (way) => {
+    const { at } = rule()
+    at(0).murmur()
+    at(way).echo()
+    for (let i = 0; i < ROOM; i++) at(1000 + i).murmur()
+    const woke = 31_000
+    for (let i = 0; i < ROOM; i++) at(woke).echo()
+    const echoes: number[] = []
+    const gone: number[] = []
+    for (let t = woke; t < woke + 6000; t += 100) {
+      while (echoes.length && echoes[0] <= t) at(echoes.shift()!).echo()
+      if (at(t).may()) {
+        at(t).murmur()
+        gone.push(t - woke)
+      } else if (gone.length === 0 && echoes.length === 0) echoes.push(t + way) // the question
+      if (gone.at(-1) === t - woke) echoes.push(t + way)
+    }
+    expect(gone[0]).toBeLessThanOrEqual(way)
+    expect(gone.filter((t) => t >= 3000)).toHaveLength(30)
+  })
+
+  it('and asleep over a question: it is asked once more, and the answer believed', () => {
+    const { at, said } = known()
+    const dozed = 100 + ASK_MS
+    const woke = dozed + 30_000
+    expect(at(dozed).may()).toBe(false)
+    at(woke).echo()
+    expect(at(woke).may()).toBe(false)
+    expect(said).toEqual([0, dozed, woke])
+    at(woke + 100).echo()
+    expect(at(woke + 100).may()).toBe(true)
+    expect(fill(at, woke + 1000)).toBe(ROOM)
+  })
+
   it('an echo nobody called for changes nothing', () => {
     const { at } = rule()
     at(5).echo()

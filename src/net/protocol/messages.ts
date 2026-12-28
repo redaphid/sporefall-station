@@ -940,10 +940,15 @@ export interface StateMsg {
    * is what it always was. Bandages themselves were culled. The field survives
    * the cull because renaming or dropping it would change the shape of a JSON
    * message that peers on an older bundle still send and read, for no gain —
-   * the client simply stopped deriving a phantom `bandage` stack from it. */
+   * the client simply stopped deriving a phantom `bandage` stack from it.
+   *
+   * `fallEnds`: they are down with nobody at their side, and on this host tick it
+   * is over, one way or the other. A tick and not a count, so that it stays the
+   * same while they lie there. Absent while help holds the clock, and from an
+   * older host. */
   huds: Record<
     number,
-    { cash: number; weapon: string; abilityCd: number; bandages: number; canister: boolean; draft?: DraftHand }
+    { cash: number; weapon: string; abilityCd: number; bandages: number; canister: boolean; draft?: DraftHand; fallEnds?: number }
   >
 }
 

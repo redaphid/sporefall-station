@@ -18,6 +18,7 @@ import { deserializeWorld, serializeWorld, type WorldJson } from '../game/serial
 import type { World } from '../game/world'
 import { MAX_PLAYERS, PROTOCOL_VERSION } from '../net/types'
 import { CALLER_RE } from '../net/transport/wsWire'
+import { ago } from './ago'
 import { SAVE_VERSION, type KeyValueStore, type Persister } from './persistence'
 import { parseRoomCode, type RoomCode } from './roomCode'
 
@@ -251,6 +252,6 @@ export const wayBackLine = ({ room, run, savedAt }: LogEntry, now = Date.now()):
     .sort((a, b) => a.slot - b.slot)
     .map((s) => s.name)
   const crew = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]
-  const min = Math.floor((now - savedAt) / 60_000)
-  return `Room ${room}, floor ${run.world.floor}${crew ? `, with ${crew}` : ''}${min > 1 ? `, ${min} min ago` : ''}`
+  const since = ago(savedAt, now)
+  return `Room ${room}, floor ${run.world.floor}${crew ? `, with ${crew}` : ''}${since && `, ${since}`}`
 }

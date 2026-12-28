@@ -13,10 +13,11 @@
 // tested exhaustively and the panel just paints the result.
 
 import type { Entity } from '../game/entity'
-import { WEAPONS } from '../game/data/items'
-import { MODS, modSays, type ModRarity } from '../game/data/mods'
+import { WEAPONS, type WeaponDef } from '../game/data/items'
+import { MODS, modSays, stackMod, type ModRarity } from '../game/data/mods'
+import type { DraftLoadout } from '../game/systems/draft'
 import { weaponStack } from '../game/systems/inventory'
-import { executedPull, executedShot, modVerdict, type ExecutedShot, type ModVerdict } from '../game/systems/modEffect'
+import { executedCycle, executedPull, executedShot, modVerdict, type ExecutedPull, type ExecutedShot, type ModVerdict } from '../game/systems/modEffect'
 import { cycleCasts, sequenceShape } from '../game/systems/modSequence'
 import { modPickupColor } from '../render/modColors'
 import { SIM_RATE } from '../game/types'
@@ -84,6 +85,9 @@ const round = (n: number, dp = 0): number => {
 /** Shots per second from a cooldown in ticks (SIM_RATE ticks/sec). */
 const fireRate = (cooldownTicks: number): number => SIM_RATE / Math.max(1, cooldownTicks)
 const degrees = (rad: number): number => (rad * 180) / Math.PI
+const perSecond = (n: number): string => `${round(n, 1)}/s`
+const inDegrees = (n: number): string => `${round(n)}°`
+const tenths = (n: number): string => String(round(n, 1))
 
 /** `resolved` may list one value per cast of a sequenced pull (they can differ,
  * e.g. one cast carrying Barrage): distinct values print as `a/b`, and the
@@ -178,6 +182,85 @@ const buildBehaviors = (casts: readonly ExecutedShot[]): LoadoutBehavior[] => {
   return out
 }
 
+/** The rows of one trigger pull, each beside what the bare weapon does. */
+const statsOf = (def: WeaponDef, pull: ExecutedPull): LoadoutStat[] => {
+  const base = executedShot(def, [])
+  const casts = pull.casts
+  const kinds = kindsOf(casts)
+  const damage = makeStat('damage', 'Damage', base.damage, casts.map((c) => c.damage), true, (n) => String(round(n)))
+  const stats: LoadoutStat[] = [
+    { ...damage, resolvedText: kinds.length > 1 ? pullWords(kinds) : String(kinds[0].damage) },
+    makeStat('fireRate', 'Fire rate', fireRate(base.cooldownTicks), fireRate(pull.cooldownTicks), true, perSecond),
+  ]
+  if (def.kind === 'ranged') {
+    // No Knockback row: a bullet's shove is fixed, whatever the mods say.
+    stats.push(makeStat('pellets', 'Pellets', base.pellets!, pull.pellets!, true, (n) => String(round(n))))
+    // Spread is the width of the fan; a lone pellet always flies straight.
+    if (pull.pellets! > 1) stats.push(makeStat('spread', 'Spread', degrees(base.spread ?? 0), degrees(pull.fan!), false, inDegrees))
+    stats.push(makeStat('speed', 'Bullet speed', base.projectileSpeed!, casts.map((c) => c.projectileSpeed!), true, tenths))
+    stats.push(makeStat('range', 'Range', def.range, def.range, true, (n) => `${round(n)}t`))
+    // No 'Magazine' row: guns carry no ammo, so there is no round count to show.
+  } else {
+    stats.push(makeStat('knockback', 'Knockback', base.knockback!, casts[0].knockback!, true, tenths))
+    stats.push(makeStat('range', 'Reach', def.range, def.range, true, (n) => `${round(n, 1)}t`))
+    if (def.durability) stats.push(makeStat('dura', 'Durability', def.durability, def.durability, true, (n) => String(round(n))))
+  }
+  return stats
+}
+
+/** One number a card would move on somebody's gun: "14" to "28", in " dmg". */
+export interface CardSum {
+  key: string
+  from: string
+  to: string
+  unit: string
+  /** 1 is better for whoever holds it, whichever way the number goes. */
+  direction: -1 | 0 | 1
+}
+
+const mean = (list: readonly number[]): number => list.reduce((sum, n) => sum + n, 0) / list.length
+
+/** What a card can move, and one number for a whole cycle of pulls that are not all
+ * the same. A row's words are the pause card's own. */
+const SUMS: { key: string; unit: string; overall: (cycle: readonly ExecutedPull[]) => number; fmt: (n: number) => string; lower?: true }[] = [
+  {
+    key: 'damage',
+    unit: ' dmg',
+    overall: (cycle) => mean(cycle.map((p) => p.casts.reduce((sum, c) => sum + round(c.damage) * (c.pellets ?? 1), 0))),
+    fmt: (n) => String(round(n)),
+  },
+  { key: 'fireRate', unit: '', overall: (cycle) => fireRate(mean(cycle.map((p) => p.cooldownTicks))), fmt: perSecond },
+  { key: 'spread', unit: ' spread', overall: (cycle) => degrees(mean(cycle.map((p) => p.fan ?? 0))), fmt: inDegrees, lower: true },
+  { key: 'speed', unit: ' shot speed', overall: (cycle) => mean(cycle.flatMap((p) => p.casts.map((c) => c.projectileSpeed ?? 0))), fmt: tenths },
+  { key: 'knockback', unit: ' knockback', overall: (cycle) => mean(cycle.map((p) => p.casts[0].knockback ?? 0)), fmt: tenths },
+]
+
+/**
+ * What taking `modId` would move on this gun, in the pause card's own words. A gun
+ * whose shots are not all alike has no one number there ("next shot"), and a card
+ * has to say what it is worth over all of them: that is the average, marked "~".
+ * An element ends a shot, so whatever is taken after it starts another one, and the
+ * gun has to recharge behind the last.
+ */
+export const cardSums = ({ weapon, mods }: DraftLoadout, modId: string): CardSum[] => {
+  if (weapon.id === 'fists' || !MODS[modId]) return []
+  const cycles = [mods, stackMod(mods.map((m) => ({ ...m })), modId, 1)].map((list) => executedCycle(weapon, list))
+  return SUMS.flatMap(({ key, unit, overall, fmt, lower }) => {
+    const words = cycles.map((cycle) => {
+      const said = cycle.map((pull) => (key === 'damage' ? pullWords(kindsOf(pull.casts)) : statsOf(weapon, pull).find((s) => s.key === key)?.resolvedText))
+      return said.every((w) => w === said[0]) ? said[0] : null
+    })
+    // A lone pellet has no spread to widen, and a swing no shot to speed up.
+    if (words.includes(undefined)) return []
+    const [was, is] = cycles.map(overall)
+    const averaged = words.includes(null)
+    const [from, to] = [was, is].map((n, i) => (words[i] === null ? '~' : '') + (averaged ? fmt(n) : words[i]!))
+    if (from === to || (averaged && fmt(was) === fmt(is))) return []
+    const better = Math.sign(is - was) as -1 | 0 | 1
+    return [{ key, from, to, unit, direction: (lower ? -better : better) as -1 | 0 | 1 }]
+  })
+}
+
 /**
  * Build the loadout view model for a player entity, or `null` when it holds no
  * weapon component at all (nothing to show). Bare fists / an unknown weapon id
@@ -193,29 +276,7 @@ export const buildLoadout = (e: Entity | undefined): LoadoutModel | null => {
   const mods = unarmed ? [] : (stack?.mods ?? [])
   // The whole next trigger pull: every cast in it, its pellet split and its
   // cooldown (the wrap recharge included), as the fire path runs it.
-  const base = executedShot(def, [])
   const pull = executedPull(def, mods, stack?.castIndex ?? 0)
-  const casts = pull.casts
-
-  const kinds = kindsOf(casts)
-  const damage = makeStat('damage', 'Damage', base.damage, casts.map((c) => c.damage), true, (n) => String(round(n)))
-  const stats: LoadoutStat[] = [
-    { ...damage, resolvedText: kinds.length > 1 ? pullWords(kinds) : String(kinds[0].damage) },
-    makeStat('fireRate', 'Fire rate', fireRate(base.cooldownTicks), fireRate(pull.cooldownTicks), true, (n) => `${round(n, 1)}/s`),
-  ]
-  if (def.kind === 'ranged') {
-    // No Knockback row: a bullet's shove is fixed, whatever the mods say.
-    stats.push(makeStat('pellets', 'Pellets', base.pellets!, pull.pellets!, true, (n) => String(round(n))))
-    // Spread is the width of the fan; a lone pellet always flies straight.
-    if (pull.pellets! > 1) stats.push(makeStat('spread', 'Spread', degrees(base.spread ?? 0), degrees(pull.fan!), false, (n) => `${round(n)}°`))
-    stats.push(makeStat('speed', 'Bullet speed', base.projectileSpeed!, casts.map((c) => c.projectileSpeed!), true, (n) => String(round(n, 1))))
-    stats.push(makeStat('range', 'Range', def.range, def.range, true, (n) => `${round(n)}t`))
-    // No 'Magazine' row: guns carry no ammo, so there is no round count to show.
-  } else {
-    stats.push(makeStat('knockback', 'Knockback', base.knockback!, casts[0].knockback!, true, (n) => String(round(n, 1))))
-    stats.push(makeStat('range', 'Reach', def.range, def.range, true, (n) => `${round(n, 1)}t`))
-    if (def.durability) stats.push(makeStat('dura', 'Durability', def.durability, def.durability, true, (n) => String(round(n))))
-  }
 
   // Chips in firing order: the list order, stowed mods last.
   const chips: LoadoutMod[] = mods
@@ -241,9 +302,9 @@ export const buildLoadout = (e: Entity | undefined): LoadoutModel | null => {
     unarmed,
     glyph: def.kind === 'ranged' ? '🔫' : unarmed ? '👊' : '🗡️',
     statsScope: cycleCasts(mods, sequenceShape(def)) > 1 ? 'next shot' : 'every shot',
-    stats,
-    pull: kinds,
+    stats: statsOf(def, pull),
+    pull: kindsOf(pull.casts),
     mods: chips,
-    behaviors: buildBehaviors(casts),
+    behaviors: buildBehaviors(pull.casts),
   }
 }

@@ -213,14 +213,16 @@ describe('where there is not room for all three', () => {
     expect(moved).toHaveBeenCalledTimes(1)
   })
 
-  it('no height yet, no height at all, nothing to say: it leaves things alone', () => {
-    const { panel, all } = laid(THREE)
-    for (const room of [0, -5, NaN]) panel.fit(room)
-    expect(all()).toEqual(['BRUTE', 'ROBOT', 'MUTANT'])
+  it('no height yet: nobody is lost, and it is right as soon as there is one', () => {
+    const { panel, seen, all, bar } = laid(THREE)
+    expect(seen(0)).toEqual([])
+    expect(all().sort()).toEqual(['BRUTE', 'MUTANT', 'ROBOT'])
+    expect(seen(200)).toEqual(['BRUTE', 'ROBOT', 'MUTANT'])
+    expect(bar()).toBe('flex')
     panel.update(undefined, names)
     panel.fit(90)
     expect(panel.el.style.display).toBe('none')
-    createWhatGotYouPanel().fit(90)
+    createWhatGotYouPanel().fit(90) // nobody has fallen yet
   })
 
   it('a second fall in the same room is fitted anew', () => {
@@ -287,6 +289,20 @@ describe('on the run-over screen', () => {
       expect([dial, went].map((c) => c.style.display !== 'none')).toEqual([!over, over])
     }
     expect(MAX_ROWS).toBe(3)
+  })
+
+  it('fits it into the row it has, frame by frame', () => {
+    const screens = createScreens(mount)
+    const height = vi.spyOn(panel().parentElement!, 'clientHeight', 'get')
+    const order = (): string => panel().textContent!.replace(/\s+/g, ' ')
+    const tall = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(29)
+    height.mockReturnValue(29 + 2 * 34)
+    screens.update(view(true, [hit(100, 'brute'), hit(50, 'robot'), hit(3, 'mutant'), fell]))
+    expect(order()).toMatch(/100.*last blow.*50/)
+    height.mockReturnValue(29 + 3 * 34)
+    screens.update(view(true))
+    expect(order()).toMatch(/100.*50.*last blow/)
+    tall.mockRestore()
   })
 
   it('a second fall in the same run is not the first one again', () => {

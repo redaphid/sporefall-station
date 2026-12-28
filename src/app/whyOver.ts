@@ -1,5 +1,5 @@
 // Turned away at the door, or asked to get up in the middle of it. Whoever does the
-// asking owes them a reason, and until now it was said behind the card that came up.
+// asking owes them a reason, and until now it stood in small print where the mission goes.
 //
 // The reason is a host's: another machine, perhaps with last month's game on it, perhaps
 // no game at all. It is read out, never obeyed, and no longer than two short lines.

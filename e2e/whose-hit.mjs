@@ -235,6 +235,7 @@ console.log('the strength, from the sofa')
   await page.goto(`${BASE}/?e2e=1`)
   await page.waitForSelector('[data-role=start-menu]', { timeout: 60000 })
   await page.evaluate(() => (pads.in('odile'), pads.in('bram')))
+  await page.waitForTimeout(1500) // a menu nobody asked for hears hands that have been still (restedHands.ts)
   const ring = () => page.evaluate(() => [...document.querySelectorAll('button, select, input')].find((e) => e.style.boxShadow.includes('255, 215, 106') || e.style.boxShadow.includes('#ffd76a')))
   const walk = async (what) => {
     for (let i = 0; i < 30; i++) {

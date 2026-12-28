@@ -142,8 +142,8 @@ The behaviour below is measured by `e2e/ws-online-reliability.mjs`, which puts
   answered yet. A guest whose own line was down at
   the moment the host left is told on the next dial (`nohost` with `left`). A slow
   or lost frame never ends the run. A host the relay still lists but that never
-  answers gives up after 90 s as CONNECTION LOST, in the lobby ("Host disconnected") as in
-  the run. Over Bluetooth a Hello can go unheard, so a guest who is back on the line says
+  answers gives up after 90 s as CONNECTION LOST, in the lobby ("Lost the connection to
+  the host") as in the run. The lobby says whose line it is in the same words as the run. Over Bluetooth a Hello can go unheard, so a guest who is back on the line says
   it again every two seconds, nine times at most. Online it is said once: nothing gets
   lost there, and a host who wakes up need not answer nine. No online text says Bluetooth:
   `LINK_COPY` words each message per medium.

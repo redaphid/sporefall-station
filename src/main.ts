@@ -1022,18 +1022,20 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
   if (deps.online) watchForHost({ transport, lobby, backToMenu: backToStartMenu })
   session.onLobbyChange = (msg) => lobby.setPlayers(msg.players)
   session.onLevelChange = (level) => deps.renderer.setLevel(level)
+  const sayLine = (): void => lobby.setStatus(session.lineWords())
+  session.onLooking = sayLine
   const ready = new Promise<boolean>((resolve) => {
     session.onPhaseChange = (phase) => {
       dbg.log(`join: phase → ${phase}`)
       if (phase === 'lobby') lobby.setStatus('Connected — waiting for host to start')
-      else if (phase === 'reconnecting') lobby.setStatus(LINK_COPY[transport.medium].reconnecting)
+      else if (phase === 'reconnecting') sayLine()
       else if (phase === 'starting') lobby.setStatus('Surfacing the colony…')
       else if (phase === 'playing') resolve(true)
       else if (phase === 'rejected') {
         giveUp(whyNot(session.rejectReason))
         resolve(false)
       } else if (phase === 'ended') {
-        giveUp(session.hostLeft ? 'Host left' : 'Host disconnected')
+        giveUp(session.hostLeft ? 'Host left' : LINK_COPY[transport.medium].lost)
         resolve(false)
       } else if (phase === 'unreachable') {
         // The join handshake is retried now (netClient.ts), but a retry that

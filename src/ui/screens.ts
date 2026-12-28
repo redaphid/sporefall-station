@@ -464,8 +464,9 @@ export const createScreens = (
     }
     const text = modifierStripText(view.modifier, now < modAnnounceUntil)
     if (modStrip.textContent !== text) modStrip.textContent = text
-    // The boss's name is written across it: it waits out his introduction.
-    modStrip.style.display = text && bossCard.style.opacity !== '1' ? 'block' : 'none'
+    // The boss's name is written across it: it waits out his introduction. And with the run
+    // over it troubles nobody any more, and the cards of the last screen need the room.
+    modStrip.style.display = text && !view.gameOver && bossCard.style.opacity !== '1' ? 'block' : 'none'
     // The big news only reaches it on a small phone, with a boss's bar above.
     modStrip.style.opacity = underBanner() ? '0' : '1'
   }

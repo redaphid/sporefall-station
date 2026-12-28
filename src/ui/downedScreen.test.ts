@@ -148,7 +148,9 @@ describe('the run-over screen keeps out of the HUD above and the toast below', (
       screens.update(view(state))
       expect(overlay().style.getPropertyValue('--sf-run-over-top')).toBe('calc(var(--sf-safe-top, 0px) + 62px)')
       screens.update(view(state, { modifier: { kind: 'brownout' } as RenderView['modifier'] }))
-      expect(overlay().style.getPropertyValue('--sf-run-over-top')).toBe('103px')
+      // A trouble of the floor is somebody's as long as somebody is up. Then it is over too.
+      expect(strip.style.display).toBe(state === 'gameOver' ? 'none' : 'block')
+      expect(overlay().style.getPropertyValue('--sf-run-over-top')).toBe(state === 'gameOver' ? 'calc(var(--sf-safe-top, 0px) + 62px)' : '103px')
       screens.update(view(state))
       expect(overlay().style.getPropertyValue('--sf-run-over-top')).toBe('calc(var(--sf-safe-top, 0px) + 62px)')
     } finally {

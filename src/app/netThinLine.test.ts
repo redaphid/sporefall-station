@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyInput } from '../game/types'
+import type { SendQueue } from '../net/channel/sendQueue'
+import { encodeJson } from '../net/framing/codec'
 import { FakeRtcNet } from '../net/transport/fakeRtc'
-import { RtcTransport } from '../net/transport/rtcTransport'
+import { CTL_FULL, RtcTransport } from '../net/transport/rtcTransport'
 import { Hub } from '../net/transport/testRelay'
-import type { Transport } from '../net/types'
+import { MsgType, type Transport } from '../net/types'
 import { WsTransport } from '../net/transport/wsTransport'
 import { NetClientSession } from './netClient'
 import { NetHostSession } from './netHost'
@@ -51,11 +53,13 @@ const evening = async (kbit: number, { ms = 30, paced = true, friends = 3, direc
     }
   }
   const crew: NetClientSession[] = []
+  const lines = [line]
   const start = host.start()
   await vi.advanceTimersByTimeAsync(1000)
   await start
   for (const name of ['Bram', 'Cleo', 'Tam'].slice(0, friends)) {
     const theirs = dial('client')
+    lines.push(theirs)
     const friend = new NetClientSession(name, still, theirs, () => clock)
     open.push(() => void theirs.stop())
     void friend.start()
@@ -95,7 +99,7 @@ const evening = async (kbit: number, { ms = 30, paced = true, friends = 3, direc
     return crew.map((_, i) => ({ old: old[i], perSecond: had[i].size / seconds }))
   }
   const direct3 = (): boolean => crew.every((f) => f.linkStatus().path === 'p2p')
-  return { host, crew, net, run: (s: number) => run(s, alive), watch, direct3 }
+  return { host, crew, hub, lines, net, run: (s: number) => run(s, alive), watch, direct3 }
 }
 
 describe('three friends, and a host whose upload is thin', () => {
@@ -166,5 +170,94 @@ describe('the same three, each on a direct link, past the relay', () => {
     expect(bram.perSecond).toBeGreaterThan(0.5)
     expect(others.map((s) => s.perSecond)).toEqual([expect.closeTo(well[1].perSecond, 0), expect.closeTo(well[2].perSecond, 0)])
     for (const s of others) expect(s.old).toBeLessThan(0.3)
+  })
+})
+
+describe('leaving, with a great deal still to say', () => {
+  /** What Odile's phone has for Bram stays on it so long, or what Bram's has for Odile. */
+  const stuffed = async (whose: 'host' | 'friend', ms: number) => {
+    const e = await evening(5000, { direct: true })
+    const offers = e.net.pcs.filter((pc) => pc.localDescription?.type === 'offer')
+    const [toBram] = whose === 'host' ? offers : [offers[0].remote!]
+    const lane = toBram.channels.find((ch) => ch.reliable)!
+    lane.clogMs = ms
+    const { queue } = whose === 'host' ? e.host.peersBySlot.get(1)! : (e.crew[0] as unknown as { queue: SendQueue })
+    for (let i = 0; i < 60; i++) queue.queueReliable(encodeJson(MsgType.Events, { tick: e.host.world.tick, events: [] }))
+    for (let i = 0; i < 200 && lane.bufferedAmount <= CTL_FULL; i++) queue.queueReliable(encodeJson(MsgType.Events, { tick: i, events: [] }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(lane.bufferedAmount).toBeGreaterThan(CTL_FULL)
+    let there = false
+    void queue.flushed().then(() => (there = true))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(there, 'some of it has not even been given to the line').toBe(false)
+    return { ...e, there: () => there }
+  }
+  /** After how many ms each of these is so, or never within three seconds. */
+  const after = async (...so: (() => boolean)[]): Promise<number[]> => {
+    const at = so.map(() => Infinity)
+    for (let ms = 0; ms < 3000; ms += 10) {
+      so.forEach((is, i) => at[i] === Infinity && is() && (at[i] = ms))
+      await vi.advanceTimersByTimeAsync(10)
+    }
+    return at
+  }
+  const told = (f: NetClientSession) => () => f.menuTitle() === 'HOST LEFT'
+  /** What the crew hears of Bram: is it that Bram left, or only that Bram is quiet? */
+  const left = (host: NetHostSession): boolean =>
+    (host as unknown as { crewLines(): { slot: number; left?: boolean }[] }).crewLines().some((l) => l.slot === 1 && l.left)
+  const DARK = 60_000
+
+  it('"Main menu" takes a host half a second, however dark a friend\'s phone; the others hear it at once', async () => {
+    const { host, crew } = await stuffed('host', DARK)
+    let gone = false
+    void host.close().then(() => (gone = true))
+    const [home, bram, ...others] = await after(() => gone, ...crew.map(told))
+    expect(home).toBeLessThanOrEqual(510)
+    expect(bram, 'by the relay, once it hangs up').toBeLessThanOrEqual(home + 50)
+    for (const ms of others) expect(ms).toBeLessThanOrEqual(50)
+  })
+
+  it('no longer than the line takes, where it only is slow', async () => {
+    const { host, crew } = await stuffed('host', 100)
+    let gone = false
+    void host.close().then(() => (gone = true))
+    for (const ms of await after(() => gone, ...crew.map(told))) expect(ms).toBeLessThanOrEqual(150)
+  })
+
+  it.each([DARK, 100])('the host\'s page goes: everybody hears it at once (%i ms in the lane)', async (ms) => {
+    const { host, crew, lines } = await stuffed('host', ms)
+    host.sayBye()
+    void lines[0].stop(true)
+    for (const ms of await after(...crew.map(told))) expect(ms).toBeLessThanOrEqual(50)
+  })
+
+  it('and when the relay is out of it, by the direct link', async () => {
+    const { host, crew, lines, hub } = await stuffed('host', 100)
+    hub.breakLines('client')
+    host.sayBye()
+    void lines[0].stop(true)
+    for (const ms of await after(...crew.map(told))) expect(ms).toBeLessThanOrEqual(150)
+  })
+
+  it.each([
+    [DARK, 510, 560],
+    [100, 150, 450],
+  ])('"Main menu" takes a friend as long as that (%i ms in the lane), and the host knows', async (ms, ours, theirs) => {
+    const { host, crew } = await stuffed('friend', ms)
+    let gone = false
+    void crew[0].close().then(() => (gone = true))
+    const [home, struck] = await after(() => gone, () => !host.peersBySlot.has(1))
+    expect(home).toBeLessThanOrEqual(ours)
+    expect(struck).toBeLessThanOrEqual(theirs)
+    expect(left(host)).toBe(ms !== DARK)
+  })
+
+  it('a friend\'s page goes: they left, and did not just go quiet', async () => {
+    const { host, crew, lines } = await stuffed('friend', 100)
+    crew[0].sayBye()
+    void lines[1].stop(true)
+    const [struck] = await after(() => !host.peersBySlot.has(1))
+    expect(struck).toBeLessThanOrEqual(300)
+    expect(left(host)).toBe(true)
   })
 })

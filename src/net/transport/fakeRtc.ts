@@ -20,7 +20,12 @@ export class FakeChannel {
   onclose: Handler<unknown> = null
   onbufferedamountlow: Handler<unknown> = null
   peer: FakeChannel | null = null
+  /** On a reliable channel: how long whatever it is given stays on this phone. (The far
+   * end is slow, or its pocket is dark.) Else it is the whole net's `outMs`. */
+  clogMs = 0
   private waiting = new Set<ReturnType<typeof setTimeout>>()
+  /** When the last of it is there. */
+  private thereAt = 0
 
   constructor(
     readonly label: string,
@@ -41,25 +46,28 @@ export class FakeChannel {
     const road = this.net.travels(this, data.length)
     if (road === 'lost') return
     if (!this.reliable) return road.there > 0 ? void setTimeout(land, road.there) : queueMicrotask(land)
-    const outMs = this.net.outMs || road.out
+    const kept = this.clogMs || this.net.outMs
+    const outMs = kept || road.out
+    this.thereAt = performance.now() + (kept || road.there)
     if (!outMs) return road.there > 0 ? void setTimeout(land, road.there) : queueMicrotask(land)
     this.bufferedAmount += data.length
     const out = setTimeout(() => {
       this.waiting.delete(out)
       const was = this.bufferedAmount
       this.bufferedAmount -= data.length
-      if (this.net.outMs) land()
+      if (kept) land()
       else setTimeout(land, road.there - road.out)
       if (was > this.bufferedAmountLowThreshold && this.bufferedAmount <= this.bufferedAmountLowThreshold) this.onbufferedamountlow?.({})
     }, outMs)
     this.waiting.add(out)
   }
 
-  /** A channel that is closed sees its last words out first. */
+  /** A channel that is closed sees its last words there first. */
   close(): void {
-    if (!this.waiting.size) return this.cut()
+    const ms = this.thereAt - performance.now()
+    if (ms <= 0) return this.cut()
     this.readyState = 'closing'
-    setTimeout(() => this.cut(), this.net.outMs)
+    setTimeout(() => this.cut(), ms + 1)
   }
 
   /** Whatever has not gone out never will. The far end hears of it, unless nothing

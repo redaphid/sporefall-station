@@ -441,3 +441,108 @@ describe('SendQueue with a fast lane that says "not yet"', () => {
     expect(fast).toEqual([])
   })
 })
+
+describe('SendQueue on a line that says when it is full', () => {
+  const PICTURE = 10
+  const NEWS = 20
+  const BYE = 30
+  const setup = () => {
+    const sent: number[][] = []
+    const reader = new StreamReader()
+    const line = { room: 0, asked: 0, again: undefined as (() => void) | undefined }
+    const transport: Transport = {
+      ...heldTransport().transport,
+      sendPacket: async (_, bytes) => {
+        line.room--
+        reader.push(bytes, (m) => sent.push([...m]))
+      },
+      hasRoom: (_, again) => {
+        line.asked++
+        if (line.room <= 0) line.again = again
+        return line.room > 0
+      },
+    }
+    const empties = async (room: number): Promise<void> => {
+      line.room = room
+      const { again } = line
+      line.again = undefined
+      again?.()
+      await tick()
+    }
+    return { q: new SendQueue(transport, 'p', () => {}), sent, line, empties }
+  }
+  const news = (n: number) => new Uint8Array([NEWS, n])
+
+  it('nothing goes until there is room, and then in the order it was said', async () => {
+    const { q, sent, empties } = setup()
+    for (let n = 1; n <= 5; n++) q.queueReliable(news(n))
+    await tick()
+    expect(sent).toEqual([])
+    await empties(2)
+    expect(sent).toEqual([[NEWS, 1], [NEWS, 2]])
+    await empties(9)
+    expect(sent.map((m) => m[1])).toEqual([1, 2, 3, 4, 5])
+  })
+
+  it('while it waits, small news joins and the newest picture takes the place of the last', async () => {
+    const { q, sent, empties } = setup()
+    const join = (a: Uint8Array, b: Uint8Array) => new Uint8Array([...a, ...b.slice(1)])
+    for (let n = 1; n <= 3; n++) q.queueReliable(news(n), join)
+    for (let n = 1; n <= 3; n++) q.queueSnapshot(new Uint8Array([PICTURE, n]))
+    await empties(9)
+    expect(sent).toEqual([[NEWS, 1, 2, 3], [PICTURE, 3]])
+  })
+
+  it('it asks once for each thing it is told, and does not go round and round', async () => {
+    const { q, line } = setup()
+    for (let n = 1; n <= 5; n++) q.queueReliable(news(n))
+    await tick()
+    expect(line.asked).toBe(5)
+  })
+
+  it('a queue that is stopped meanwhile sends nothing when it is called', async () => {
+    const { q, sent, empties } = setup()
+    q.queueReliable(news(1))
+    const flushed = q.flushed()
+    expect(await settled(flushed)).toBe(false)
+    q.stop()
+    expect(await settled(flushed)).toBe(true)
+    await empties(9)
+    expect(sent).toEqual([])
+  })
+
+  it('a goodbye goes past all of it, in the same breath, and is the last of it', async () => {
+    const { q, sent, empties } = setup()
+    for (let n = 1; n <= 5; n++) q.queueReliable(news(n))
+    q.queueSnapshot(new Uint8Array([PICTURE, 1]))
+    await tick()
+    q.lastWord(new Uint8Array([BYE]))
+    expect(sent, 'not a moment later').toEqual([[BYE]])
+    expect(await settled(q.flushed())).toBe(true)
+    await empties(9)
+    expect(sent).toEqual([[BYE]])
+  })
+
+  it('a goodbye on a line that has just taken its fill, with nothing else to say', async () => {
+    const { q, sent, line } = setup()
+    line.room = 1
+    q.queueReliable(news(1))
+    await tick()
+    q.lastWord(new Uint8Array([BYE]))
+    await tick()
+    expect(sent).toEqual([[NEWS, 1], [BYE]])
+  })
+
+  it('on a line that says nothing about room a goodbye keeps its place', async () => {
+    const t = heldTransport()
+    const q = new SendQueue(t.transport, 'p', () => {})
+    for (let n = 1; n <= 3; n++) q.queueReliable(news(n))
+    q.lastWord(new Uint8Array([BYE]))
+    for (let n = 0; n < 4; n++) {
+      expect(t.sent()).toBe(n)
+      t.releaseOne()
+      await tick()
+    }
+    expect(await settled(q.flushed())).toBe(true)
+  })
+})

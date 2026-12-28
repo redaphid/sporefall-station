@@ -1559,7 +1559,8 @@ const runLoop = (
     draw: (view, alpha, dt) => {
       renderer.setUseSigns([])
       renderer.setReticles([])
-      renderer.setPads([], true) // it was felt when it was real
+      // Felt as it was, by the same hands. Else the phone on the table would hum for them.
+      renderer.setPads(document.hidden ? [] : inHand(coop.debug(), navigator.getGamepads?.() ?? [], { slot: view.self?.playerCtl?.playerId, busy: false }))
       renderer.draw(view, alpha, dt)
       hud.update(view)
     },

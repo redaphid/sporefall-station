@@ -261,6 +261,37 @@ const scenes = {
     check(after === 0, 'and nothing at all over the card', { after })
   },
 
+  'it is felt as it was, by the same hands, and the phone on the table is no hand': async () => {
+    const page = await open({ pads: true })
+    await page.evaluate(() => {
+      window.felt = []
+      navigator.vibrate = () => window.felt.push('phone')
+      window.plugIn(2)
+      window.__pads.forEach((pad, i) => (pad.vibrationActuator = { playEffect: () => (window.felt.push(i), Promise.resolve('complete')), reset: () => Promise.resolve('complete') }))
+    })
+    for (const i of [0, 1]) {
+      await page.evaluate((i) => window.press(i, 0, true), i)
+      await sleep(250)
+      await page.evaluate((i) => window.press(i, 0, false), i)
+      await sleep(150)
+    }
+    await page.waitForFunction(() => world.entities.filter((e) => e.playerCtl).length === 2, null, { timeout: 10000 })
+    await trouble(page, 40)
+    await over(page)
+    const how = (l) => `${l.filter((x) => x === 0).length} and ${l.filter((x) => x === 1).length} in their hands, ${l.filter((x) => x === 'phone').length} on the table`
+    const real = await page.evaluate(() => window.felt.splice(0))
+    check([0, 1].every((i) => real.includes(i)) && !real.includes('phone'), `the first time: ${how(real)}`, how(real))
+    await offered(page)
+    await sleep(1500)
+    check(await page.evaluate(() => window.felt.length === 0), 'behind the card nothing is felt')
+    await button(page).tap()
+    await ended(page)
+    const again = await page.evaluate(() => window.felt.splice(0))
+    check([0, 1].some((i) => again.includes(i)) && !again.includes('phone'), `and in the film: ${how(again)}`, how(again))
+    await sleep(3000)
+    check(await page.evaluate(() => window.felt.length === 0), 'and back at the card nothing again')
+  },
+
   'on every glass': async () => {
     for (const [width, height] of SIZES) {
       const page = await open({ size: [width, height] })

@@ -28,6 +28,8 @@ const RISE = [26, 66, 106]
 export interface TrickLineFrame {
   say: Trick | undefined
   hands: TrickHands | undefined
+  /** Something else worth a word, when there is no button to name. */
+  words?: string
   /** Bodies that must not lie under it: the player's own, and everybody who is down. */
   bodies: readonly { x: number; y: number }[]
   cam: CameraState
@@ -56,12 +58,18 @@ export const createTrickLine = (mount: HTMLElement): ((f: TrickLineFrame) => boo
     return false
   }
 
-  return ({ say, hands, bodies, cam }) => {
+  return ({ say, hands, words, bodies, cam }) => {
     const key = say && hands && trickKey(say, hands)
-    if (!say || !key) return hide()
-    if (written !== say + key) {
-      written = say + key
-      el.innerHTML = `${keyCap(key, key.length > 2 ? key.length * 9 + 14 : 0)}<span>${WORDS[say]}</span>`
+    const line = say && key ? { key, words: WORDS[say] } : words ? { words } : undefined
+    if (!line) return hide()
+    const now = JSON.stringify(line)
+    if (written !== now) {
+      written = now
+      el.innerHTML = line.key ? keyCap(line.key, line.key.length > 2 ? line.key.length * 9 + 14 : 0) : ''
+      const said = document.createElement('span')
+      said.textContent = line.words
+      if (!line.key) said.style.padding = '4px 0 4px 6px'
+      el.append(said)
     }
     if (el.style.display !== 'flex') el.style.display = 'flex'
     const box = stageBox(el)

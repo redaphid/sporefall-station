@@ -407,6 +407,8 @@ export class EntityViews {
    * (roomClear.ts). Off = weapon always in the hand, facings snap. */
   private roomClear: boolean
   private steady = false
+  /** Whose hide turned the blow (plates.ts): nobody's, until told. */
+  shrugs: (e: Entity) => boolean = () => false
   private readonly threats = new ThreatField()
   private sight?: Sight
 
@@ -738,7 +740,7 @@ export class EntityViews {
       if (view.clear) view.anim.drawStart = drewAt(view.clear)
       const look = view.clear ? drawnFacing(view.clear, e, tick) : e.facing
 
-      const flashing = e.status !== undefined && e.status.hitFlashUntil > tick && (!this.steady || this.whiteNow(view, tick, e.status.hitFlashUntil))
+      const flashing = e.status !== undefined && e.status.hitFlashUntil > tick && !this.shrugs(e) && (!this.steady || this.whiteNow(view, tick, e.status.hitFlashUntil))
       view.flashing = flashing
       const shown = anim.under ?? anim
       const { texture, key, flip } = pickTexture(this.art, e, look, artKey, tick, shown)

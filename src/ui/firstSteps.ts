@@ -85,7 +85,7 @@ const injectCss = (): void => {
   document.head.appendChild(style)
 }
 
-const cap = (key: string, wide = 0): string =>
+export const keyCap = (key: string, wide = 0): string =>
   `<span style="display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;height:30px;width:${wide || 30}px;border-radius:6px;` +
   `border:1px solid #ffffff66;border-bottom-width:3px;background:#0c0e16cc;color:#fff;font:700 13px system-ui">${key}</span>`
 
@@ -98,8 +98,8 @@ const MOUSE =
 
 const KEYS: Record<Step, string> = {
   walk:
-    `<div style="display:flex;flex-direction:column;align-items:center;gap:4px">${cap('W')}<div style="display:flex;gap:4px">${cap('A')}${cap('S')}${cap('D')}</div></div>`,
-  shoot: `<div style="display:flex;align-items:flex-end;gap:10px;height:64px">${MOUSE}<span style="font:700 13px/30px system-ui;color:#fff;text-shadow:0 1px 2px #000,0 0 3px #000">or</span>${cap('SPACE', 76)}</div>`,
+    `<div style="display:flex;flex-direction:column;align-items:center;gap:4px">${keyCap('W')}<div style="display:flex;gap:4px">${keyCap('A')}${keyCap('S')}${keyCap('D')}</div></div>`,
+  shoot: `<div style="display:flex;align-items:flex-end;gap:10px;height:64px">${MOUSE}<span style="font:700 13px/30px system-ui;color:#fff;text-shadow:0 1px 2px #000,0 0 3px #000">or</span>${keyCap('SPACE', 76)}</div>`,
 }
 const KEY_WORD: Record<Step, string> = { walk: 'walk', shoot: 'point and shoot' }
 

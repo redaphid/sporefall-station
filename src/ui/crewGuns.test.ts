@@ -200,6 +200,15 @@ describe('whose gun is on the card', () => {
     expect(r.cards().map((c) => c.dataset.seat)).toEqual(['0', '1', '2'])
   })
 
+  it('alone, and then somebody sits down beside you: the long card and its strip make way for two', () => {
+    const r = sofa(['odile'])
+    r.stop()
+    const long = (): number => document.querySelectorAll('.sf-pause__strip button[data-i]').length
+    expect([r.cards().length, long()]).toEqual([0, 4])
+    r.sit({ id: 'bram', held: new Set() }, 2)
+    expect([r.cards().length, long()]).toEqual([2, 0])
+  })
+
   it('a body from a saved run that nobody has sat down in is not a player', () => {
     const r = sofa(['odile'])
     spawnPlayer(r.session.world, 1, 7.5, 5.5)

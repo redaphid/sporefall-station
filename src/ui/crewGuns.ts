@@ -164,7 +164,6 @@ export const createCrewGuns = (queues: SwapQueues, weaponThumb?: WeaponThumb): C
       for (const [e, c] of now) {
         if (c.slot !== seatOf(e)) {
           c.slot = seatOf(e)
-          c.at = undefined
           c.el.dataset.seat = String(c.slot)
           c.el.style.setProperty('--who', playerColor(c.slot))
         }

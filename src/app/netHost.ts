@@ -15,7 +15,7 @@ import type { InputCmd, Vec2 } from '../game/types'
 import type { InputSource } from '../input/input'
 import { SendQueue, type Join } from '../net/channel/sendQueue'
 import { decodeJson, encodeJson } from '../net/framing/codec'
-import { StreamReader } from '../net/framing/chunkedStream'
+import { frameMessage, StreamReader } from '../net/framing/chunkedStream'
 import { MAX_DATAGRAM } from '../net/transport/rtcTransport'
 import {
   encodeSnapshot,
@@ -164,7 +164,7 @@ const WATCHERS_SHARE = 5
 const PUT_DOWN_MS = 1_500
 
 /** Told to the screen a player has left for another. */
-const ELSEWHERE = "You're playing on another screen"
+export const ELSEWHERE = "You're playing on another screen"
 
 /**
  * Authoritative host: runs the sim, accepts joins pre-start,
@@ -834,9 +834,10 @@ export class NetHostSession implements Session {
   /** Tell a peer no, then hang up on it where the transport can, so a refused
    * player does not keep holding a seat on the relay. */
   private refuse(p: PeerState, reason: string): void {
-    p.queue.queueReliable(encodeJson(MsgType.Reject, { reason }))
+    const no = encodeJson(MsgType.Reject, { reason })
+    p.queue.queueReliable(no)
     const transport = this.transport
-    if (transport.drop) void p.queue.flushed().then(() => transport.drop?.(p.peer))
+    if (transport.drop) void p.queue.flushed().then(() => transport.drop?.(p.peer, frameMessage(no, transport.maxPacket)[0]))
   }
 
   private handleMessage(p: PeerState, msg: Uint8Array): void {

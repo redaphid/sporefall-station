@@ -292,11 +292,14 @@ export class RtcTransport implements Transport {
     await this.relay.reconnect(asNew)
   }
 
-  async drop(peer: PeerId): Promise<void> {
+  /** It is the relay that hangs up, and on a direct link it may be quicker than the word why.
+   * So that word goes by the relay too, right ahead of it. */
+  async drop(peer: PeerId, why?: Uint8Array): Promise<void> {
     const link = this.links.get(peer)
     if (link) link.refused = true
-    if (link?.adrift) this.onPeerGone(peer, link.adrift) // no relay to hang up for us
-    else await this.relay.drop?.(peer)
+    if (link?.adrift) return this.onPeerGone(peer, link.adrift) // no relay to hang up for us
+    if (why && link?.phase === 'p2p') await this.relay.sendPacket(peer, tagged(TAG_STREAM, why)).catch(() => {})
+    await this.relay.drop?.(peer)
   }
 
   pathOf(peer: PeerId): LinkPath | undefined {

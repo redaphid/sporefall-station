@@ -213,6 +213,7 @@ export interface Transport {
    * `asNew`: the host has just turned us away and is hanging up on whoever we were. */
   reconnect?(asNew?: boolean): Promise<void>
   /** Host transports that can: hang up on one peer the host refused, so it
-   * stops holding a seat. Called after the Reject has gone out. */
-  drop?(peer: PeerId): Promise<void>
+   * stops holding a seat. Called after the Reject has gone out. `why` is that Reject in one
+   * packet, for a transport whose hang-up may overtake it. */
+  drop?(peer: PeerId, why?: Uint8Array): Promise<void>
 }

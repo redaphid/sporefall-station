@@ -149,6 +149,13 @@ describe('behind an element', () => {
     expect(notes()).toEqual(['EVERY 3RD SHOT'])
   })
 
+  it('what is swung is not shot', () => {
+    deal([{ playerId: 0, cursor: 0, gun: gun('cageRam', 'frost') }], 'full', ['heavy', 'shock', 'pierce'])
+    expect(notes()).toEqual(['EVERY 2ND SWING', 'EVERY 2ND SWING', 'ONLY ADDS A BARE SWING'])
+    deal([{ playerId: 0, cursor: 0, gun: gun('cageRam', 'frost') }, { playerId: 1, cursor: 0, gun: ICE }], 'full', ['heavy'])
+    expect(notes()).toEqual(['EVERY 2ND SWING FOR P1, EVERY 2ND SHOT FOR P2'])
+  })
+
   it('for one of two it says for whom, and gives no advice that is none for the other', () => {
     deal([{ playerId: 0, cursor: 0, gun: ICE }, { playerId: 1, cursor: 0, gun: RIVET }], 'full', ['heavy'])
     expect(notes()).toEqual(['EVERY 2ND SHOT FOR P1'])

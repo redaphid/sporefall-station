@@ -298,7 +298,7 @@ describe('createWebUpdater — it cannot swap to a partial set', () => {
     const h = harness({ precacheEntries: async () => HEALTHY.filter((e) => !e.url.endsWith('.js')) })
     const updater = createWebUpdater(h.deps)
     const outcome = await updater.check()
-    updater.reportMoment('runOver', 0)
+    updater.reportMoment('modePicker', 0)
     expectOldVersionIntact(h)
     expect(outcome).toBe('incomplete')
   })
@@ -389,6 +389,21 @@ describe('createWebUpdater — the swap, once everything is verified', () => {
     updater.reportMoment('runOver', 1)
     updater.reportMoment('lobby', 3)
     expectOldVersionIntact(h)
+  })
+
+  it('lets somebody lie there and look at the ceiling, and takes the page when they leave it', async () => {
+    const h = harness()
+    const updater = createWebUpdater(h.deps)
+    updater.reportMoment('inRun', 0)
+    await updater.check()
+    for (const moment of ['inRun', 'runOver', 'paused', 'runOver', 'inRun'] as const) {
+      updater.reportMoment(moment, 0)
+      updater.onControllerChange()
+    }
+    expectOldVersionIntact(h)
+    updater.reportMoment('leaving', 0)
+    updater.onControllerChange()
+    expect(h.reload).toHaveBeenCalledTimes(1)
   })
 
   it('stages from the install event without a version check having run', async () => {

@@ -13,6 +13,8 @@ const text = () => document.querySelector('[data-part="text"]')?.textContent
 const retry = () => document.querySelector<HTMLButtonElement>('[data-part="retry"]')
 const GONE = 'https://x/assets/index-aaaaaaaa.js'
 const offered = (): boolean => retry()?.hidden === false
+/** So often it loads itself anew before it troubles anybody. */
+const TRIES = 5
 const scriptFails = (src: string): void => {
   const s = document.createElement('script')
   Object.defineProperty(s, 'src', { value: src })
@@ -26,6 +28,7 @@ let answer: (url: string) => Promise<Response>
 let unregister: ReturnType<typeof vi.fn>
 let deleted: string[]
 let controller: object | null
+let onLine: boolean
 let stoppedBeforeReload: boolean
 let page: AbortController
 /** The place of this page in the tab's history. It outlives a reload. */
@@ -43,7 +46,7 @@ const open = (): void => {
     (type: string, f: EventListener) => listen(type, f, { capture: true, signal: page.signal }),
     (url: string, init?: RequestInit) => (fetched.push([url, init]), answer(url)),
     { reload, origin: 'https://x' },
-    { serviceWorker: { get controller() { return controller }, getRegistrations: () => Promise.resolve([{ unregister }]) } },
+    { get onLine() { return onLine }, serviceWorker: { get controller() { return controller }, getRegistrations: () => Promise.resolve([{ unregister }]) } },
     { keys: () => Promise.resolve(['workbox-precache-v2-x', 'sporefall-art-on-demand']), delete: (k: string) => (deleted.push(k), Promise.resolve(true)) },
     () => (stoppedBeforeReload = reload.mock.calls.length === 0),
     entry,
@@ -57,6 +60,7 @@ beforeEach(() => {
   fetched = []
   deleted = []
   controller = {}
+  onLine = true
   stoppedBeforeReload = false
   answer = (url) =>
     Promise.resolve(new Response(url.endsWith('index-aaaaaaaa.js') ? 'import("./lib-bbbbbbbb.js");["assets/lib-bbbbbbbb.js"]' : 'import"./index-aaaaaaaa.js"'))
@@ -80,19 +84,82 @@ describe('the script never runs', () => {
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
-  it('still missing after that: it says so and offers a retry, and nothing reloads by itself', async () => {
-    scriptFails(GONE)
-    await vi.advanceTimersByTimeAsync(1)
-    open()
+  it('still missing: it waits a little longer each time, and says what it is doing', async () => {
+    const waited: number[] = []
+    for (let n = 1; n <= TRIES; n++) {
+      open()
+      scriptFails(GONE)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(text()).toBe('Updating to the latest build…')
+      let ms = 0
+      for (; reload.mock.calls.length < n && ms < 60_000; ms += 500) {
+        expect(offered(), `try ${n}, ${ms} ms in: nobody is made to wait`).toBe(true)
+        await vi.advanceTimersByTimeAsync(500)
+      }
+      waited.push(ms / 1000)
+    }
+    expect(waited).toEqual([0, 2, 4, 8, 16])
+    // A deploy took 23 seconds to reach every machine (28 December, asked every 3 seconds).
+    expect(waited.reduce((a, b) => a + b)).toBeGreaterThan(23 + 5)
+  })
+
+  it('still missing after all of them: it says so and offers a retry, and nothing reloads by itself', async () => {
+    entry.state = { bootAnew: TRIES }
     scriptFails(GONE)
     await vi.advanceTimersByTimeAsync(1)
     expect(text()).toBe('The game could not load.')
     expect(offered()).toBe(true)
     await vi.advanceTimersByTimeAsync(600_000)
-    expect(reload).toHaveBeenCalledTimes(1)
+    expect(reload).not.toHaveBeenCalled()
     retry()!.click()
     await vi.advanceTimersByTimeAsync(1)
-    expect(reload, 'by hand as often as they like').toHaveBeenCalledTimes(2)
+    expect(reload, 'by hand as often as they like').toHaveBeenCalledTimes(1)
+  })
+
+  it('a thumb need not wait for the next try, and is not followed by a second one', async () => {
+    entry.state = { bootAnew: 4 }
+    scriptFails(GONE)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(reload).not.toHaveBeenCalled()
+    retry()!.click()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(fetched.map(([u]) => u), 'nothing is known to be bad').toEqual(['/ota/check'])
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('the signal goes in the middle of a pause: the word for it at once, and no reload into the dark', async () => {
+    entry.state = { bootAnew: 4 }
+    scriptFails(GONE)
+    await vi.advanceTimersByTimeAsync(3_000)
+    answer = () => Promise.reject(new TypeError('Failed to fetch'))
+    onLine = false
+    window.dispatchEvent(new Event('offline'))
+    await vi.advanceTimersByTimeAsync(1)
+    expect(text()).toBe('No connection: the game could not load.')
+    expect(offered()).toBe(true)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it('the signal goes and the phone does not notice: the card when the pause is over, and no reload', async () => {
+    entry.state = { bootAnew: 1 }
+    scriptFails(GONE)
+    await vi.advanceTimersByTimeAsync(1_000)
+    answer = () => Promise.reject(new TypeError('Failed to fetch'))
+    await vi.advanceTimersByTimeAsync(1_100)
+    expect(text()).toBe('The game could not load.')
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it('no signal from the first: the word for it at once', async () => {
+    answer = () => Promise.reject(new TypeError('Failed to fetch'))
+    onLine = false
+    scriptFails(GONE)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(text()).toBe('No connection: the game could not load.')
+    expect(offered()).toBe(true)
   })
 
   it('a script that hangs offers a retry within 20 seconds', async () => {
@@ -116,27 +183,38 @@ describe('a part of the game is gone, says the game itself', () => {
   }
   beforeEach(() => card.mockClear())
 
-  it('once anew, then the card; and after a start that went well it may do it once more', async () => {
-    await partFails()
-    expect(reload).toHaveBeenCalledTimes(1)
-    expect(card).not.toHaveBeenCalled()
-    open()
-    await partFails()
-    expect(reload).toHaveBeenCalledTimes(1)
+  it('anew, five times in half a minute, then the card; and after a start that went well it may do it once more', async () => {
+    for (let n = 1; n <= TRIES; n++) {
+      await partFails(30_000)
+      expect(reload).toHaveBeenCalledTimes(n)
+      expect(card).not.toHaveBeenCalled()
+      open()
+    }
+    await partFails(30_000)
+    expect(reload).toHaveBeenCalledTimes(TRIES)
     expect(card).toHaveBeenCalledTimes(1)
     open()
     parts.__bootAllIn()
     open() // the next deploy, some other day
     await partFails()
-    expect(reload).toHaveBeenCalledTimes(2)
+    expect(reload, 'and at once').toHaveBeenCalledTimes(TRIES + 1)
     expect(card).toHaveBeenCalledTimes(1)
+  })
+
+  it('a page that tried once under the version before this one has tried once', async () => {
+    entry.state = { bootAnew: true }
+    await partFails(1_900)
+    expect(reload).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(200)
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(entry.state.bootAnew).toBe(2)
   })
 
   it('leaves alone whatever else is written on that place in the history, and the address', async () => {
     const written = vi.spyOn(entry, 'replaceState')
     entry.state = { someone: 'else' }
     await partFails()
-    expect(entry.state).toEqual({ someone: 'else', bootAnew: true })
+    expect(entry.state).toEqual({ someone: 'else', bootAnew: 1 })
     parts.__bootAllIn()
     expect(entry.state.someone).toBe('else')
     expect(entry.state.bootAnew).toBeUndefined()
@@ -248,9 +326,9 @@ describe('Try again', () => {
     retry()!.click()
     await vi.advanceTimersByTimeAsync(1)
   }
-  /** It has loaded itself anew already, and that was no help. */
+  /** It has loaded itself anew as often as it may, and that was no help. */
   const failsAgain = async (src = GONE): Promise<void> => {
-    entry.state = { bootAnew: true }
+    entry.state = { bootAnew: TRIES }
     scriptFails(src)
     await vi.advanceTimersByTimeAsync(0)
   }

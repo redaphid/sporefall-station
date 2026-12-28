@@ -1,4 +1,4 @@
-import { HostSession } from './app/hostSession'
+import { HostSession, type CoopSource } from './app/hostSession'
 import { cameraRect } from './game/stairs'
 import { createMailFirst } from './app/mailFirst'
 import { createEventLog } from './app/eventLog'
@@ -55,7 +55,7 @@ import { deserializeWorld, serializeWorld, type WorldJson } from './game/seriali
 import type { World } from './game/world'
 import { createPersister, readSave, type KeyValueStore, type Persister } from './app/persistence'
 import { loadSettings } from './app/settings'
-import { createModSwapQueue, withModSwaps, type ModSwapQueue } from './input/modSwapQueue'
+import { createSwapQueues, withCoopSwaps, withModSwaps, type SwapQueues } from './input/modSwapQueue'
 import { createPauseOverlay } from './ui/pauseOverlay'
 import { createPlates } from './ui/plates'
 import { createQuitToMenu } from './app/quitToMenu'
@@ -367,9 +367,9 @@ const boot = async (): Promise<void> => {
   // Mod reorder requests from the HUD strip / pause menu ride out on the local
   // player's next command (see input/modSwapQueue.ts). `paused` is bound to the
   // session once it exists: a paused session samples and drops commands.
-  const modSwaps = createModSwapQueue()
+  const swaps = createSwapQueues()
   let paused = (): boolean => false
-  input = withModSwaps(input, modSwaps, () => !paused())
+  input = withModSwaps(input, swaps.own, () => !paused())
   const draftPicks = withDraftPicks(input)
   input = draftPicks
   // A net session's menu opens over a sim it cannot stop. While it is up, the
@@ -408,7 +408,8 @@ const boot = async (): Promise<void> => {
     onRoomOpen: (code) => (online = code),
     name,
     input,
-    coop,
+    // Everybody else's come off their controllers, and so do their reorders.
+    coop: withCoopSwaps(coop, swaps, () => !paused()),
     uiMount,
     renderer,
     opening: opensOnDraft(link),
@@ -757,7 +758,7 @@ const boot = async (): Promise<void> => {
     stateReplay,
     stateRing,
     padZoom,
-    modSwaps,
+    swaps,
     draftPicks,
     menuGate,
     played ? own : undefined,
@@ -805,7 +806,7 @@ interface SessionDeps {
   onRoomOpen: (code: RoomCode) => void
   name: string
   input: InputSource
-  coop: ReturnType<typeof createGamepadCoop>
+  coop: CoopSource
   uiMount: HTMLElement
   renderer: GameRenderer
   /** Open the run on a card pick (`opensOnDraft`). */
@@ -1181,7 +1182,7 @@ const runLoop = (
   /** Controller zoom poller (view-only) — stepped once per render frame. */
   padZoom?: PadZoom,
   /** Sequenced-mods reorder queue shared by the HUD strip and the pause menu. */
-  modSwaps?: ModSwapQueue,
+  swaps?: SwapQueues,
   /** Tapped floor-draft cards, queued onto the local player's next command. */
   draftPicks?: DraftPickSource,
   /** Open while a net session's menu is up; the local input reads it (boot). */
@@ -1195,7 +1196,7 @@ const runLoop = (
 ): void => {
   const lessons = createLessons(loadDone())
   const firstSteps = createFirstSteps(uiMount, lessons.done)
-  const hud = createHud(uiMount, modSwaps ? (a, b) => modSwaps.push(a, b) : undefined)
+  const hud = createHud(uiMount, swaps ? (a, b) => swaps.own.push(a, b) : undefined)
   const plates = createPlates(uiMount)
   // A net client hears its hand closed only on the next 2 Hz state message, so
   // after a tap the local seat is hidden until then (createAnsweredHand).
@@ -1268,6 +1269,7 @@ const runLoop = (
   const onRestart = session.restart
     ? () => {
         session.restart!()
+        swaps?.clear() // meant for the gun of the run before
         persister?.clear()
         rebindDebug()
       }
@@ -1281,6 +1283,7 @@ const runLoop = (
   const onNewSeed = session.restart
     ? () => {
         session.restart!(pickNewSeed(seedOf()))
+        swaps?.clear()
         persister?.clear()
         rebindDebug()
       }
@@ -1394,12 +1397,21 @@ const runLoop = (
       goToMenu: () => location.replace(import.meta.env.BASE_URL),
     })
   }
+  const crewCards =
+    session instanceof HostSession && swaps
+      ? {
+          queues: swaps,
+          beside: () => session.beside,
+          openedBy: () => session.pausedBy,
+          playerOf: (pad: number) => coop.debug().find((p) => p.padIndex === pad)?.slot,
+        }
+      : undefined
   const pauseOverlay = createPauseOverlay(uiMount, {
     onResume: () => setPaused(false),
     onMainMenu,
     // A net menu has no wand strip: its swaps would ride a command the gate drops.
     ...(canPause
-      ? { onNewSeed, onRestart, onRefresh, onShare: sharing ? (note?: string) => sharing.share(note) : undefined, modSwaps }
+      ? { onNewSeed, onRestart, onRefresh, onShare: sharing ? (note?: string) => sharing.share(note) : undefined, modSwaps: swaps?.own, crew: crewCards }
       : {
           title: netMenuTitle,
           // Once a client's session has ended there is no run to go back to.

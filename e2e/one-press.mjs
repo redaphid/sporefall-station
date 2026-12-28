@@ -33,7 +33,8 @@ const LOOK = () => {
     tick: world.tick,
     paused: up('[data-role=pause-menu]') || up('[data-role=pause-title]'),
     last: up('#restart'),
-    line: document.querySelector('#stats')?.textContent.replace(/\d+/g, 'n'), // the seconds run
+    // What the screen beneath says, less the seconds that run. A press it heard asks something.
+    line: [...document.querySelectorAll('#stats, #btnRow button')].filter((e) => e.getClientRects().length).map((e) => e.textContent.replace(/\d+/g, 'n')).join(' | '),
     focus: document.activeElement?.textContent?.slice(0, 24),
     down: world.entities.filter((e) => e.playerCtl?.downed).length,
     over: world.gameOver,

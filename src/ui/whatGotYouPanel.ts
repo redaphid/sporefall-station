@@ -41,13 +41,18 @@ export interface Names {
   selfId?: EntityId
 }
 
-/** The rows to draw: the worst few, and always the one that landed last, since
- * that is the one you saw. With room for one it is whoever did most of it. */
-export const rowsFor = (culprits: readonly Culprit[], names: Names, room = MAX_ROWS): Row[] => {
+/** Whom to name: the worst few, and always the one that landed last, since that is
+ * the one you saw. With room for one it is whoever did most of it. */
+const named = (culprits: readonly Culprit[], room: number): Culprit[] => {
   const worst = culprits.slice(0, room)
   const last = culprits.find((c) => c.last)
   if (last && room > 1 && !worst.includes(last)) worst[worst.length - 1] = last
-  return worst.map(({ by, byPlayer, hp, last }) => {
+  return worst
+}
+
+/** The rows to draw, where there is room for so many. */
+export const rowsFor = (culprits: readonly Culprit[], names: Names, room = MAX_ROWS): Row[] =>
+  named(culprits, room).map(({ by, byPlayer, hp, last }) => {
     const row = { hp, last }
     if (byPlayer !== undefined) {
       const who = names.teammate(byPlayer) ?? 'A teammate'
@@ -62,13 +67,16 @@ export const rowsFor = (culprits: readonly Culprit[], names: Names, room = MAX_R
     const art = FROM.get(by) ?? by
     return { ...row, name: names.nameOf(art), art, glyph: '👾' }
   })
-}
 
 export interface WhatGotYouPanel {
   el: HTMLElement
   /** The fall to show, or undefined for none. */
   update(culprits: readonly Culprit[] | undefined, names: Names): void
+  /** Every frame it is on the screen, with how high the row is that it stands in. */
+  fit(room: number): void
 }
+
+const GAP = 5
 
 const rowHtml = (row: Row, most: number, thumb?: (artKey: string) => string | undefined): string => {
   const url = row.art && thumb?.(row.art)
@@ -100,14 +108,18 @@ export const createWhatGotYouPanel = (thumb?: (artKey: string) => string | undef
   // column wraps out of sight, so where a phone is too short a row goes whole.
   // The shadow is the card's edge: padding would cost a short phone that row.
   el.style.cssText =
-    'grid-column:3;grid-row:1;display:none;flex-flow:column wrap;gap:5px;align-self:start;min-height:0;max-height:100%;max-width:210px;overflow:hidden;' +
+    `grid-column:3;grid-row:1;display:none;flex-flow:column wrap;gap:${GAP}px;align-self:start;min-height:0;max-height:100%;max-width:210px;overflow:hidden;` +
     'background:#0e1018;box-shadow:0 0 0 6px #0e1018;border-radius:5px;pointer-events:none;color:#e7e7ee'
   let shown: readonly Culprit[] | undefined
+  let fitted: number | undefined
+  /** A line for each of them, however they are stacked at the moment. */
+  let line = new Map<Culprit, HTMLElement>()
   return {
     el,
     update(culprits, names) {
       if (culprits === shown) return
       shown = culprits
+      fitted = undefined
       el.style.display = culprits?.length ? 'flex' : 'none'
       if (!culprits?.length) return
       const rows = rowsFor(culprits, names)
@@ -115,6 +127,19 @@ export const createWhatGotYouPanel = (thumb?: (artKey: string) => string | undef
       el.innerHTML =
         '<div style="flex:none;width:100%;font:700 11px/13px system-ui;letter-spacing:.1em;color:#aeb2be;text-align:left">WHAT GOT YOU</div>' +
         rows.map((r) => rowHtml(r, most, thumb)).join('')
+      const lines = el.querySelectorAll<HTMLElement>('[data-culprit]')
+      line = new Map(named(culprits, MAX_ROWS).map((c, i) => [c, lines[i]]))
+    },
+    fit(room) {
+      if (!shown?.length || room === fitted || !(room > 0)) return
+      fitted = room
+      // The rows that do not fit stay, wrapped out of sight, so how much room this asks
+      // for does not hang on how much it got. Those that do fit stand first.
+      const title = (el.firstElementChild as HTMLElement).offsetHeight
+      const high = (kept: Culprit[]): number => kept.reduce((sum, c) => sum + GAP + line.get(c)!.offsetHeight, title)
+      let n = line.size
+      while (n > 1 && high(named(shown, n)) > room) n--
+      el.append(...new Set([...named(shown, n), ...line.keys()].map((c) => line.get(c)!)))
     },
   }
 }

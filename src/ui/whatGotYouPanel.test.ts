@@ -105,6 +105,102 @@ describe('the panel', () => {
   })
 })
 
+describe('where there is not room for all three', () => {
+  /** A panel laid out by hand: the title is 13 high, a line 30, and 5 between them. */
+  const laid = (culprits: Culprit[], line: (i: number) => number = () => 30) => {
+    const panel = createWhatGotYouPanel()
+    panel.update(culprits, names)
+    ;([...panel.el.children] as HTMLElement[]).forEach((c, i) => Object.defineProperty(c, 'offsetHeight', { value: i ? line(i - 1) : 13 }))
+    const all = (): string[] => [...panel.el.querySelectorAll<HTMLElement>('[data-culprit]')].map((r) => r.textContent!.match(/[A-Z]{3,}/)![0])
+    /** What a phone shows: from the top as far as it goes. The rest wraps out of sight. */
+    const seen = (room: number): string[] => {
+      panel.fit(room)
+      let y = 0
+      const kept: string[] = []
+      for (const c of [...panel.el.children] as HTMLElement[]) {
+        y += c.offsetHeight + (y ? 5 : 0)
+        if (y > room) break
+        if (c.dataset.culprit !== undefined) kept.push(c.textContent!.match(/[A-Z]{3,}/)![0])
+      }
+      return kept
+    }
+    return { panel, all, seen }
+  }
+  const THREE = [by('brute', 60), by('robot', 40), by('mutant', 3, { last: true })]
+
+  it('two: the worst, and the one that landed last', () => {
+    const { seen } = laid(THREE)
+    expect(seen(118)).toEqual(['BRUTE', 'ROBOT', 'MUTANT']) // 13 + 3 x 35
+    expect(seen(117)).toEqual(['BRUTE', 'MUTANT'])
+    expect(seen(83)).toEqual(['BRUTE', 'MUTANT'])
+  })
+
+  it('one: whoever did most of it, and none: nothing half', () => {
+    const { seen } = laid(THREE)
+    expect(seen(82)).toEqual(['BRUTE'])
+    expect(seen(47)).toEqual([])
+    expect(seen(1)).toEqual([])
+  })
+
+  it('and back again when the phone is turned: all three, the worst first', () => {
+    const { seen, all } = laid(THREE)
+    seen(90)
+    expect(all()).toEqual(['BRUTE', 'MUTANT', 'ROBOT']) // the one that is out of sight comes last
+    expect(seen(200)).toEqual(['BRUTE', 'ROBOT', 'MUTANT'])
+  })
+
+  it('the last blow was the worst one, or nobody knows whose it was: the worst two', () => {
+    expect(laid([by('brute', 60, { last: true }), by('robot', 40), by('mutant', 3)]).seen(90)).toEqual(['BRUTE', 'ROBOT'])
+    expect(laid([by('brute', 60), by('robot', 40), by('mutant', 3)]).seen(90)).toEqual(['BRUTE', 'ROBOT'])
+  })
+
+  it('lines of two sizes: what fits is measured, not counted', () => {
+    // The last one's name takes two lines: 13 + 35 + 45 = 93.
+    const { seen } = laid(THREE, (i) => (i === 2 ? 40 : 30))
+    expect(seen(93)).toEqual(['BRUTE', 'MUTANT'])
+    // With no room for the last one the next worst has it, rather than nobody.
+    expect(seen(92)).toEqual(['BRUTE', 'ROBOT'])
+  })
+
+  it('a creature`s row moves whole: its bar, its number and its last blow go with it', () => {
+    const { panel, seen } = laid(THREE)
+    seen(90)
+    const second = panel.el.querySelectorAll<HTMLElement>('[data-culprit]')[1]
+    expect(second.textContent).toContain('last blow')
+    expect(second.querySelector<HTMLElement>('[data-bar]')!.style.width).toBe('5%')
+    expect(panel.el.querySelectorAll('[data-culprit]')).toHaveLength(3)
+  })
+
+  it('is asked every frame and moves nothing until something changed', () => {
+    const { panel } = laid(THREE)
+    panel.fit(90)
+    const moved = vi.spyOn(panel.el, 'append')
+    for (let i = 0; i < 100; i++) panel.fit(90)
+    expect(moved).not.toHaveBeenCalled()
+    panel.fit(200)
+    expect(moved).toHaveBeenCalledTimes(1)
+  })
+
+  it('no height yet, no height at all, nothing to say: it leaves things alone', () => {
+    const { panel, all } = laid(THREE)
+    for (const room of [0, -5, NaN]) panel.fit(room)
+    expect(all()).toEqual(['BRUTE', 'ROBOT', 'MUTANT'])
+    panel.update(undefined, names)
+    panel.fit(90)
+    expect(panel.el.style.display).toBe('none')
+    createWhatGotYouPanel().fit(90)
+  })
+
+  it('a second fall in the same room is fitted anew', () => {
+    const { panel } = laid(THREE)
+    panel.fit(90)
+    panel.update([by('robot', 60), by('brute', 40), by('warden', 3, { last: true })], names)
+    ;([...panel.el.children] as HTMLElement[]).forEach((c, i) => Object.defineProperty(c, 'offsetHeight', { value: i ? 30 : 13 }))
+    panel.fit(90)
+    expect(panel.el.querySelectorAll('[data-culprit]')[1].textContent).toContain('WARDEN')
+  })
+})
+
 describe('on the run-over screen', () => {
   let mount: HTMLElement
   let tick = 0
@@ -169,5 +265,30 @@ describe('on the run-over screen', () => {
     expect(panel().querySelectorAll('[data-culprit]')).toHaveLength(1)
     expect(panel().textContent).toContain('30')
     expect(panel().textContent).not.toContain('100')
+  })
+
+  describe('a friend whose bullet it was', () => {
+    const odile = makeEntity('player', 'player', 101, 100)
+    odile.id = 8
+    odile.playerCtl = { playerId: 1 } as Entity['playerCtl']
+    const shot: SimEvent = { type: 'hit', x: 0, y: 0, targetId: 7, amount: 30, by: 'player', byPlayer: 8 }
+    const withHer = (v: RenderView, there = true): RenderView => ({ ...v, entities: there ? [...v.entities, odile] : v.entities })
+
+    it('is P2, also when she is gone for good by the time you fall', () => {
+      const screens = createScreens(mount)
+      screens.update(withHer(view(false)))
+      screens.update(withHer(view(false, [shot]), false))
+      screens.update(withHer(view(true, [hit(20, 'robot'), fell]), false))
+      expect(panel().textContent).toContain('P2')
+      expect(panel().textContent).not.toContain('teammate')
+    })
+
+    it('and in the next run that number is nobody until somebody has it', () => {
+      const screens = createScreens(mount)
+      screens.update(withHer(view(false)))
+      screens.update({ ...view(false, [shot]), runEpoch: 2 } as RenderView)
+      screens.update({ ...view(true, [fell]), runEpoch: 2 } as RenderView)
+      expect(panel().textContent).toContain('A teammate')
+    })
   })
 })

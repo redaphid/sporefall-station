@@ -1462,10 +1462,10 @@ const runLoop = (
     if (w) persister?.flush(w)
   }
   /** Refresh comes back to this run. A link's own run is kept nowhere, nor is any on a
-   * phone with no room left; one that is over is nothing to ask about. */
+   * phone with no room left. */
   const runKept = (): boolean => {
     saveNow()
-    return !!persister?.down || !!hostWorld()?.gameOver
+    return !!persister?.down
   }
   const onRefresh = (show: (text: string) => void): void => {
     void runRefresh({

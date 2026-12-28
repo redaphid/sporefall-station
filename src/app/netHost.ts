@@ -45,6 +45,7 @@ import {
   type Transport,
 } from '../net/types'
 import { createRosterDesk } from '../net/protocol/roster'
+import { callName } from './callName'
 import type { HostedRun, Seat } from './captainsLog'
 import { createHandRest } from './handRest'
 import { hostKnows } from './hostKnows'
@@ -271,7 +272,7 @@ export class NetHostSession implements Session {
   }
 
   lobbyPlayers(): LobbyPlayer[] {
-    const players: LobbyPlayer[] = [{ slot: 0, name: this.hostName }]
+    const players: LobbyPlayer[] = [{ slot: 0, name: callName(this.hostName, 0) }]
     // Only admitted peers belong in the lobby; a peer that has connected but not
     // yet completed a valid Hello still carries slot -1 and must not be listed
     // (nor shipped in GameStart's player list).
@@ -922,7 +923,7 @@ export class NetHostSession implements Session {
           return
         }
         p.slot = slot
-        p.name = hello.name
+        p.name = callName(hello.name, slot)
         p.token = Math.random().toString(36).slice(2, 12)
         p.entityId = this.land(slot)
         this.peersBySlot.set(slot, p)
@@ -955,7 +956,7 @@ export class NetHostSession implements Session {
         return
       }
       p.slot = slot
-      p.name = hello.name
+      p.name = callName(hello.name, slot)
       p.token = Math.random().toString(36).slice(2, 12)
       this.peersBySlot.set(slot, p)
       p.queue.queueReliable(encodeJson(MsgType.Welcome, { slot, token: p.token }))

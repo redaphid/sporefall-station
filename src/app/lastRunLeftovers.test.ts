@@ -256,9 +256,13 @@ describe('one press on Main menu from the seat, and thinking better of it', () =
     const p = bram()
     p.play(6, body(1, 100, true), body(0, 100))
     p.button.click()
-    p.play(1, body(1, 100, true), body(0, 100, true), { gameOver: true })
+    const over = (): void => p.play(1, body(1, 100, true), body(0, 100, true), { gameOver: true })
+    over()
     p.button.click()
     expect(p.quits).not.toHaveBeenCalled()
+    over()
+    p.button.click() // and it waits for the answer
+    expect(p.quits).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -285,6 +289,9 @@ describe('the same number on another body', () => {
   }
 
   it('draws its weapon as if nobody had ever been there, and never at nothing', () => {
-    expect(secondRun(true)).toEqual(secondRun(false))
+    const fresh = secondRun(false)
+    expect(fresh).toContain('300:draw')
+    expect(fresh).not.toContain('5800:draw')
+    expect(secondRun(true)).toEqual(fresh)
   })
 })

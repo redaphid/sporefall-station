@@ -3,8 +3,8 @@
 //
 // The diver is played from inside the page by a bot that acts only on what the screen
 // shows, a different way each time the Alpha crouches: stands still (hit once, hard),
-// steps off the lane, rolls through on the last beat. Its brood bites all the while, so
-// only a blow of twenty and more is the Alpha's.
+// steps off the lane, rolls through on the last beat. In between it stays close
+// and shoots. The brood bites all the while, so only a blow of twenty and more is the Alpha's.
 //
 // Env: BASE_URL (served dist), E2E_OUT.
 import { record } from './lib.mjs'
@@ -34,8 +34,6 @@ const play = async (page) => {
         const dx = b.pos.x - p.pos.x
         const dy = b.pos.y - p.pos.y
         const d = Math.hypot(dx, dy)
-        cmd.aimX = dx / d
-        cmd.aimY = dy / d
         const a = b.ai.attack
         if (a?.phase === 'windup' && a.since !== since) {
           since = a.since
@@ -54,9 +52,12 @@ const play = async (page) => {
           cmd.moveX = dx / d
           cmd.moveY = dy / d
         }
-        // Before round 4 it shoots only a spent Alpha; then it finishes the job.
-        cmd.attack = log.windups > 3 || (log.windups > 1 && a?.phase === 'recover')
-        if (log.windups > 3 && !a && d > 5) {
+        // The first time it only looks. After that it stays close and keeps shooting:
+        // the brood bites whoever hangs about, and the Alpha tramples most of it.
+        cmd.aimX = dx / d
+        cmd.aimY = dy / d
+        cmd.attack = log.windups > 1 || a?.phase === 'recover'
+        if (log.windups > 1 && d > 2 && !cmd.roll && !cmd.moveX && !cmd.moveY) {
           cmd.moveX = dx / d
           cmd.moveY = dy / d
         }
@@ -70,7 +71,7 @@ const ok = await record({
   name: 'boss-crouch',
   params: { play: 'boss-crouch', e2e: '1', zoom: '1.5' },
   beforeTicks: play,
-  stills: [{ tick: Number(process.env.STILL ?? 146), label: 'tell' }, { tick: Number(process.env.UNTIL ?? 700), label: 'end' }],
+  stills: [{ tick: Number(process.env.STILL ?? 146), label: 'tell' }, { tick: Number(process.env.UNTIL ?? 980), label: 'end' }],
   readState: () => window.__duel,
   expect: (s) =>
     [

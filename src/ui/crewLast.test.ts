@@ -55,10 +55,13 @@ const evening = (n: number, here = Array.from({ length: n - 1 }, (_, i) => i + 1
       gameOver: w.gameOver, self: first, mode: w.mode, ...(sofa.length && { sofa }), went: w.went,
     } as unknown as RenderView)
   /** One tick of the game with `blows` landing in it, and two frames of it. */
-  const tick = (...blows: (() => void)[]): void => {
+  const blind = (...blows: (() => void)[]): void => {
     tickWorld(w, new Map(Array.from({ length: n }, (_, slot) => [slot, { ...emptyInput(), aimX: 0 }])))
     for (const blow of blows) blow()
     log.afterTick(w.tick, w.events)
+  }
+  const tick = (...blows: (() => void)[]): void => {
+    blind(...blows)
     draw()
     draw()
   }
@@ -76,7 +79,8 @@ const evening = (n: number, here = Array.from({ length: n - 1 }, (_, i) => i + 1
   tick()
   return {
     get w() { return w },
-    mount, body, tick, bite, cards, card, draw, thumb,
+    mount, body, tick, blind, bite, cards, card, draw, thumb,
+    el: mount.querySelector<HTMLElement>('[data-role="crew-last"]')!,
     who: (slot: number) => [...card(slot)!.querySelectorAll('[data-culprit]')].map((r) => `${r.querySelector('.sf-last__name')!.textContent} ${r.querySelector('.sf-last__hp')!.textContent}`),
     gun: (slot: number) => card(slot)!.querySelector('.sf-last__gun')!.textContent,
     mods: (slot: number) => [...card(slot)!.querySelectorAll<HTMLElement>('[data-mod-id]')].map((m) => m.dataset.modId),
@@ -184,6 +188,30 @@ describe('an evening is long', () => {
     expect(e.who(1)).toEqual([expect.stringContaining('Gloamhound')])
   })
 
+  it('gone between two pictures, on a slow evening: whoever it was is still read', () => {
+    const e = evening(2)
+    e.w.revivesLeft = 0
+    e.blind(e.bite(1, 'gloamhound', 999))
+    for (let i = 0; i < 3; i++) e.blind()
+    expect(e.body(1)).toBeUndefined()
+    e.tick()
+    e.tick(e.bite(0, 'brute', 999))
+    e.tick()
+    expect(e.who(1)).toEqual([expect.stringContaining('Gloamhound')])
+  })
+
+  it('the next floor gives them a new body, and the card is about that one', () => {
+    const e = evening(2)
+    const old = e.body(1)
+    e.w.entities.splice(e.w.entities.indexOf(old), 1)
+    const anew = spawnPlayer(e.w, 1, 13.5, 5.5)
+    arm(anew, 'cageRam').mods = [{ id: 'heavy', stacks: 3 }]
+    e.tick()
+    for (const s of [0, 1]) e.tick(e.bite(s, 'brute', 999))
+    e.tick()
+    expect([e.gun(1), e.card(1)!.querySelector('[data-mod-id="heavy"]')!.textContent]).toEqual(['Cage Ram', expect.stringMatching(/Heavy Rounds ×3$/)])
+  })
+
   it('and so has the first of them, when it was they who went early', () => {
     const e = evening(2)
     e.w.revivesLeft = 0
@@ -225,8 +253,9 @@ describe('an evening is long', () => {
     e.tick()
     expect(e.cards()).toHaveLength(2)
     e.seat([])
+    expect(e.el.style.display).toBe('grid')
     e.again()
-    expect(e.cards()).toHaveLength(0)
+    expect([e.cards().length, e.el.style.display]).toEqual([0, 'none'])
     e.w.entities.splice(e.w.entities.indexOf(e.body(1)), 1)
     e.w.revivesLeft = 0
     e.tick(e.bite(0, 'robot', 999))
@@ -258,6 +287,30 @@ describe('a page that was loaded again', () => {
     expect(last.update(stands, (a) => a, true)).toBe(true)
     expect(last.el.querySelectorAll('.sf-last__gun')).toHaveLength(2)
     expect(last.el.querySelectorAll('[data-culprit]')).toHaveLength(0)
+  })
+
+  it('a sofa that counts the first one in has them once', () => {
+    const e = evening(2)
+    const view = { entities: e.w.entities, events: [], eventLog: [], tick: 1, runEpoch: 1, sofa: [0, 1], self: e.body(0) } as unknown as RenderView
+    expect(createStands()(view, undefined).map((s) => s.body)).toEqual([e.body(0), e.body(1)])
+  })
+})
+
+describe('the card itself', () => {
+  const two = (e: ReturnType<typeof evening>) => [0, 1].map((s) => ({ body: e.body(s), fall: [{ by: 'brute', hp: 9, last: true }] }))
+  it('a name is a name, whatever is in it', () => {
+    const last = createCrewLast()
+    last.update(two(evening(2)), () => '<i>Old Tom</i>', false)
+    expect(last.el.querySelector('i')).toBeNull()
+    expect(last.el.querySelector('[data-culprit] .sf-last__name')!.textContent).toBe('<i>Old Tom</i>')
+  })
+
+  it('takes the whole width once nothing stands beside it, and only then', () => {
+    const [last, stands] = [createCrewLast(), two(evening(2))]
+    for (const alone of [false, true, false]) {
+      last.update(stands, (a) => a, alone)
+      expect(last.el.hasAttribute('data-wide')).toBe(alone)
+    }
   })
 })
 
@@ -329,7 +382,15 @@ describe('how much of it fits', () => {
     expect(seen(over(4, 160), 1)).toEqual({ who: 1, mods: 3, named: false, numbers: false })
     const least = over(4, 116)
     expect(seen(least, 1)).toEqual({ who: 1, mods: 0, named: false, numbers: false })
+    expect([least.el.hasAttribute('data-least'), over(4, 160).el.hasAttribute('data-least')]).toEqual([true, false])
     expect([0, 1, 2, 3].map((s) => least.gun(s))).toEqual(GUNS.map((g) => g[1]))
+  })
+  it('the next run ends on the same glass, and is fitted to it again', () => {
+    const e = over(4, 116)
+    e.again()
+    for (let s = 0; s < 4; s++) e.tick(e.bite(s, 'brute', 50), e.bite(s, 'gloamhound', 999))
+    e.tick()
+    expect(seen(e, 1)).toEqual({ who: 1, mods: 0, named: false, numbers: false })
   })
   it('with one line it is whoever did most of it, not whoever came last', () => {
     const e = evening(4)

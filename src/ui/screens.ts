@@ -728,7 +728,7 @@ export const createScreens = (
         // Every frame: the clock runs, and teammates come, go down and get up.
         // Only a host or a solo player (who can restart) has the seconds.
         const next = view.gameOver ? undefined : downedText(view, !!onRestart)
-        const scrip = (together ? stands : [{ body: view.self }]).reduce((sum, { body }) => sum + (body?.playerCtl?.cash ?? 0), 0)
+        const scrip = stands.reduce((sum, { body }) => sum + (body.playerCtl?.cash ?? 0), 0)
         const line = startOver.line ?? next ?? [`Made it to floor ${view.floor}`, `${scrip} scrip collected`, depth?.epitaph(view.floor) ?? []].flat().join(' · ')
         if (stats.textContent !== line) stats.textContent = line
         // The strip may wrap, so it is measured.

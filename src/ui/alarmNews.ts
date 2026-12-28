@@ -26,11 +26,13 @@ export const alarmNews = (ev: SimEvent, view: Seated): string | undefined => {
   return why && `ALARM ${alarmLevel((ev as { level?: unknown }).level)}/${ALARM_LAMPS} — ${why}`
 }
 
+/** A host newer than this may have more to tell than we have words for. */
+const KNOWN: readonly string[] = ['warden', 'hatch']
+
 const reason = (ev: SimEvent, view: Seated): string | undefined => {
   if (ev.type === 'alarmRaised') return ev.cause === 'gunfire' ? 'THE CREW HEARD GUNFIRE' : 'THE CREW SAW THE ATTACK'
-  if (ev.type !== 'alarmBlame') return undefined
+  if (ev.type !== 'alarmBlame' || !KNOWN.includes(ev.cause)) return undefined
   const who = doer(view, ev.byId)
   if (ev.cause === 'hatch') return who ? `${who} FORCED A HATCH` : 'A HATCH WAS FORCED'
-  if (ev.cause !== 'warden') return undefined // of a host newer than this
   return `${ev.wardens > 1 ? `${ev.wardens} WARDENS` : 'A WARDEN'} ${ev.sight ? 'SAW' : 'HEARD'} ${who ? `WHAT ${who} DID` : 'IT ALL'}`
 }

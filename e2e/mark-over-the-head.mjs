@@ -101,23 +101,28 @@ for (const s of SCREENS.filter((s) => !process.env.ONLY || s.name === process.en
   await drop(4, 5)
   const boss = await page.evaluate(() => goal()?.archetype)
   check(boss === 'boss', 'the floor asks for a boss', boss)
-  // (On the smallest phone the readouts have all of the upper half: it stands below you there.)
-  const least = s.height < 360
-  const near = () => page.evaluate((least) => (least ? beside(2.5, -Math.PI / 2) : beside(3)), least)
-  await near()
+  // (On a phone the readouts have most of the upper half, and behind those the arrow does it:
+  // there it is held below you.)
+  const held = s.touch ? 2.4 : 0
+  const near = (far) => page.evaluate(([held, far]) => (held ? beside(2.5, -Math.PI / 2) : beside(far)), [held, far])
+  await near(3)
   // Its name goes up when it sees you, and the mark waits for that to have been read.
   await page.waitForTimeout(6000)
-  await near()
+  await near(3)
+  await page.waitForTimeout(500)
+  // A blow holds the picture still while the world goes on, and the hooks only know the
+  // world. A steady picture is never held, so there the two are one.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.waitForFunction(() => document.documentElement.hasAttribute('data-steady'))
   await page.waitForTimeout(500)
   const fight = []
   for (let n = 0; n < 3; n++) {
-    fight.push(...(await page.evaluate((below) => watch(1500, below), least ? 2.4 : 0)))
+    fight.push(...(await page.evaluate((below) => watch(1500, below), held)))
     await shot(`boss-${n}`)
   }
-  // The picture may be a frame older than the look before this one, and a boss leaps: what
-  // is on the glass now may be him anywhere between the last three looks. (Four pictures a
-  // second on a television without a graphics chip, and he is a tile further in each.)
-  fight.forEach((f, i) => (f.heads = [f, fight[i - 1] ?? f, fight[i - 2] ?? f].map((g) => g.head)))
+  // The picture may be a frame older than the look, and a boss leaps: on the glass he may
+  // be anywhere between this look and the one before.
+  fight.forEach((f, i) => (f.heads = [f.head, (fight[i - 1] ?? f).head]))
   const over = (f) => Math.max(Math.min(...f.heads) - f.foot, f.foot - Math.max(...f.heads), 0) / f.tile
   const up = fight.filter((f) => f.shown)
   const on = up.filter((f) => f.foot > f.head && over(f) > 0.5)
@@ -127,10 +132,12 @@ for (const s of SCREENS.filter((s) => !process.env.ONLY || s.name === process.en
   check(!far.length, 'nor out of its reach', far.length || '')
   check(up.every((f) => f.top > -2), 'and whole at the upper edge')
 
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+
   // It looks up: the "!" has the place, and the mark is back when it has gone.
-  await page.evaluate((least) => (least ? beside(2.5, -Math.PI / 2) : beside(4)), least)
+  await near(4)
   // With you gone and back it may look up by itself, and then not again for five seconds.
-  const looks = page.evaluate((below) => (setTimeout(startle, 700), watch(3600, below)), least ? 2.4 : 0)
+  const looks = page.evaluate((below) => (setTimeout(startle, 700), watch(3600, below)), held)
   await page.waitForFunction(() => +getComputedStyle(document.querySelector('[data-mission-marker=target]')).opacity < 0.2, null, { timeout: 2000 }).catch(() => {})
   await shot('looks-up')
   const up2 = (await looks).filter((f) => f.there)
@@ -164,7 +171,7 @@ for (const s of SCREENS.filter((s) => !process.env.ONLY || s.name === process.en
   for (const [what, seed, floor, side] of [['node', 1, 5, -Math.PI / 2], ['canister', 1, 3, 0]]) {
     await drop(seed, floor)
     await page.evaluate(([far, side]) => beside(far, side), s.touch ? [2, side] : [3, 0])
-    await page.waitForTimeout(least ? 1500 : 700)
+    await page.waitForTimeout(s.height < 360 ? 1500 : 700)
     const seen = (await page.evaluate(() => watch(700))).filter((f) => f.shown)
     await shot(what)
     check(seen.length > 2 && seen.every((f) => f.foot < f.mid && f.mid - f.foot < 1.5 * f.tile), `a ${what} has it where it always was`, `${seen.length} frames`)

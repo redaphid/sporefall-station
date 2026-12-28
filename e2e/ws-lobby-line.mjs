@@ -112,6 +112,40 @@ await playAll({
     await shoot(r, 'told')
     road.shut('host', false)
   },
+  // Tam has signed the visitors' book across both pages.
+  'a name without end': async () => {
+    const host = await (await phone('Odile')).open()
+    await host.getByRole('button', { name: 'Host online game' }).tap()
+    await host.waitForFunction(() => document.querySelector('#room-code')?.textContent?.length === 4, null, { timeout: 60000 })
+    const code = await host.evaluate(() => document.querySelector('#room-code').textContent)
+    const bram = await (await phone('Bram')).open()
+    await dial(bram, code)
+    const tams = await phone('Tam')
+    await tams.ctx.addInitScript(() => {
+      const u = new URL(location.href)
+      u.searchParams.set('name', 'W'.repeat(16_300))
+      history.replaceState(null, '', u)
+    })
+    const tam = await tams.open()
+    await dial(tam, code)
+    check(await aboard(bram, 3), 'three on the list of the friend who was there before')
+    const row = (page) =>
+      page.evaluate(() => {
+        const last = document.querySelector('#players').lastElementChild
+        const { left, right, height } = last.getBoundingClientRect()
+        return { text: last.textContent, fits: left >= 0 && right <= innerWidth && height < 60 && document.documentElement.scrollWidth <= innerWidth }
+      })
+    for (const [width, height] of [[320, 568], [568, 320], [844, 390]]) {
+      await bram.setViewportSize({ width, height })
+      await sleep(400)
+      const { text, fits } = await row(bram)
+      check(text === `P3 · ${'W'.repeat(24)}` && fits, `${width}x${height}: twenty-four of the widest letters, on one line`, JSON.stringify({ text, fits }))
+      await bram.screenshot({ path: join(OUT, `lobby-line-name-${width}.png`) })
+    }
+    await host.getByRole('button', { name: 'Start game' }).tap()
+    check((await playing(host)) && (await playing(bram)) && (await playing(tam)), 'and Start takes all three')
+    check((await crew(host)) === '0,1,2', 'one body each', await crew(host))
+  },
   'the host goes home': async () => {
     const r = await lobby()
     await listen(r.bram)

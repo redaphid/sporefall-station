@@ -24,7 +24,7 @@ describe('what somebody is called', () => {
     ['<b>Tam</b>', '<b>Tam</b>'],
   ])('%j: %j', (said, called) => expect(callName(said, 1)).toBe(called))
 
-  it.each([undefined, null, 7, {}, ['Bram'], '', '   ', '\u0000\u0007', '\ud800'])('%j is no name: the number on their back', (said) =>
+  it.each([undefined, null, 7, {}, ['Bram'], '', '   ', '\u0000\u0007', '\ud800', '\u200b\u200d'])('%j is no name: the number on their back', (said) =>
     expect(callName(said, 2)).toBe('Player 3'))
 
   it('however long, it fits the line, and no letter is cut in two', () => {
@@ -32,7 +32,27 @@ describe('what somebody is called', () => {
     const fish = callName('🐟'.repeat(500), 1)
     expect([...fish]).toEqual(Array(NAME_MOST).fill('🐟'))
     expect(callName(`${'x'.repeat(NAME_MOST - 1)} y`, 1)).toBe('x'.repeat(NAME_MOST - 1))
-    expect(callName(`${'x'.repeat(HEARD_MOST - 1)}🐟`, 1)).not.toMatch(/\p{Cs}/u)
+  })
+
+  it('thirty letters are cut at twenty-four, and nobody is sent away for it', () => {
+    expect(callName('Bartholomew of the Hollow Reeds', 1)).toBe('Bartholomew of the Hollo')
+  })
+
+  it.each([
+    ['a fish', '🐟'],
+    ['a flag', '🇳🇴'],
+    ['a diver', '👩🏽‍🚀'],
+    ['a family', '👨‍👩‍👧‍👦'],
+    ['an accent that comes by itself', 'e\u0301'],
+  ])('%s is one letter: all of it or none', (_, one) => {
+    expect(callName('x'.repeat(NAME_MOST - 1) + one + one, 1)).toBe('x'.repeat(NAME_MOST - 1) + one)
+    expect(callName('x'.repeat(NAME_MOST) + one, 1)).toBe('x'.repeat(NAME_MOST))
+    // More of them than anybody listens to: what was heard of the last one is not said.
+    for (const lead of ['', 'x', 'xx', 'xxx', 'xxxx', 'xxxxx', 'xxxxxx']) {
+      const said = callName(lead + one.repeat(HEARD_MOST), 1)
+      expect(said).toBe(lead + one.repeat((said.length - lead.length) / one.length))
+      expect(callName((lead + one.repeat(HEARD_MOST)).slice(0, HEARD_MOST), 1)).toBe(said) // cut on their own phone first
+    }
   })
 })
 

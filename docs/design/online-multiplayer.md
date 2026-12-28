@@ -58,7 +58,112 @@ the connection, or holds frames. The harness and proxy are out-of-tree scratch.
 | NAT | Not an issue. Every peer dials out to the Worker over `wss`, so no inbound port or hole punching is needed. |
 
 The snapshot budget was sized for BLE (`SNAPSHOT_ENTITY_CAP = 48`, 10 Hz,
-latest-wins lane), and it is far below what the internet path can carry.
+latest-wins lane), and it is far below what the internet path can carry. So online a
+friend is sent more: 96 things (`ONLINE_ENTITY_CAP`, which with its extras still fits
+one datagram of a direct link) out of 24 by 16 tiles each way, a laptop's screen and a
+little. Over
+either line what moves or burns goes before what stands still. Measured on 96 floors,
+at every place where a creature stands:
+
+| Creatures on the friend's screen they are not told of | 48 nearest things | Now |
+|---|---|---|
+| Phone, 740 x 360, over Bluetooth | 11.0% | 0.1% |
+| Phone, 740 x 360, online | 11.0% | 0.0% |
+| Phone zoomed all the way out, online | 49.3% | 0.2% |
+| Laptop, 1440 x 900, online | 56.5% | 0.2% |
+
+What gives way is furniture at the rim. Online a phone lacks 2.4% of what it shows
+(from 13%) and a laptop 30% (from 60%), and at 99 places in 100 the nearest of it is nine
+tiles off. Over Bluetooth, where the number stays 48, a phone now lacks 22% (from 13%),
+and at 9 places in 10 none of it is within six tiles. A friend online is sent 86 things
+on average instead of 43.
+
+The list is made anew for every snapshot, and a thing that is not on it is gone from the
+friend's screen. So what was on it last time counts as a fifth nearer, or the last places
+change hands ten times a second. Over 24 floors of walking and fighting, things that
+vanish a minute though they are there, and how many of them are back within a second:
+
+| | Before | Now, without that fifth | Now |
+|---|---|---|---|
+| Phone, online | 148, 44 | 59, 22 | 24, 2 |
+| Laptop, online | 496, 138 | 417, 135 | 260, 21 |
+| Phone, over Bluetooth | 148, 44 | 153, 50 | 92, 12 |
+
+| Bytes in a snapshot | middle | 99th in 100 | most |
+|---|---|---|---|
+| Before | 499 | 529 | 562 |
+| Over Bluetooth now | 499 | 536 | 570 |
+| Online now | 980 | 1025 | 1061 |
+
+If everybody burns, aims and shoots at once, the host leaves out the farthest until it is
+`MAX_DATAGRAM` (1100) again; the crew and the mission's target stand first in the list and
+are never what goes. For one friend that is 10 KB a second, for a host with three of them
+some 245 kbit/s up instead of 126.
+
+### A host whose line up is thinner than that
+
+A socket takes whatever it is given, and what the line cannot carry waits in the browser,
+the phone and the modem. Until 28 Dec a host on 100 kbit/s showed three friends a room
+that was half a minute gone, and older by the minute. Now the snapshots over the relay
+are paced by its echo (`src/net/transport/pace.ts`). The relay answers a `ping` by
+itself, in its turn, without waking up and free of charge; the host sends one behind every
+round of snapshots, and the `pong` says that the round is out of the house. While the
+rounds on their way are as many as the line takes, the next snapshot waits in the capacity-1
+slot, where a newer one replaces it. Everything else goes past it and is never held back.
+
+How many rounds that is follows from the echoes: up to ten; one fewer for each echo that
+comes 350 ms later than the distance explains, one more for each that comes within 250 ms
+of it (a slow phone reads its mail only once a frame). Roads have holes, so a round may
+be out for half a second longer than the distance before the next one waits for it. The
+distance is the quickest echo so far. It may have grown since: when no echo has come within
+those 250 ms for five seconds, the line is let run empty and asked anew. A relay that does
+not echo for ten seconds, or never did, is sent everything as before.
+
+Four pages, the host's upload held at so many kbit/s, a minute later
+(`e2e/thin-line.mjs`), the age of the picture on the friends' screens and how many of the
+snapshots come through:
+
+| Host's upload | Relay, there and back | Before | Now |
+|---|---|---|---|
+| 100 kbit/s | 60 ms | 32.5 s and growing | 0.7 s, 3 in 10 |
+| 180 kbit/s | 60 ms | 16.8 s and growing | 0.4 s, 6 in 10 |
+| 300 kbit/s | 60 ms | 0.2 s, all | 0.3 s, all |
+| 300 kbit/s | 300 ms | 0.5 s, all | 0.5 s, all |
+
+The friends on the relay share the host's one line to it, so they wait together and get the
+same rounds. A friend whose own line down is slow is another matter: their snapshots wait
+at the relay, and nobody else's do.
+
+**On a direct link** there is no relay to echo, so the friend's phone does it: every datagram
+but a heartbeat is answered with a receipt, a zero and its first eight bytes (no message type
+is 0). The host sends nothing extra, counts for each friend apart, by the same rule, and the
+receipt also tells of the friend's own line down. What differs is that things get lost there
+and may overtake each other. So a receipt speaks for everything that went before it, and when
+none comes for half a second longer than the last one took, one snapshot goes all the same:
+its receipt may be the one that gets through. Nor does one go while the browser still has the
+one before (`bufferedAmount`). An older page sends no receipts and is sent
+everything as before; an older host makes nothing of them.
+
+The reliable channel had the same fault, for a data channel takes whatever it is given too:
+with 110 KB of news and long snapshots waiting in it, a friend was 15 s behind. Now
+`sendPacket` is done when the channel holds no more than 2 KB (`CTL_FULL`), and the rest waits
+in the `SendQueue`, where small news travels together and a newer snapshot replaces an older.
+
+The same four pages, three direct links 60 ms there and back, and a modem that holds two
+seconds:
+
+| Host's upload | Before | Now |
+|---|---|---|
+| 100 kbit/s | 7 to 15 s, one of three thrown back to the relay | 1.2 to 1.8 s, 1 in 5 |
+| 180 kbit/s | 4 to 21 s | 0.5 s, 1 in 2 |
+| 300 kbit/s | 2.4 s, 7 in 10 | 0.3 s, all |
+
+At 100 kbit/s the news and the packets' own headers took 90 of them. Most of that news was
+none: of 300 letters on how the run stands (`State`, 545 bytes, twice a second to each
+friend) 288 said the same as the one before. It still goes twice a second when something has
+changed, and otherwise every 1.5 s, in case one was lost with a line; a friend who hears
+nothing for two seconds would think the host has gone quiet (`STATE_REPEAT` in `netHost.ts`).
+
 `maxPacket` is 64 KiB on the WebSocket, so framing almost never splits a frame.
 
 ## Recommendation: keep the WebSocket relay, (a)
@@ -135,10 +240,17 @@ The behaviour below is measured by `e2e/ws-online-reliability.mjs`, which puts
   things, and the relay says which (`host-` with `remote` or `error`). A host who
   closed it has left: HOST LEFT at once, the same menu their Bye uses. One whose
   line broke gets a minute to come back (`HOST_AWAY_MS`), and the guest reads
-  "The host dropped out — waiting…" meanwhile. A guest whose own line was down at
+  "The host dropped out — waiting…" meanwhile. The relay may be long in noticing: a
+  phone that goes into a lift says nothing. So a guest who has dialled again, was let
+  in, and then got no answer for two seconds reads the same. Said once, it stands until the
+  game goes on or the guest's own line breaks: a host who is back at the door has not
+  answered yet. A guest whose own line was down at
   the moment the host left is told on the next dial (`nohost` with `left`). A slow
   or lost frame never ends the run. A host the relay still lists but that never
-  answers gives up after 90 s as CONNECTION LOST. No online text says Bluetooth:
+  answers gives up after 90 s as CONNECTION LOST, in the lobby ("Lost the connection to
+  the host") as in the run. The lobby says whose line it is in the same words as the run. Over Bluetooth a Hello can go unheard, so a guest who is back on the line says
+  it again every two seconds, nine times at most. Online it is said once: nothing gets
+  lost there, and a host who wakes up need not answer nine. No online text says Bluetooth:
   `LINK_COPY` words each message per medium.
 - **Room codes.** `hostOnline` (`src/app/onlineSession.ts`) tries up to three
   codes, because a held code and a dropped network fail the same way in the

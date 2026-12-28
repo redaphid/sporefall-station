@@ -3,6 +3,7 @@ import type { ItemStack } from '../game/entity'
 import { emptyInput, type InputCmd } from '../game/types'
 import { hotbarSlots } from '../ui/hotbarModel'
 import { selectAim } from './aim'
+import { createLostSeats, type DarkSeat, type PadName } from './lostSeats'
 import { mergePads } from './mergeCmd'
 import { assignPads } from './padAssign'
 import { initialJoinIntent, stepJoinIntent, type JoinIntentState } from './padJoin'
@@ -16,7 +17,7 @@ import { isPadCaptureActive, remapProfile } from './remap'
  * padJoin.ts) — assigning the pad to a stable player slot; sample() returns
  * the per-player InputCmds plus join/leave/pause events for the session to act
  * on. All state lives here; the pure pieces (profile, readPad, padJoin,
- * assignPads) stay testable in isolation.
+ * assignPads, lostSeats) stay testable in isolation.
  *
  * Browser reality check: Chromium and Firefox hide a pad from
  * navigator.getGamepads() until its first interaction (fingerprinting
@@ -41,6 +42,8 @@ export interface CoopDebugPad {
   buttonsDown?: number[]
   /** Raw axis values, as the driver reports them. */
   axes?: number[]
+  /** For how many samples a seated one has lain untouched. */
+  rest?: number
 }
 
 export interface CoopSample {
@@ -66,6 +69,9 @@ const idle: PadState = {
   hotbarPrev: false,
   hotbarNext: false,
 }
+
+/** Nobody's thumb on it. */
+const untouched = (s: PadState): boolean => Object.values(s).every((v) => !v)
 
 /**
  * Resolve a prev/next weapon-cycle intent into an ABSOLUTE inventory slot index
@@ -124,6 +130,13 @@ export const createGamepadCoop = (
   // slot; empty until the first update, so an early press is a harmless no-op.
   const hotbarBySlot = new Map<number, { inv: ItemStack[]; activeSlot: number }>()
   let debugPads: CoopDebugPad[] = []
+  /** Seats whose controller went dark, kept for it. */
+  const lost = createLostSeats()
+  /** Who is who among the seated, and for how many samples each has lain untouched. */
+  const names = new Map<number, string>()
+  const idleFor = new Map<number, number>()
+  /** Every controller there was at the last look, seated or on the table. */
+  let there: ReadonlySet<number> = new Set()
   /** This phone's own player number in a shared game. */
   let ownSlot = 0
   const playerOf = (slot: number): number => (onePlayer ? ownSlot : slot)
@@ -192,7 +205,14 @@ export const createGamepadCoop = (
     // the captured button after capture ends never edge-fires an action.
     const capturing = isPadCaptureActive()
 
-    const connected = live.map((p) => p.index)
+    // Another controller in the same place is not the one that sat there.
+    const connected = live.filter((p) => (names.get(p.index) ?? p.id) === p.id).map((p) => p.index)
+    lost.pass()
+    for (const [padIndex, slot] of assignments) {
+      if (connected.includes(padIndex)) continue
+      lost.lose(slot, { index: padIndex, id: names.get(padIndex) ?? '' }, idleFor.get(padIndex) ?? 0)
+      for (const known of [names, idleFor, last, suppressedAtJoin, hatCalib]) known.delete(padIndex)
+    }
     // Join intent (padJoin.ts): ANY button, or a firm sustained push on a
     // trusted, proven-neutral stick pair. Trackers only exist for unjoined
     // pads — they accumulate the neutral proof across samples. While the remap
@@ -200,18 +220,31 @@ export const createGamepadCoop = (
     // binding (trackers freeze rather than step, so no intent accrues either).
     const joining: number[] = []
     for (const p of live) {
-      if (assignments.has(p.index)) {
+      if (names.has(p.index)) {
         joinTrackers.delete(p.index)
         continue
       }
-      if (capturing) continue
+      // Gone and back within a blink: it never got up. The spare one on the table was
+      // there all the while.
+      const back = !there.has(p.index) && lost.blinked(p)
+      if (back) joining.push(p.index)
+      if (back || capturing) continue
       const intent = stepJoinIntent(joinTrackers.get(p.index) ?? initialJoinIntent(), p, padProfile(p))
       joinTrackers.set(p.index, intent.state)
       if (intent.join) joining.push(p.index)
     }
 
-    const result = assignPads(assignments, connected, joining)
+    there = new Set(live.map((p) => p.index))
+    const byIndex = new Map<number, PadName>(live.map((p) => [p.index, p]))
+    const result = assignPads(assignments, connected, joining, (padIndex) => lost.of(byIndex.get(padIndex)!))
     assignments = result.assignments
+    for (const e of result.events) {
+      if (e.type !== 'join') continue
+      lost.take(e.slot)
+      names.set(e.padIndex, byIndex.get(e.padIndex)!.id)
+    }
+    for (const padIndex of assignments.keys())
+      idleFor.set(padIndex, untouched(states.get(padIndex) ?? idle) ? (idleFor.get(padIndex) ?? 0) + 1 : 0)
     // The input that JOINS a pad is spent on joining: it must not double as a
     // game action — not on this sample AND NOT WHILE IT STAYS HELD. Start is
     // both a join button and the pause button; X/Y are the special (grenade)
@@ -250,6 +283,7 @@ export const createGamepadCoop = (
       kind: padProfile(p).kind,
       buttonsDown: p.buttons.map((_, i) => i).filter((i) => buttonPressed(p, i)),
       axes: [...p.axes],
+      rest: idleFor.get(p.index),
     }))
 
     for (const p of live) last.set(p.index, states.get(p.index) ?? idle)
@@ -268,12 +302,16 @@ export const createGamepadCoop = (
 
   const debug = (): CoopDebugPad[] => debugPads
 
+  /** Seats whose controller is out, and not just for a blink. */
+  const dark = (): DarkSeat[] => lost.dark()
+
   /** Cache each player's inventory/activeSlot from the render view so the next
    * sample() can resolve a weapon-cycle press into a concrete slot. Called once
    * per frame (like touch.update); one-frame staleness is harmless. */
   const update = (view: RenderView): void => {
     hotbarBySlot.clear()
     ownSlot = view.self?.playerCtl?.playerId ?? ownSlot
+    if (!onePlayer) lost.keepOnly(new Set(view.entities.flatMap((e) => (e.playerCtl ? [e.playerCtl.playerId] : []))))
     for (const e of view.entities) {
       const ctl = e.playerCtl
       if (!ctl) continue
@@ -282,5 +320,5 @@ export const createGamepadCoop = (
     }
   }
 
-  return { sample, debug, update }
+  return { sample, debug, dark, update }
 }

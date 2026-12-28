@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { PeerId, TransportEvent } from '../types'
+import type { PeerId, Transport, TransportEvent } from '../types'
 import { FakeRtcNet } from './fakeRtc'
-import { MAX_DATAGRAM, RtcTransport, type RtcOptions } from './rtcTransport'
+import { ROOM } from './pace'
+import { CTL_FULL, MAX_DATAGRAM, RtcTransport, type RtcOptions } from './rtcTransport'
 import { Hub } from './testRelay'
 import { WsTransport } from './wsTransport'
 
@@ -293,6 +294,23 @@ describe('RtcTransport', () => {
     for (let i = 1; i < got.length; i++) expect(got[i], `message ${i}`).toBeGreaterThan(got[i - 1])
     const seen = new Set(got)
     for (let v = sentOnRelayFrom; v < n; v++) expect(seen.has(v), `message ${v}`).toBe(true)
+    await t.stop()
+  })
+
+  it('a friend on a direct link waits for no echo of the relay', async () => {
+    const t = await setup()
+    await wait(10)
+    const guest = t.guest()
+    // The relay's line is stuck, with more behind it than it will ever take.
+    t.hub.onSend = () => {}
+    const relay = (t.host as unknown as { relay: Transport }).relay
+    for (let i = 0; i < 40; i++) {
+      relay.mayShow!('somebody else', () => {})
+      await wait(1)
+    }
+    expect(relay.mayShow!('somebody else', () => {})).toBe(false)
+    expect(t.host.pathOf(guest)).toBe('p2p')
+    expect(t.host.mayShow(guest, () => {})).toBe(true)
     await t.stop()
   })
 })
@@ -744,4 +762,200 @@ describe('the relay goes away and the direct link does not', () => {
       await t.stop()
     }
   }, 60_000)
+})
+
+describe('pictures on a direct link: the friend says which have come', () => {
+  const PICTURE = 10
+  const picture = (tick: number, size = 700): Uint8Array => {
+    const p = new Uint8Array(size)
+    p[0] = PICTURE
+    new DataView(p.buffer).setUint32(1, tick)
+    return p
+  }
+  /** Long silences are allowed here: it is the pace that is looked at. */
+  const CALM: RtcOptions = { iceTimeoutMs: 1000, silenceMs: 60_000, heartbeatMs: 20 }
+  const far = async (ms = 50) => {
+    const t = await setup({ host: CALM, client: CALM })
+    await wait(10)
+    const guest = t.guest()
+    t.net.up.ms = ms
+    let tick = 0
+    const show = (again: () => void = () => {}) => t.host.sendDatagram(guest, picture(++tick), again)
+    const shown = () => dataOf(t.clientEvents).filter((d) => d.bytes[0] === PICTURE).length
+    return { ...t, guest, show, shown }
+  }
+  /** One has gone there and its receipt is back. */
+  const met = async (ms = 50) => {
+    const t = await far(ms)
+    expect(t.show()).toBe(true)
+    await wait(3 * ms)
+    return t
+  }
+
+  it('ten may be on their way, the eleventh waits for a receipt', async () => {
+    const t = await met()
+    for (let i = 0; i < ROOM; i++) expect(t.show()).toBe(true)
+    let calls = 0
+    expect(t.show(() => calls++)).toBe('held')
+    await wait(99)
+    expect(calls).toBe(0)
+    await wait(2)
+    expect(calls).toBe(1)
+    expect(t.show()).toBe(true)
+    expect(t.shown()).toBe(1 + ROOM)
+    await t.stop()
+  })
+
+  it('neither session hears of receipts or questions', async () => {
+    const t = await met()
+    const before = [dataOf(t.hostEvents).length, dataOf(t.clientEvents).length]
+    await wait(6000)
+    expect(t.show()).toBe('held') // "how far is it?" goes first
+    await wait(150)
+    expect(t.show()).toBe(true)
+    await wait(150)
+    expect([dataOf(t.hostEvents).length, dataOf(t.clientEvents).length]).toEqual([before[0], before[1] + 1])
+    await t.stop()
+  })
+
+  it('a probe is never held, nor a message for the reliable lane', async () => {
+    const t = await met()
+    for (let i = 0; i < ROOM; i++) t.show()
+    expect(t.show()).toBe('held')
+    expect(t.host.sendDatagram(t.guest, new Uint8Array([3, 1]))).toBe(true)
+    expect(t.host.sendDatagram(t.guest, new Uint8Array(MAX_DATAGRAM + 1), () => {})).toBe(false)
+    await t.stop()
+  })
+
+  it('only the last that waits is called, and once', async () => {
+    const t = await met()
+    for (let i = 0; i < ROOM; i++) t.show()
+    const calls: string[] = []
+    expect(t.show(() => calls.push('first'))).toBe('held')
+    expect(t.show(() => calls.push('second'))).toBe('held')
+    await wait(500)
+    expect(calls).toEqual(['second'])
+    await t.stop()
+  })
+
+  it('two receipts in three are lost, and that is no queue: every picture goes at once', async () => {
+    const t = await met()
+    const link = [...(t.client as unknown as { links: Map<string, { fast: { send: (b: Uint8Array) => void } }> }).links.values()][0]
+    const send = link.fast.send.bind(link.fast)
+    let n = 0
+    link.fast.send = (b) => (b.length > 1 && n++ % 3 ? undefined : send(b))
+    for (let i = 0; i < 200; i++) {
+      expect(t.show(), `picture ${i}`).toBe(true)
+      await wait(100)
+    }
+    await t.stop()
+  })
+
+  it('what the browser has not sent yet is not queued behind: it calls when it has', async () => {
+    const t = await met()
+    const link = [...(t.host as unknown as { links: Map<string, { fast: { bufferedAmount: number; onbufferedamountlow: (e: unknown) => void } }> }).links.values()][0]
+    link.fast.bufferedAmount = 900
+    let calls = 0
+    expect(t.show(() => calls++)).toBe('held')
+    await wait(1000)
+    expect(calls).toBe(0)
+    link.fast.bufferedAmount = 0
+    link.fast.onbufferedamountlow({})
+    expect(calls).toBe(1)
+    link.fast.onbufferedamountlow({})
+    expect(calls).toBe(1)
+    expect(t.show()).toBe(true)
+    await t.stop()
+  })
+
+  it('a friend whose phone is older sends no receipts, and gets everything', async () => {
+    const t = await far()
+    ;(t.client as unknown as { receipt: () => void }).receipt = () => {}
+    for (let i = 0; i < 100; i++) {
+      expect(t.show()).toBe(true)
+      await wait(100)
+    }
+    expect(t.shown()).toBe(100)
+    await t.stop()
+  })
+
+  it('and a host whose phone is older makes nothing of a receipt', async () => {
+    const t = await met()
+    // What it gets is no message that anybody knows: a zero, and then a picture's name.
+    const said: number[][] = []
+    const { fast } = [...(t.client as unknown as { links: Map<string, { fast: { send: (b: Uint8Array) => void } }> }).links.values()][0]
+    const send = fast.send.bind(fast)
+    fast.send = (b) => (said.push([...b]), send(b))
+    t.show()
+    await wait(200)
+    expect(said.filter((b) => b.length > 1)).toEqual([[0, ...picture(2).subarray(0, 8)]])
+    await t.stop()
+  })
+
+  it('the line dies while one is held: the next goes over the relay, and asks nothing of the dead line', async () => {
+    const t = await met()
+    for (let i = 0; i < ROOM; i++) t.show()
+    let calls = 0
+    expect(t.show(() => calls++)).toBe('held')
+    t.net.kill()
+    await wait(5)
+    expect(t.host.pathOf(t.guest)).toBe('relay')
+    expect(t.show(() => calls++)).toBe(false)
+    await wait(500)
+    expect(calls).toBe(0)
+    await t.stop()
+  })
+
+  it('each new link starts with a clean sheet', async () => {
+    const t = await met()
+    for (let i = 0; i < ROOM; i++) t.show()
+    t.net.kill()
+    for (let ms = 0; ms < 20_000 && t.host.pathOf(t.guest) !== 'p2p'; ms += 100) await wait(100)
+    expect(t.host.pathOf(t.guest)).toBe('p2p')
+    for (let i = 0; i < 3 * ROOM; i++) expect(t.show()).toBe(true)
+    await t.stop()
+  })
+})
+
+describe('the reliable lane on a thin direct link', () => {
+  const quiet: RtcOptions = { iceTimeoutMs: 1000, silenceMs: 60_000, heartbeatMs: 10_000 }
+
+  it('takes about two packets, and the next waits until they are out', async () => {
+    const t = await setup({ host: quiet, client: quiet })
+    await wait(10)
+    const guest = t.guest()
+    t.net.up.kbit = 80 // ten bytes a millisecond
+    const went: number[] = []
+    const t0 = Date.now()
+    const send = async (n: number) => {
+      await t.host.sendPacket(guest, new Uint8Array(1000).fill(n))
+      went.push(Date.now() - t0)
+    }
+    await send(1)
+    await send(2)
+    expect(went).toEqual([0, 0])
+    const third = send(3)
+    await wait(100)
+    expect(went).toHaveLength(2)
+    await wait(20)
+    await third
+    expect(went).toHaveLength(3)
+    await wait(400)
+    expect(dataOf(t.clientEvents).map((d) => d.bytes[0])).toEqual([1, 2, 3])
+    await t.stop()
+  })
+
+  it('whoever waits when the line dies does not wait for ever', async () => {
+    const t = await setup({ host: quiet, client: quiet })
+    await wait(10)
+    t.net.up.kbit = 1
+    let done = 0
+    for (let i = 0; i < 3; i++) void t.host.sendPacket(t.guest(), new Uint8Array(CTL_FULL)).then(() => done++)
+    await wait(20)
+    expect(done).toBe(1)
+    t.net.kill()
+    await wait(20)
+    expect(done).toBe(3)
+    await t.stop()
+  })
 })

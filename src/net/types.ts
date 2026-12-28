@@ -191,9 +191,17 @@ export interface Transport {
   /**
    * Send one whole message on an unreliable, unordered lane, if one is open to
    * `peer` right now. Returns false when there is none, or the message would not
-   * fit one datagram, and the caller falls back to `sendPacket`.
+   * fit one datagram, and the caller falls back to `sendPacket`. With `again`, the lane
+   * may be too full for one more ('held'): nothing was sent, and `again` is called when
+   * it is worth trying with the newest there is.
    */
-  sendDatagram?(peer: PeerId, msg: Uint8Array): boolean
+  sendDatagram?(peer: PeerId, msg: Uint8Array, again?: () => void): boolean | 'held'
+  /**
+   * May a picture (newest-wins state) follow the packets to `peer` now? If not, `again` is called
+   * when it is worth asking anew, and the picture had better be a new one by then. A
+   * transport without an opinion says nothing: always.
+   */
+  mayShow?(peer: PeerId, again: () => void): boolean
   /** Which path carries `peer`, for transports that have more than one. */
   pathOf?(peer: PeerId): LinkPath | undefined
   /** Client transports: re-establish the link to the same host after a drop.

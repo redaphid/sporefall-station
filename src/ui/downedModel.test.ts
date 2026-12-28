@@ -25,7 +25,8 @@ const party = (n: number, mode: World['mode'] = 'normal'): { w: World; people: E
   })
   return { w, people }
 }
-const read = (w: World, self: Entity, timed = true): string | undefined => downedText({ mode: w.mode, self, entities: w.entities }, timed)
+const clock = (p: Entity, known: boolean): number | undefined => (known ? p.playerCtl!.downed?.bleedTicks : undefined)
+const read = (w: World, self: Entity, timed = true): string | undefined => downedText({ mode: w.mode, self, entities: w.entities }, clock(self, timed))
 const guns = (p: Entity): string[] => p.loadout!.inventory.map((s) => s.itemId)
 const beside = (p: Entity, q: Entity): void => void Object.assign(p.pos, { x: q.pos.x + 1, y: q.pos.y })
 const down = (w: World, p: Entity): void => (kill(w, p), expect(p.playerCtl!.downed).toBeDefined(), undefined)
@@ -154,7 +155,7 @@ describe('someone else is down too', () => {
 
 describe('somebody said goodbye and left their body standing', () => {
   const left = (w: World, self: Entity, gone: number[], timed = true): string | undefined =>
-    downedText({ mode: w.mode, self, entities: w.entities, gone }, timed)
+    downedText({ mode: w.mode, self, entities: w.entities, gone }, clock(self, timed))
 
   it('nobody is told to wait for it, and up they get', () => {
     const { w, people: [me] } = party(2)
@@ -209,13 +210,29 @@ describe('a phone that does not know the clock', () => {
     expect(read(w, me, false)).toBe("A teammate can get you up, or you'll get up in time, minus guns and scrip")
     down(w, mate)
     expect(read(w, me, false)).toBe("A teammate must reach you in time, or you die for good")
-    expect(downedText({ mode: undefined, self: me, entities: [me] }, false)).toBe("You'll get up on your own, minus guns and scrip")
+    expect(downedText({ mode: undefined, self: me, entities: [me] }, undefined)).toBe("You'll get up on your own, minus guns and scrip")
+  })
+
+  it('says "soon" once its own count is through, and makes nothing of nonsense', () => {
+    const { w, people: [me, mate] } = party(3)
+    const at = (left: number): string | undefined => downedText({ mode: w.mode, self: me, entities: w.entities }, left)
+    const alone = (left: number): string | undefined => downedText({ mode: 'casual', self: me, entities: [me] }, left)
+    down(w, me)
+    expect([at(31), at(30), at(1)].map((s) => s?.match(/in \d+s/)?.[0])).toEqual(['in 2s', 'in 1s', 'in 1s'])
+    for (const over of [0, -1, -900]) {
+      expect(at(over)).toBe("A teammate can get you up, or you'll get up soon, minus guns and scrip")
+      expect(alone(over)).toBe("You'll get up on your own soon")
+    }
+    for (const odd of [NaN, Infinity, -Infinity]) expect(alone(odd)).toBe("You'll get up on your own")
+    down(w, mate)
+    expect(at(0)).toBe('A teammate must reach you soon, or you die for good')
+    expect(downedText({ mode: w.mode, self: me, entities: [me, mate] }, 0)).toBe('Nobody is left to reach you. You die for good soon')
   })
 
   it('has nothing to say to someone standing, or to nobody', () => {
     const { w, people: [me] } = party(1)
     expect(read(w, me)).toBeUndefined()
-    expect(downedText({ self: undefined, entities: [] }, true)).toBeUndefined()
+    expect(downedText({ self: undefined, entities: [] }, 900)).toBeUndefined()
   })
 })
 

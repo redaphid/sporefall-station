@@ -703,14 +703,20 @@ describe('divergence hunt — seed mismatch', () => {
     expect(formatDivergence(settled)).toBe(`no divergence at tick ${host.world.tick}`)
   })
 
-  it('measures how long a client keeps playing after the party has already wiped', async () => {
+  it.each([
+    // A fall is told at once, and the word that it was the last one goes with it.
+    { end: 'the last of them falls', soonest: 0, latest: 0 },
+    // The dead leave no fall to tell of: gameOver waits for the 2 Hz StateMsg.
+    { end: 'the last of them dies for good', soonest: 1, latest: 15 },
+  ])('measures how long a client keeps playing after the party has already wiped: $end', async ({ end, soonest, latest }) => {
     const { host, bob } = await startPair(6200)
     await step(host, [bob], 18)
     expect(check(host, bob).diverged).toBe(false)
 
     for (const e of host.world.entities.filter((p) => p.playerCtl)) {
       e.health!.hp = 0
-      e.playerCtl!.downed = { bleedTicks: 900, reviveProgress: 0 }
+      if (end.includes('dies')) e.dead = true
+      else e.playerCtl!.downed = { bleedTicks: 900, reviveProgress: 0 }
     }
     await step(host, [bob], 1)
     expect(host.world.gameOver).toBe(true)
@@ -722,8 +728,8 @@ describe('divergence hunt — seed mismatch', () => {
     }
     console.log(`[game-over propagation] client learned the run ended ${lag} ticks (~${(lag / 30).toFixed(2)}s) late`)
     expect(bob.session.renderView().gameOver).toBe(true)
-    expect(lag).toBeGreaterThan(0) // it is NOT immediate — gameOver rides the 2 Hz StateMsg
-    expect(lag).toBeLessThanOrEqual(15)
+    expect(lag).toBeGreaterThanOrEqual(soonest)
+    expect(lag).toBeLessThanOrEqual(latest)
   })
 })
 

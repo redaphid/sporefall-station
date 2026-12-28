@@ -172,6 +172,85 @@ describe('in the lobby', () => {
   })
 })
 
+// Three chairs by the airlock and nothing to do but read the board over the door. It is
+// all Tam has to go by, so it had better name the right phone. No ticks here: a lobby
+// has none.
+describe('what the board in the lobby says', () => {
+  const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+  const OURS = LINK_COPY.online.reconnecting
+  const waiting = async () => {
+    const f = await crossing({ start: false, direct: false })
+    const { me, phases } = f.crew[0]
+    const board: string[] = []
+    const write = (line: string) => void (line !== board.at(-1) && board.push(line))
+    me.onPhaseChange = (p) => {
+      phases.push(p)
+      write(p === 'reconnecting' ? me.lineWords() : p)
+    }
+    me.onLooking = () => write(me.lineWords())
+    return { ...f, me, board }
+  }
+
+  it("the host's line breaks: that, and at once, and nothing about our own", async () => {
+    const f = await waiting()
+    f.hub.down = 'host'
+    f.hub.breakLines('host')
+    await wait(100)
+    expect(f.board).toEqual([HOST_OUT])
+    await wait(20_000)
+    f.hub.down = false
+    await wait(10_000)
+    expect(f.board).toEqual([HOST_OUT, 'lobby'])
+    expect(f.host.lobbyPlayers()).toHaveLength(2)
+  })
+
+  it('our own line breaks, at any moment, and the host is there: they are never blamed for it', async () => {
+    for (let gone = 100; gone < 9_000; gone += 700) {
+      const f = await waiting()
+      f.hub.down = 'client'
+      f.hub.breakLines('client')
+      await wait(gone)
+      f.hub.down = false
+      await wait(9_000)
+      expect(f.board, `${gone}`).toEqual([OURS, 'lobby'])
+    }
+  })
+
+  it('we are back, and they went without a sound: ours first, then theirs, then it is over', async () => {
+    const f = await waiting()
+    f.hub.down = 'host'
+    f.hub.breakLines('host', { unseen: true })
+    f.net.silent = true
+    f.hub.breakLines('client')
+    await wait(1_500)
+    expect(f.board).toEqual([OURS])
+    await wait(8_000)
+    expect(f.board).toEqual([OURS, HOST_OUT])
+    await wait(70_000)
+    expect(f.board).toEqual([OURS, HOST_OUT])
+    await wait(20_000)
+    expect(f.board).toEqual([OURS, HOST_OUT, 'ended'])
+  })
+
+  it('they are out, and then so are we: ours to look after again', async () => {
+    const f = await waiting()
+    f.hub.down = 'host'
+    f.hub.breakLines('host')
+    await wait(5_000)
+    expect(f.board).toEqual([HOST_OUT])
+    f.hub.down = true
+    f.hub.breakLines('client')
+    await wait(3_500)
+    expect(f.board).toEqual([HOST_OUT, OURS])
+    f.hub.down = 'host'
+    await wait(12_000)
+    expect(f.board).toEqual([HOST_OUT, OURS, HOST_OUT])
+    f.hub.down = false
+    await wait(15_000)
+    expect(f.board.at(-1)).toBe('lobby')
+  })
+})
+
 describe('the host is not coming back', () => {
   it.each([true, false])('left while the guest was out (direct: %s): the guest is told within seconds', async (direct) => {
     const f = await crossing({ direct })
@@ -242,10 +321,13 @@ describe('the host is not coming back', () => {
       const dials = f.hub.dials.filter((d) => d.includes('role=client')).length
       f.hub.down = false
       let back = 0
+      const read = new Set<string | undefined>()
       while (tam.me.phase !== 'playing' && back < 20_000) {
-        await f.sail(100)
-        back += 100
+        read.add(tam.me.renderView().missionText)
+        await f.sail(10)
+        back += 10
       }
+      expect([...read], `${after}: one line until it is over, not another one on the doorstep`).toEqual([HOST_OUT])
       expect(back, `${after}`).toBeLessThan(5_000 + 3_000 + 500) // the host's next dial, a try at a direct link, the Hello
       expect(f.hub.dials.filter((d) => d.includes('role=client')), `${after}`).toHaveLength(dials)
     }

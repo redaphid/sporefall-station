@@ -39,9 +39,11 @@ import {
   type WireSnapshot,
 } from '../net/protocol/messages'
 import { isKnownMsgType, MsgType, PROTOCOL_VERSION, type DropReason, type LinkPath, type Transport } from '../net/types'
-import { HOST_AWAY, HOST_OUT, LINK_COPY, linkHealth, PING_INTERVAL_MS, STALLED_AFTER_MS, WAITING_AFTER_TICKS, type LinkStatus } from './linkHealth'
+import { DEGRADED_AFTER_MS, HOST_AWAY, HOST_OUT, LINK_COPY, linkHealth, PING_INTERVAL_MS, STALLED_AFTER_MS, WAITING_AFTER_TICKS, type LinkStatus } from './linkHealth'
+import { readReason } from './whyOver'
 import { crewNewsLine, NEWS_TICKS, type CrewLineNews } from './crewWatch'
 import { createElbows, type Seen } from './elbows'
+import { createHandRest, REST_TICKS } from './handRest'
 import type { KeptPlace } from './keptPlace'
 import { createOwnHands } from './ownHands'
 import { createOwnRoll, type Heading, type RollPress } from './ownRoll'
@@ -99,6 +101,10 @@ const CATCH_UP_STANDING = 0.3
 const CATCH_UP_LEAST = 0.02 // tiles per tick at a stand, so the last of it does not crawl
 /** A guess this far out, in tiles, was plainly wrong. */
 const MISGUESS = 0.5
+/** Ticks our count of a still hand runs behind the host's. A bad line lands presses closer
+ * together than they left, and the ring round a card must not promise what the host then
+ * refuses (netHandRest.test.ts). */
+const REST_MARGIN = 4
 /** The wire says where you are to 1/32 of a tile, up or down. */
 const WIRE_ROUNDING = 1 / 64
 const NUDGES = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const
@@ -257,6 +263,9 @@ export class NetClientSession implements Session {
   slot = -1
   onPhaseChange?: (phase: ClientPhase) => void
   onLobbyChange?: (msg: LobbyStateMsg) => void
+  /** Still looking for the host from the lobby, and `lineWords` may have changed. A run
+   * reads them with every picture. */
+  onLooking?: () => void
   onLevelChange?: (level: Level) => void
 
   private level!: Level
@@ -372,10 +381,15 @@ export class NetClientSession implements Session {
   private pendingModSwap?: number
   /** Floor-draft card tapped since the last input packet, shipped reliably. */
   private pendingDraftPick?: number
+  /** Whether our button takes a card yet. The host decides, and counts from our presses
+   * as they reach it: so we count the same ones here, and need not ask. */
+  private readonly hands = createHandRest(REST_TICKS + REST_MARGIN)
   /** Mod casting rule the host announced in GameStart (absent = default fold). */
-  /** Local tick count when the newest snapshot landed, so the host's tick can
-   * be carried forward between snapshots (they arrive every few ticks). */
-  private tickAtSnap = 0
+  /** The host's clock: its tick as the newest snapshot gave it, and the local tick
+   * count when that landed, to carry it forward from (they arrive every few ticks).
+   * No `at`: it stands. Not `lastSnapTick`, which forgets the hour every time we are
+   * let in. Undefined until this run has told us the time. */
+  private hostClock: { tick: number; at?: number } | undefined
   /** Local tick count when the host's game last sent us anything. Counted in our
    * own ticks: a phone that slept itself has not been kept waiting. */
   private hostSpokeAt = 0
@@ -392,6 +406,9 @@ export class NetClientSession implements Session {
    * here and not on the entity: a boss that leaves our interest radius drops out
    * of the snapshots, and comes back as a brand-new entity. */
   private revealedBoss?: { id: number; maxHp: number }
+  /** The lock under our own hands. The snapshots say nothing of it, so it is made
+   * from the news, and counted down here. */
+  private channel?: NonNullable<Entity['playerCtl']>['channel']
   /** This host's hits say which of them were blows. */
   private blowsTold = false
   private state: StateMsg = nothingSaid(1)
@@ -406,9 +423,15 @@ export class NetClientSession implements Session {
   private lastTickAt: number
   /** The last we heard of a lost host: it is their line that broke, not ours. */
   private hostOut = false
+  /** How long we have stood at their door in this search: the relay has let us in and
+   * lists them, and nobody answers. It can take the relay long to notice that a phone
+   * is gone, and by then we know already that it is not ours. */
+  private knockedMs: number | undefined
   /** This search for a lost host: which one it is, and how long it has gone on. */
   private search = 0
-  private trying = false
+  /** Somebody took our call in this search, or the host will be announced on the line
+   * we have. (A transport can list a host whose line is long dead.) */
+  private taken = false
   private lookedMs = 0
   /** A run has begun with us in it. Until then a lost line costs us no body, only a
    * chair by the airlock. */
@@ -431,6 +454,7 @@ export class NetClientSession implements Session {
       else if (ev.type === 'pathChanged') this.onPathChanged(ev.path)
       else if (ev.type === 'data') {
         this.lastHeardAt = this.now()
+        if (!this.hostIsOut()) this.knockedMs &&= 0
         if (ev.datagram) this.onMessage(ev.bytes)
         else {
           let whole = false
@@ -456,7 +480,8 @@ export class NetClientSession implements Session {
   private onDisconnected(reason: DropReason = 'error'): void {
     this.reader.reset() // a fresh link starts a fresh byte stream
     if (this.departure || this.phase === 'rejected') return // the end was announced; this drop is its echo
-    this.hostOut = reason === 'away'
+    this.taken = this.hostOut = reason === 'away'
+    this.knockedMs = undefined
     // The host is gone for good (the relay saw its socket close without a Bye).
     if (reason === 'left') {
       this.departure = 'host-left'
@@ -471,7 +496,6 @@ export class NetClientSession implements Session {
       return
     }
     if (this.phase !== 'reconnecting') this.setPhase('ended')
-    else if (!this.trying) void this.reconnectLoop(++this.search) // it came up, and died before the host could answer
   }
 
   private lookForHost(): void {
@@ -481,11 +505,10 @@ export class NetClientSession implements Session {
     void this.reconnectLoop(++this.search)
   }
 
-  /** One search at a time. On a line that comes and goes the last one may still
-   * be asleep between tries, and two would hang up on each other. */
+  /** One search at a time, from the break until we are in again or out of time. On a
+   * line that comes and goes two would hang up on each other. */
   private async reconnectLoop(search: number): Promise<void> {
     const looking = (): boolean => this.phase === 'reconnecting' && this.search === search && !this.departure
-    this.trying = true
     let last = this.now()
     for (let attempt = 0; attempt < RECONNECT_ATTEMPTS && looking(); attempt++) {
       // A run counts the time by its ticks (watchLink), and a lobby has none.
@@ -494,28 +517,28 @@ export class NetClientSession implements Session {
         this.lookedMs += Math.min(t - last, LONGEST_TRY_MS)
         if (this.lookedMs >= RECONNECT_GIVE_UP_MS) break
         last = t
+        this.onLooking?.()
       }
+      const knocked = this.knockedMs !== undefined
       await new Promise((r) => setTimeout(r, RECONNECT_SPACING_MS))
       if (!looking()) return
-      // The host had dropped out, and is at the door again: peerConnected follows.
-      if (this.hostOut && this.transport.peers().length > 0) {
-        this.trying = false
-        return
+      if (!this.boarded && knocked && this.knockedMs !== undefined) this.knockedMs += RECONNECT_SPACING_MS
+      // The line is good and it is the answer that is missing. Hanging up would not bring
+      // it any sooner. But what is said over a radio can go unheard.
+      if (this.taken && this.transport.peers().length > 0) {
+        if (this.transport.medium === 'bluetooth' && this.helloAttempts < HELLO_MAX_ATTEMPTS) this.sendHello()
+        continue
       }
+      this.taken = true
       try {
         await this.transport.reconnect!()
         // Some transports resolve before the link is confirmed — give the
-        // peerConnected event a moment, then check.
+        // peerConnected event a moment. It sends the rejoin Hello.
         // (The relay says 'nohost' outright when the host left, and the
         // transport reports that as a `left` drop, which ends the run.)
         await new Promise((r) => setTimeout(r, 1000))
-        if (!looking()) return
-        if (this.transport.peers().length > 0) {
-          this.trying = false // peerConnected handler sent the rejoin Hello
-          return
-        }
       } catch {
-        // radio still gone — try again
+        this.taken = false // radio still gone — try again
       }
     }
     if (looking()) this.setPhase('ended')
@@ -541,6 +564,7 @@ export class NetClientSession implements Session {
     if (this.departure) return
     if (this.phase === 'reconnecting') {
       this.lookedMs += Math.min(sinceTick, LOOKED_MS)
+      if (this.knockedMs !== undefined) this.knockedMs += Math.min(sinceTick, LOOKED_MS)
       if (this.lookedMs >= RECONNECT_GIVE_UP_MS) this.setPhase('ended')
       return
     }
@@ -569,8 +593,18 @@ export class NetClientSession implements Session {
       rttMs: this.rttMs,
       path: this.transport.pathOf?.('host'),
       session: this.phase === 'reconnecting' ? 'reconnecting' : this.over ? 'ended' : 'live',
-      ...(this.hostOut ? { hostOut: true } : {}),
+      ...(this.hostIsOut() ? { hostOut: true } : {}),
     }
+  }
+
+  /** What there is to read while we look for the host. */
+  lineWords(): string {
+    return this.hostIsOut() ? HOST_OUT : LINK_COPY[this.transport.medium].reconnecting
+  }
+
+  private hostIsOut(): boolean {
+    // Only a relay lets us in without them. Over a radio it is they who took the call.
+    return this.hostOut || (this.transport.medium === 'online' && (this.knockedMs ?? 0) >= DEGRADED_AFTER_MS)
   }
 
   /** Dead for good, and looking over the shoulder of the friend in this slot: from
@@ -613,9 +647,16 @@ export class NetClientSession implements Session {
   }
 
   private setPhase(phase: ClientPhase): void {
+    // Whoever was out is said to be out until this is over one way or the other. At the
+    // door again is not yet in.
+    if (phase !== 'reconnecting') {
+      this.taken = this.hostOut = false
+      this.knockedMs = undefined
+    }
     // Entering play starts the silence clock afresh; the handshake that got us
     // here is traffic.
     if (phase === 'playing') this.lastHeardAt = this.now()
+    if (phase === 'reconnecting') this.stopHostClock()
     this.phase = phase
     // Every phase change is a chance to arm the handshake retry (we just moved
     // into a state that is waiting on the host) or to shut it off for good.
@@ -635,9 +676,9 @@ export class NetClientSession implements Session {
    *                   press Start; re-asking there would burn bytes for as long
    *                   as the lobby stays open, so it deliberately does not.
    *
-   * `reconnecting` is excluded on purpose: `reconnectLoop` already owns a
-   * bounded retry for that path (30 × 2s, then `ended`), and a second state
-   * machine racing it would fight over the phase.
+   * `reconnecting` is excluded on purpose: `reconnectLoop` owns the retry for that
+   * path (every 2 s for as long as the host keeps our place, then `ended`), and a
+   * second state machine racing it would fight over the phase.
    */
   private awaitingAdmission(): boolean {
     if (this.phase === 'connecting' || this.phase === 'starting') return true
@@ -684,13 +725,13 @@ export class NetClientSession implements Session {
   }
 
   private onConnected(): void {
-    this.hostOut = false
     this.queue = new SendQueue(this.transport, 'host', () => this.onDisconnected())
     // The host keeps a fresh input state per link, so records repeated from the
     // old link would fire their taps a second time.
     this.sentRecords = []
     this.sentTaps = []
     const rejoining = this.phase === 'reconnecting' && this.rejoinToken && this.slot >= 0
+    this.knockedMs = 0
     const kept = rejoining ? undefined : this.place?.ticket
     this.claiming = kept !== undefined
     // A fresh link is a fresh handshake: new bytes, attempts back to zero, and
@@ -760,7 +801,7 @@ export class NetClientSession implements Session {
           this.askAsNew()
           break
         }
-        this.rejectReason = decodeJson<{ reason: string }>(msg).reason
+        this.rejectReason = readReason(decodeJson<{ reason?: unknown } | null>(msg)?.reason)
         this.setPhase('rejected')
         break
       case MsgType.Bye:
@@ -837,6 +878,7 @@ export class NetClientSession implements Session {
         this.selfId = -1
         this.revealedBoss = undefined
         this.localInv = undefined // fresh run: wait for the host's authoritative inventory
+        this.hostClock = undefined
         // "Play again" rebuilds the host's world from scratch (netHost.restart →
         // createWorld), so its tick counter goes back to 0. Re-baseline, or every
         // snapshot of the new run would look older than the last one of the old
@@ -859,6 +901,7 @@ export class NetClientSession implements Session {
         // of GameStart and never reaches that line, and the failure mode this
         // averts is a client frozen on a dead screen for the rest of the run.
         this.lastSnapTick = -1
+        this.channel = undefined // whatever became of it, the news of that is lost
         this.setPhase('playing')
         break
       }
@@ -870,6 +913,7 @@ export class NetClientSession implements Session {
           if (e.type === 'bossReveal' && e.entityId === this.revealedBoss?.id) continue
           this.eventsOut.push(e)
           if (e.type === 'hit') this.flash(e)
+          this.hearOfLock(e)
           if (e.type === 'floorChange') this.changeFloor(e.floor)
           else if (e.type === 'bossReveal') this.revealedBoss = { id: e.entityId, maxHp: e.maxHp }
         }
@@ -916,11 +960,20 @@ export class NetClientSession implements Session {
   /** The host tick right now: the newest snapshot's tick carried forward by
    * the local ticks since it landed (snapshots come every few ticks). Used only
    * to count down host-tick deadlines on the HUD, such as a weapon recharge. It
-   * stops with the host: no clock runs out in a world that stands still. */
-  private hostTickEstimate(): number {
-    if (this.lastSnapTick < 0) return 0
+   * stops with the host: no clock runs out in a world that stands still.
+   * Undefined before the first snapshot of a run. */
+  private hostTickEstimate(): number | undefined {
+    if (!this.hostClock) return undefined
+    const { tick, at = Infinity } = this.hostClock
     const upTo = Math.min(this.tickCount, this.hostSpokeAt + WAITING_AFTER_TICKS)
-    return this.lastSnapTick + Math.max(0, upTo - this.tickAtSnap)
+    return tick + Math.max(0, upTo - at)
+  }
+
+  /** Off the line we cannot know what time it is over there, only what it was. That
+   * holds until a snapshot says otherwise, which is a moment after we are let in. */
+  private stopHostClock(): void {
+    const tick = this.hostTickEstimate()
+    if (tick !== undefined) this.hostClock = { tick }
   }
 
   /** The body may be floors behind, with no card over it to say what happened. */
@@ -946,10 +999,23 @@ export class NetClientSession implements Session {
       this.cameDown = this.self ?? this.cameDown
       this.self = undefined
     }
-    this.revealedBoss = undefined // ids are recycled: the next boss announces itself
+    this.revealedBoss = this.channel = undefined // ids are recycled: the next boss announces itself
     this.stairLock = false
     this.ackedLock = false
     this.onLevelChange?.(this.level)
+  }
+
+  private hearOfLock(e: SimEvent): void {
+    if (e.type === 'pickStart' && e.byId === this.selfId) {
+      this.channel = { kind: 'lockpick', targetId: e.entityId, ticksLeft: e.ticks, total: e.ticks }
+    } else if (e.type === 'pickCancel' && e.byId === this.selfId && e.reason !== 'gone') this.channel = undefined
+  }
+
+  /** It is done when the door is seen to be open, by whoever's hands, and not when that
+   * is heard: the news is faster, and in between there would be a lock to pick again. */
+  private workTheLock(channel: NonNullable<typeof this.channel>): void {
+    if (!this.entities.get(channel.targetId)?.door?.locked) this.channel = undefined
+    else if (channel.ticksLeft > 1 && !this.waiting()) channel.ticksLeft--
   }
 
   /** The white flash and the flinch start with the blow's own spark and sound.
@@ -1006,7 +1072,7 @@ export class NetClientSession implements Session {
     this.epochMisses = 0
     if (this.lastSnapTick >= 0 && !isNewerTick(snap.tick, this.lastSnapTick)) return
     this.lastSnapTick = snap.tick
-    this.tickAtSnap = this.tickCount
+    this.hostClock = { tick: snap.tick, at: this.tickCount }
     this.changeFloor(snap.floor) // guarded: only a DEEPER floor rebuilds the level
     // The wire carries a u16; `pendingInputs` holds unbounded counter values.
     // Lift before comparing, or every input looks unacked after 36 minutes.
@@ -1193,7 +1259,7 @@ export class NetClientSession implements Session {
     // Class speeds vary ±1; mispredictions get reconciled. Wading in a bog-tide
     // flood is predicted, though: it is a steady 35% cut, not a blip.
     const wading =
-      tideFlooded(this.state.modifier, this.hostTickEstimate()) &&
+      tideFlooded(this.state.modifier, this.hostTickEstimate() ?? 0) &&
       isLowTile(this.level.tiles[Math.floor(self.pos.y) * this.level.w + Math.floor(self.pos.x)])
     const speed = 4.5 * (wading ? WADE_SPEED : 1)
     // A roll steers itself, at its own speed, through water and all.
@@ -1261,9 +1327,14 @@ export class NetClientSession implements Session {
     } finally {
       this.sampling = false
     }
+    if (this.channel) this.workTheLock(this.channel)
     // Everything pressed at a stopped world would reach the host at once when its
     // phone wakes. We stand where we are, and may look about.
     if (this.waiting()) cmd = { ...emptyInput(), aimX: cmd.aimX, aimY: cmd.aimY }
+    else {
+      const until = this.state.huds[this.slot]?.draft?.until
+      this.hands.feel(this.slot, until === undefined ? undefined : `${this.runEpoch}:${until}`, cmd.attack || cmd.interact)
+    }
     cmd.seq = ++this.inputSeq
     this.pendingEdges.attack ||= cmd.attack
     this.pendingEdges.interact ||= cmd.interact
@@ -1382,6 +1453,7 @@ export class NetClientSession implements Session {
       this.self.playerCtl.abilityCooldown = hud.abilityCd
       if (hud.draft) this.self.playerCtl.draft = hud.draft
       else delete this.self.playerCtl.draft
+      this.self.playerCtl.channel = this.channel
       if (this.self.combat) this.self.combat.weapon = hud.weapon
       else this.self.combat = { weapon: hud.weapon, cooldown: 0 }
     }
@@ -1418,9 +1490,7 @@ export class NetClientSession implements Session {
     }
     const missionText =
       this.phase === 'reconnecting'
-        ? this.hostOut
-          ? HOST_OUT
-          : LINK_COPY[this.transport.medium].reconnecting
+        ? this.lineWords()
         : this.phase === 'ended' && this.departure === 'host-left'
           ? 'The host left the game'
           : this.phase === 'rejected'
@@ -1428,6 +1498,7 @@ export class NetClientSession implements Session {
             : this.phase === 'ended' && this.selfId >= 0
               ? LINK_COPY[this.transport.medium].lost
               : this.state.missionText
+    const hour = this.hostTickEstimate()
     return {
       entities: [...this.entities.values()],
       events,
@@ -1440,6 +1511,7 @@ export class NetClientSession implements Session {
       startedOver: this.startedOver,
       crewNews: this.ownDeathNews() ?? crewNewsLine(this.state.crew, this.slot),
       gone: this.state.gone,
+      restless: this.hands.restless(),
       // Ids are handed out again on the next floor, half a second before the news is.
       sealKeys: this.state.floor === this.floor ? this.state.sealKeys : undefined,
       missionComplete: this.state.missionComplete,
@@ -1453,10 +1525,12 @@ export class NetClientSession implements Session {
       alarm: this.state.floor === this.floor ? this.state.alarm : 0,
       mode: this.state.mode,
       revivesLeft: this.state.revivesLeft,
-      simTick: this.hostTickEstimate(),
+      went: this.state.went,
+      simTick: hour ?? 0,
       snapshot: { tick: this.lastSnapTick, at: this.atSnap },
-      ...(this.state.modifier ? { modifier: modifierView(this.state.modifier, this.hostTickEstimate()) } : {}),
+      ...(this.state.modifier && hour !== undefined ? { modifier: modifierView(this.state.modifier, hour) } : {}),
       self: this.self,
+      fallLeft: this.self?.playerCtl?.downed && typeof hud?.fallEnds === 'number' && hour !== undefined ? hud.fallEnds - hour : undefined,
     }
   }
 }

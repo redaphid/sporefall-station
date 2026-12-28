@@ -1,6 +1,7 @@
 import { SITE_ORIGIN } from '../../app/version'
 import { workerOrigin } from '../../app/workerOrigin'
 import type { PeerId, Transport, TransportEvent } from '../types'
+import { Pace } from './pace'
 import { CLOSE_BACK_SOON, CLOSE_REJECTED, decodeAddressed, encodeAddressed, MURMUR, MURMUR_BACK, newCaller, parseControl, type WsHostCommand } from './wsWire'
 
 /** The slice of the browser WebSocket API this transport uses — narrowed so tests
@@ -79,6 +80,11 @@ export class WsTransport implements Transport {
   /** Murmurs of ours since the line last carried anything our way. Counted only on
    * a relay that has answered one: an older one never does. */
   private unanswered: number | null = null
+  /** Host: how far behind this line is, who waits for it, and whether the round that
+   * is leaving has its murmur coming. */
+  private pace = new Pace(() => {})
+  private waiting = new Set<() => void>()
+  private rounded = false
 
   constructor(
     readonly role: 'host' | 'client',
@@ -153,6 +159,10 @@ export class WsTransport implements Transport {
   private onControl(text: string): void {
     if (text === MURMUR_BACK) {
       this.unanswered = 0
+      this.pace.echo(performance.now())
+      const waiting = [...this.waiting]
+      this.waiting.clear()
+      for (const again of waiting) again()
       return
     }
     const msg = parseControl(text)
@@ -253,6 +263,10 @@ export class WsTransport implements Transport {
   private startMurmur(sock: WsLike): void {
     clearInterval(this.murmur)
     this.unanswered = null
+    this.pace = new Pace(() => sock.send(MURMUR))
+    this.waiting.clear()
+    // Nothing else is on the line yet: how far is it?
+    if (this.role === 'host') this.pace.murmur(performance.now())
     let last = Date.now()
     this.murmur = setInterval(() => {
       const now = Date.now()
@@ -266,8 +280,27 @@ export class WsTransport implements Transport {
         this.leaveLine(sock)
         return
       }
-      sock.send(MURMUR)
+      this.pace.murmur(performance.now())
     }, MURMUR_MS)
+  }
+
+  /** All the friends on the relay share the host's one line to it, so they wait
+   * together, and get the same round when it is clear. */
+  mayShow(_peer: PeerId, again: () => void): boolean {
+    const sock = this.socket
+    if (this.role !== 'host' || sock?.readyState !== OPEN) return true
+    if (!this.pace.mayGo(performance.now())) {
+      this.waiting.add(again)
+      return false
+    }
+    if (!this.rounded) {
+      this.rounded = true
+      queueMicrotask(() => {
+        this.rounded = false
+        if (this.socket === sock && sock.readyState === OPEN) this.pace.murmur(performance.now())
+      })
+    }
+    return true
   }
 
   /** Give up a line that no longer answers. Its own close may be minutes away, or

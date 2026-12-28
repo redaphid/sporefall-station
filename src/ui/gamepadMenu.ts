@@ -159,6 +159,12 @@ export interface GamepadMenuNavOptions {
    * settings panel uses it to cycle a <select> instead (a synthetic click
    * cannot open the native dropdown). */
   activate?: (el: MenuNavControl) => void
+  /** Left or right on the focused control. True: it has a left and a right of its own
+   * (a slider), and the cursor stays where it is. */
+  steer?: (el: MenuNavControl, dir: -1 | 1) => boolean
+  /** What one controller has just pressed, before it goes to the cursor they all share.
+   * True: it was for a place of that player's own (crewGuns.ts), and goes no further. */
+  own?: (pad: number, pressed: PadReading) => boolean
   /** Pad buttons that confirm; defaults to MENU_CONFIRM_BUTTONS. The pause menu
    * leaves out Start, which already resumes the run. */
   confirmButtons?: readonly number[]
@@ -172,8 +178,9 @@ export interface GamepadMenuNavOptions {
   home?: () => MenuNavControl | null
   /** True while this menu is up without anybody having asked for it: a run is over,
    * a host has left. Presses left over from the game do nothing in it, neither from
-   * the pad nor from the keys and the mouse (restedHands.ts). */
-  uninvited?: () => boolean
+   * the pad nor from the keys and the mouse (restedHands.ts). A number that changes
+   * means they have been out of sight and come back to it. */
+  uninvited?: () => boolean | number
   /** Controls the cursor never lands on by itself, such as the way out. With nothing
    * else live there is no cursor, and nothing to confirm, until a direction is
    * pressed or a tap puts it there. */
@@ -315,7 +322,7 @@ export const installGamepadMenuNav = (
     const rows = liveRows()
     const counts = rows.map((r) => r.length)
     const hidden = options.suppress?.()
-    doorman?.watch(uninvited())
+    doorman?.watch(uninvited(), Number(options.uninvited?.() ?? 0))
     if (hidden) {
       resync = 'reopened'
       away = null
@@ -352,9 +359,16 @@ export const installGamepadMenuNav = (
         for (const [who, gp] of pads) {
           const reading = read(gp)
           const held = doorman && !doorman.pad(allHeld(gp), isFinger, who) ? reading : (mem.get(who) ?? emptyNavMemory())
-          for (const k of Object.keys(fresh) as (keyof PadReading)[]) fresh[k] ||= reading[k] && !held[k]
           mem.set(who, reading)
+          const keys = Object.keys(fresh) as (keyof PadReading)[]
+          const pressed = emptyNavMemory()
+          for (const k of keys) pressed[k] = reading[k] && !held[k]
+          if (!keys.some((k) => pressed[k]) || options.own?.(who, pressed)) continue
+          for (const k of keys) fresh[k] ||= pressed[k]
         }
+        const at = nowhere ? undefined : rows[focus.row]?.[focus.col]
+        const turned = !!at && fresh.left !== fresh.right && !!options.steer?.(at, fresh.right ? 1 : -1)
+        if (turned) fresh.left = fresh.right = false
         const step = stepMenuNav(fresh, emptyNavMemory(), focus, counts)
         const steered = fresh.up || fresh.down || fresh.left || fresh.right
         const shown = !nowhere
@@ -362,7 +376,7 @@ export const installGamepadMenuNav = (
         if (shown) focus = step.focus
         else if (steered) nowhere = false
         const moved = shown ? focus.row !== before.row || focus.col !== before.col : steered
-        if (moved || step.activate) away = null
+        if (moved || turned || step.activate) away = null
         paint(rows, back || moved)
         if (step.activate && shown) {
           const focused = rows[focus.row]?.[focus.col]

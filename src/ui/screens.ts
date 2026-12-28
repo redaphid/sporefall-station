@@ -1,21 +1,24 @@
 import { createEventReader } from '../app/eventLog'
 import { eyesOf, type RenderView, type Watched } from '../app/session'
-import { forWhom } from '../app/sofa'
+import { forWhom, seatsHere } from '../app/sofa'
 import { cameraRect, onViewerStorey } from '../game/stairs'
 import { routToast } from '../render/groupBeatsModel'
 import { themeDisplayName } from '../render/themeState'
 import { downedText } from './downedModel'
 import { BOSS_CARD_MS, bossBar, bossRevealName, latchBossId, playerOutOfFight } from './bossModel'
-import { arrowAnchor, boxAround, locatorMarkers, meets, ownBody, playerLabel, stepAside, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
+import { arrowAnchor, bossBody, boxAround, locatorMarkers, meets, ownBody, playerLabel, stepAside, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
 import { markUiChrome } from './chrome'
 import { createSeatBar } from './seatBar'
-import { hudBoxes, markGlassEdges, markHudBox, markLooseBox, NEWS, RUN_OVER_TEXT, RUN_OVER_TITLE, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
-import { CARD_WIDTH, createLoadoutPanel, type WeaponThumb } from './loadoutPanel'
+import { cardsAtTheFoot, hudBoxes, markGlassEdges, markHudBox, markLooseBox, NEWS, RUN_OVER_TEXT, RUN_OVER_TITLE, shortStage, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
+import { CARD_WIDTH, createLoadoutPanel, RUN_OVER_BOX, type WeaponThumb } from './loadoutPanel'
+import { createGunMemory } from './gunMemory'
+import { FOUND_TICKS } from './plateModel'
+import { SIM_RATE } from '../game/types'
 import { buildLoadout, foundWords } from './loadoutModel'
 import { installGamepadMenuNav, MENU_CONFIRM_BUTTONS, PAD_A } from './gamepadMenu'
 import { onStage } from './orientation'
-import { aStepAside, gapIn, middleIn, upBy } from './toastSpot'
-import { NEWS_BOTTOM, NEWS_LINE, NEWS_SIZE, NEWS_WIDTH } from './bigNews'
+import { clearOf, gapIn, middleIn } from './toastSpot'
+import { NEWS_BOTTOM, NEWS_LINE, NEWS_SIZE, NEWS_WIDTH, pastThem } from './bigNews'
 import { createReviveDial } from './reviveDial'
 import { createStartOverAsk } from './startOver'
 import { createTwoPressGroup, MAIN_MENU_ARMED_LABEL, MAIN_MENU_LABEL } from './twoPress'
@@ -26,6 +29,7 @@ import { createWorldHint } from './worldHintModel'
 import type { DepthLog } from './deepest'
 import { createFallReader } from './whatGotYou'
 import { createWhatGotYouPanel } from './whatGotYouPanel'
+import { createWentBeforePanel } from './wentBefore'
 import { unsealedText } from './missionModel'
 import { say } from './say'
 
@@ -115,9 +119,9 @@ export const createScreens = (
   const banner = document.createElement('div')
   banner.dataset.role = 'banner'
   banner.style.cssText =
-    `position:absolute;bottom:${NEWS_BOTTOM};left:50%;transform:translateX(-50%);width:max-content;max-width:${NEWS_WIDTH};` +
+    `position:absolute;bottom:calc(${NEWS_BOTTOM} - var(--sf-news-down, 0px));left:50%;transform:translateX(-50%);width:max-content;max-width:${NEWS_WIDTH};` +
     `color:#ffd76a;font:800 ${NEWS_SIZE}/${NEWS_LINE} system-ui;` +
-    'text-shadow:0 2px 6px #000;pointer-events:none;opacity:0;transition:opacity .4s;text-align:center;text-wrap:balance'
+    'text-shadow:0 2px 6px #000;pointer-events:none;opacity:0;text-align:center;text-wrap:balance'
   mount.appendChild(banner)
 
   const overlay = document.createElement('div')
@@ -136,6 +140,8 @@ export const createScreens = (
   // it would also put the death screen above the PAUSE overlay (71), which is a
   // separate interaction to think through and test. Do it in its own change.
   overlay.style.cssText =
+    // A box the gun card can ask how much room there is (loadoutPanel.ts).
+    `container:${RUN_OVER_BOX} / size;` +
     'position:absolute;inset:0;background:#000a;display:none;flex-direction:column;align-items:center;' +
     'justify-content:center;color:#eee;font:16px system-ui;pointer-events:auto;text-align:center;gap:clamp(6px, 2%, 12px);' +
     `--sf-run-over-top:${RUN_OVER_TOP};padding:var(--sf-run-over-top) 8px calc(var(--sf-safe-bottom, 0px) + 36px)`
@@ -155,7 +161,7 @@ export const createScreens = (
   const headline = overlay.querySelector<HTMLElement>('#headline')!
 
   // The gun + mods readout, shared with the pause overlay's copy in main.ts.
-  const loadout = createLoadoutPanel(weaponThumb)
+  const loadout = createLoadoutPanel(weaponThumb, true)
   loadout.el.style.gridColumn = '2'
   loadout.el.style.gridRow = '1'
   loadout.el.style.maxWidth = '100%'
@@ -164,7 +170,8 @@ export const createScreens = (
   const reviveDial = createReviveDial()
   const readFall = createFallReader()
   const whatGotYou = createWhatGotYouPanel(entityThumb)
-  middleRow.append(reviveDial.el, loadout.el, whatGotYou.el)
+  const wentBefore = createWentBeforePanel(entityThumb)
+  middleRow.append(reviveDial.el, wentBefore.el, loadout.el, whatGotYou.el)
 
   const stats = overlay.querySelector<HTMLElement>('#stats')!
   const btnRow = overlay.querySelector<HTMLElement>('#btnRow')!
@@ -251,6 +258,44 @@ export const createScreens = (
     stand(mount, who, w && h ? boxAround({ x: el.offsetLeft, y: el.offsetTop + h * (0.5 - up) }, { w: w / 2, h: h / 2 }) : undefined)
   }
 
+  const printed = (who: (typeof NEWS)[number]): Box[] => {
+    const words = standsAt(mount, who)
+    return words ? [words] : []
+  }
+  /** Everybody who plays on this screen, where they are in the picture. The words have
+   * their places round the middle of it; two of you are never both there, and one alone
+   * is not when the deck ends and the camera stops. */
+  let seen: RenderView | undefined
+  const theGlass = (): CameraState | undefined => {
+    const cam = cameraSource?.()
+    const eyes = seen && eyesOf(seen)
+    return cam && seen && eyes && { ...cam, ...cameraRect(seen.level, eyes.pos.x) }
+  }
+  const peopleHere = (): Box[] => {
+    const cam = theGlass()
+    return cam && seen ? seatsHere(seen).filter((e) => !e.dead).map((e) => ownBody(e.pos, cam)) : []
+  }
+  /** Big words stand where their style puts them, or `up` or down from there, past every
+   * one of `people`. How far they went. */
+  const stepPast = (el: HTMLElement, who: (typeof NEWS)[number], up: number, people: readonly Box[], since = 0): number => {
+    const go = (down: number): void => {
+      el.style.setProperty('--sf-news-down', `${down}px`)
+      standNews(el, who, up)
+    }
+    go(0)
+    const words = standsAt(mount, who)
+    if (!words || people.length === 0) return 0
+    const down = pastThem(words, people, [...hudBoxes(mount), ...printed('toast')], mount.offsetHeight, since)
+    if (down !== 0) go(down)
+    return down
+  }
+  /** Over the middle, or past whoever of you stands there. Looked up once for each
+   * message: words that run from people are harder to read than words in their way. */
+  let newsDown = 0
+  const placeBanner = (since = 0): void => {
+    newsDown = stepPast(banner, 'banner', 0, peopleHere(), since)
+  }
+
   let bannerTimer: ReturnType<typeof setTimeout> | undefined
   const hideBanner = (): void => {
     clearTimeout(bannerTimer)
@@ -258,17 +303,27 @@ export const createScreens = (
     stand(mount, 'banner')
   }
   const showBanner = (text: string, ms = 2200): void => {
+    const since = banner.style.opacity === '1' ? newsDown : 0
     banner.textContent = text
+    banner.style.transition = 'opacity .4s'
     banner.style.opacity = '1'
-    standNews(banner, 'banner', 0)
+    placeBanner(since)
     clearTimeout(bannerTimer)
     if (ms < Infinity) bannerTimer = setTimeout(hideBanner, ms)
   }
-  /** News of the floor. It has the middle of the screen, unless the boss is just
-   * being introduced: then it is told below, where the toasts are. */
+  /** YOU'RE DOWN is up, or what comes after it. */
+  let runOver = false
+  /** News of the floor. It has the middle of the screen, unless somebody else's title
+   * is there, the boss's or your own: then it is told below, where the toasts are. */
   const tellFloor = (text: string): void => {
-    if (bossCard.style.opacity === '1') showToast(text, 2200)
+    if (runOver || bossCard.style.opacity === '1') showToast(text, 2200)
     else showBanner(text)
+  }
+  /** A title is about to stand where something is still being said. */
+  const makeWay = (): void => {
+    if (banner.style.opacity !== '1') return
+    hideBanner()
+    showToast(banner.textContent ?? '', 2200)
   }
 
   // Transient pickup toast (bottom-centre, see TOAST_BOTTOM) — e.g. "❄️ Cryo Rounds!" when you grab
@@ -284,7 +339,9 @@ export const createScreens = (
     'width:max-content;max-width:calc(100% - 24px);text-wrap:balance'
   mount.appendChild(toast)
   /** Low and in the middle; where something is there already, a step aside, or over it,
-   * or, with no room under the player's feet, beside it. Looked up once for each message. */
+   * or, with no room under the player's feet, beside it. With cards there, over their
+   * head. Across somebody, who walks on, sooner than across a friend's health or the
+   * cards. Looked up once for each. */
   const placeToast = (): void => {
     const put = (up: number, left = '50%', widest = 'calc(100% - 24px)'): void => {
       toast.style.setProperty('--sf-toast-up', `${up}px`)
@@ -295,22 +352,22 @@ export const createScreens = (
     standNews(toast, 'toast', 0)
     const words = standsAt(mount, 'toast')
     if (!words || toastBottom === TOAST_BOTTOM_RUN_OVER) return
-    const taken = hudBoxes(mount)
+    const news = [...printed('banner'), ...printed('boss-card')]
+    const hud = [...hudBoxes(mount), ...news]
+    const taken = [...hud, ...peopleHere()]
     const [w, h] = [mount.offsetWidth, mount.offsetHeight]
     const feet = h / 2 + UNDERFOOT
-    const up = upBy(words, taken, feet)
-    if (up === 0) return
-    const aside = aStepAside(words, w, taken)
-    if (aside !== undefined) {
-      put(0, `${w / 2 + aside}px`)
-      standNews(toast, 'toast', 0)
-      return
-    }
-    const gap = up === undefined ? gapIn(w, feet, words.bottom, taken) : undefined
-    if (up !== undefined) put(up)
-    else if (gap) {
+    const low = clearOf(words, w, taken, feet)
+    const gap = low ? undefined : gapIn(w, feet, words.bottom, taken)
+    if (gap) {
       put(0, '50%', `${gap.right - gap.left}px`)
       toast.style.left = `${middleIn(gap, toast.offsetWidth, w)}px`
+    } else {
+      // Over their heads is where the news is said. Only cards at the foot send it up there,
+      // or the news itself, come down to their feet.
+      const over = cardsAtTheFoot(mount) || news.some((b) => b.top > h / 2)
+      const { up, aside } = low ?? (over ? clearOf(words, w, taken, 0) : undefined) ?? clearOf(words, w, hud, over ? 0 : feet) ?? { up: 0, aside: 0 }
+      put(up, aside ? `${w / 2 + aside}px` : '50%')
     }
     standNews(toast, 'toast', 0)
   }
@@ -394,19 +451,23 @@ export const createScreens = (
     else if (bossCard.style.opacity !== '1' && (banner.style.opacity !== '1' || waitSign?.words === banner.textContent)) sayFloor(floorToSay)
   }
   const sayFloor = ({ floor, words = depth?.nameOf(floor) ?? `FLOOR ${floor}` }: { floor: number; words?: string }): void => {
-    showBanner(words)
+    tellFloor(words)
     floorSign = { floor, words }
     floorToSay = undefined
   }
-  /** A turned phone or a resized window lays the words out anew. */
+  /** A turned phone or a resized window lays the words out anew. So does a hand of cards
+   * that has lain over them and is down now, or has shrunk to a strip at the foot: one
+   * frame after that, when the friends' plates have found their own places round it. */
   let screenKey = ''
-  const restandNews = (): void => {
-    const key = `${window.innerWidth}x${window.innerHeight}`
+  let cardsWere = false
+  const restandNews = (cards: boolean): void => {
+    const key = `${window.innerWidth}x${window.innerHeight} ${cardsWere}`
+    cardsWere = cards
     if (key === screenKey) return
     screenKey = key
-    if (banner.style.opacity === '1') standNews(banner, 'banner', 0)
+    if (banner.style.opacity === '1') placeBanner()
     if (toast.style.opacity === '1') placeToast()
-    if (bossCard.style.opacity === '1') standNews(bossCard, 'boss-card')
+    if (bossCard.style.opacity === '1') placeBossCard()
   }
   const sealHint = createSealHint(themeDisplayName)
   const worldHint = createWorldHint(themeDisplayName)
@@ -464,22 +525,27 @@ export const createScreens = (
   bossCard.style.cssText =
     // Below the mission chip, which a boss's bar has pushed down: a small phone has
     // no third of the screen to spare above him.
-    'position:absolute;top:max(30%, calc(var(--sf-safe-top, 0px) + 112px));left:50%;transform:translate(-50%,-50%) scale(.85);color:#c98ae8;' +
-    `font:900 min(34px,${onStage('8vmin')}) system-ui;` +
+    'position:absolute;top:calc(max(30%, calc(var(--sf-safe-top, 0px) + 112px)) + var(--sf-news-down, 0px));left:50%;transform:translate(-50%,-50%) scale(.85);color:#c98ae8;' +
     'letter-spacing:.04em;text-shadow:0 0 18px #a05ae0,0 3px 8px #000;pointer-events:none;' +
     'opacity:0;transition:opacity .35s,transform .35s;text-align:center;white-space:nowrap;z-index:70'
   mount.appendChild(bossCard)
   let bossCardTimer: ReturnType<typeof setTimeout> | undefined
+  /** Not across him it announces, nor across any of you. */
+  const placeBossCard = (): void => {
+    const cam = theGlass()
+    const boss = seen?.entities.find((e) => e.id === bossId)
+    stepPast(bossCard, 'boss-card', 0.5, [...peopleHere(), ...(cam && boss ? [bossBody(boss.pos, cam)] : [])])
+  }
   const showBossCard = (name: string): void => {
-    bossCard.innerHTML = `${name}<div style="font:700 14px system-ui;letter-spacing:.28em;color:#e8d5f5;opacity:.85;margin-top:4px">APEX PREDATOR</div>`
-    // Its door has just opened, and that is still being said in the same place.
-    if (banner.style.opacity === '1') {
-      hideBanner()
-      showToast(banner.textContent ?? '', 2200)
-    }
+    // Between what hangs from the top of the smallest phone and the hair of whoever plays
+    // there is one line, and that one is his name.
+    const least = shortStage()
+    bossCard.style.font = least ? '900 22px/1.1 system-ui' : `900 min(34px,${onStage('8vmin')}) system-ui`
+    bossCard.innerHTML = name + (least ? '' : `<div style="font:700 14px system-ui;letter-spacing:.28em;color:#e8d5f5;opacity:.85;margin-top:4px">APEX PREDATOR</div>`)
+    makeWay() // its door has just opened, and that is still being said
     bossCard.style.opacity = '1'
     bossCard.style.transform = 'translate(-50%,-50%) scale(1)'
-    standNews(bossCard, 'boss-card')
+    placeBossCard()
     clearTimeout(bossCardTimer)
     bossCardTimer = setTimeout(hideBossCard, BOSS_CARD_MS)
   }
@@ -590,7 +656,7 @@ export const createScreens = (
     // On the smallest phone the run-over screen leaves no other room than what it greys out.
     const lit = markers.length && shownReason ? hudBoxes(mount, undefined, true) : boxes
     const print = markers.length
-      ? [ownBody(eyes.pos, { ...cam, ...cameraRect(view.level, eyes.pos.x) }), ...['goal', 'choosing'].flatMap((who) => standsAt(mount, who) ?? [])]
+      ? [ownBody(eyes.pos, { ...cam, ...cameraRect(view.level, eyes.pos.x) }), ...['goal', 'mark', 'choosing'].flatMap((who) => standsAt(mount, who) ?? [])]
       : []
     const news = markers.length ? NEWS.flatMap((who) => standsAt(mount, who) ?? []) : []
     const key = markers
@@ -607,17 +673,25 @@ export const createScreens = (
   let toastBottom = TOAST_BOTTOM
   let lastEventTick = -1
   const readEvents = createEventReader()
+  const guns = createGunMemory()
   return {
     get asking() {
       return startOver.line !== undefined || mainMenuBtn.dataset.armed !== undefined
     },
     update(drawn: RenderView, covered = false, cards = false): void {
       const view: RenderView = { ...drawn, events: readEvents(drawn) }
+      guns.look(view)
+      seen = view
       depth?.see(view)
       if (view.runEpoch !== floorRun) floorToSay = undefined
       floorRun = view.runEpoch
-      restandNews()
+      // Restart affordance: up at game-over AND the moment the local player is
+      // downed/dead, so they can bail the level without waiting out the bleed-out.
+      const affordance = restartAffordance(view)
+      runOver = affordance.visible
+      restandNews(cards)
       if (!view.waiting) updateWaiting(undefined, false) // before the news, which may want its place
+      updateBoss(view) // first: his name keeps clear of his bar, and of him
       if (view.tick !== lastEventTick) {
         lastEventTick = view.tick
         // Suppressed while the local player is out of the fight: in co-op a
@@ -632,8 +706,8 @@ export const createScreens = (
           // "every door just opened and the floor is coming for you".
           // These three are also the end of a boss's introduction.
           if (ev.type === 'missionComplete' || ev.type === 'stationAlert' || ev.type === 'floorChange') hideBossCard()
-          if (ev.type === 'missionComplete') showBanner('MISSION COMPLETE')
-          else if (ev.type === 'stationAlert') showBanner('STATION ALERT — GET TO THE LAUNCH BAY')
+          if (ev.type === 'missionComplete') tellFloor('MISSION COMPLETE')
+          else if (ev.type === 'stationAlert') tellFloor('STATION ALERT — GET TO THE LAUNCH BAY')
           else if (ev.type === 'floorChange') {
             floorToSay = { floor: ev.floor }
             if (!cards) sayFloor(floorToSay) // over whatever the last floor was saying
@@ -643,10 +717,13 @@ export const createScreens = (
           else if (ev.type === 'doorsReleased') tellFloor(unsealedText(ev.count))
           else if (ev.type === 'lockdown') tellFloor('LOCKDOWN — THE LAUNCH BAY IS SEALED')
           else if (ev.type === 'lockdownLifted') tellFloor('LOCKDOWN LIFTED — LAUNCH BAY OPEN')
-          else if (ev.type === 'modPickup' && ev.byId === view.self?.id) {
+          else if ((ev.type === 'modPickup' || ev.type === 'draftPick') && ev.byId === view.self?.id) {
+            const gun = ev.maxed ? undefined : guns.before(view.self, ev.modId)
             // The others here read it on their own plates (plateModel.ts).
-            const { what, but } = foundWords(view.self, ev.modId, ev.maxed)
-            showToast(forWhom(view, view.self, but ? `${what} — ${but}` : `${what}!`))
+            if (ev.type === 'modPickup') {
+              const { what, but, does } = foundWords(view.self, ev.modId, ev.maxed, gun)
+              showToast(forWhom(view, view.self, but ? `${what} — ${but}` : does ? `${what}: ${does}` : `${what}!`), does ? (FOUND_TICKS * 1000) / SIM_RATE : undefined)
+            }
           }
           const modToast = modifierToast(ev)
           if (modToast) showToast(modToast)
@@ -659,13 +736,9 @@ export const createScreens = (
       if (worldToast) showToast(worldToast, 3000)
       const sealToast = sealHint.update(view)
       if (sealToast) showToast(sealToast, 3000)
-      updateBoss(view)
       updateLocator(view)
       updateModifier(view)
 
-      // Restart affordance: up at game-over AND the moment the local player is
-      // downed/dead, so they can bail the level without waiting out the bleed-out.
-      const affordance = restartAffordance(view)
       reviveDial.update(view)
       const fall = readFall(view) // every frame: it counts the blows while you stand
       whatGotYou.update(affordance.visible ? fall : undefined, {
@@ -676,6 +749,7 @@ export const createScreens = (
           return mate && playerLabel(mate.playerId)
         },
       })
+      wentBefore.update(view.gameOver && affordance.visible ? view.went : undefined, themeDisplayName)
       const bottom = affordance.reason ? TOAST_BOTTOM_RUN_OVER : view.watching ? TOAST_BOTTOM_SEATED : TOAST_BOTTOM
       if (bottom !== toastBottom) {
         toast.style.setProperty('--sf-toast-bottom', (toastBottom = bottom))
@@ -691,6 +765,10 @@ export const createScreens = (
           // Freeze the fallen player's gun + mods into the panel as it opens.
           loadout.update(buildLoadout(view.self))
           overlay.style.display = 'flex'
+          // At once: fading, it would shine through the title for half a second. The
+          // world standing still, and a friend's news, move along by themselves.
+          banner.style.transition = 'none'
+          if (![waitSign?.words, crewSign?.words].includes(banner.textContent ?? '')) makeWay()
         } else {
           // Revived / fresh run began — drop back into play.
           overlay.style.display = 'none'
@@ -704,14 +782,16 @@ export const createScreens = (
       updateCrew(view, affordance.visible)
       if (affordance.visible) {
         // Every frame: the clock runs, and teammates come, go down and get up.
-        // Only a host or a solo player (who can restart) has the seconds.
-        const next = view.gameOver ? undefined : downedText(view, !!onRestart)
+        // A host, or a solo player, has the seconds at first hand. They can restart.
+        const next = view.gameOver ? undefined : downedText(view, onRestart ? view.self?.playerCtl?.downed?.bleedTicks : view.fallLeft)
         const line = startOver.line ?? next ?? [`Made it to floor ${view.floor}`, `${view.self?.playerCtl?.cash ?? 0} scrip collected`, depth?.epitaph(view.floor) ?? []].flat().join(' · ')
         if (stats.textContent !== line) stats.textContent = line
         // The strip may wrap, so it is measured.
         const strip = modStrip.offsetHeight
         const top = strip ? `${modStrip.offsetTop + strip + 6}px` : RUN_OVER_TOP
         if (overlay.style.getPropertyValue('--sf-run-over-top') !== top) overlay.style.setProperty('--sf-run-over-top', top)
+        loadout.fit()
+        wentBefore.fit(overlay.clientHeight)
       }
     },
   }

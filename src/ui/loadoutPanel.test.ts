@@ -6,7 +6,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Entity } from '../game/entity'
 import { buildLoadout } from './loadoutModel'
-import { CARD_WIDTH, createLoadoutPanel, onWidePage, WIDE_CARD_PX } from './loadoutPanel'
+import { CARD_WIDTH, createLoadoutPanel, onWidePage, WIDE_CARD_PX, SHORT_ROOM_PX } from './loadoutPanel'
 
 const holding = (weapon: string, ids: string[] = []): Entity =>
   ({
@@ -47,6 +47,19 @@ describe('the gun card', () => {
     expect(inside).toMatch(/^\.sf-gun\{display:grid;grid-template-columns:repeat\(2,/)
     expect(+needs).toBeGreaterThan(340)
     expect(+needs).toBeLessThan(WIDE_CARD_PX - 30) // its padding is not room
+  })
+
+  // "frozen on hit, homing, elec-" said the television, and the pad could not turn the page.
+  it('on the run-over screen a big screen gives it one line more, and only where the short card is not up', () => {
+    createLoadoutPanel(undefined, true)
+    const css = document.getElementById('sf-gun-brief-style')!.textContent!
+    const [, wide, high, height] = /@container sf-run-over \(min-width:(\d+)px\) and \(min-height:(\d+)px\)\{\.sf-gun-brief\{max-height:calc\((\d+)vh \/ var\(--sf-scale, 1\)\)!important\}\}/.exec(css)!
+    expect(+wide).toBeLessThanOrEqual(960) // the stage of every big screen (bigScreen.ts)
+    expect(+wide).toBeGreaterThan(932) // the longest phone
+    expect(+high).toBe(SHORT_ROOM_PX + 1)
+    // The most a gun with four mods has to say is 304 high, on a stage of 540.
+    expect((+height / 100) * 540).toBeGreaterThan(304)
+    expect((+height / 100) * 540).toBeLessThan(330) // title, line and buttons want the rest
   })
 
   it('the pause screen asks the same question of the page, and only where it lies flat', () => {

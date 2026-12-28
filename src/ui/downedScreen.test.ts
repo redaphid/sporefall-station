@@ -70,8 +70,12 @@ describe('the line under the heading', () => {
     expect(line()).toContain('in 10s')
   })
 
-  it("a friend's phone gives no number", () => {
+  it("a friend's phone gives the number it was told, not the one on its own copy of the body", () => {
     const screens = createScreens(mount)
+    screens.update({ ...lying(900), fallLeft: 340 })
+    expect(line()).toBe("You'll get up on your own in 12s, minus guns and scrip")
+    screens.update({ ...lying(900), fallLeft: -4 })
+    expect(line()).toBe("You'll get up on your own soon, minus guns and scrip")
     screens.update(lying(900))
     expect(line()).toBe("You'll get up on your own, minus guns and scrip")
   })
@@ -100,6 +104,20 @@ describe('the run-over screen keeps out of the HUD above and the toast below', (
     createScreens(mount)
     const row = mount.querySelector('#loadoutHost')!.getAttribute('style')!
     expect(row).toContain(`minmax(130px,1fr) minmax(0,${CARD_WIDTH}) minmax(130px,1fr)`)
+  })
+
+  it('the gun card is fitted to the room it is given, for as long as the screen is up', () => {
+    const screens = createScreens(mount)
+    const card = mount.querySelector<HTMLElement>('.sf-gun-brief')!
+    const tight = (): boolean => 'tight' in card.dataset
+    let room = 100
+    Object.defineProperty(card, 'clientHeight', { configurable: true, get: () => room })
+    Object.defineProperty(card, 'scrollHeight', { configurable: true, get: () => (tight() ? 60 : 100) })
+    screens.update(view('downed'))
+    expect(tight()).toBe(false)
+    room = 80
+    screens.update(view('downed'))
+    expect(tight()).toBe(true)
   })
 
   it.each(DOWN)('%s: a toast drops to the bottom edge, below the buttons, and goes back when play resumes', (state) => {

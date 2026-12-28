@@ -6,6 +6,7 @@ import type { ModifierView } from '../game/floorModifiers'
 import type { Level } from '../game/levelgen/level'
 import type { SealKeys } from '../game/sealKeys'
 import type { Annotation, SimEvent, Vec2 } from '../game/types'
+import type { Went } from '../game/went'
 import type { RunMode } from '../game/world'
 
 /** What the render layer consumes each frame. */
@@ -72,6 +73,9 @@ export interface RenderView {
   runEpoch: number
   /** The entity this device's player controls (camera target, HUD). */
   self?: Entity
+  /** Guests only: `self` is down, and has this many ticks left of it. A host reads
+   * that off the body. Absent while a friend is at it, or when nobody has said. */
+  fallLeft?: number
   /** Why the world stands still, on a guest whose host has stopped sending it.
    * Absent while it moves. */
   waiting?: string
@@ -84,6 +88,9 @@ export interface RenderView {
    * picture is theirs (app/sofa.ts). The camera goes with them, and no card covers
    * what they are in the middle of. */
   standIn?: Entity
+  /** Whose hand of cards is up while their button takes nothing yet (app/handRest.ts),
+   * by slot. On a friend's phone that is themselves, as counted there. Absent = nobody. */
+  restless?: readonly number[]
   /** Who else plays on this very screen, by slot. Absent when nobody does. */
   sofa?: readonly number[]
   /** Friends who said goodbye, by slot, for as long as their body stands about. Not
@@ -91,6 +98,9 @@ export interface RenderView {
   gone?: readonly number[]
   /** A friend's phone went quiet, came back or left, while it is news. */
   crewNews?: CrewLineNews
+  /** Who fell in this run, by kind, once it is over (game/went.ts). Absent before that,
+   * and where nobody counted from the first tick. */
+  went?: Went
   /** This floor's modifier as the HUD and renderer show it. Absent = clean floor. */
   modifier?: ModifierView
   /** Inert on-screen annotations to draw over the scene (see game/types.ts).

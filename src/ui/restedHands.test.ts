@@ -535,8 +535,7 @@ describe('the other doors that open by themselves', () => {
     expect(document.querySelector('[data-armed]')).toBeNull()
     wait(REST_MS + 40)
     tap(A)
-    tap(A)
-    expect(quits).toBe(1)
+    expect(quits, 'and then one is enough: there is no run left to lose').toBe(1)
   })
 
   it('nor does a thumb that lifts as that screen is drawn', () => {

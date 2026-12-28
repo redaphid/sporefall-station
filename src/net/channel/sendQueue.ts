@@ -67,6 +67,12 @@ export class SendQueue {
   private inflight = false
   private snapshotInflight = false
   private stopped = false
+  /** The line has no room for the waiting snapshot yet, and says when it has. */
+  private held = false
+  private readonly again = (): void => {
+    this.held = false
+    void this.pump()
+  }
   /** Stale-snapshot replacements in a row — backpressure signal. */
   overwrites = 0
 
@@ -104,7 +110,7 @@ export class SendQueue {
     if (this.snapshotSlot !== null) this.overwrites++
     else this.overwrites = 0
     this.snapshotSlot = msg
-    void this.pump()
+    this.again()
   }
 
   /** The last snapshot has yet to leave, and the next will take its place. */
@@ -137,19 +143,23 @@ export class SendQueue {
 
   private takeNext(): Uint8Array | null {
     this.snapshotInflight = false
-    const snapshotWaiting = this.snapshotSlot !== null
-    if (this.reliable.length > 0 && !(snapshotWaiting && this.reliableRun >= RELIABLE_BURST)) {
-      this.reliableRun++
-      return this.reliable.shift()!
-    }
-    this.reliableRun = 0
-    if (this.snapshotSlot !== null) {
+    const due = this.reliable.length === 0 || this.reliableRun >= RELIABLE_BURST
+    if (due && this.snapshotSlot !== null && this.mayShow()) {
       const s = this.snapshotSlot
       this.snapshotSlot = null
       this.snapshotInflight = true
+      this.reliableRun = 0
       return s
     }
-    return null
+    // News never waits for a picture that has to.
+    const news = this.reliable.shift()
+    this.reliableRun = news ? this.reliableRun + 1 : 0
+    return news ?? null
+  }
+
+  private mayShow(): boolean {
+    this.held ||= this.transport.mayShow?.(this.peer, this.again) === false
+    return !this.held
   }
 
   private async pump(): Promise<void> {
@@ -191,13 +201,13 @@ export class SendQueue {
       this.settleFlushed()
     }
     // A message may have arrived while we were finishing the last packet.
-    if (!this.stopped && (this.reliable.length > 0 || this.snapshotSlot !== null)) void this.pump()
+    if (!this.stopped && (this.reliable.length > 0 || (this.snapshotSlot !== null && !this.held))) void this.pump()
   }
 
   private flushWaiters: (() => void)[] = []
 
   private idle(): boolean {
-    return this.stopped || (!this.inflight && this.reliable.length === 0 && this.snapshotSlot === null)
+    return this.stopped || (!this.inflight && this.reliable.length === 0 && (this.snapshotSlot === null || this.held))
   }
 
   private settleFlushed(): void {
@@ -207,9 +217,10 @@ export class SendQueue {
     for (const w of waiters) w()
   }
 
-  /** Resolves once everything queued so far has gone to the transport, or the
-   * queue stopped. A host leaving on purpose waits on this so its goodbye is
-   * on the radio before the transport goes down. */
+  /** Resolves once everything queued so far has gone to the transport, but for a
+   * snapshot the line has no room for, or the queue stopped. A host leaving on
+   * purpose waits on this so its goodbye is on the radio before the transport goes
+   * down. */
   flushed(): Promise<void> {
     if (this.idle()) return Promise.resolve()
     return new Promise((resolve) => this.flushWaiters.push(resolve))

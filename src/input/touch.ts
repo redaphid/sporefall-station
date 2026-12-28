@@ -318,10 +318,10 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
   }
 
   // Lower row (row 0) sits closest to the thumb: USE (inner) + ROLL (outer).
-  // Upper row (row 1): THRW (inner) + SPC (outer).
+  // Upper row (row 1): THROW (inner) + SPC (outer).
   const useBtn = makeButton('USE', 0, 0, () => (interactEdge = true))
   makeButton('ROLL', 1, 0, () => (rollEdge = true))
-  const throwBtn = makeButton('THRW', 0, 1, () => (throwEdge = true))
+  const throwBtn = makeButton('THROW', 0, 1, () => (throwEdge = true))
   const spcBtn = makeButton('SPC', 1, 1, () => (specialEdge = true))
 
   // --- tappable hotbar strip (bottom centre, between the two sticks) ---
@@ -344,6 +344,7 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
   let lastUseEnabled = true
   let lastSpc = ''
   let lastSpcEnabled = true
+  let lastThrow = 'THROW'
   let lastThrowEnabled = true
   let lastHotbar = ''
   const setLabel = (b: HTMLElement, text: string): void => {
@@ -432,7 +433,7 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
       tellSide()
     },
     update(view: RenderView, intent?: UseIntent): void {
-      const { use, useEnabled, spc, spcEnabled, throwEnabled } = computeTouchLabels(view, intent)
+      const { use, useEnabled, spc, spcEnabled, thrw, throwEnabled } = computeTouchLabels(view, intent)
       if (use !== lastUse) {
         lastUse = use
         setLabel(useBtn, use)
@@ -448,6 +449,10 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
       if (spcEnabled !== lastSpcEnabled) {
         lastSpcEnabled = spcEnabled
         setEnabled(spcBtn, spcEnabled)
+      }
+      if (thrw !== lastThrow) {
+        lastThrow = thrw
+        setLabel(throwBtn, thrw)
       }
       if (throwEnabled !== lastThrowEnabled) {
         lastThrowEnabled = throwEnabled

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hasThrowable, hotbarSlots, modBadge } from './hotbarModel'
+import { throwables, hotbarSlots, modBadge } from './hotbarModel'
 
 describe('hotbarSlots', () => {
   it('keeps each item pointing at its real inventory index across the filter', () => {
@@ -65,11 +65,10 @@ describe('modBadge / hotbar mod display', () => {
   })
 })
 
-describe('hasThrowable', () => {
-  it('is true when a throwable is carried', () => {
-    expect(hasThrowable([{ itemId: 'rivetDriver', qty: 6 }, { itemId: 'grenade', qty: 2 }])).toBe(true)
-  })
-  it('is false with no throwables', () => {
-    expect(hasThrowable([{ itemId: 'rivetDriver', qty: 6 }])).toBe(false)
+describe('throwables', () => {
+  it('counts what is there to throw, over every slot it is in, and nothing else', () => {
+    expect(throwables([{ itemId: 'rivetDriver', qty: 6 }, { itemId: 'grenade', qty: 2 }, { itemId: 'grenade', qty: 1 }])).toBe(3)
+    expect(throwables([{ itemId: 'rivetDriver', qty: 6 }, { itemId: 'canister', qty: 1 }, { itemId: 'medkit', qty: 4 }])).toBe(0)
+    expect(throwables([])).toBe(0)
   })
 })

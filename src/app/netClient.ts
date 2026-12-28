@@ -385,9 +385,11 @@ export class NetClientSession implements Session {
    * as they reach it: so we count the same ones here, and need not ask. */
   private readonly hands = createHandRest(REST_TICKS + REST_MARGIN)
   /** Mod casting rule the host announced in GameStart (absent = default fold). */
-  /** Local tick count when the newest snapshot landed, so the host's tick can
-   * be carried forward between snapshots (they arrive every few ticks). */
-  private tickAtSnap = 0
+  /** The host's clock: its tick as the newest snapshot gave it, and the local tick
+   * count when that landed, to carry it forward from (they arrive every few ticks).
+   * No `at`: it stands. Not `lastSnapTick`, which forgets the hour every time we are
+   * let in. Undefined until this run has told us the time. */
+  private hostClock: { tick: number; at?: number } | undefined
   /** Local tick count when the host's game last sent us anything. Counted in our
    * own ticks: a phone that slept itself has not been kept waiting. */
   private hostSpokeAt = 0
@@ -404,6 +406,9 @@ export class NetClientSession implements Session {
    * here and not on the entity: a boss that leaves our interest radius drops out
    * of the snapshots, and comes back as a brand-new entity. */
   private revealedBoss?: { id: number; maxHp: number }
+  /** The lock under our own hands. The snapshots say nothing of it, so it is made
+   * from the news, and counted down here. */
+  private channel?: NonNullable<Entity['playerCtl']>['channel']
   /** This host's hits say which of them were blows. */
   private blowsTold = false
   private state: StateMsg = nothingSaid(1)
@@ -651,6 +656,7 @@ export class NetClientSession implements Session {
     // Entering play starts the silence clock afresh; the handshake that got us
     // here is traffic.
     if (phase === 'playing') this.lastHeardAt = this.now()
+    if (phase === 'reconnecting') this.stopHostClock()
     this.phase = phase
     // Every phase change is a chance to arm the handshake retry (we just moved
     // into a state that is waiting on the host) or to shut it off for good.
@@ -872,6 +878,7 @@ export class NetClientSession implements Session {
         this.selfId = -1
         this.revealedBoss = undefined
         this.localInv = undefined // fresh run: wait for the host's authoritative inventory
+        this.hostClock = undefined
         // "Play again" rebuilds the host's world from scratch (netHost.restart →
         // createWorld), so its tick counter goes back to 0. Re-baseline, or every
         // snapshot of the new run would look older than the last one of the old
@@ -894,6 +901,7 @@ export class NetClientSession implements Session {
         // of GameStart and never reaches that line, and the failure mode this
         // averts is a client frozen on a dead screen for the rest of the run.
         this.lastSnapTick = -1
+        this.channel = undefined // whatever became of it, the news of that is lost
         this.setPhase('playing')
         break
       }
@@ -905,6 +913,7 @@ export class NetClientSession implements Session {
           if (e.type === 'bossReveal' && e.entityId === this.revealedBoss?.id) continue
           this.eventsOut.push(e)
           if (e.type === 'hit') this.flash(e)
+          this.hearOfLock(e)
           if (e.type === 'floorChange') this.changeFloor(e.floor)
           else if (e.type === 'bossReveal') this.revealedBoss = { id: e.entityId, maxHp: e.maxHp }
         }
@@ -951,11 +960,20 @@ export class NetClientSession implements Session {
   /** The host tick right now: the newest snapshot's tick carried forward by
    * the local ticks since it landed (snapshots come every few ticks). Used only
    * to count down host-tick deadlines on the HUD, such as a weapon recharge. It
-   * stops with the host: no clock runs out in a world that stands still. */
-  private hostTickEstimate(): number {
-    if (this.lastSnapTick < 0) return 0
+   * stops with the host: no clock runs out in a world that stands still.
+   * Undefined before the first snapshot of a run. */
+  private hostTickEstimate(): number | undefined {
+    if (!this.hostClock) return undefined
+    const { tick, at = Infinity } = this.hostClock
     const upTo = Math.min(this.tickCount, this.hostSpokeAt + WAITING_AFTER_TICKS)
-    return this.lastSnapTick + Math.max(0, upTo - this.tickAtSnap)
+    return tick + Math.max(0, upTo - at)
+  }
+
+  /** Off the line we cannot know what time it is over there, only what it was. That
+   * holds until a snapshot says otherwise, which is a moment after we are let in. */
+  private stopHostClock(): void {
+    const tick = this.hostTickEstimate()
+    if (tick !== undefined) this.hostClock = { tick }
   }
 
   /** The body may be floors behind, with no card over it to say what happened. */
@@ -981,10 +999,23 @@ export class NetClientSession implements Session {
       this.cameDown = this.self ?? this.cameDown
       this.self = undefined
     }
-    this.revealedBoss = undefined // ids are recycled: the next boss announces itself
+    this.revealedBoss = this.channel = undefined // ids are recycled: the next boss announces itself
     this.stairLock = false
     this.ackedLock = false
     this.onLevelChange?.(this.level)
+  }
+
+  private hearOfLock(e: SimEvent): void {
+    if (e.type === 'pickStart' && e.byId === this.selfId) {
+      this.channel = { kind: 'lockpick', targetId: e.entityId, ticksLeft: e.ticks, total: e.ticks }
+    } else if (e.type === 'pickCancel' && e.byId === this.selfId && e.reason !== 'gone') this.channel = undefined
+  }
+
+  /** It is done when the door is seen to be open, by whoever's hands, and not when that
+   * is heard: the news is faster, and in between there would be a lock to pick again. */
+  private workTheLock(channel: NonNullable<typeof this.channel>): void {
+    if (!this.entities.get(channel.targetId)?.door?.locked) this.channel = undefined
+    else if (channel.ticksLeft > 1 && !this.waiting()) channel.ticksLeft--
   }
 
   /** The white flash and the flinch start with the blow's own spark and sound.
@@ -1041,7 +1072,7 @@ export class NetClientSession implements Session {
     this.epochMisses = 0
     if (this.lastSnapTick >= 0 && !isNewerTick(snap.tick, this.lastSnapTick)) return
     this.lastSnapTick = snap.tick
-    this.tickAtSnap = this.tickCount
+    this.hostClock = { tick: snap.tick, at: this.tickCount }
     this.changeFloor(snap.floor) // guarded: only a DEEPER floor rebuilds the level
     // The wire carries a u16; `pendingInputs` holds unbounded counter values.
     // Lift before comparing, or every input looks unacked after 36 minutes.
@@ -1228,7 +1259,7 @@ export class NetClientSession implements Session {
     // Class speeds vary ±1; mispredictions get reconciled. Wading in a bog-tide
     // flood is predicted, though: it is a steady 35% cut, not a blip.
     const wading =
-      tideFlooded(this.state.modifier, this.hostTickEstimate()) &&
+      tideFlooded(this.state.modifier, this.hostTickEstimate() ?? 0) &&
       isLowTile(this.level.tiles[Math.floor(self.pos.y) * this.level.w + Math.floor(self.pos.x)])
     const speed = 4.5 * (wading ? WADE_SPEED : 1)
     // A roll steers itself, at its own speed, through water and all.
@@ -1296,6 +1327,7 @@ export class NetClientSession implements Session {
     } finally {
       this.sampling = false
     }
+    if (this.channel) this.workTheLock(this.channel)
     // Everything pressed at a stopped world would reach the host at once when its
     // phone wakes. We stand where we are, and may look about.
     if (this.waiting()) cmd = { ...emptyInput(), aimX: cmd.aimX, aimY: cmd.aimY }
@@ -1421,6 +1453,7 @@ export class NetClientSession implements Session {
       this.self.playerCtl.abilityCooldown = hud.abilityCd
       if (hud.draft) this.self.playerCtl.draft = hud.draft
       else delete this.self.playerCtl.draft
+      this.self.playerCtl.channel = this.channel
       if (this.self.combat) this.self.combat.weapon = hud.weapon
       else this.self.combat = { weapon: hud.weapon, cooldown: 0 }
     }
@@ -1465,6 +1498,7 @@ export class NetClientSession implements Session {
             : this.phase === 'ended' && this.selfId >= 0
               ? LINK_COPY[this.transport.medium].lost
               : this.state.missionText
+    const hour = this.hostTickEstimate()
     return {
       entities: [...this.entities.values()],
       events,
@@ -1492,11 +1526,11 @@ export class NetClientSession implements Session {
       mode: this.state.mode,
       revivesLeft: this.state.revivesLeft,
       went: this.state.went,
-      simTick: this.hostTickEstimate(),
+      simTick: hour ?? 0,
       snapshot: { tick: this.lastSnapTick, at: this.atSnap },
-      ...(this.state.modifier ? { modifier: modifierView(this.state.modifier, this.hostTickEstimate()) } : {}),
+      ...(this.state.modifier && hour !== undefined ? { modifier: modifierView(this.state.modifier, hour) } : {}),
       self: this.self,
-      fallLeft: this.self?.playerCtl?.downed && typeof hud?.fallEnds === 'number' ? hud.fallEnds - this.hostTickEstimate() : undefined,
+      fallLeft: this.self?.playerCtl?.downed && typeof hud?.fallEnds === 'number' && hour !== undefined ? hud.fallEnds - hour : undefined,
     }
   }
 }

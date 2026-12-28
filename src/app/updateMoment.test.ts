@@ -239,12 +239,18 @@ describe('Refresh', () => {
     await until(() => gone.mock.calls.length === 1, 9000)
   })
 
-  it('and goes at one press when it is', async () => {
-    await solo()
+  it('and goes at one press when it is, also in the first second of a run', async () => {
+    page('/')
+    await import('../main')
+    await menu()
+    click('Solo run')
+    await playing()
+    draw(2)
     const gone = vi.spyOn(location, 'replace').mockImplementation(() => {})
     press('pause-button')
     draw(2)
     press('pause-refresh')
+    expect(words()).not.toContain('Lose this run')
     await until(() => gone.mock.calls.length === 1, 9000)
     expect(localStorage.getItem(SAVE_KEY)).toContain('"savedAt"')
   })

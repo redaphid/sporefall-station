@@ -58,7 +58,26 @@ the connection, or holds frames. The harness and proxy are out-of-tree scratch.
 | NAT | Not an issue. Every peer dials out to the Worker over `wss`, so no inbound port or hole punching is needed. |
 
 The snapshot budget was sized for BLE (`SNAPSHOT_ENTITY_CAP = 48`, 10 Hz,
-latest-wins lane), and it is far below what the internet path can carry.
+latest-wins lane), and it is far below what the internet path can carry. So online a
+friend is sent more: 96 things (`ONLINE_ENTITY_CAP`, which with its extras still fits
+one datagram of a direct link) out of 24 by 16 tiles each way, a laptop's screen and a
+little. Over
+either line what moves or burns goes before what stands still. Measured on 96 floors,
+at every place where a creature stands:
+
+| Creatures on the friend's screen they are not told of | 48 nearest things | Now |
+|---|---|---|
+| Phone, 740 x 360, over Bluetooth | 11.0% | 0.1% |
+| Phone, 740 x 360, online | 11.0% | 0.0% |
+| Phone zoomed all the way out, online | 49.3% | 0.2% |
+| Laptop, 1440 x 900, online | 56.5% | 0.2% |
+
+What gives way is furniture at the rim. Online a phone lacks 2.4% of what it shows
+(from 13%) and a laptop 30% (from 60%), and at 99 places in 100 the nearest of it is nine
+tiles off. Over Bluetooth, where the number stays 48, a phone now lacks 22% (from 13%),
+and at 9 places in 10 none of it is within six tiles. A friend online is sent 86 things
+on average instead of 43, some 9 KB a second.
+
 `maxPacket` is 64 KiB on the WebSocket, so framing almost never splits a frame.
 
 ## Recommendation: keep the WebSocket relay, (a)

@@ -275,6 +275,7 @@ describe('one line for what it did', () => {
     const row = (id: string, self?: Entity): string | undefined => buildInfoCard(gem(id), { self }).rows.find((r) => r.label === 'On your weapon')?.value
     const read = (id: string, self?: Entity): string | undefined => plain(row(id, self))
     expect(read('heavy', me)).toBe('14 → 18 dmg ▲ 1.7 → 1.5/s ▼')
+    expect(row('heavy', me), 'folds with nothing hanging on behind').not.toContain('\u2003')
     expect(row('bounce', me)).toBe('bounces off walls')
     put(me, on('frost'))
     expect(row('bounce', me)).toBe('bounces off walls, every 2nd shot')

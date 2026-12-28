@@ -351,7 +351,8 @@ export const buildInfoCard = (e: Entity, ctx: InfoCardCtx = {}, nameFor: (archet
       rows.push({ label: 'Rarity', value: pretty(mod.rarity) })
       const gun = draftLoadout(ctx.self)
       const v = gun && gun.weapon.id !== 'fists' ? draftCards([mod.id], gun)[0].verdict : undefined
-      const does = v?.kind === 'live' ? cardDoes(gun!, mod.id) : v?.reason
+      // The row folds and ends flush right: there the gap must not hang on behind.
+      const does = v?.kind === 'live' ? cardDoes(gun!, mod.id)?.replace('\u2003', ' ') : v?.reason
       if (does) rows.push({ label: 'On your weapon', value: does })
       card.tagline = modSays(mod)
     } else {

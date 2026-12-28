@@ -60,7 +60,9 @@ const HELPERS = (safe) => {
         const r = e.getBoundingClientRect()
         if (r.width && r.height && meets(l, { l: r.left, t: r.top, r: r.right, b: r.bottom })) on.push(e.dataset.role || e.id || e.textContent.trim().slice(0, 14))
       }
-      for (const e of document.querySelectorAll('[data-mission-marker]')) for (const b of getComputedStyle(e).display === 'none' ? [] : inkOf(e)) if (meets(l, b)) on.push(`goal ${e.dataset.missionMarker}`)
+      // One that has made up its mind to give way counts as gone: the fade is not the point.
+      const marks = [...document.querySelectorAll('[data-mission-marker]')].filter((e) => e.style.display !== 'none' && e.style.opacity !== '0')
+      for (const e of marks) for (const b of inkOf(e)) if (meets(l, b)) on.push(`goal ${e.dataset.missionMarker}`)
     }
     return on
   }
@@ -149,7 +151,7 @@ for (const { label, safe, sofa, ...opts } of SCREENS) {
       read = await page.evaluate(() => said())
     }
     await page.evaluate((r) => (world.level.exit = { x: slot(0).pos.x + Math.cos(r) * 128, y: slot(0).pos.y + Math.sin(r) * 128 }), (i * Math.PI) / 8)
-    await wait(300) // an arrow that gives way fades
+    await wait(200)
     met.push(...(await page.evaluate(() => liesOn())).map((w) => `${w} (${i * 22.5}°)`))
     if (i === 3) await shot('the-longest')
   }
@@ -194,7 +196,7 @@ for (const { label, safe, sofa, ...opts } of SCREENS) {
     await touch('touchEnd')
   } else await page.mouse.click(at.x, at.y, { button: 'right' })
   await wait(500)
-  const card = await page.evaluate(() => [...document.querySelectorAll('#ui *, #stage *')].filter((e) => e.childElementCount === 0 && e.offsetWidth && /^(14 → |On your weapon)/.test(e.textContent)).map((e) => e.textContent.replaceAll(/[\u00a0\u2003]/g, ' ')))
+  const card = await page.evaluate(() => [...document.querySelectorAll('#ui *, #stage *')].filter((e) => e.childElementCount === 0 && e.offsetWidth && /^(14\s→\s|On your weapon)/.test(e.textContent)).map((e) => e.textContent.replaceAll(/[\u00a0\u2003]/g, ' ')))
   check('a gem looked at from two steps away', card, (c) => c.some((t) => t.startsWith('14 → ~16 dmg ▲ 1.7 → ~1.6/s ▼')))
   await shot('looked-at')
   check('no page errors', errs, [])

@@ -255,6 +255,10 @@ await playAll({
       if ((await look(page)).paused) await push(page, first, A)
       await goesOn(page, then, 'two')
       await push(page, 1 - first, A)
+      // The two with the horns have done their part. A blow stuns, and who is stunned does
+      // not turn, whoever holds the stick.
+      await page.evaluate(() => void world.entities.forEach((e) => e.ai && (e.dead = true)))
+      await page.waitForFunction(() => world.entities.every((e) => !e.playerCtl || (!e.playerCtl.downed && !e.status?.stun)), null, { timeout: 60000 })
       await sleep(500)
       // Who turns when this stick is pushed left, and then right. (They stand on each other's toes.)
       const moved = async (pad) => {

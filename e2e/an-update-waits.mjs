@@ -114,9 +114,11 @@ const fall = (page, forGood) =>
     if (forGood) me.dead = true
   }, forGood)
 
-/** The page has come back by itself: it is the run, and it waits for them. */
+/** The page has come back by itself: it is the run, and it waits for them. (The night
+ * delivery has the number of the build before it, so the card does not speak of an update;
+ * back-to-your-run.mjs has one where it does.) */
 const inTheRun = async (page, floor) => {
-  const says = await page.locator('.sf-pause').filter({ hasText: 'The game was updated' }).waitFor({ timeout: 60_000 }).then(() => true, () => false)
+  const says = await page.locator('.sf-pause').filter({ hasText: 'Back in your run' }).waitFor({ timeout: 60_000 }).then(() => true, () => false)
   const run = says && (await page.evaluate(() => ({ floor: world.floor, over: !!world.gameOver, up: world.entities.some((e) => e.playerCtl && !e.dead && !e.playerCtl.downed), tick: world.tick })))
   check(says && run.floor === floor && !run.over && run.up, `and they are in their run, on floor ${floor}`, JSON.stringify(run))
   await page.screenshot({ path: `${OUT}/updated-floor-${floor}.png` })

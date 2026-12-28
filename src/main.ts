@@ -54,7 +54,8 @@ import { findPlayable, PLAYABLES } from './playable/registry'
 import { buildPlayWorld } from './playable/start'
 import { deserializeWorld, serializeWorld, type WorldJson } from './game/serialize'
 import type { World } from './game/world'
-import { createPersister, readSave, type KeyValueStore, type Persister } from './app/persistence'
+import { createPersister, readSave, type Persister } from './app/persistence'
+import { shelf } from './app/shelf'
 import { loadSettings } from './app/settings'
 import { createSwapQueues, withCoopSwaps, withModSwaps, type SwapQueues } from './input/modSwapQueue'
 import { createPauseOverlay, menuShows } from './ui/pauseOverlay'
@@ -475,7 +476,7 @@ const boot = async (): Promise<void> => {
   // (`?scenario=`, `?state=`, `?world=`, `?seed=`, `?script=`) takes precedence over the
   // save AND never writes to it: no persister at all, so neither the autosave
   // nor a restart/death `clear()` can touch the player's real run.
-  const store = browserStore()
+  const store = shelf()
   let persister: Persister | undefined =
     store && session instanceof HostSession && persistsRun(link) ? createPersister(store) : undefined
   // Whoever hosts a coded room keeps a log instead (app/captainsLog.ts): the run is
@@ -823,21 +824,11 @@ const boot = async (): Promise<void> => {
   )
 }
 
-/** localStorage as a `KeyValueStore`, or `undefined` where it is unavailable
- * (SSR / privacy-locked WebView) — persistence then silently no-ops. */
-const browserStore = (): KeyValueStore | undefined => {
-  try {
-    return typeof localStorage !== 'undefined' ? localStorage : undefined
-  } catch {
-    return undefined // access itself can throw in locked-down webviews
-  }
-}
-
 /** The place this phone may have left in the run on `transport`. Bluetooth hosts
  * have no room name, but the secret fits only the host that gave it out. Tabs on
  * one computer are each their own player. */
 const placeIn = (transport: Transport, room: string): Promise<KeptPlace> | undefined => {
-  const store = browserStore()
+  const store = shelf()
   if (!store || transport.medium === 'local') return undefined
   return openKeptPlace(transport.medium === 'online' ? room : transport.medium, { store, locks: navigator.locks, page: document })
 }
@@ -855,7 +846,7 @@ const backToStartMenu = (): void => {
 
 /** Where a host's log is kept. Without storage or locks there is none. */
 const logDeps = (): LogDeps => ({
-  store: browserStore(),
+  store: shelf(),
   locks: navigator.locks as LockManager | undefined,
   beta: betaSlugFromBase(import.meta.env.BASE_URL),
 })
@@ -1196,7 +1187,7 @@ const showBootError = (mount: HTMLElement, text: string, onRetry?: () => void): 
   msg.style.maxWidth = '640px'
   msg.textContent = text
   const home = document.createElement('a')
-  home.href = '/'
+  home.href = import.meta.env.BASE_URL // a beta has a menu of its own
   home.textContent = 'Go to the main menu'
   home.style.cssText = 'color:#8fd;font-weight:700;font-size:16px;padding:10px 16px'
   el.append(msg)

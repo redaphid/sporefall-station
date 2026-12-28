@@ -11,8 +11,11 @@ import { createEventLog, type EventLog } from './eventLog'
 import { develop, project, type Ending, type Film, type LastBlow, type Reel } from './lastSeconds'
 import type { RenderView } from './session'
 
-/** What a frame may spend on a film that nobody has asked for yet. */
+/** What a frame may spend on a film that nobody has asked for yet: this much, or a third
+ * of how long a frame takes here anyway. On a slow machine the button would else come
+ * when everybody has left. */
 const DARKROOM_MS = 5
+const DARKROOM_SHARE = 1 / 3
 /** Round whoever did it: from this far under the feet to as far over the head, in tiles. */
 const RING_CLEAR = 0.3
 /** Whoever has no head, a node, a barrel that is gone: as if so high. */
@@ -39,8 +42,8 @@ export interface Theatre {
 }
 
 export interface Reels {
-  /** Once a frame. */
-  develop(): void
+  /** Once a frame, which came `dt` seconds after the one before. */
+  develop(dt: number): void
   /** Draws a frame of the film, if one is running. False: there is none. */
   show(dt: number): boolean
 }
@@ -84,7 +87,7 @@ export const createReels = (t: Theatre): Reels => {
   }
 
   return {
-    develop() {
+    develop(dt) {
       const newest = t.film()
       if (newest !== film) {
         close()
@@ -92,7 +95,7 @@ export const createReels = (t: Theatre): Reels => {
         film = newest
         bath = film && develop(film)
       }
-      const until = now() + DARKROOM_MS
+      const until = now() + Math.max(DARKROOM_MS, dt * 1000 * DARKROOM_SHARE)
       while (bath && film) {
         const ending = bath()
         if (ending !== undefined) bath = undefined

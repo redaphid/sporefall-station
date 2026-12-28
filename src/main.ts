@@ -1619,7 +1619,7 @@ const runLoop = (
           const w = hostWorld()
           if (w) persister.maybeSave(w)
         }
-        reels.develop()
+        reels.develop(dt)
         if (reels.show(dt)) return
         const alpha = acc / SIM_DT
         const drawn = session.renderView()

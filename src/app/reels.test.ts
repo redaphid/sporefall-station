@@ -15,6 +15,7 @@ import { filmOf, REEL_TICKS, type Film } from './lastSeconds'
 import { createReels, nameOf } from './reels'
 import type { RenderView } from './session'
 
+const DT = 1 / 60
 const death = (seed = 1, friends = 0): { w: World; film: Film; me: Entity; brute: Entity } => {
   const w = worldFromRows(walledRoom(24, 14), { seed })
   w.revivesLeft = 0
@@ -81,39 +82,44 @@ const theatre = (film: Film | undefined, over: { steady?: boolean; heads?: boole
 }
 const ready = (film: Film, over?: Parameters<typeof theatre>[1]) => {
   const t = theatre(film, over)
-  for (let i = 0; i < 1000 && !t.s.watch; i++) t.reels.develop()
+  for (let i = 0; i < 1000 && !t.s.watch; i++) t.reels.develop(DT)
   expect(t.s.watch).toBeDefined()
   return t
 }
 
 describe('the offer', () => {
-  it('comes once the film is developed, a little of it each frame', () => {
+  it.each([
+    // Every tick takes a millisecond here. Five of them, and not one more;
+    [1 / 200, 5],
+    // or a third of how long the frame has been.
+    [1 / 60, 6],
+    [0.12, 40],
+  ])('comes once the film is developed, a little of it each frame (%d s, %i ticks)', (DT, ticks) => {
     const { film } = death()
     const { s, reels } = theatre(film, { ms: 1 })
-    reels.develop()
+    reels.develop(DT)
     expect(s.offers).toEqual([false])
     let frames = 1
     while (!s.watch && frames < 1000) {
-      reels.develop()
+      reels.develop(DT)
       frames++
     }
-    // Five looks at the clock to a frame: 5 ms of work, and not one tick more.
-    expect(frames).toBeGreaterThanOrEqual(Math.floor(film.run.frames.length / 5))
+    expect(frames).toBe(Math.ceil((film.run.frames.length + 1) / ticks))
     expect(s.offers).toEqual([false, true])
-    for (let i = 0; i < 50; i++) reels.develop()
+    for (let i = 0; i < 50; i++) reels.develop(DT)
     expect(s.offers).toEqual([false, true])
   })
 
   it('never for a film that does not come out', () => {
     const { film } = death()
     const { s, reels } = theatre({ ...film, end: { ...film.end, floor: 9 } })
-    for (let i = 0; i < 1000; i++) reels.develop()
+    for (let i = 0; i < 1000; i++) reels.develop(DT)
     expect(s.offers).toEqual([false])
   })
 
   it('nor with nothing to show, however often it is asked', () => {
     const { s, reels, run } = theatre(undefined)
-    for (let i = 0; i < 20; i++) reels.develop()
+    for (let i = 0; i < 20; i++) reels.develop(DT)
     expect(s.offers).toEqual([])
     expect(run()).toBe(0)
   })
@@ -122,10 +128,10 @@ describe('the offer', () => {
     const { film } = death()
     for (const done of [true, false]) {
       const { s, reels } = theatre(film, { ms: 1 })
-      for (let i = 0; i < (done ? 1000 : 3); i++) reels.develop()
+      for (let i = 0; i < (done ? 1000 : 3); i++) reels.develop(DT)
       expect(!!s.watch).toBe(done)
       s.film = undefined
-      for (let i = 0; i < 1000; i++) reels.develop()
+      for (let i = 0; i < 1000; i++) reels.develop(DT)
       expect(s.watch).toBeUndefined()
       expect(s.offers.at(-1)).toBe(false)
     }
@@ -206,7 +212,7 @@ describe('the show', () => {
     s.watch!()
     run(5)
     s.film = undefined
-    reels.develop()
+    reels.develop(DT)
     expect(s.screen.running).toBe(false)
     expect(run()).toBe(0)
     expect(s.watch).toBeUndefined()

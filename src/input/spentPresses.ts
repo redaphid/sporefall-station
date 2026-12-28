@@ -33,6 +33,19 @@ export const createSpentPresses = (): ((slot: number, cmd: InputCmd, menu: boole
   }
 }
 
+/** Start is a menu's button and the last screen's as well: there it presses what the ring
+ * is on. Whoever ran it back with it has begun a run, not stopped one. Asked once a tick:
+ * may a Start that comes with this one open or shut the menu? `last`: the last screen is up. */
+export const createStartIsFree = (): ((last: boolean) => boolean) => {
+  let was = false
+  return (last) => {
+    // The screen may have heard it, and gone, before the first tick that can.
+    const free = !last && !was
+    was = last
+    return free
+  }
+}
+
 /** A menu over a station that cannot stop, because friends are in it: whoever has it open
  * stands still, and the press that closes it does nothing else. */
 export const withMenu = (input: InputSource, open: () => boolean): InputSource => {

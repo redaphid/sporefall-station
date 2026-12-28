@@ -232,8 +232,11 @@ export class WsTransport implements Transport {
     if (this.hostAwayTimer !== undefined) lost.push('host')
     this.stopWaiting()
     for (const peer of lost) this.emit({ type: 'peerDisconnected', peer, reason })
-    if (this.role !== 'host' || !opened || this.stopping) return
-    this.shutTimer = setTimeout(() => this.setShut(true), ROOM_SHUT_MS)
+    if (!opened || this.stopping) return
+    if (this.role === 'host') this.shutTimer = setTimeout(() => this.setShut(true), ROOM_SHUT_MS)
+    // A guest who has been told of a host is told of the loss, and calls again as they
+    // see fit. One who has not waits for a word that would now never come.
+    else if (this.metHost) return
     void this.comeBack()
   }
 
@@ -244,7 +247,7 @@ export class WsTransport implements Transport {
     this.emit({ type: 'room', open: !shut })
   }
 
-  /** Dial the room we host until it answers. A relay that still counts our old line
+  /** Dial the room until it answers. A relay that still counts our old line
    * knows us by name and puts that one away. */
   private async comeBack(): Promise<void> {
     for (let i = 0; ; i++) {

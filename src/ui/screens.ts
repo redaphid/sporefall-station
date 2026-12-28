@@ -14,10 +14,11 @@ import { cardsAtTheFoot, hudBoxes, markGlassEdges, markHudBox, markLooseBox, NEW
 import { CARD_WIDTH, createLoadoutPanel, RUN_OVER_BOX, type WeaponThumb } from './loadoutPanel'
 import { createGunMemory } from './gunMemory'
 import { FOUND_TICKS } from './plateModel'
-import { SIM_RATE } from '../game/types'
+import { SIM_RATE, type EntityId } from '../game/types'
 import { buildLoadout, foundWords } from './loadoutModel'
 import { installGamepadMenuNav, MENU_CONFIRM_BUTTONS, PAD_A } from './gamepadMenu'
 import { onStage } from './orientation'
+import { menuMayOpen } from './pauseOverlay'
 import { clearOf, gapIn, middleIn } from './toastSpot'
 import { NEWS_BOTTOM, NEWS_LINE, NEWS_SIZE, NEWS_WIDTH, pastThem } from './bigNews'
 import { createReviveDial } from './reviveDial'
@@ -257,11 +258,14 @@ export const createScreens = (
   }
   const seat = createSeatBar(mount, btnRow, onNextFriend)
   /** The seat, while its bar is up. A friend on this very screen is playing with the
-   * controller; and Start opens the menu from there, so it must not press as well. */
+   * controller. */
   let seated: Watched | undefined
+  /** A menu lies over this screen, and has the controller to itself. */
+  let beneath = false
   installGamepadMenuNav(() => seated?.beside ? [] : [seat.next, restartBtn, newseedBtn, mainMenuBtn, ...startOver.answers], {
+    suppress: () => beneath,
     get confirmButtons() {
-      return seated ? [PAD_A] : MENU_CONFIRM_BUTTONS
+      return seen && menuMayOpen(seen) ? [PAD_A] : MENU_CONFIRM_BUTTONS
     },
     uninvited: () => true,
     // Nor on any of them for somebody who is about to get up: their thumb is still going.
@@ -463,6 +467,9 @@ export const createScreens = (
   let floorToSay: { floor: number; words?: string; until?: number; fresh?: boolean } | undefined
   let floorSign: { floor: number; words: string } | undefined
   let floorRun: number | undefined
+  /** What each of this run's crew is called, also when they are not there any more: who
+   * shot whom is settled when everybody is dead. */
+  const crewOf = new Map<EntityId, string>()
   const updateFloor = ({ tick, floor, self }: RenderView, cards: boolean, covered: boolean): void => {
     if (floorSign && (banner.style.opacity !== '1' || banner.textContent !== floorSign.words)) floorSign = undefined
     if (cards && floorSign) {
@@ -710,9 +717,14 @@ export const createScreens = (
       const view: RenderView = { ...drawn, events: readEvents(drawn) }
       guns.look(view)
       seen = view
+      beneath = covered
       depth?.see(view)
-      if (view.runEpoch !== floorRun) floorToSay = undefined
+      if (view.runEpoch !== floorRun) {
+        floorToSay = undefined
+        crewOf.clear()
+      }
       floorRun = view.runEpoch
+      for (const { id, playerCtl } of view.entities) if (playerCtl) crewOf.set(id, playerLabel(playerCtl.playerId))
       // Restart affordance: up at game-over AND the moment the local player is
       // downed/dead, so they can bail the level without waiting out the bleed-out.
       const affordance = restartAffordance(view)
@@ -779,10 +791,7 @@ export const createScreens = (
       whatGotYou.update(affordance.visible && !together ? fall : undefined, {
         nameOf: themeDisplayName,
         selfId: view.self?.id,
-        teammate: (id) => {
-          const mate = view.entities.find((e) => e.id === id)?.playerCtl
-          return mate && playerLabel(mate.playerId)
-        },
+        teammate: (id) => crewOf.get(id),
       })
       const bottom = affordance.reason ? TOAST_BOTTOM_RUN_OVER : view.watching ? TOAST_BOTTOM_SEATED : TOAST_BOTTOM
       if (bottom !== toastBottom) {
@@ -827,6 +836,7 @@ export const createScreens = (
         const top = strip ? `${modStrip.offsetTop + strip + 6}px` : RUN_OVER_TOP
         if (overlay.style.getPropertyValue('--sf-run-over-top') !== top) overlay.style.setProperty('--sf-run-over-top', top)
         loadout.fit()
+        whatGotYou.fit(middleRow.clientHeight)
         wentBefore.fit(overlay.clientHeight)
         crewLast.fit(overlay.clientWidth, overlay.clientHeight)
       }

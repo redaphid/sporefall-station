@@ -154,7 +154,7 @@ const cases = {
     const line = (floor) => `Back to your game Room ${r.code}, floor ${floor}, with Bram and Cleo`
     check((await first(again)) === line(2), 'the page died within a breath, and the log is down there already', await first(again))
     // A phone that had not got round to it would have found the page before.
-    await again.evaluate((j) => localStorage.setItem('sporefall.hosting', JSON.stringify(j)), { ...top, savedAt: Date.now() })
+    await write(again, { ...top, savedAt: Date.now() })
     await again.reload()
     check((await first(again)) === line(1), '(and now it is as if it were not)', await first(again))
     await goBack(again)

@@ -1648,6 +1648,7 @@ const runLoop = (
         if (view.level !== currentLevel) {
           currentLevel = view.level
           renderer.setLevel(view.level)
+          couch.arrive()
         }
         const localIds = new Set(padIds)
         if (view.self?.playerCtl) localIds.add(view.self.playerCtl.playerId)

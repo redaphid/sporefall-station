@@ -90,10 +90,10 @@ const ready = (film: Film, over?: Parameters<typeof theatre>[1]) => {
 describe('the offer', () => {
   it.each([
     // Every tick takes a millisecond here. Five of them, and not one more;
-    [1 / 200, 5],
-    // or a third of how long the frame has been.
-    [1 / 60, 6],
-    [0.12, 40],
+    [1 / 60, 5],
+    // or a sixth of how long the frame has been.
+    [1 / 25, 7],
+    [0.12, 20],
   ])('comes once the film is developed, a little of it each frame (%d s, %i ticks)', (DT, ticks) => {
     const { film } = death()
     const { s, reels } = theatre(film, { ms: 1 })

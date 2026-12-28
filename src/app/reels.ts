@@ -11,11 +11,11 @@ import { createEventLog, type EventLog } from './eventLog'
 import { develop, project, type Ending, type Film, type LastBlow, type Reel } from './lastSeconds'
 import type { RenderView } from './session'
 
-/** What a frame may spend on a film that nobody has asked for yet: this much, or a third
+/** What a frame may spend on a film that nobody has asked for yet: this much, or a sixth
  * of how long a frame takes here anyway. On a slow machine the button would else come
  * when everybody has left. */
 const DARKROOM_MS = 5
-const DARKROOM_SHARE = 1 / 3
+const DARKROOM_SHARE = 1 / 6
 /** Round whoever did it: from this far under the feet to as far over the head, in tiles. */
 const RING_CLEAR = 0.3
 /** And never tighter than this: what is low is long. */

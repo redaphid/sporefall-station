@@ -103,7 +103,7 @@ describe('each element fires on its own pull, so none is overridden', () => {
   it('a Cryo pickup reads live to a Tesla holder, and taking it leaves both live', () => {
     const w = rig()
     grab(w, 'shock')
-    expect(pickupCard(w, 'frost')).toBeUndefined()
+    expect(pickupCard(w, 'frost')).toBe('freezes what it hits, every 2nd shot')
     expect(draftVerdict(w, 'frost')).toEqual(LIVE)
     expect(draftVerdict(w, 'shock')).toEqual({ kind: 'inert', reason: 'already maxed' })
     grab(w, 'frost')

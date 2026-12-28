@@ -17,7 +17,7 @@ import { WEAPONS, type WeaponDef } from '../game/data/items'
 import { MODS, modSays, stackMod, type ModRarity } from '../game/data/mods'
 import type { DraftLoadout } from '../game/systems/draft'
 import { weaponStack } from '../game/systems/inventory'
-import { executedCycle, executedPull, executedShot, modVerdict, type ExecutedPull, type ExecutedShot, type ModVerdict } from '../game/systems/modEffect'
+import { executedCycle, executedPull, executedShot, modVerdict, turnBehind, type ExecutedPull, type ExecutedShot, type ModVerdict, type Turn } from '../game/systems/modEffect'
 import { cycleCasts, sequenceShape } from '../game/systems/modSequence'
 import { modPickupColor } from '../render/modColors'
 import { SIM_RATE } from '../game/types'
@@ -138,17 +138,22 @@ export const selfModVerdict = (self: Entity | undefined, modId: string): ModVerd
   return modVerdict(def, weaponStack(self!)?.mods ?? [], modId)
 }
 
-/** What walking over a mod got them, and `but`: what is wrong with it, if anything is. */
+/** What walking over a mod got them, `but`: what is wrong with it, if anything is, and
+ * `does`: what it did to their gun, where nothing is wrong. */
 export interface Found {
   what: string
   but?: string
+  does?: string
 }
-export const foundWords = (finder: Entity, modId: string, maxed: boolean): Found => {
+/** `gun`: theirs, as it was before (gunMemory.ts). */
+export const foundWords = (finder: Entity, modId: string, maxed: boolean, gun?: DraftLoadout): Found => {
   const mod = MODS[modId]
   const name = `${mod?.icon ?? '🔧'} ${mod?.name ?? modId}`
   if (maxed) return { what: name, but: 'MAXED' }
   const verdict = selfModVerdict(finder, modId)
-  return { what: `Got ${name}`, ...(verdict && verdict.kind !== 'live' && { but: verdict.reason }) }
+  if (verdict && verdict.kind !== 'live') return { what: `Got ${name}`, but: verdict.reason }
+  const does = gun && cardDoes(gun, modId)
+  return { what: `Got ${name}`, ...(does && { does }) }
 }
 
 /** A shard, shrapnel or blast badge names the status its element applies. */
@@ -259,6 +264,29 @@ export const cardSums = ({ weapon, mods }: DraftLoadout, modId: string): CardSum
     const better = Math.sign(is - was) as -1 | 0 | 1
     return [{ key, from, to, unit, direction: (lower ? -better : better) as -1 | 0 | 1 }]
   })
+}
+
+/** Up or down, in every line that says what a card moves. */
+export const arrow = (dir: -1 | 0 | 1): string => (dir > 0 ? '▲' : dir < 0 ? '▼' : '')
+const nth = (n: number): string => (n === 2 ? '2nd' : n === 3 ? '3rd' : `${n}th`)
+/** "every 2nd shot": what a card behind an element rides. */
+export const turnWords = ({ every }: Turn, { kind }: WeaponDef): string => `every ${nth(every)} ${kind === 'melee' ? 'swing' : 'shot'}`
+
+/** The most numbers a line in the middle of a fight is asked to hold. */
+const MOST_SUMS = 2
+/** What a card does to a gun, in one line: "14 → 18 dmg ▲ 1.7 → 1.5/s ▼" in the words of
+ * the dealt cards, or what it does to a shot where it moves no number. */
+export const cardDoes = (gun: DraftLoadout, modId: string): string | undefined => {
+  const brief = MODS[modId]?.brief
+  if (brief) {
+    const turn = turnBehind(gun.weapon, gun.mods, modId)
+    return turn ? `${brief}, ${turnWords(turn, gun.weapon)}` : brief
+  }
+  // What it is for comes first. One line may be all there is room for.
+  const sums = cardSums(gun, modId).sort((a, b) => b.direction - a.direction).slice(0, MOST_SUMS)
+  const said = sums.map(({ from, to, unit, direction }) => `${to.endsWith('/s') ? from.replace(/\/s$/, '') : from} → ${to}${unit} ${arrow(direction)}`.trim())
+  // A wide space between two of them, and where the line has to fold, it folds there.
+  return said.map((s) => s.replaceAll(' ', '\u00a0')).join('\u2003') || undefined
 }
 
 /**

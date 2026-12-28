@@ -22,8 +22,8 @@ import { SIM_RATE } from '../game/types'
 import { playerColor, playerLabel } from '../render/playerIdentity'
 import { markUiChrome } from './chrome'
 import { CARDS, markHudBox, shortStage } from './hudRoom'
-import { cardSums, type CardSum } from './loadoutModel'
-import { arrow, arrowColor } from './loadoutPanel'
+import { arrow, cardSums, turnWords, type CardSum } from './loadoutModel'
+import { arrowColor } from './loadoutPanel'
 import type { Hands } from './firstStepsModel'
 
 const RARITY_COLOR: Record<DraftCard['rarity'], string> = {
@@ -62,8 +62,6 @@ interface HandCard extends DraftCard {
 /** A reason in as few words as fit beside somebody's name. */
 const inShort = (reason: string): string => reason.replace(/( on (this weapon|melee)|: .*)$/, '')
 
-const nth = (n: number): string => (n === 2 ? '2nd' : n === 3 ? '3rd' : `${n}th`)
-
 /** One row of cards, and everybody at this screen has a gun of their own: where
  * they would not all get the same out of a card, it says who would not. */
 const handCards = (offer: readonly string[], seats: readonly DraftSeat[]): HandCard[] => {
@@ -74,7 +72,7 @@ const handCards = (offer: readonly string[], seats: readonly DraftSeat[]): HandC
     each.forEach((cards, k) => {
       const v = cards[i].verdict
       const turn = turns[k]
-      const reason = !v ? undefined : v.kind !== 'live' ? v.reason : turn && `every ${nth(turn.every)} ${seats[k].gun!.weapon.kind === 'melee' ? 'swing' : 'shot'}`
+      const reason = !v ? undefined : v.kind !== 'live' ? v.reason : turn && turnWords(turn, seats[k].gun!.weapon)
       if (!reason) return
       const short = inShort(reason)
       // Two elements take turns, and that is no loss.

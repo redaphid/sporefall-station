@@ -30,7 +30,7 @@ export const UPDATE_MOMENTS = [
   'lobby',
   /** The floor just changed — the "FLOOR n" banner moment between levels. */
   'floorTransition',
-  /** The run-over / downed / dead overlay is up; this run is already finished. */
+  /** The run-over / downed / dead overlay is up: they are reading it, or wait to get up. */
   'runOver',
   /** Paused mid-run. Looks like a menu, but a live run is sitting behind it. */
   'paused',
@@ -51,14 +51,16 @@ export type UpdateMoment = (typeof UPDATE_MOMENTS)[number]
  * - `floorTransition` — the run IS persisted (see `persistence.ts`: solo/host
  *   autosave + the "resumed" toast), so a reload here comes back into the same
  *   run on the same floor. This is the "natural break" in the truest sense.
- * - `runOver` — the run is over; there is nothing left to lose.
  * - `leaving` — the player asked to leave (pause → Refresh), and the run was
  *   saved before this moment was reported.
  *
  * Everything NOT on this list is unsafe. Notably `paused`: a pause overlay
- * looks like a menu but the run behind it is live and mid-floor.
+ * looks like a menu but the run behind it is live and mid-floor. And `runOver`:
+ * it is up as soon as somebody falls, with their revives to come, and once the run
+ * is over it says what got them. A page that goes white right then has crashed, for
+ * all they can see. Main menu is the way out of it, and is a moment by itself.
  */
-export const SAFE_MOMENTS = ['modePicker', 'lobby', 'floorTransition', 'runOver', 'leaving'] as const
+export const SAFE_MOMENTS = ['modePicker', 'lobby', 'floorTransition', 'leaving'] as const
 
 /**
  * The much shorter list that also applies when OTHER PLAYERS share this

@@ -34,8 +34,8 @@ const UNSAFE_MOMENTS: readonly UpdateMoment[] = UPDATE_MOMENTS.filter((m) => !is
 describe('the safe-moment list itself', () => {
   // Pinned literally: widening the list is a deliberate act that must fail this
   // test and be re-reviewed, not something that slips in with a refactor.
-  it('is exactly the five moments where a reload costs the player nothing', () => {
-    expect([...SAFE_MOMENTS]).toEqual(['modePicker', 'lobby', 'floorTransition', 'runOver', 'leaving'])
+  it('is exactly the four moments where a reload costs the player nothing', () => {
+    expect([...SAFE_MOMENTS]).toEqual(['modePicker', 'lobby', 'floorTransition', 'leaving'])
   })
 
   it('shrinks to the mode picker alone once other players are on the link', () => {
@@ -43,12 +43,16 @@ describe('the safe-moment list itself', () => {
   })
 
   it('partitions the moment space — every moment is explicitly safe or unsafe', () => {
-    expect([...UNSAFE_MOMENTS].sort()).toEqual(['inRun', 'paused'])
+    expect([...UNSAFE_MOMENTS].sort()).toEqual(['inRun', 'paused', 'runOver'])
     expect(SAFE_MOMENTS.length + UNSAFE_MOMENTS.length).toBe(UPDATE_MOMENTS.length)
   })
 
   it('never treats a pause overlay as a menu — the run behind it is live', () => {
     expect(isSafeMoment('paused')).toBe(false)
+  })
+
+  it('leaves somebody who has just fallen their page: they get up again, or read what got them', () => {
+    expect(isSafeMoment('runOver')).toBe(false)
   })
 
   it('keeps the co-op list a strict subset of the solo list', () => {
@@ -79,15 +83,11 @@ describe('decideApply — the negative property', () => {
     }
   })
 
-  it('refuses the floor break and the run-over screen while friends are connected', () => {
-    // These are safe SOLO and would be tempting to allow. They are not safe in
+  it('refuses the floor break while friends are connected', () => {
+    // It is safe SOLO and would be tempting to allow. It is not safe in
     // co-op: leaving mid-session drops the link, and a client has no local save
     // to resume from the way a solo player does.
     expect(decideApply(staged({ moment: 'floorTransition', peers: 3 }))).toEqual({
-      apply: false,
-      why: 'coop-session-live',
-    })
-    expect(decideApply(staged({ moment: 'runOver', peers: 1 }))).toEqual({
       apply: false,
       why: 'coop-session-live',
     })
@@ -159,9 +159,7 @@ describe('momentOf — naming the moment from what the frame knows', () => {
   })
 
   it('lets a real break win over a pause', () => {
-    // Paused on the run-over screen, or paused across a floor change: both are
-    // genuinely safe, and the pause flag must not mask them.
-    expect(momentOf(inputs({ paused: true, runOver: true }))).toBe('runOver')
+    // Paused across a floor change: it is safe, and the pause flag must not mask it.
     expect(momentOf(inputs({ paused: true, floorChanging: true }))).toBe('floorTransition')
   })
 

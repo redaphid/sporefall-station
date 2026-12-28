@@ -6,7 +6,7 @@
 //   • ticked with a thumb still down: the diver stops, and stays stopped until that
 //     thumb has been lifted and put down again
 //   • the right thumb walks, the left one shoots, each to the side it is pushed
-//   • a dozen cards on the gun: none lies on a button or under the alarm, THRW throws
+//   • a dozen cards on the gun: none lies on a button or under the alarm, THROW throws
 //     and picks up no card, and two taps still change the order of two cards
 //   • tomorrow it is still so; a controller finds everything where it always was
 //   • and back again
@@ -172,7 +172,7 @@ for (const [name, w, h, notch] of PHONES) {
   await shot('4-a-long-run')
   await finger.tap(...full.throwAt)
   const threw = await where()
-  check(!threw.picked && threw.order.join() === full.order.join(), 'a thumb on THRW picks up no card', threw)
+  check(!threw.picked && threw.order.join() === full.order.join(), 'a thumb on THROW picks up no card', threw)
   await finger.tap(...full.cards[0])
   const one = await where()
   await finger.tap(...one.cards[1])

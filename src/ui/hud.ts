@@ -79,7 +79,7 @@ export const createHud = (mount: HTMLElement, onModSwap?: (a: number, b: number)
   kit.insertBefore(seq.el, hotbar)
   // Where it goes while the four buttons stand on this side (input/touch.ts): over to
   // where they were, under the alarm and its words. Below the health bar a long run's
-  // cards would lie on them, and a thumb meant for THRW would pick up a card.
+  // cards would lie on them, and a thumb meant for THROW would pick up a card.
   const across = document.createElement('div')
   across.dataset.role = 'cards-across'
   across.style.cssText =

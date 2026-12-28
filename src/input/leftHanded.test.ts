@@ -187,7 +187,7 @@ describe('the four buttons', () => {
 
   it('stand under the thumb that shoots, a mirror image: what was nearest the edge still is', () => {
     const t = createTouch(root)
-    const usual = [['USE', '', '20px', '92px'], ['ROLL', '', '84px', '92px'], ['THRW', '', '20px', '156px'], ['SPC', '', '84px', '156px']]
+    const usual = [['USE', '', '20px', '92px'], ['ROLL', '', '84px', '92px'], ['THROW', '', '20px', '156px'], ['SPC', '', '84px', '156px']]
     expect(buttons().map(spot)).toEqual(usual)
     t.setLeftHanded(true)
     expect(buttons().map(spot)).toEqual(usual.map(([word, , x, y]) => [word, x, '', y]))
@@ -209,7 +209,7 @@ describe('the four buttons', () => {
       const { interact, roll, throwItem, special } = t.sample()
       return [interact, roll, throwItem, special]
     }
-    expect(['USE', 'ROLL', 'THRW', 'SPC'].map(press)).toEqual([
+    expect(['USE', 'ROLL', 'THROW', 'SPC'].map(press)).toEqual([
       [true, false, false, false],
       [false, true, false, false],
       [false, false, true, false],

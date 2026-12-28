@@ -161,15 +161,15 @@ describe('the name of the floor', () => {
       expect(say.filter(Boolean)).toHaveLength(1)
     })
 
-    it('and for the number, which comes last of all: a picture of the new deck with the old floor on it', () => {
+    it.each([2, 3, 9])('and for the number, which comes last of all: a picture of deck %i with the old floor on it', (floor) => {
       const { frame, run, up, say } = stage(1)
-      frame({ events: [to(2)], over: dark })
-      run(15, { over: { floor: 1 } })
+      frame({ events: [to(floor)], over: dark })
+      run(15, { over: { floor: floor - 1 } })
       expect(up()).toBeUndefined()
       frame()
-      expect(up()).toBe('FLOOR 2 — DEEPEST YET')
+      expect(up()).toBe(`FLOOR ${floor} — DEEPEST YET`)
       run(5 * S)
-      expect(say.filter(Boolean)).toEqual(['FLOOR 2 — DEEPEST YET'])
+      expect(say.filter(Boolean)).toEqual([`FLOOR ${floor} — DEEPEST YET`])
     })
 
     it('also when their cards come up in between', () => {

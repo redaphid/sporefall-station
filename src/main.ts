@@ -23,6 +23,7 @@ import { LINK_COPY } from './app/linkHealth'
 import { installLinkChip } from './ui/linkChip'
 import { pickOnline } from './ui/onlineMenu'
 import { keepScreenAwake } from './app/wakeLock'
+import { whyNot, whyOver } from './app/whyOver'
 import { APP_VERSION } from './app/version'
 import { createDebugApi } from './game/debug'
 import type { DebugLink } from './debug/channel'
@@ -1030,7 +1031,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
       else if (phase === 'starting') lobby.setStatus('Surfacing the colony…')
       else if (phase === 'playing') resolve(true)
       else if (phase === 'rejected') {
-        giveUp(`Rejected: ${session.rejectReason}`)
+        giveUp(whyNot(session.rejectReason))
         resolve(false)
       } else if (phase === 'ended') {
         giveUp(session.hostLeft ? 'Host left' : LINK_COPY[transport.medium].lost)
@@ -1410,7 +1411,7 @@ const runLoop = (
         }),
     weaponThumb: renderer.weaponThumb,
     back: () => sight.back + batteries.visit(),
-    controllers: () => controllerLine(batteries.words, crew.size < 2),
+    line: () => (session instanceof NetClientSession && session.over ? whyOver(session.rejectReason) : controllerLine(batteries.words, crew.size < 2)),
   })
   window.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape') return

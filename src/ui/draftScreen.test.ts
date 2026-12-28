@@ -49,6 +49,25 @@ describe('draft screen', () => {
     expect(cards()).toHaveLength(0)
   })
 
+  it('hears of a mouse that has come to a card: not of a finger, nor of an arrow that was lying there', () => {
+    const el = document.createElement('div')
+    const at: number[] = []
+    const screen = createDraftScreen(el, () => at.push(-1), (i) => at.push(i))
+    screen.update(OFFER, [{ playerId: 0, cursor: 0 }], 12)
+    const cards = [...el.querySelectorAll<HTMLElement>('.draft-card')]
+    const move = (i: number, over: PointerEventInit): void => void cards[i].firstElementChild!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse', movementX: 3, ...over }))
+    move(2, {})
+    move(1, { movementX: 0, movementY: -1 })
+    move(1, { movementX: 0 })
+    move(0, { pointerType: 'touch' })
+    move(0, { pointerType: 'pen' })
+    expect(at).toEqual([2, 1])
+    // And on a screen that has no use for it.
+    const { screen: plain, cards: theirs } = mount()
+    plain.update(OFFER, [{ playerId: 0, cursor: 0 }], 12)
+    expect(() => theirs()[1].dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', movementX: 3 }))).not.toThrow()
+  })
+
   /** How solid the ring round a card is, 0 to 1. */
   const ring = (card: HTMLElement): number => {
     if (/none/.test(card.style.outline)) return 0

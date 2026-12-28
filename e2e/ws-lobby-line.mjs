@@ -174,7 +174,7 @@ await playAll({
     await host.getByRole('button', { name: 'Host online game' }).tap()
     await host.waitForFunction(() => document.querySelector('#room-code')?.textContent?.length === 4, null, { timeout: 60000 })
     const code = await host.evaluate(() => document.querySelector('#room-code').textContent)
-    for (const n of [1, 2, 3]) {
+    for (const n of [1, 2, 3, 4, 5]) {
       const brams = await phone('Bram')
       await udp.lead(brams, 'Bram')
       await brams.ctx.addInitScript(() => {

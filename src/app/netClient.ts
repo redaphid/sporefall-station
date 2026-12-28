@@ -829,13 +829,21 @@ export class NetClientSession implements Session {
         if (start.mode) this.state.mode = start.mode
         // A GameStart while we are reconnecting normally replays the run we were
         // ALREADY in (the host repeats it after a ghost reclaim), so the level is
-        // already live and snapshots resync the floor. But if the SEED changed,
+        // already live and snapshots resync the floor. All but one: a host whose page
+        // died goes on from their log (captainsLog.ts), and that may have been written
+        // upstairs. Nothing else tells us to turn round. But if the SEED changed,
         // the host is running a DIFFERENT run — its app restarted, or it
         // re-seeded while we were off the air. Keeping our old level would leave
         // us walking a map the host is not simulating: we collide with walls that
         // are not there and never reach an exit, with no error anywhere to
         // explain it. Fall through and rebuild from the new seed.
-        if (this.phase === 'reconnecting' && sameRun) break
+        if (this.phase === 'reconnecting' && sameRun) {
+          if (start.floor !== undefined && start.floor < this.floor) {
+            this.state = { ...nothingSaid(start.floor), mode: this.state.mode }
+            this.standOn(start.floor)
+          }
+          break
+        }
         // The host says the admission again after our link changed path (or a
         // retried Hello). Mid-run, the same run is nothing new: rebuilding would
         // wipe the floor we are standing on.
@@ -945,21 +953,6 @@ export class NetClientSession implements Session {
     }
   }
 
-  /**
-   * Rebuild the level for a floor the host has moved to. Layout never crosses
-   * the wire, so this one number is the whole map — and rebuilding it wipes the
-   * entity set, because those entities belong to the floor we are leaving.
-   *
-   * Inside a run the floor only ever goes UP (`w.floor++`, systems/missions.ts);
-   * a new run arrives as GameStart, which resets `this.floor` directly. So a
-   * floor that is not strictly deeper than the current one can ONLY be a stale
-   * or duplicate delivery, and acting on it regenerates a floor the host has
-   * already left and vanishes every entity on screen. Ignore it.
-   *
-   * A genuinely deeper floor still applies — including a multi-floor jump for a
-   * client that missed the events entirely, which is how a snapshot self-heals
-   * a client onto the right map.
-   */
   /** The host tick right now: the newest snapshot's tick carried forward by
    * the local ticks since it landed (snapshots come every few ticks). Used only
    * to count down host-tick deadlines on the HUD, such as a weapon recharge. It
@@ -990,8 +983,27 @@ export class NetClientSession implements Session {
     return this.phase === 'playing' && this.tickCount - this.hostSpokeAt > WAITING_AFTER_TICKS
   }
 
+  /**
+   * Rebuild the level for a floor the host has moved to. Layout never crosses
+   * the wire, so this one number is the whole map — and rebuilding it wipes the
+   * entity set, because those entities belong to the floor we are leaving.
+   *
+   * Inside a run the floor only ever goes UP (`w.floor++`, systems/missions.ts);
+   * a new run arrives as GameStart, and so does a host who had to go back to an
+   * older page of the log; both say so there. A floor that comes by any other way
+   * and is not strictly deeper than the current one can ONLY be a stale or
+   * duplicate delivery, and acting on it regenerates a floor the host has already
+   * left and vanishes every entity on screen. Ignore it.
+   *
+   * A genuinely deeper floor still applies — including a multi-floor jump for a
+   * client that missed the events entirely, which is how a snapshot self-heals
+   * a client onto the right map.
+   */
   private changeFloor(floor: number): void {
-    if (floor <= this.floor) return
+    if (floor > this.floor) this.standOn(floor)
+  }
+
+  private standOn(floor: number): void {
     this.floor = floor
     this.level = generateLevel(this.seed, floor)
     this.entities.clear()

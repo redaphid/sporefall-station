@@ -68,7 +68,7 @@ const until = async (page, what, fn, ms = 20000) => {
 if (process.env.CDP_URL) assertNotPersonalChrome(process.env.CDP_URL)
 const browser = process.env.CDP_URL
   ? await chromium.connectOverCDP(process.env.CDP_URL)
-  : await chromium.launch({ headless: true, args: ['--disable-gpu', '--disable-software-rasterizer'] })
+  : await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM ?? process.env.PW_CHROME, args: ['--disable-gpu', '--disable-software-rasterizer'] })
 const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
 await context.addInitScript(FAKE_PAD)
 const page = await context.newPage()
@@ -154,7 +154,10 @@ r.mainMenuArmed = await page.evaluate(() => ({
 }))
 await shot('5-main-menu-armed')
 await page.evaluate(() => (window.__oldPage = true))
-await press(A)
+// The page can be gone before the thumb is up again.
+await press(A).catch((e) => {
+  if (!/context was destroyed/.test(String(e))) throw e
+})
 await until(page, 'the start menu', () => !window.__oldPage && document.querySelector('[data-role="start-menu"]') !== null)
 await sleep(1000)
 r.menu = await page.evaluate(() => ({ search: location.search, world: window.world === undefined, startMenu: !!document.querySelector('[data-role="start-menu"]') }))

@@ -54,8 +54,9 @@ import { findPlayable, PLAYABLES } from './playable/registry'
 import { buildPlayWorld } from './playable/start'
 import { deserializeWorld, serializeWorld, type WorldJson } from './game/serialize'
 import type { World } from './game/world'
-import { filmOf, REEL_TICKS, type Film } from './app/lastSeconds'
+import type { Film } from './app/lastSeconds'
 import { createReels } from './app/reels'
+import { createTape } from './app/tape'
 import { createPersister, readSave, type KeyValueStore, type Persister } from './app/persistence'
 import { loadSettings } from './app/settings'
 import { createSwapQueues, withCoopSwaps, withModSwaps, type SwapQueues } from './input/modSwapQueue'
@@ -709,8 +710,8 @@ const boot = async (): Promise<void> => {
   // Armed always rather than lazily on first tap, and the cost is why that is
   // affordable: one `serializeWorld` per 30 ticks (1 s) against the autosave's
   // existing one per 45 — the same order as a cost every device already pays —
-  // plus two `WorldJson` held in memory and, per tick, two ints and a clone of a
-  // small input map. Arming on first tap would have been cheaper still, but it
+  // plus some ten `WorldJson` held in memory (the last eight seconds, which the end of
+  // a run is shown from) and, per tick, two ints and a clone of a small input map. Arming on first tap would have been cheaper still, but it
   // hands the FIRST share — the one taken seconds after the bug, the only one
   // that matters — zero run-up. The module is still a DYNAMIC import, so the
   // compressor/uploader stay out of the initial parse.
@@ -725,48 +726,15 @@ const boot = async (): Promise<void> => {
   if (sharingHost) {
     const host = sharingHost
     const netHost = session instanceof NetHostSession
-    const { StateRing, shareState } = await arrives(import('./app/stateShare'))
-    let ring = new StateRing(host.world, undefined, REEL_TICKS)
-    // ORDER MATTERS, and getting it wrong is exactly the bug this feature is
-    // built to catch. `onTickInputs` fires BEFORE `tickWorld`, so it can only
-    // STASH the composed slot→command map — the ground-truth input the world is
-    // a pure function of. The ring is fed AFTER the tick (see `afterTick` below,
-    // called from the frame loop next to `debug?.afterTick()`), because a
-    // checkpoint taken pre-tick is misaligned by one tick against the inputs
-    // recorded alongside it, and a replay from it drifts. The capture-time
-    // self-check caught precisely that during development.
-    let pending: Map<number, InputCmd> | undefined
-    host.onTickInputs = (inputs) => {
-      pending = new Map([...inputs].map(([slot, cmd]) => [slot, { ...cmd }]))
-    }
-    // New Seed / play-again REPLACES the world object; the buffered history then
-    // belongs to a world that no longer exists, so start the ring over.
-    let seen = host.world
-    /** True: the ring begins with the world as it stands now. */
-    const rebindRing = (): boolean => {
-      if (host.world === seen) return false
-      seen = host.world
-      ring = new StateRing(host.world, undefined, REEL_TICKS)
-      return true
-    }
-    let film: Film | undefined
-    let ended = host.world.gameOver
+    const { shareState } = await arrives(import('./app/stateShare'))
+    const tape = createTape(host)
     shareHistory = {
-      observe: (w, inputs) => {
-        rebindRing()
-        ring.observe(w, inputs)
-      },
-      reset: (w) => {
-        rebindRing()
-        ring.reset(w)
-      },
+      observe: (w, inputs) => tape.ring.observe(w, inputs),
+      reset: (w) => tape.ring.reset(w),
     }
     // The one capture path. The button and the console verb both land here, so
     // there is nothing to keep in sync and no second implementation to drift.
-    const share = async (note?: string): Promise<ShareResult> => {
-      rebindRing()
-      return shareState(host.world, { note }, ring, undefined, netHost)
-    }
+    const share = (note?: string): Promise<ShareResult> => shareState(host.world, { note }, tape.ring, undefined, netHost)
     ;(window as unknown as { sporefallShare: unknown }).sporefallShare = async (note?: string) => {
       const r = await share(note)
       console.log(
@@ -776,20 +744,11 @@ const boot = async (): Promise<void> => {
       )
       return r
     }
-    // Fed from the frame loop AFTER each tick, so the recorded inputs and the
-    // checkpoint they are replayed from describe the same instant.
     stateRing = {
-      afterTick: (replayed) => {
-        const inputs = replayed ?? pending
-        pending = undefined
-        // A new run's first tick is over by now, and is in the copy it begins with.
-        if (!rebindRing() && inputs) ring.observe(host.world, inputs)
-        if (host.world.gameOver === ended) return
-        ended = host.world.gameOver
-        film = ended ? filmOf(ring, host.world) : undefined
-      },
+      // Fed from the frame loop after each tick (app/tape.ts says why after).
+      afterTick: (replayed) => tape.afterTick(replayed),
       get film() {
-        return film
+        return tape.film
       },
       share,
     }

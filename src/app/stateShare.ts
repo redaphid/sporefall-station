@@ -7,7 +7,7 @@
 //
 // OFF THE PLAYER PATH BY CONSTRUCTION: nothing in this module is imported
 // statically by `main.ts`. Capture is reached through a dynamic `import()` that
-// only runs under `?debug`, so the ring, the compressor and the upload code are
+// only runs under `?debug`, so the compressor and the upload code are
 // in a separate chunk the normal boot never downloads or executes. The LOAD side
 // (`fetchState`) is likewise only called when `?state=` is actually present.
 

@@ -1648,7 +1648,8 @@ const runLoop = (
   // loop of its own. With friends there is one loop, for Pixi's would go on drawing in
   // the turns we give to the post.
   if (networked) renderer.app.ticker.stop()
-  const nextFrame = networked ? createMailFirst() : requestAnimationFrame
+  // Asked of the window anew each time: whoever films us may have its clock in hand.
+  const nextFrame = networked ? createMailFirst() : (turn: FrameRequestCallback) => requestAnimationFrame(turn)
   const draw = networked ? () => renderer.app.render() : undefined
   let wasDark = false
   const noPicture = createNoPicture(

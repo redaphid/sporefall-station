@@ -55,6 +55,9 @@ const crewOn = async ({ seed = 11, floor = 6, direct = true, friends = 1, old }:
   open.push(() => void line.stop())
   if (old === 'all') bookless(host)
   const crew: NetClientSession[] = []
+  /** Where each thing stood in the last third of a second: somebody in the hall may be
+   * leaning on a cabinet right now, and a phone sees that a moment late. */
+  const lately: Map<number, { x: number; y: number }>[] = []
   const alive = (): void => {
     for (const e of host.world.entities) if (e.playerCtl && e.health) e.health.hp = e.health.max
   }
@@ -64,6 +67,8 @@ const crewOn = async ({ seed = 11, floor = 6, direct = true, friends = 1, old }:
       if (!asleep) host.tick()
       if (host.started) alive()
       each?.()
+      lately.push(new Map(host.world.entities.filter(isStill).map((e) => [e.id, { ...e.pos }])))
+      if (lately.length > 10) lately.shift()
       for (const f of crew) f.tick()
       await vi.advanceTimersByTimeAsync(t % 3 === 0 ? 34 : 33)
     }
@@ -116,6 +121,7 @@ const crewOn = async ({ seed = 11, floor = 6, direct = true, friends = 1, old }:
     bodyOf,
     put,
     furniture,
+    lately,
     desk: (slot = 1) => host.peersBySlot.get(slot)!.kept,
     sleep: (now: boolean) => void (asleep = now),
     /** Everybody stands in the busiest spot there is, and the locals hold their breath: they
@@ -161,7 +167,7 @@ const apart = (c: Crew, slot = 1): string[] => {
       if (inWindow) out.push(`lacks ${say(e)}`)
       continue
     }
-    const moved = Math.hypot(his.pos.x - e.pos.x, his.pos.y - e.pos.y) > 0.05
+    const moved = [e.pos, ...c.lately.map((then) => then.get(e.id) ?? e.pos)].every((at) => Math.hypot(his.pos.x - at.x, his.pos.y - at.y) > 0.05)
     if (moved || his.archetype !== e.archetype || his.door?.open !== e.door?.open || his.door?.locked !== e.door?.locked || !!his.used !== !!e.used) out.push(`has ${say(his)} for ${say(e)}`)
   }
   for (const e of theirs.values()) out.push(`has ${say(e)}, and there is none`)

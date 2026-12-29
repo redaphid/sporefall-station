@@ -628,7 +628,7 @@ const FOE_BIT = SnapFlags.DoorLocked
 /** A door neither falls down nor rolls, so on one those two bits say what seals
  * it (SEALS index + 1, low bit first; 0 = nothing but its lock). A bundle that
  * does not know this reads them on players only. Which keycard a biolock wants
- * is not said: a floor has one, and any card a guest holds is that one. */
+ * is not said here: a floor has one, and `StateMsg.keycard` names it. */
 const SEAL_BITS = [SnapFlags.Downed, SnapFlags.Rolling] as const
 const SEALS = ['keycard', 'power', 'overgrown'] as const
 
@@ -965,6 +965,9 @@ export interface StateMsg {
   /** Where the cards to sealed hatches went (see RenderView.sealKeys). Optional
    * for back-compat. */
   sealKeys?: SealKeys
+  /** Which keycard this floor was cut (see `floorCard`), for its name: the snapshots say
+   * only "a keycard". Absent where there is none, and from an older host. */
+  keycard?: string
   missionComplete: boolean
   /** Mission target entity id (steal item / assassinate boss) so client UIs can
    * hyperlink the objective. Optional on the wire for back-compat. */

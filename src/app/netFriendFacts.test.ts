@@ -10,7 +10,7 @@ import { npcHp, NPCS } from '../game/data/npcs'
 import { makeEntity, type Entity, type WeaponMod } from '../game/entity'
 import { spawnNpc } from '../game/populate'
 import { walledRoom, worldFromRows } from '../game/testkit'
-import { sealKeys } from '../game/sealKeys'
+import { floorCard, sealKeys } from '../game/sealKeys'
 import { SnapFlags } from '../game/snapshot'
 import { igniteCell } from '../game/systems/fire'
 import { weaponStack } from '../game/systems/inventory'
@@ -121,9 +121,7 @@ describe('what a friend`s phone says about the thing in front of them', () => {
           const h = real.get(e.id)
           if (!h || seen.has(e.id)) continue
           seen.add(e.id)
-          // One keycard to a floor, so a friend hears of it without its wing.
-          const plain = { ...h, ...(h.pickup?.itemId.startsWith('keycard') && { pickup: { itemId: 'keycard', qty: 1 } }), ...(h.door && { door: { ...h.door, keyId: undefined } }) }
-          const [mine, his] = [e, plain].map((x) => buildInfoCard(x, { selfId: v.self!.id }))
+          const [mine, his] = [e, h].map((x) => buildInfoCard(x, { selfId: v.self!.id }))
           const say = `${seed}/${floor}: ${e.archetype}`
           expect(mine.title, say).toBe(his.title)
           // The Alpha keeps its own counsel until it has made its entrance.
@@ -183,11 +181,11 @@ describe('what a friend`s phone says about the thing in front of them', () => {
     const CARD = { sealKind: 'keycard', keyId: 'keycard.wing2' } as const
     const key = (w: World): Entity => w.entities.find((e) => e.pickup)!
     for (const [door, lose, words] of [
-      [CARD, (w: World) => void (key(w).dead = true), 'Sealed, and its keycard is gone. Blast it with your Grenade special'],
+      [CARD, (w: World) => void (key(w).dead = true), 'Sealed, and its wing 2 keycard is gone. Blast it with your Grenade special'],
       [CARD, (w: World, h: Entity) => {
         key(w).dead = true
         h.loadout!.inventory.push({ itemId: CARD.keyId, qty: 1 })
-      }, 'Sealed. A teammate has the keycard, or blast it with your Grenade special'],
+      }, 'Sealed. A teammate has the wing 2 keycard, or blast it with your Grenade special'],
     ] as const) {
       const { world, friend, put, play, told } = await atTheSeal(door)
       lose(world, world.entities.find((e) => e.playerCtl)!)
@@ -197,9 +195,64 @@ describe('what a friend`s phone says about the thing in front of them', () => {
       const { id } = world.entities.find((e) => e.door)!
       const card = (v: RenderView) => buildInfoCard(v.entities.find((e) => e.id === id)!, cardCtx(v), (a) => a).tagline
       expect(card(friend.peekView())).toBe(words)
-      // The host's own door also knows which wing's card it wants.
-      expect(card(told())!.replace('wing 2 ', '')).toBe(card(friend.peekView()))
+      expect(card(told())).toBe(words)
     }
+  })
+
+  /** What the friend reads: walking up to the hatch, holding a finger on it, and on the card. */
+  const reads = (v: RenderView): (string | undefined)[] => {
+    const at = (find: (e: Entity) => unknown) => {
+      const e = v.entities.find(find)
+      return e && buildInfoCard(e, cardCtx(v), (a) => a)
+    }
+    const card = at((e) => e.pickup)
+    return [createSealHint((a) => a).update(v), at((e) => e.door)?.tagline, card?.title, card?.tagline]
+  }
+  const LAB = 'keycard.wing2.essence_lab'
+
+  it('which card it is: the hatch asks for the one that lies there, by name, on both phones', async () => {
+    const { friend, put, play, told } = await atTheSeal({ sealKind: 'keycard', keyId: LAB })
+    await play(16)
+    await put(7.65, 5.5)
+    const say = 'Sealed. Find the essence lab keycard, or blast it with your Grenade special'
+    expect(reads(friend.peekView())).toEqual([say, say, 'Essence lab keycard', 'Opens the sealed hatch to the essence lab'])
+    expect(reads(told())).toEqual(reads(friend.peekView()))
+    // And the name stays on them, however many pictures come after.
+    await play(90)
+    expect(reads(friend.peekView()).slice(1)).toEqual([say, 'Essence lab keycard', 'Opens the sealed hatch to the essence lab'])
+  })
+
+  it('ADVERSARIAL: an older host names no card, and the friend reads what they always read', async () => {
+    const { host, friend, put, play } = await atTheSeal({ sealKind: 'keycard', keyId: LAB })
+    const h = host as unknown as { stateMsg: () => object }
+    const real = h.stateMsg.bind(host)
+    h.stateMsg = () => ({ ...real(), keycard: undefined })
+    await play(16)
+    await put(7.65, 5.5)
+    const say = 'Sealed. Find the keycard, or blast it with your Grenade special'
+    expect(reads(friend.peekView())).toEqual([say, say, 'Keycard', 'Opens a sealed hatch'])
+  })
+
+  it('ADVERSARIAL: two hatches, two cards, on a floor somebody drew: no name rather than a wrong one', async () => {
+    const { world, friend, put, play } = await atTheSeal({ sealKind: 'keycard', keyId: LAB })
+    lay(world, 'keycard.wing3.cryo')
+    await play(90)
+    await put(7.65, 5.5)
+    expect(floorCard(world.entities)).toBeUndefined()
+    // One was there alone for a moment, and was named. Neither may keep what is no longer sure.
+    const say = 'Sealed. Find the keycard, or blast it with your Grenade special'
+    expect(reads(friend.peekView()).slice(0, 2)).toEqual([say, say])
+    expect(friend.peekView().entities.filter((e) => e.pickup).map((e) => e.pickup!.itemId)).toEqual(['keycard', 'keycard'])
+  })
+
+  it('ADVERSARIAL: the last floor`s card is still in the friend`s pocket, and this hatch wants another', async () => {
+    const { world, avatar, friend, put, play } = await atTheSeal({ sealKind: 'keycard', keyId: LAB })
+    avatar.loadout!.inventory.push({ itemId: 'keycard.wing0.cryo', qty: 1 })
+    await play(16)
+    await put(7.65, 5.5)
+    expect(computeTouchLabels(friend.peekView()).use).toBe('Needs keycard')
+    expect(createSealHint((a) => a).update(friend.peekView())).toBe('Sealed. Find the essence lab keycard, or blast it with your Grenade special')
+    expect(world.entities.find((e) => e.door)!.door!.locked).toBe(true)
   })
 
   it('the last floor`s news is not read off this floor`s doors', async () => {
@@ -223,6 +276,25 @@ describe('what a friend`s phone says about the thing in front of them', () => {
     }
     expect(arrived, 'half a second passes before the news').toBeGreaterThan(20)
     expect(friend.peekView().floor).toBe(2)
+  })
+
+  it('ADVERSARIAL: one floor on, this hatch does not ask for the card from downstairs', async () => {
+    const { world, friend, play, put } = await pair(() => createWorld(7, 1, 'casual', false))
+    const below = makeEntity('door', 'door', 5.5, 5.5, 0.5)
+    below.door = { open: false, locked: true, lockLevel: 1, sealKind: 'keycard', keyId: 'keycard.wing99' }
+    addEntity(world, below)
+    await play(16)
+    nextFloor(world)
+    const hatch = world.entities.find((e) => e.door?.sealKind === 'keycard')!
+    expect(hatch.door!.keyId).toBe('keycard.wing12.company_infirmary')
+    const asked = new Set<string | undefined>()
+    for (let i = 0; i < 12; i++) {
+      await put(hatch.pos.x, hatch.pos.y + 1)
+      const mine = friend.peekView().entities.find((e) => e.id === hatch.id)
+      if (mine?.door) asked.add(mine.door.keyId)
+    }
+    // For half a second it is "the keycard"; then the host has said which.
+    expect([...asked]).toEqual([undefined, hatch.door!.keyId])
   })
 
   it('the objective stops saying "before it blooms" on both phones', async () => {

@@ -1,18 +1,32 @@
-// The last one out of a test winds down the clocks.
+// The last one out of a test turns over the hourglasses.
 //
-// The words on a screen stay up for a few seconds on a real clock (ui/hourglass.ts). A
-// test is done sooner, its page is put away, and on a busy machine the clock still rings:
-// "document is not defined", and a run of fourteen thousand green tests ends red.
+// Words stay on a screen for a few seconds (ui/hourglass.ts), on a real clock. A test is
+// done sooner. Its page is put away, and on a busy machine the sand still ran out into it:
+// "document is not defined", and fourteen thousand green tests ended red.
+//
+// These alone, for a page is right to leave them running. Any other clock that rings into
+// a page that is gone was forgotten by somebody, and is to be heard.
 
-import { afterAll } from 'vitest'
+import { afterAll, vi } from 'vitest'
 
 if (typeof document !== 'undefined') {
-  const wind = globalThis.setTimeout
-  const wound: ReturnType<typeof setTimeout>[] = []
-  globalThis.setTimeout = Object.assign((...how: Parameters<typeof wind>) => {
-    const clock = wind(...how)
-    wound.push(clock)
-    return clock
-  }, wind)
-  afterAll(() => wound.forEach((clock) => clearTimeout(clock)))
+  const running: (() => void)[] = []
+  vi.doMock('./ui/hourglass', async (real) => {
+    const its = await real<typeof import('./ui/hourglass')>()
+    return {
+      ...its,
+      createHourglass: () => {
+        const glass = its.createHourglass()
+        return {
+          ...glass,
+          after: (...words: Parameters<typeof glass.after>) => {
+            const stop = glass.after(...words)
+            running.push(stop)
+            return stop
+          },
+        }
+      },
+    }
+  })
+  afterAll(() => running.forEach((stop) => stop()))
 }

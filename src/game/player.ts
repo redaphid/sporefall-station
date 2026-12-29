@@ -1,5 +1,6 @@
 import { WEAPONS } from './data/items'
 import { makeEntity, SPAWN_GRACE_TICKS, type Entity, type Loadout } from './entity'
+import { strikeOut } from './out'
 import { addEntity, type World } from './world'
 import { cos, sin } from './simTrig'
 
@@ -49,7 +50,8 @@ export const starterLoadout = (startWeapon: string): Loadout => {
   return { inventory: [], activeSlot: -1 }
 }
 
-export const spawnPlayer = (w: World, playerId: number, x: number, y: number): Entity => {
+/** A player as the station first sees them: the starting gun, no scrip, not a scratch. */
+export const playerBody = (playerId: number, x: number, y: number): Entity => {
   const e = makeEntity('player', 'player', x, y)
   e.speed = PLAYER_SPEED
   // Spawn grace: brief invulnerability so landing next to a hostile (or a
@@ -67,5 +69,10 @@ export const spawnPlayer = (w: World, playerId: number, x: number, y: number): E
     cash: 0,
     misdeedUntilTick: 0,
   }
-  return addEntity(w, e)
+  return e
+}
+
+export const spawnPlayer = (w: World, playerId: number, x: number, y: number): Entity => {
+  strikeOut(w, (o) => o.playerId === playerId) // whoever had this chair is not coming back to it
+  return addEntity(w, playerBody(playerId, x, y))
 }

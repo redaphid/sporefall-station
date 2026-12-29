@@ -403,6 +403,75 @@ describe('a friend who is dead for good', () => {
     return { host, bram, body }
   }
 
+  const lift = async (host: Host): Promise<void> => {
+    const { exit } = host.world.level
+    host.world.mission.exitUnlocked = true
+    host.self.pos = { x: exit.x + 0.5, y: exit.y + 0.5 }
+    await run(100, host)
+    host.hush()
+  }
+
+  it('nods off, and the others go down: the body that waits for them there is theirs, and has nothing on it', async () => {
+    const { host, bram, body } = await buried()
+    await run(20_000, host)
+    await lift(host)
+    expect(host.crew()).toHaveLength(2)
+    await run(20_000, host)
+    await run(8_000, host, bram)
+    expect(bram.phase).toBe('playing')
+    expect(bram.renderView().self).toMatchObject({ id: body.id })
+    expect(bram.renderView().self!.dead).toBeFalsy()
+    expect(bodyOf(host, bram).loadout!.inventory.filter((s) => s.itemId !== 'rivetDriver')).toEqual([])
+    expect(host.crew()).toHaveLength(2)
+  })
+
+  it.each([
+    ['said goodbye', async (bram: NetClientSession) => bram.close()],
+    ['lost the page', async (_: NetClientSession, host: Host) => host.line.drop(host.peersBySlot.get(1)!.peer)],
+  ])('%s, and joins again: one new body, and still one after the lift', async (_, goes) => {
+    const hub = new Hub()
+    const host = await hosting(hub)
+    host.hush()
+    const phone: Phone = {}
+    const bram = await visit(hub, phone)
+    await run(1_000, host, bram)
+    host.world.revivesLeft = 0
+    bodyOf(host, bram).dead = true
+    await run(1_000, host, bram)
+    await goes(bram, host)
+    await run(1_000, host)
+    const again = await visit(hub, phone)
+    await run(500, host, again)
+    expect(again.phase).toBe('playing')
+    expect(host.crew()).toHaveLength(2)
+    await lift(host)
+    await run(500, host, again)
+    expect(host.crew()).toHaveLength(2)
+    expect(host.crew()).toContain(bodyOf(host, again))
+  })
+
+  it('joins again as new and gets another chair: nobody steps out of the lift for the old one', async () => {
+    const hub = new Hub()
+    const host = await hosting(hub)
+    host.hush()
+    const ann = await visit(hub, {}, 'Ann')
+    const phone: Phone = {}
+    const bram = await visit(hub, phone)
+    expect([ann.slot, bram.slot]).toEqual([1, 2])
+    await ann.leave()
+    await run(91_000, host, bram)
+    bodyOf(host, bram).dead = true
+    await run(1_000, host, bram)
+    host.line.drop(host.peersBySlot.get(2)!.peer)
+    await run(1_000, host)
+    const again = await visit(hub, phone)
+    await run(500, host, again)
+    expect(again.slot).toBe(1)
+    await lift(host)
+    await run(500, host, again)
+    expect(host.crew().map((e) => e.playerCtl!.playerId)).toEqual([0, 1])
+  })
+
   it('whose phone nodded off has the same seat when it wakes, and watches the same friend', async () => {
     const { host, bram, body } = await buried()
     const { slot } = bram

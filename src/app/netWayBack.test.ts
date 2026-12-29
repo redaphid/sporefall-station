@@ -387,6 +387,14 @@ describe('who was in it', () => {
     expect(f.host.renderView().self?.playerCtl?.playerId).toBe(0)
     expect(f.crew[0].me.phase).toBe('playing')
     expect(bodies(f.host.world)).toMatchObject([{ slot: 1 }])
+    // Bram finds the lift, and the captain steps out of it.
+    const { exit } = f.host.world.level
+    f.host.world.mission.exitUnlocked = true
+    f.host.world.entities.find((e) => e.playerCtl)!.pos = { x: exit.x + 0.5, y: exit.y + 0.5 }
+    await f.sail(500)
+    expect(bodies(f.host.world)).toMatchObject([{ slot: 1 }, { slot: 0 }])
+    expect(f.host.self.dead).toBeFalsy()
+    expect(f.host.world.entities).toContain(f.host.self)
   })
 
   it('the captain was down: down they are again, with the time that was left, and Bram gets them up', async () => {

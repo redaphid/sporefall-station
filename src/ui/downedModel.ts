@@ -10,7 +10,7 @@ import { INTERACT_RANGE } from '../game/systems/interaction'
 import { SIM_RATE } from '../game/types'
 import { playerLabel } from '../render/playerIdentity'
 
-type DownView = Pick<RenderView, 'mode' | 'self' | 'entities' | 'gone'>
+type DownView = Pick<RenderView, 'mode' | 'self' | 'entities' | 'gone' | 'out'>
 
 const upright = (e: Entity): boolean => !e.playerCtl!.downed
 const inReach = (e: Entity, of: Entity): boolean => Math.hypot(e.pos.x - of.pos.x, e.pos.y - of.pos.y) < INTERACT_RANGE
@@ -46,10 +46,10 @@ const lossOf = (self: Entity): string => {
 
 /** What to tell a player who is down or dead, or undefined on their feet. `left`:
  * the ticks they have, if this device knows them. */
-export const downedText = ({ mode, self, entities, gone }: DownView, left: number | undefined): string | undefined => {
-  // The dead leave the world and stay out of it, floor after floor. No word on
-  // the rest of the run: someone who leaves and joins again is a new character.
-  if (self?.dead) return 'Nobody can revive you now. Your team plays on'
+export const downedText = ({ mode, self, entities, gone, out }: DownView, left: number | undefined): string | undefined => {
+  // The dead leave the world until somebody takes the exit (game/out.ts). A host from
+  // before that rule says nothing of who is out, and with one of those they stay dead.
+  if (self?.dead) return out?.includes(self.playerCtl!.playerId) ? COMES_BACK : 'Nobody can revive you now. Your team plays on'
   const downed = self?.playerCtl?.downed
   if (!self || !downed) return undefined
   const team = entities.filter((e) => e.playerCtl && e.id !== self.id)
@@ -61,10 +61,20 @@ export const downedText = ({ mode, self, entities, gone }: DownView, left: numbe
   const coming = team.some((e) => upright(e) && !gone?.includes(e.playerCtl!.playerId))
   // Two down at once and nobody gets up alone: the clock ends in death.
   const doomed = !team.every(upright)
-  if (!coming) return doomed ? `Nobody is left to reach you. You die for good${wait || ' soon'}` : `You'll get up on your own${wait}${cost}`
-  if (doomed) return `A teammate must reach you${wait || ' in time'}, or you die for good`
+  const end = out ? "you're out for this floor" : 'you die for good'
+  if (!coming) return doomed ? `Nobody is left to reach you. You die${out ? '' : ' for good'}${wait || ' soon'}` : `You'll get up on your own${wait}${cost}`
+  if (doomed) return `A teammate must reach you${wait || ' in time'}, or ${end}`
   return `A teammate can get you up, or you'll get up${wait || ' in time'}${cost}`
 }
+
+/** Not a promise: with nobody left to take the exit, the run is over. */
+const COMES_BACK = 'You come back on the next floor, minus guns and scrip'
+/** The same in short, for the corner of a screen. */
+export const BACK_NEXT_FLOOR = 'Back on the next floor'
+
+/** For whoever looks over a friend's shoulder meanwhile. */
+export const untilWhen = ({ self, out }: Pick<RenderView, 'self' | 'out'>): string | undefined =>
+  self?.playerCtl && out?.includes(self.playerCtl.playerId) ? BACK_NEXT_FLOOR : undefined
 
 /** What a fall is while friends on the same screen play on: a line in the corner. */
 export interface Fall {
@@ -75,12 +85,14 @@ export interface Fall {
 
 const oneOf = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`)
 
-export const outForGood = (slot: number): Fall => ({ head: `${playerLabel(slot)} is out for good`, tail: '' })
+/** Somebody who has no body here. */
+export const outOfIt = (slot: number, out: RenderView['out']): Fall =>
+  out?.includes(slot) ? { head: `${playerLabel(slot)} is out`, tail: BACK_NEXT_FLOOR } : { head: `${playerLabel(slot)} is out for good`, tail: '' }
 
 /** Said to everybody on the sofa, so by name: "you" would be any of them. */
-export const fallOf = ({ entities }: Pick<RenderView, 'entities'>, who: Entity): Fall | undefined => {
+export const fallOf = ({ entities, out }: Pick<RenderView, 'entities' | 'out'>, who: Entity): Fall | undefined => {
   const name = playerLabel(who.playerCtl!.playerId)
-  if (who.dead) return outForGood(who.playerCtl!.playerId)
+  if (who.dead) return outOfIt(who.playerCtl!.playerId, out)
   const downed = who.playerCtl!.downed
   if (!downed) return undefined
   const team = entities.filter((e) => e.playerCtl && !e.dead && e.id !== who.id)

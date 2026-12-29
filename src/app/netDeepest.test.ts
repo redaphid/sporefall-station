@@ -94,7 +94,7 @@ describe.each([0, 1, 7])('both phones say it, the number %i ticks behind the pic
   })
 })
 
-it('a guest who is out for good is told the name of the floor, and keeps no mark', async () => {
+it('a guest who sat out the first floor steps out on the second, and it is their deepest too', async () => {
   const { host, said, kept, run, down, cardsDown, stop } = await station()
   await run(60)
   host.world.revivesLeft = 0
@@ -107,7 +107,7 @@ it('a guest who is out for good is told the name of the floor, and keeps no mark
   cardsDown()
   await run(150)
   expect(said.host).toContain('FLOOR 2 — DEEPEST YET')
-  expect(said.guest.join('|')).not.toContain('DEEPEST')
-  expect(kept).toEqual({ host: [2], guest: [] })
+  expect(said.guest).toContain('FLOOR 2 — DEEPEST YET')
+  expect(kept).toEqual({ host: [2], guest: [2] })
   await stop()
 })

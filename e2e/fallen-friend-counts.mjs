@@ -78,7 +78,7 @@ await playAll({
     await sleep(900)
     const [bram, ines] = [await both(r), await both(r, 2, r.third)]
     await shoot(r.page, 'for-good')
-    check(/A teammate must reach you in \d+s, or you die for good$/.test(bram.text) && bram.near, 'Ines falls: the same number is a deadline now', bram.text)
+    check(/A teammate must reach you in \d+s, or you're out for this floor$/.test(bram.text) && bram.near, 'Ines falls: the same number is a deadline now', bram.text)
     check(ines.near && ines.says > bram.says + 5, 'and she has her own', show([bram, ines]))
   },
   'help comes, and goes': async () => {

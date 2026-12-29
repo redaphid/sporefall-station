@@ -116,6 +116,7 @@ describe('a copy of anything odd', () => {
     expect(() => plainCopy({ a: 1n })).toThrow(TypeError)
     const round: Record<string, unknown> = {}
     round.round = round
-    expect(() => plainCopy(round)).toThrow()
+    expect(() => plainCopy(round)).toThrow(/circular/)
+    expect(() => plainCopy({ a: [round, round] })).toThrow(/circular/)
   })
 })

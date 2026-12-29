@@ -4,7 +4,14 @@
 
 /** Plain data only, as all of the world is: no dates, maps or classes. What JSON leaves
  * out is left out (undefined, functions), and what it cannot say becomes null (NaN). */
-export const plainCopy = <T>(v: T): T => copyOf(v) as T
+export const plainCopy = <T>(v: T): T => {
+  try {
+    return copyOf(v) as T
+  } catch (err) {
+    if (!(err instanceof RangeError)) throw err
+    throw new TypeError('circular: a thing that holds itself cannot be copied', { cause: err })
+  }
+}
 
 const copyOf = (v: unknown): unknown => {
   switch (typeof v) {

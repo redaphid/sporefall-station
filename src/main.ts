@@ -66,6 +66,7 @@ import { createSwapQueues, withCoopSwaps, withModSwaps, type SwapQueues } from '
 import { createPauseOverlay, menuShows } from './ui/pauseOverlay'
 import { createPlates } from './ui/plates'
 import { createQuitToMenu } from './app/quitToMenu'
+import { fullAgain } from './app/fullAgain'
 import { goesOwnWay, goOwnWay } from './app/ownWay'
 import {
   canRequestFullscreen,
@@ -266,6 +267,7 @@ const boot = async (): Promise<void> => {
   document.addEventListener('fullscreenchange', () => {
     if (isFullscreen()) lockLandscape()
   })
+  const fillAgain = fullAgain()
   // Sitting at the picker is the cheapest possible moment to swap in a new
   // build: no run exists yet. If one is already downloaded, it applies here.
   updates.reportMoment('modePicker', 0)
@@ -799,6 +801,7 @@ const boot = async (): Promise<void> => {
   // page navigation (Main menu and Refresh both leave that way) — and the
   // browser releases the lock for us on unload.
   keepScreenAwake()
+  fillAgain(requestFullscreenOnGesture)
   runLoop(
     session,
     renderer,

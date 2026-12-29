@@ -15,7 +15,7 @@ export type RefreshStatus =
   | { readonly kind: 'offline' }
   | { readonly kind: 'slow' }
   | { readonly kind: 'failed' }
-  | { readonly kind: 'full'; readonly to: string | null }
+  | { readonly kind: 'full' }
   | { readonly kind: 'fresh' }
 
 export const refreshText = (s: RefreshStatus): string => {
@@ -33,7 +33,7 @@ export const refreshText = (s: RefreshStatus): string => {
     case 'failed':
       return 'Update failed, restarting on this build'
     case 'full':
-      return `No room on this phone for ${s.to === null ? 'the latest build' : `build ${s.to}`}, restarting on this one`
+      return 'No room on this phone. Free some and try again'
     case 'fresh':
       return 'Loading it anew…'
   }
@@ -110,7 +110,7 @@ export const runRefresh = async (d: RefreshDeps): Promise<void> => {
     d.show(refreshText({ kind: 'checking' }))
     const outcome = await Promise.race([d.freshen(REFRESH_DOWNLOAD_MS), deadline()])
     let status = settledStatus(outcome, d.latest(), d.running)
-    if (status.kind === 'failed' && (await Promise.race([d.full(), d.sleep(REFRESH_CHECK_MS).then(() => false)]))) status = { kind: 'full', to: d.latest() }
+    if (status.kind === 'failed' && (await Promise.race([d.full(), d.sleep(REFRESH_CHECK_MS).then(() => false)]))) status = { kind: 'full' }
     d.show(refreshText(status))
     await d.sleep(status.kind === 'updating' ? REFRESH_RELOAD_GRACE_MS : status.kind === 'full' ? REFRESH_READ_FULL_MS : REFRESH_READ_MS)
   } finally {

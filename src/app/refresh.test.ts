@@ -132,7 +132,7 @@ describe('runRefresh: every path ends on the picker', () => {
   it('did not get through because the phone is full: says that, with time to read it', async () => {
     const f = start(async () => 'incomplete', () => NEWER, { full: async () => true })
     await vi.advanceTimersByTimeAsync(REFRESH_READ_FULL_MS - 1)
-    expect(f.shown.at(-1)).toBe('No room on this phone for build 905, restarting on this one')
+    expect(f.shown.at(-1)).toBe('No room on this phone. Free some and try again')
     expect(f.log).not.toContain('menu')
     await vi.advanceTimersByTimeAsync(1)
     await f.done

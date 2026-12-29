@@ -274,8 +274,12 @@ await scene('no room left on the phone', { live: DIST, workers: true }, async ({
     return Date.now() - from
   }
   const ms = await refresh('No room')
-  check('Refresh says why it stays on this one', await page.textContent('[data-role="refresh-status"]'), 'No room on this phone for build 999999, restarting on this one')
+  check('Refresh says why it stays on this one', await page.textContent('[data-role="refresh-status"]'), 'No room on this phone. Free some and try again')
   check('and not after half a minute', ms, (ms) => ms < 12000)
+  check('in the room its line has', await page.evaluate(() => {
+    const line = document.querySelector('[data-role="refresh-status"]').getBoundingClientRect()
+    return line.left >= 0 && line.right <= innerWidth && line.bottom <= innerHeight && line.height < 40
+  }), true)
   await shot('says-so')
   await page.waitForEvent('load', { timeout: 30000 })
   await menu(page)

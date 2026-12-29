@@ -78,8 +78,16 @@ const go = async ({ host }, place) => {
 }
 
 /** Everybody (`full`: everything) the host has on the part of the floor that Bram's page shows, and which of
- * them his page knows. */
-const count = async ({ host, bram, full, zoom }) => {
+ * them his page knows. The host's page is asked last, and in that moment a sporeling may bud:
+ * who is not known is looked for once more. */
+const count = async (r) => {
+  const { there, missing } = await tally(r)
+  if (missing.length === 0) return { there, missing }
+  await sleep(400)
+  const still = new Set((await tally(r)).missing.map(([id]) => id))
+  return { there, missing: missing.filter(([id]) => still.has(id)) }
+}
+const tally = async ({ host, bram, full, zoom }) => {
   const { x, y, w, h, has } = await bram.evaluate(() => {
     const v = window.__sporefall.peekView()
     return { x: v.self.pos.x, y: v.self.pos.y, w: innerWidth, h: innerHeight, has: v.entities.map((e) => e.id) }

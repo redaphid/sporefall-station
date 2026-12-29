@@ -4,38 +4,95 @@ import { AT_YOUR_EAR, evenOut, type Heard } from './hearing'
 /** What nobody would hear is not played. */
 const FAINTEST = 0.01
 
+/** A browser lets a page be heard from a press on. For a finger that is the moment it
+ * lifts, not the moment it lands; Safari wants the asking done right there. */
+const PRESSES = ['pointerdown', 'pointerup', 'touchend', 'keydown'] as const
+/** Asked at one press and still silent at another, this long after: it is stuck. */
+const STUCK_MS = 1000
+/** New ones made in one silence. During a call none of them will play. */
+const TRIES = 3
+/** How often the sounds themselves ask. */
+const ASK_MS = 1000
+
 /**
  * Zero-asset WebAudio synth: every effect is an oscillator/noise envelope.
- * Created lazily on first user gesture (autoplay policy).
+ *
+ * It falls silent without being told: before the first press (autoplay policy), and on an
+ * iPhone after a call, a lock or a look at another app ('interrupted', until somebody
+ * asks). Every press and every return to the page wake it. While it is not running nothing
+ * is put on it: its clock stands still, and all of it would sound at once on waking.
  */
 export class Sound {
   private ctx: AudioContext | null = null
   private master: GainNode | null = null
   private lastPlayed = new Map<string, { at: number; vol: number }>()
 
+  /** When a press first asked in vain, and when a sound last did. */
+  private pressed: number | undefined
+  private asked = -Infinity
+  private tries = 0
+
   constructor() {
-    const unlock = (): void => {
-      this.ensure()
-      window.removeEventListener('pointerdown', unlock)
-      window.removeEventListener('keydown', unlock)
-    }
-    window.addEventListener('pointerdown', unlock)
-    window.addEventListener('keydown', unlock)
+    // For good, and before anybody who keeps a press to themselves.
+    for (const type of PRESSES) window.addEventListener(type, this.press, { capture: true, passive: true })
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return
+      this.afresh()
+      if (this.ctx) this.wake(this.ctx)
+    })
   }
 
-  private ensure(): AudioContext | null {
-    if (!this.ctx) {
-      try {
-        this.ctx = new AudioContext()
-        this.master = this.ctx.createGain()
-        this.master.gain.value = 0.35
-        this.master.connect(this.ctx.destination)
-      } catch {
-        return null
-      }
+  /** It plays, or there is a new reason to believe that it will. */
+  private afresh(): void {
+    this.pressed = undefined
+    this.tries = 0
+  }
+
+  private readonly press = (): void => {
+    if (this.ctx?.state === 'running') return
+    const now = performance.now()
+    this.pressed ??= now
+    if (this.ctx && now - this.pressed > STUCK_MS && this.tries++ < TRIES) {
+      // Some iPhones never wake one up again. A new one, made at a press, plays.
+      this.ctx.close().catch(() => {})
+      this.ctx = null
+      this.pressed = now
     }
-    if (this.ctx.state === 'suspended') void this.ctx.resume()
-    return this.ctx
+    const ctx = this.open()
+    if (ctx) this.wake(ctx)
+  }
+
+  private open(): AudioContext | null {
+    if (this.ctx) return this.ctx
+    try {
+      const ctx = new AudioContext()
+      this.master = ctx.createGain()
+      this.master.gain.value = 0.35
+      this.master.connect(ctx.destination)
+      return (this.ctx = ctx)
+    } catch {
+      return null
+    }
+  }
+
+  private wake(ctx: AudioContext): void {
+    if (ctx.state !== 'running') ctx.resume().catch(() => {}) // not now: at the next press
+  }
+
+  /** What a sound can be put on. */
+  private ensure(): AudioContext | null {
+    const ctx = this.open()
+    if (!ctx) return null
+    if (ctx.state === 'running') {
+      this.afresh()
+      return ctx
+    }
+    const now = performance.now()
+    if (now - this.asked > ASK_MS) {
+      this.asked = now
+      this.wake(ctx)
+    }
+    return null
   }
 
   /** `hear`: how each of them reaches this screen (hearing.ts). Of several of a kind in

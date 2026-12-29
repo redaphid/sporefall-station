@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   REFRESH_CHECK_MS,
   REFRESH_DOWNLOAD_MS,
+  REFRESH_READ_FULL_MS,
   REFRESH_READ_MS,
   REFRESH_RELOAD_GRACE_MS,
   refreshText,
@@ -38,6 +39,7 @@ const start = (freshen: RefreshDeps['freshen'], latest: () => string | null = ()
       return freshen(ms)
     },
     latest,
+    full: async () => false,
     running: RUNNING,
     show: (text) => void shown.push(text),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -123,6 +125,36 @@ describe('runRefresh: every path ends on the picker', () => {
     await vi.advanceTimersByTimeAsync(REFRESH_READ_MS)
     await f.done
 
+    expect(f.shown.at(-1)).toBe('Update failed, restarting on this build')
+    expect(f.log.at(-1)).toBe('menu')
+  })
+
+  it('did not get through because the phone is full: says that, with time to read it', async () => {
+    const f = start(async () => 'incomplete', () => NEWER, { full: async () => true })
+    await vi.advanceTimersByTimeAsync(REFRESH_READ_FULL_MS - 1)
+    expect(f.shown.at(-1)).toBe('No room on this phone. Free some and try again')
+    expect(f.log).not.toContain('menu')
+    await vi.advanceTimersByTimeAsync(1)
+    await f.done
+    expect(f.log.at(-1)).toBe('menu')
+    expect(f.shown).not.toContain('Update failed, restarting on this build')
+  })
+
+  it('ADVERSARIAL: nobody is told of a full phone when the update came, or there was none, or no signal', async () => {
+    for (const how of ['staged', 'up-to-date', 'unavailable', 'no-updater'] as const) {
+      const full = vi.fn(async () => true)
+      const f = start(async () => how, () => NEWER, { full })
+      await vi.advanceTimersByTimeAsync(REFRESH_RELOAD_GRACE_MS)
+      await f.done
+      expect(full, how).not.toHaveBeenCalled()
+      expect(f.shown.join(), how).not.toContain('room')
+    }
+  })
+
+  it('ADVERSARIAL: a phone that never says whether it is full holds nobody up', async () => {
+    const f = start(async () => 'incomplete', () => NEWER, { full: never })
+    await vi.advanceTimersByTimeAsync(REFRESH_CHECK_MS + REFRESH_READ_MS)
+    await f.done
     expect(f.shown.at(-1)).toBe('Update failed, restarting on this build')
     expect(f.log.at(-1)).toBe('menu')
   })

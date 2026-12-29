@@ -136,6 +136,7 @@ import {
 import { createLobbyUi, pickHost, pickMode, type GameMode } from './ui/menu'
 import { TEST_SCENARIOS_HASH } from './ui/testScenarios'
 import { createLids } from './ui/seatBar'
+import { createNoPicture } from './ui/noPicture'
 import { createReelScreen } from './ui/reelScreen'
 import { createScreens, restartAffordance } from './ui/screens'
 import { createOverlay } from './ui/overlay'
@@ -652,6 +653,7 @@ const boot = async (): Promise<void> => {
   }
   if (params.has('e2e')) {
     ;(window as unknown as { __sporefall: Session }).__sporefall = session
+    ;(window as unknown as { __pictureGone: () => boolean }).__pictureGone = () => renderer.pictureGone
     if (session instanceof HostSession) {
       const hostWorld = session.world
       ;(window as unknown as { __debug: unknown }).__debug = createDebugApi(hostWorld)
@@ -1616,6 +1618,19 @@ const runLoop = (
   if (networked) renderer.app.ticker.stop()
   const nextFrame = networked ? createMailFirst() : requestAnimationFrame
   const draw = networked ? () => renderer.app.render() : undefined
+  let wasDark = false
+  const noPicture = createNoPicture(
+    uiMount,
+    () =>
+      session instanceof NetHostSession ? 'Your friends lose the room with this page.'
+      : session instanceof NetClientSession ? 'Your friends play on, and you can join them again.'
+      : runKept() && !hostWorld()?.gameOver ? 'Your run is kept.'
+      : '',
+    () => {
+      saveNow()
+      goOwnWay(() => location.reload())
+    },
+  )
   const showFrameError = createFrameErrorBanner(uiMount)
   let frameErrors = initialFrameErrors()
   const frame = (now: number): void => {
@@ -1633,8 +1648,13 @@ const runLoop = (
     const whole = guardFrame(
       () => {
         const dt = Math.min((now - last) / 1000, 0.25)
-        acc += dt
         last = now
+        const dark = renderer.pictureGone
+        if (dark && !wasDark) pauseItself()
+        wasDark = dark
+        noPicture.frame(dark && !document.hidden, dt)
+        // Nobody can fight what they cannot see. Alone, it waits for them; friends do not.
+        if (!dark || !canPause) acc += dt
         while (acc >= SIM_DT) {
           // A `?state=` link opens by REPLAYING the second before the capture,
           // on this same fixed timestep so it runs at true gameplay speed. Live
@@ -1662,7 +1682,7 @@ const runLoop = (
           if (w) persister.maybeSave(w)
         }
         reels.develop(dt)
-        if (reels.show(dt)) return
+        if (reels.show(dark ? 0 : dt)) return
         const alpha = acc / SIM_DT
         const drawn = session.renderView()
         if (!simWorld()) eventLog.frame(drawn.tick, drawn.events)

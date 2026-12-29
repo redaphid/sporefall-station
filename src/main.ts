@@ -97,7 +97,7 @@ import { createMouse, type Mouse } from './input/mouse'
 import { createAimRing } from './ui/aimRing'
 import { createScriptedInput, scriptTicks, SCRIPTS } from './input/scripted'
 import { createTouch, mergeInputs, type TouchInput } from './input/touch'
-import { buttonsOf, heldWith, padUseKey, takeButton, useKey } from './input/useKey'
+import { buttonsOf, dealButton, heldWith, padUseKey, takeButton, useKey } from './input/useKey'
 import type { InputSource } from './input/input'
 import { Capacitor } from '@capacitor/core'
 import { notifyOtaReady } from './app/ota'
@@ -115,7 +115,7 @@ import type { Transport } from './net/types'
 import { beltY } from './render/anim'
 import { createCouchCamera, crowd, type Seen, type Spot } from './render/couchCamera'
 import { createRenderer, type GameRenderer } from './render/renderer'
-import type { ZoomSink } from './render/zoomModel'
+import { ZOOM_DEFAULT, type ZoomSink } from './render/zoomModel'
 import { loadZoom, persistZoomSink } from './render/zoomPersist'
 import { wireWheelZoom } from './input/wheelZoom'
 import { createPadZoom, type PadZoom } from './input/padZoom'
@@ -153,6 +153,7 @@ import { resolveLink } from './ui/missionModel'
 import { focusCameraTarget, focusPanRate, startFocus, tickFocus, type FocusState } from './ui/focusModel'
 import { projectToScreen } from './ui/locatorModel'
 import { createChoosingTag } from './ui/choosingTag'
+import { newDealPick } from './game/systems/draft'
 import { cardHands, cardHint, createAnsweredHand, createDraftScreen, createHandTitle, handSecondsLeft, localDraft } from './ui/draftScreen'
 import { withDraftPicks, type DraftPickSource } from './input/draftPick'
 
@@ -418,7 +419,7 @@ const boot = async (): Promise<void> => {
   // last session before any input wiring (snapZoom: no animated glide at boot)
   // — the explicit `?zoom=` param, applied further down, still wins over the
   // restore — and every change through the sink saves it back, debounced.
-  renderer.camera.snapZoom(loadZoom())
+  renderer.camera.snapZoom(loadZoom(renderer.camera.home))
   const zoomSink: ZoomSink = persistZoomSink({
     get: () => renderer.camera.zoomTarget,
     set: (z, ax, ay) => renderer.camera.setZoom(z, ax, ay),
@@ -1300,15 +1301,24 @@ const runLoop = (
   // A net client hears its hand closed only on the next 2 Hz state message, so
   // after a tap the local seat is hidden until then (createAnsweredHand).
   const answered = createAnsweredHand()
+  /** The same for a new deal, by how many the hand had: a friend's cards are on their way,
+   * and a tap meant for the old ones must not take a new one unseen. */
+  const asked = createAnsweredHand()
   const handTitle = createHandTitle()
   const choosingTag = createChoosingTag(uiMount)
   const draftScreen = createDraftScreen(uiMount, (index) => {
     const view = session.peekView()
     const hand = view.self?.playerCtl?.draft
-    if (!hand || !draftPicks) return
+    if (!hand || !draftPicks || asked.until(view.runEpoch, view.tick) === (hand.deals ?? 0)) return
     answered.mark(hand.until, view.runEpoch, view.tick)
     draftPicks.pick(index)
-  }, (index) => draftPicks?.point(index))
+  }, (index) => draftPicks?.point(index), () => {
+    const view = session.peekView()
+    const hand = view.self?.playerCtl?.draft
+    if (!hand || !draftPicks || asked.until(view.runEpoch, view.tick) === (hand.deals ?? 0)) return
+    asked.mark(hand.deals ?? 0, view.runEpoch, view.tick)
+    draftPicks.pick(newDealPick(hand))
+  })
   // The OS cursor is hidden over the canvas while they can shoot, and a ring marks
   // the spot instead (ui/aimRing.ts). It is back whenever there is something to
   // click: a menu, a hand of cards, the end of the run. Overlays live on #ui (a
@@ -1553,6 +1563,7 @@ const runLoop = (
           ownsRoom: session instanceof NetHostSession,
         }),
     weaponThumb: renderer.weaponThumb,
+    sound: renderer.settingsUi.sound,
     heldWith: (view) => heldWith(vis, caps, coop.debug(), view.self?.playerCtl?.playerId),
     back: () => sight.back + batteries.visit(),
     line: () => (session instanceof NetClientSession && session.over ? whyOver(session.rejectReason) : (controllerLine(batteries.words, crew.size < 2) ?? cameBack?.line ?? null)),
@@ -1783,8 +1794,8 @@ const runLoop = (
         if (view.self) {
           const { lead, others, here } = crowd(view.entities, localIds, view.self, watching, standIn)
           const at = ({ id, pos, prevPos }: Seen): Spot => ({ id, x: prevPos.x + (pos.x - prevPos.x) * alpha, y: prevPos.y + (pos.y - prevPos.y) * alpha })
-          const { unit, zoomTarget } = renderer.camera
-          const glass = { w: renderer.app.screen.width / unit, h: renderer.app.screen.height / unit, zoom: zoomTarget }
+          const { unit, zoomTarget, home } = renderer.camera
+          const glass = { w: renderer.app.screen.width / unit, h: renderer.app.screen.height / unit, zoom: zoomTarget, ...(zoomTarget === home && { usual: ZOOM_DEFAULT }) }
           const { x: px, y: py, zoom } = couch.look(at(lead), others.map(at), glass, dt, renderer.camera.steady)
           renderer.camera.stepBack(zoom)
           lids.show(here ? 0 : seat.dark)
@@ -1836,13 +1847,16 @@ const runLoop = (
         // Floor draft: one card row shared by every LOCAL player still holding a
         // hand (the keyboard/touch player plus joined pads); remote peers pick on
         // their own screens.
-        const draft = localDraft(view.entities, localIds, view.self, answered.until(view.runEpoch, view.tick), view.restless)
+        const draft = localDraft(view.entities, localIds, view.self, answered.until(view.runEpoch, view.tick), view.restless, !view.noNewDeal)
         bare(inRun && (!draft.offer || !!draft.inPlay))
         // The menu and the run-over screen own the moment: cards over either would
         // bury the only buttons that work (a paused sim takes no pick).
         draftScreen.update(
           menuOpen() || view.gameOver ? null : draft.offer,
-          draft.seats,
+          draft.seats.map((seat) => {
+            const on = seat.mine && hands ? hands : padIds.has(seat.playerId) ? 'pad' : 'thumbs'
+            return on === 'thumbs' ? seat : { ...seat, dealKey: dealButton(on) }
+          }),
           handSecondsLeft(draft.until, view),
           draft.inPlay ? 'strip' : 'full',
           handTitle(view, localIds, draft.opening),

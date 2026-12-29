@@ -197,7 +197,7 @@ for (const { label, safe, pad, row, ...opts } of SCREENS) {
   // This menu's buttons only: the run-over screen has a "Run it back" too, and it does not ask twice.
   const press = (text) =>
     page.evaluate((t) => {
-      const side = document.querySelector('[data-role="pause-title"]').parentElement
+      const side = document.querySelector('.sf-pause__side')
       ;[...side.querySelectorAll('button')].find((b) => b.textContent.includes(t)).click()
     }, text)
   const open = async () => {

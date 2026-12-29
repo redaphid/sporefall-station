@@ -62,6 +62,8 @@ vi.mock('./juice', async (load) => {
 })
 vi.mock('./sound', () => ({
   Sound: class {
+    mute() {}
+    shots() {}
     handle(events: readonly SimEvent[]): void {
       now.hear('sound', events)
     }

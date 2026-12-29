@@ -334,15 +334,24 @@ const manhunt: Consideration = (w, e) => {
   return [{ code: PURSUE, score: MANHUNT_SCORE, tier: TIER_MEMORY, target: focusId, at: { x: mark.x, y: mark.y } }]
 }
 
+/** Above every other drive of its tier, the lead's hold at a door (`HOLD_SCORE`)
+ * included: whoever still runs hears no orders. A sixth of its health left and round
+ * the corner, a body that answered the station's call or its squad's walked back to
+ * the corner, saw the player, ran, and was called again, for as long as it lived. */
+const FLEE_MEMORY_SCORE = 6
+
+/** Whether `e` is out of sight of what it runs from and not yet well clear of it. */
+const stillRuns = (w: World, e: Entity): boolean => {
+  const ai = e.ai!
+  if (ai.mode !== 'flee' || ai.targetId === undefined) return false
+  const t = w.byId.get(ai.targetId)
+  return !!t && !t.dead && dist2d(t.pos.x, t.pos.y, e.pos.x, e.pos.y) <= ai.sightRange * 2
+}
+
 // A frightened NPC (e.g. a civilian who saw a misdeed) keeps fleeing its scarer
 // until it's well clear, even with no hostile disposition to score.
-const fleeMemory: Consideration = (w, e) => {
-  const ai = e.ai!
-  if (ai.mode !== 'flee' || ai.targetId === undefined) return []
-  const t = w.byId.get(ai.targetId)
-  if (!t || t.dead || dist2d(t.pos.x, t.pos.y, e.pos.x, e.pos.y) > ai.sightRange * 2) return []
-  return [{ code: FLEE, score: MEMORY_SCORE, tier: TIER_MEMORY, target: ai.targetId }]
-}
+const fleeMemory: Consideration = (w, e) =>
+  stillRuns(w, e) ? [{ code: FLEE, score: FLEE_MEMORY_SCORE, tier: TIER_MEMORY, target: e.ai!.targetId }] : []
 
 // ── #66 Draw field: a hive member with no direct target drifts toward the
 // STRONGEST nearby stimulus (loudest noise / brightest bloom / fire) — so a
@@ -673,7 +682,7 @@ const squadFollow: Consideration = (w, e) => {
 // the moment it is close or behind, the conditions fail and `threat` fights.
 const squadFlank: Consideration = (w, e) => {
   const sq = e.ai!.squad
-  if (!sq || sq.role !== 'flank') return []
+  if (!sq || sq.role !== 'flank' || stillRuns(w, e)) return []
   const lead = actingLeader(liveSquad(w, e))
   if (!lead || lead === e || lead.ai!.mode !== 'aggro' || lead.ai!.targetId === undefined) return []
   const t = w.byId.get(lead.ai!.targetId)
@@ -1321,7 +1330,7 @@ export const BEHAVIORS: Record<string, BehaviorDef> = {
   },
   barricader: {
     about: 'a defender that plugs its wing’s doorways with junk barricades, then holds its turf',
-    considerations: ['threat', 'defendMyWing', 'pursueMemory', 'manhunt', 'investigate', 'fortify', 'garrison', 'workMyRoom', 'wander'],
+    considerations: ['threat', 'defendMyWing', 'pursueMemory', 'fleeMemory', 'manhunt', 'investigate', 'fortify', 'garrison', 'workMyRoom', 'wander'],
   },
   lurker: {
     about: 'hides dormant in a dark corner; bursts at whoever trips it — proximity, its door opening, or a hit',
@@ -1332,12 +1341,12 @@ export const BEHAVIORS: Record<string, BehaviorDef> = {
     // `garrison` steers the LEAD onto the objective core (followers only ever
     // see their MEMORY-tier marching orders), so a squadded wing still masses
     // on the room the players must breach — as a unit, behind its lead.
-    considerations: ['threat', 'defendMyWing', 'squadFlank', 'hunt', 'squadStack', 'squadFollow', 'manhunt', 'investigate', 'garrison', 'workMyRoom', 'wander'],
+    considerations: ['threat', 'defendMyWing', 'squadFlank', 'hunt', 'fleeMemory', 'squadStack', 'squadFollow', 'manhunt', 'investigate', 'garrison', 'workMyRoom', 'wander'],
   },
   // ── The group layer (systems/groups.ts, docs/design/enemy-groups.md) ──
   raider: {
     about: 'a tide member: follows its raid’s orders (stage, guard, breach, assault), rallies to its leader, falls back to the medic when hurt, routs when the raid breaks',
-    considerations: ['rout', 'fallBack', 'threat', 'raidOrders', 'hunt', 'manhunt', 'investigate', 'wander'],
+    considerations: ['rout', 'fallBack', 'threat', 'raidOrders', 'hunt', 'fleeMemory', 'manhunt', 'investigate', 'wander'],
   },
   mender: {
     about: 'a raid’s medic: walks to the worst-wounded member and patches it, else hangs back behind the line; routs with the raid',
@@ -1349,7 +1358,7 @@ export const BEHAVIORS: Record<string, BehaviorDef> = {
   },
   hound: {
     about: 'pack fauna: prowls with its pack, ENCIRCLES prey before closing, and goes manhunter when any packmate is hurt; a hunted-floor tracker pack follows its prey’s scent',
-    considerations: ['rage', 'encircle', 'threat', 'track', 'packFollow', 'drawnToStimulus', 'wander'],
+    considerations: ['rage', 'encircle', 'threat', 'fleeMemory', 'track', 'packFollow', 'drawnToStimulus', 'wander'],
   },
   hive: {
     about: 'a rooted hive spire: lashes at whatever is in reach; its budding and spreading run in the group system',

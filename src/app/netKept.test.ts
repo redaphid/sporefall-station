@@ -440,14 +440,14 @@ describe('a thin line', () => {
     [5000, 30, 0.4],
   ] as const
   it.each(worst)('%i kbit/s, %i ms away, %d of it lost: he who walks through a door sees no less than he would have', { timeout: 60_000 }, async (kbit, ms, loss) => {
-    const walk = async (old?: 'all') => {
+    const walk = async (storm: number, old?: 'all') => {
       const c = await crewOn({ old })
       c.gather()
       await c.run(2)
       // The same moments are lost in both, whatever was being said.
-      const rng = mulberry32(4)
-      const storm = Array.from({ length: 5000 }, () => rng.next() < loss)
-      Object.assign(c.net, { lossRate: loss, up: { ...c.net.up, kbit, ms }, drop: () => storm[c.host.world.tick] })
+      const rng = mulberry32(storm)
+      const lost = Array.from({ length: 5000 }, () => rng.next() < loss)
+      Object.assign(c.net, { lossRate: loss, up: { ...c.net.up, kbit, ms }, drop: () => lost[c.host.world.tick] })
       const doors = c.furniture().filter((e) => e.door).sort((a, b) => a.id - b.id)
       const looks: { wrong: number; age: number }[] = []
       for (const door of doors.filter((_, i) => i % 6 === 0).slice(0, 8)) {
@@ -467,10 +467,17 @@ describe('a thin line', () => {
           looks.push({ wrong: wrong.length, age: c.host.world.tick - c.crew[0].renderView().snapshot!.tick })
         })
       }
+      return looks
+    }
+    // One bad evening proves nothing either way: which letters are lost decides half of it.
+    const storms = loss > 0 ? [4, 5, 6, 7] : [4]
+    const evenings = async (old?: 'all') => {
+      const looks: { wrong: number; age: number }[] = []
+      for (const storm of storms) looks.push(...(await walk(storm, old)))
       const mean = (k: 'wrong' | 'age') => looks.reduce((a, l) => a + l[k], 0) / looks.length
       return { wrong: mean('wrong'), age: mean('age'), looks: looks.length }
     }
-    const [was, is] = [await walk('all'), await walk()]
+    const [was, is] = [await evenings('all'), await evenings()]
     expect(is.looks).toBe(was.looks)
     // Wrong or wanting on his screen at any moment: about one every other look. Now one in seven to one in thirty.
     expect(is.wrong, `${JSON.stringify(was)} then, ${JSON.stringify(is)} now`).toBeLessThan(was.wrong / 2)

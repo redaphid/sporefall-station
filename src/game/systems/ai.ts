@@ -231,19 +231,28 @@ const runAttack = (w: World, e: Entity): boolean => {
 /** One live tick of the blow: hit the nearest body standing in the lane, or
  * surge a step further down it. A body the blow cannot touch (rolling, downed,
  * in its i-frames, round a corner) does not use it up; anything else in the way
- * does, crates and packmates included. */
+ * does, crates and packmates included. A blow that `tramples` takes them all
+ * and keeps going. */
 const strike = (w: World, e: Entity, p: AttackPattern): void => {
   const lands = (t: Entity): boolean =>
+    !e.ai!.attack!.over?.includes(t.id) &&
     inLane(e, t, p) &&
     !isRolling(t, w.tick) &&
     !isOutOfFight(t) &&
     t.health!.iframes <= 0 &&
     hasLineOfSight(w.level, e.pos.x, e.pos.y, t.pos.x, t.pos.y, (tx, ty) => isBlocked(w, tx, ty))
   const weapon = WEAPONS[e.combat?.weapon ?? 'fists'] ?? WEAPONS.fists
-  if (meleeTarget(w, e, weapon.range, lands)) {
-    fireWeapon(w, e, { damage: p.damage, lands })
-    e.ai!.attack = phaseAt(p, 'recover', w.tick)
-  } else if (e.speed > 0) {
+  const over = p.tramples ? (e.ai!.attack!.over ??= []) : undefined
+  for (let t = meleeTarget(w, e, weapon.range, lands); t; t = meleeTarget(w, e, weapon.range, lands)) {
+    const under = t
+    fireWeapon(w, e, { damage: p.damage, lands: (b) => b === under })
+    if (!over) {
+      e.ai!.attack = phaseAt(p, 'recover', w.tick)
+      return
+    }
+    over.push(under.id)
+  }
+  if (e.speed > 0) {
     e.intent.x = (cos(e.facing) * p.lunge) / e.speed
     e.intent.y = (sin(e.facing) * p.lunge) / e.speed
   }

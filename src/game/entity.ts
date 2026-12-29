@@ -235,6 +235,8 @@ export interface AttackState {
   phase: AttackPhase
   since: number
   until: number
+  /** Whom a trampling blow (`AttackPattern.tramples`) has been over already. */
+  over?: number[]
 }
 
 /** A member's job inside its group (systems/groups.ts). */

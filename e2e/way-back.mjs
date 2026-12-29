@@ -6,7 +6,7 @@
 
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { BASE, check, crew, dial, expire, OUT, playAll, room, seen, settled } from './crew.mjs'
+import { BASE, check, crew, dial, expire, OUT, playAll, room, seen, settled, suspend } from './crew.mjs'
 
 const words = (page) => page.locator('body').innerText().then((t) => t.replace(/\s+/g, ' '))
 const shot = (page, name) => page.screenshot({ path: join(OUT, `way-back-${name}.png`) })
@@ -185,6 +185,68 @@ const cases = {
     const now = await settled(r.page)
     check(same(now, r.old), 'the code still finds Bram in their own body', JSON.stringify([r.old, now]))
     check((await crew(r.host)).length === 2, 'two in the crew, not three')
+  },
+  // Bram saw the host drop out and put the phone away, to look again in a while. A phone
+  // that wakes hears its alarms before it opens its post.
+  'the friend sleeps through it': async (name) => {
+    for (const query of ['', '&p2p=0']) {
+      const how = query ? ' (relay only)' : ''
+      const r = await room({ query })
+      await r.host.reload()
+      await first(r.host)
+      check((await until(async () => /The host dropped out/.test(await words(r.page)), 10_000)) !== null, `${name}${how}: Bram reads whom they wait for, and pockets the phone`)
+      await phases(r.page)
+      const wake = await suspend(r.page)
+      await goBack(r.host)
+      await sleep(65_000)
+      await wake()
+      const ms = await until(() => playing(r.page), 10_000)
+      check(ms !== null, `a minute later they look again, and are in the run (${ms} ms)`, (await words(r.page)).slice(0, 160))
+      const heard = await r.page.evaluate(() => window.phases)
+      check(!heard.includes('ended'), 'nobody told them that the host had left', heard.join())
+      await shot(r.page, `slept${query && '-relay'}`)
+      if (ms !== null) check(same(await settled(r.page), r.old), 'and they are in their own body')
+    }
+  },
+  // Alarm or letter first: that is a toss-up. So the coin is tossed ten times, and the
+  // minute is seven seconds long on this phone. Out of sight it draws nothing, as phones do.
+  'the friend sleeps ten times': async (name) => {
+    const plug = () => {
+      const set = window.setTimeout.bind(window)
+      window.setTimeout = (f, ms, ...a) => set(f, ms > 50_000 && ms <= 60_000 ? 7_000 : ms, ...a)
+      const [raf, held] = [window.requestAnimationFrame.bind(window), []]
+      window.requestAnimationFrame = (f) => raf((t) => (document.hidden ? held.push(f) : f(t)))
+      document.addEventListener('visibilitychange', () => document.hidden || held.splice(0).forEach((f) => raf(f)))
+    }
+    const r = await room({ query: '&p2p=0', plug })
+    await phases(r.page)
+    let naps = 0
+    const left = () => r.page.evaluate(() => window.phases.includes('ended'))
+    while (naps < 10 && !(await left())) {
+      await r.host.reload()
+      await first(r.host)
+      await until(async () => /The host dropped out/.test(await words(r.page)), 10_000)
+      const wake = await suspend(r.page)
+      await goBack(r.host)
+      await sleep(8_000)
+      await wake()
+      naps++
+      await until(async () => (await playing(r.page)) || (await left()), 10_000)
+      if (await left()) await shot(r.page, 'slept-and-lost')
+    }
+    check(!(await left()), `${name}: and never once wakes to a host who has left`, `after nap ${naps}: ${(await words(r.page)).slice(0, 120)}`)
+    if (!(await left())) check(same(await settled(r.page), r.old), 'and they are in their own body still')
+  },
+  'the friend sleeps, and the host is gone': async (name) => {
+    const r = await room()
+    await r.host.reload()
+    await first(r.host)
+    await until(async () => /The host dropped out/.test(await words(r.page)), 10_000)
+    const wake = await suspend(r.page)
+    await sleep(65_000)
+    await wake()
+    const ms = await until(async () => /HOST LEFT/.test(await words(r.page)), 10_000)
+    check(ms !== null && ms < 3_000, `${name}: they are told as soon as they look (${ms} ms)`)
   },
   'nobody is left after twenty minutes': async (name) => {
     const r = await room()

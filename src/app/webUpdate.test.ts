@@ -9,6 +9,7 @@ import {
   type HttpProbe,
   type PrecacheEntry,
   type StagedWorker,
+  type WebUpdater,
   type WebUpdaterDeps,
 } from './webUpdate'
 
@@ -507,6 +508,47 @@ describe('createWebUpdater.freshen — a deep link runs on the current build', (
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('a download that is lost on the way: says so at once, and not after the last minute', async () => {
+    const h = harness({ installed: false })
+    const updater = createWebUpdater(h.deps)
+    updater.reportMoment('modePicker', 0)
+    let said: string | undefined
+    void updater.freshen(60_000).then((how) => (said = how))
+    await new Promise((done) => setTimeout(done))
+    expect(said).toBeUndefined()
+    updater.onWorkerLost()
+    await new Promise((done) => setTimeout(done))
+    expect(said).toBe('incomplete')
+    expectOldVersionIntact(h)
+  })
+
+  it('ADVERSARIAL: lost before anybody waits for it: the same', async () => {
+    const h = harness({ installed: false })
+    const updater: WebUpdater = createWebUpdater({ ...h.deps, checkForWorker: async () => updater.onWorkerLost() })
+    expect(await updater.freshen(60_000)).toBe('incomplete')
+  })
+
+  it('ADVERSARIAL: lost once, the next try is a new one, and may arrive', async () => {
+    let installed = false
+    const h = harness({ waiting: () => (installed ? worker : null) })
+    const worker = h.worker
+    const updater = createWebUpdater(h.deps)
+    updater.reportMoment('modePicker', 0)
+    const first = updater.freshen(60_000)
+    await new Promise((done) => setTimeout(done))
+    updater.onWorkerLost()
+    expect(await first).toBe('incomplete')
+    let said: string | undefined
+    const second = updater.freshen(60_000).then((how) => (said = how))
+    await new Promise((done) => setTimeout(done))
+    expect(said, 'the old loss is not this one').toBeUndefined()
+    installed = true
+    await updater.onWorkerInstalled()
+    await second
+    expect(said).toBe('staged')
+    expect(worker.messages).toEqual([{ type: 'SKIP_WAITING' }])
   })
 
   it('resolves at once when already current, offline, or the set is bad', async () => {

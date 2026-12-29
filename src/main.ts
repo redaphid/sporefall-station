@@ -101,6 +101,7 @@ import { Capacitor } from '@capacitor/core'
 import { notifyOtaReady } from './app/ota'
 import { FLOOR_TRANSITION_FRAMES, momentOf } from './app/updatePolicy'
 import { runRefresh } from './app/refresh'
+import { phoneIsFull } from './app/fullPhone'
 import { startUpdates, type Updates } from './app/updates'
 import { BleClientTransport, BleHostTransport } from './net/transport/bleTransport'
 import { BroadcastChannelTransport } from './net/transport/broadcastChannelTransport'
@@ -1483,6 +1484,7 @@ const runLoop = (
       },
       freshen: (ms) => updates.freshen(ms),
       latest: () => updates.latest,
+      full: () => phoneIsFull(),
       running: APP_VERSION,
       show,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

@@ -157,6 +157,7 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts', 'scripts/**/*.test.mjs'],
     environment: 'node',
+    setupFiles: ['src/lastOneOut.testSetup.ts'],
     // This repo's testing mandate leans on exhaustive property sweeps (hundreds
     // of worldgens per test). Under the 5s default they pass in isolation but
     // FLAKE by timeout whenever several agents/suites share the machine — a

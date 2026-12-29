@@ -800,6 +800,8 @@ export interface HelloMsg {
   /** This phone can keep a book of what stands still (kept.ts). An older host does not
    * know the word, and draws every shelf anew as it always has. */
   keeps?: true
+  /** How many cards this phone has in its deck (knownCards.ts): it is dealt no others. */
+  deck?: number
 }
 export interface WelcomeMsg {
   slot: number

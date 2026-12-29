@@ -100,10 +100,9 @@ export const createTethers = (): ((view: LineView, bodies: readonly Entity[]) =>
     const byId = new Map(bodies.map((e) => [e.id, e]))
     const up: TetherLine[] = []
     for (const [by, line] of lines) {
-      const over = view.tick >= line.until
       // A friend's phone is not told of everybody all the time. Who is out of its sight is not
       // dead for that, and may be back in a moment: the line waits, and nothing is drawn.
-      if (!over && [line.a, line.b].some((id) => id !== undefined && !byId.has(id))) continue
+      if ([line.a, line.b].some((id) => id !== undefined && !byId.has(id))) continue
       const now = tetherNow(line, view.tick, (id) => alive(byId.get(id)))
       // The clock went back: this line is of a time that has not come yet.
       if (now && now.until - view.tick <= 600) {

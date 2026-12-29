@@ -56,6 +56,7 @@ import { callName } from './callName'
 import type { HostedRun, Seat } from './captainsLog'
 import { createHandRest } from './handRest'
 import { createNewDealPress } from './newDeal'
+import { CARDS_BEFORE, dealKnown } from './knownCards'
 import { hostKnows } from './hostKnows'
 import { bloomView, missionText } from './missionText'
 import type { RenderView, Session } from './session'
@@ -127,6 +128,8 @@ interface PeerState extends InputState {
   roster: ReturnType<typeof createRosterDesk>
   /** And what of the furniture, if they keep a book of it (kept.ts). */
   kept?: ReturnType<typeof createKeptDesk>
+  /** How many cards their phone knows. */
+  deck: number
   entityId?: number
   /** Clock reading of this peer's newest byte. */
   lastHeardAt: number
@@ -449,6 +452,7 @@ export class NetHostSession implements Session {
 
   tick(): void {
     if (!this.started) return
+    for (const p of this.peers.values()) dealKnown(this.world.seed, this.world.byId.get(p.entityId ?? NO_BODY)?.playerCtl?.draft, p.deck)
     this.inputs.clear()
     this.inputs.set(0, this.newDeal(0, this.self?.playerCtl?.draft, this.localInput.sample()))
     for (const p of this.peers.values()) this.inputs.set(p.slot, takeTickInput(p))
@@ -781,6 +785,7 @@ export class NetHostSession implements Session {
       lastHand: '',
       strikers: new Set(),
       told: new Set(),
+      deck: CARDS_BEFORE,
       roster: createRosterDesk(),
       lastHeardAt: this.now(),
       rttMs: null,
@@ -940,6 +945,7 @@ export class NetHostSession implements Session {
         this.refuse(p, 'version mismatch — update the game')
         return
       }
+      p.deck = hello.deck ?? CARDS_BEFORE
       if (hello.keeps) p.kept ??= createKeptDesk(this.booksBegun++)
 
       // Duplicate Hello from a peer we've already admitted. Never RE-PROCESS it:

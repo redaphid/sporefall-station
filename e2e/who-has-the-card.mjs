@@ -2,6 +2,9 @@
 // at the other end of the wing, reading lockers. Both other phones are told, once, and
 // Odile is not told what is in their own hand.
 //
+// Before that, they both walk up to the hatch and hold a finger on the card: which room's
+// card is it? Two phones, one answer.
+//
 // Then Bram is dead for good, and sees over Odile's shoulder how Odile is doing.
 //
 //   E2E_CHROMIUM=... [BASE_URL=https://...] node e2e/who-has-the-card.mjs
@@ -39,7 +42,13 @@ const downstairs = async ({ host, page, third }) => {
   }
   await host.waitForFunction(() => world.floor === 2 && world.entities.every((e) => !e.playerCtl?.draft), null, { timeout: 10000 })
   await host.evaluate(() => {
-    for (const e of world.entities) if (e.ai) e.dead = true
+    // Not the one they came for: with that one gone every hatch springs open. It stays and
+    // thinks of nothing, or it would shove whoever comes for the card that lies at its feet.
+    for (const e of world.entities) {
+      if (!e.ai) continue
+      if (e.id === world.mission.targetEntityId) delete e.ai
+      else e.dead = true
+    }
   })
   // The number of the floor is news too.
   await sleep(4000)
@@ -54,7 +63,69 @@ const bar = (page) =>
 const zoom = (page, file, sel) =>
   page.locator(sel).boundingBox().then((b) => page.screenshot({ path: join(OUT, file), clip: { x: Math.max(0, b.x - 12), y: Math.max(0, b.y - 12), width: b.width + 24, height: b.height + 24 } }))
 
+/** Stand slot `slot` on the open side of whatever `pick` finds, `gap` tiles from its middle.
+ * Says which way it now lies. */
+const standBy = (host, slot, pick, gap) =>
+  host.evaluate(
+    ([slot, pick, gap]) => {
+      const { w, solid } = world.level
+      const { pos } = world.entities.find(new Function('e', `return ${pick}`))
+      const shut = (x, y) => solid[Math.floor(y) * w + Math.floor(x)]
+      const [dx, dy] = [[-1, 0], [1, 0], [0, 1], [0, -1]].find(([dx, dy]) => [1, 2].every((n) => !shut(pos.x + dx * n, pos.y + dy * n)))
+      const me = world.entities.find((e) => e.playerCtl?.playerId === slot)
+      for (const at of [me.pos, me.prevPos]) Object.assign(at, { x: pos.x + dx * gap, y: pos.y + dy * gap })
+      return { dx, dy }
+    },
+    [slot, pick, gap],
+  )
+/** Feel along the line from the player to what lies two tiles off, till a card opens. */
+const touch = async (page, { dx, dy }) => {
+  const read = () => page.evaluate(() => document.querySelector('.inspect-card')?.innerText.replace(/\s+/g, ' ').trim() ?? '')
+  for (const px of [72, 64, 80, 56, 88, 96, 48, 104]) {
+    for (const off of [0, 12, -12]) {
+      await page.touchscreen.tap(370 - dx * px + dy * off, 180 - dy * px + dx * off)
+      await sleep(250)
+      if (!/keycard/i.test(await read())) continue
+      const b = await page.locator('.inspect-card').boundingBox()
+      await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2)
+      await sleep(400)
+      return read()
+    }
+  }
+  return 'no card opened'
+}
+
 await playAll({
+  hatch: async () => {
+    const r = await room()
+    await downstairs(r)
+    const phones = [r.host, r.page]
+    for (const p of phones) await listen(p)
+    const name = await r.host.evaluate(() => world.entities.find((e) => e.door?.sealKind === 'keycard').door.keyId.split('.')[2].replace(/_/g, ' '))
+    const says = `Sealed. Find the ${name} keycard, or blast it with your Grenade special`
+    for (const [slot, p] of phones.entries()) {
+      await standBy(r.host, slot, "e.door?.sealKind === 'keycard'", 0.85)
+      await p.waitForFunction(() => window.said.some((l) => /^Sealed/.test(l)), null, { timeout: 8000 }).catch(() => {})
+      await sleep(300)
+      await p.screenshot({ path: join(OUT, `hatch-p${slot + 1}.png`) })
+      const said = (await p.evaluate(() => window.said)).filter((l) => /^Sealed/.test(l))
+      check(String(said) === says, `P${slot + 1} at the hatch reads "${says}"`, String(said))
+      // Out of the doorway, for the next one.
+      await standBy(r.host, slot, "e.door?.sealKind === 'keycard'", 2.4)
+    }
+    await sleep(3000)
+    const read = []
+    for (const [slot, p] of phones.entries()) {
+      const way = await standBy(r.host, slot, "e.pickup?.itemId.startsWith('keycard.')", 2)
+      await sleep(1500)
+      read.push(await touch(p, way))
+      await p.screenshot({ path: join(OUT, `hatch-card-p${slot + 1}.png`) })
+      if (slot === 0) await standBy(r.host, slot, "e.door?.sealKind === 'keycard'", 2.4)
+    }
+    const title = `${name[0].toUpperCase()}${name.slice(1)} keycard`
+    check(read[0].includes(title) && read[0].includes(`Opens the sealed hatch to the ${name}`), `P1 holds a finger on it: "${title}"`, read[0])
+    check(read[1] === read[0], 'and P2 reads the very same', read[1])
+  },
   card: async () => {
     const r = await room({ third: 'Cleo' })
     await downstairs(r)

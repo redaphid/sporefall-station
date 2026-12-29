@@ -23,6 +23,20 @@ const fateOf = ({ door }: Entity, entities: readonly Entity[]): KeyFate | undefi
   return entities.some((e) => !!e.pickup && !e.dead && (keyId === undefined || e.pickup.itemId === keyId)) ? undefined : 'gone'
 }
 
+/** The one card this floor was cut, by its full id: a friend's phone sees only that a hatch
+ * wants a card and that a card lies there. Undefined when there is none, and when a crafted
+ * floor has several, for then nobody could say which of them is meant. */
+export const floorCard = (entities: readonly Entity[]): string | undefined => {
+  let card: string | undefined
+  for (const { door, pickup } of entities) {
+    const id = door?.keyId ?? (pickup?.itemId.startsWith('keycard.') ? pickup.itemId : undefined)
+    if (id === undefined || id === card) continue
+    if (card !== undefined) return undefined
+    card = id
+  }
+  return card
+}
+
 /** Undefined while every card is where the station put it, which is most of a run. */
 export const sealKeys = (entities: readonly Entity[]): SealKeys | undefined => {
   let keys: Record<EntityId, KeyFate> | undefined

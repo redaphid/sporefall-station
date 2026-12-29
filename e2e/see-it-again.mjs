@@ -28,7 +28,7 @@ const check = (good, what, got = '') => {
 }
 const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined })
 const open = async ({ size: [width, height] = [740, 360], query = 'mode=solo&draft=off&e2e=1&seed=3', pads = false, calm = false } = {}) => {
-  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, hasTouch: width < 1000, isMobile: width < 1000, reducedMotion: calm ? 'reduce' : 'no-preference' })
+  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: width < 1000 ? 2 : 1, hasTouch: width < 1000, isMobile: width < 1000, reducedMotion: calm ? 'reduce' : 'no-preference' })
   if (pads) await ctx.addInitScript(PADS)
   const page = await ctx.newPage()
   page.on('pageerror', (e) => check(false, 'no page errors', String(e)))
@@ -73,6 +73,17 @@ const offered = (page) => button(page).waitFor({ state: 'visible', timeout: 2000
 const running = (page) => page.evaluate(() => !!document.querySelector('[data-role=reel]'))
 const ended = (page) => page.waitForFunction(() => !document.querySelector('[data-role=reel]'), null, { timeout: 60000 })
 const click = (page) => page.evaluate(() => document.querySelector('[data-role=see-again]').click())
+/** Whoever it was has their ring and their name. If they never get them: what there was. */
+const named = (page) =>
+  page.locator('[data-role=reel-name]').waitFor({ state: 'visible', timeout: 60000 }).catch(async () => {
+    const seen = await page.evaluate(async () => {
+      const since = performance.now()
+      for (let i = 0; i < 5; i++) await new Promise((r) => requestAnimationFrame(r))
+      const words = (role) => document.querySelector(`[data-role=${role}]`)?.textContent
+      return { strip: words('reel-strip'), name: words('reel-name'), over: world.gameOver, floor: world.floor, 'ms a frame': Math.round((performance.now() - since) / 5) }
+    })
+    throw new Error(`no name in a minute: ${JSON.stringify(seen)}`)
+  })
 /** One finger down, along `way` with `ms` before each step, and up. */
 const finger = async (page, way, ms) => {
   const cdp = await page.context().newCDPSession(page)
@@ -136,7 +147,7 @@ const scenes = {
       check(seen.length === 0, `${round}: with not one button on the glass`, seen)
       const tick = await page.evaluate(() => world.tick)
       const name = page.locator('[data-role=reel-name]')
-      await name.waitFor({ state: 'visible', timeout: 60000 })
+      await named(page)
       names.push(await name.textContent())
       await shot(page, `who-${round}`)
       await page.waitForFunction(() => /That was it/.test(document.querySelector('[data-role=reel-strip]')?.textContent), null, { timeout: 30000 })
@@ -298,14 +309,19 @@ const scenes = {
       await trouble(page)
       await over(page)
       await offered(page)
-      // By the page's own clock: when the strip said what.
+      // When the strip said what, by the game's own clock: a frame counts for a quarter of a
+      // second at most (main.ts), so on a slow machine that clock is not the one on the wall.
       const said = await page.evaluate(
         () =>
           new Promise((done) => {
             const said = []
-            const look = () => {
+            let last = performance.now()
+            let played = 0
+            const look = (now = last) => {
+              played += Math.min((now - last) / 1000, 0.25)
+              last = now
               const words = document.querySelector('[data-role=reel-strip]')?.textContent
-              if (words && words !== said.at(-1)?.[0]) said.push([words, performance.now()])
+              if (words && words !== said.at(-1)?.[0]) said.push([words, played])
               if (/That was it/.test(words)) done(said)
               else requestAnimationFrame(look)
             }
@@ -313,7 +329,7 @@ const scenes = {
             look()
           }),
       )
-      lasts.push((said.at(-1)[1] - said.at(-2)[1]) / 1000)
+      lasts.push(said.at(-1)[1] - said.at(-2)[1])
       await page.close()
     }
     const [quick, calm] = lasts
@@ -333,7 +349,7 @@ const scenes = {
     await sleep(500)
     check(await running(page), 'up and A, from the third of them: it plays')
     await page.evaluate(() => window.press(2, 0, false))
-    await page.locator('[data-role=reel-name]').waitFor({ state: 'visible', timeout: 60000 })
+    await named(page)
     check(/to the end of P[1-4]$/.test(await page.evaluate(() => document.querySelector('[data-role=reel-strip]').firstChild.textContent)), 'and says whose end it is')
     await shot(page, 'sofa-who')
     await page.evaluate(() => window.press(3, 1, true))
@@ -432,7 +448,7 @@ const scenes = {
       const [strip] = await boxes(page, '[data-role=reel-strip]')
       const cut = await page.evaluate(() => [...document.querySelectorAll('[data-role=reel-strip] span')].filter((s) => s.scrollWidth > s.clientWidth + 1 && s.clientWidth).length)
       check(inside(strip, width, height) && cut === 0, `${at}: the strip is on the glass, whole`, { strip, cut })
-      await page.locator('[data-role=reel-name]').waitFor({ state: 'visible', timeout: 60000 })
+      await named(page)
       let worst = ''
       for (let i = 0; i < 12; i++) {
         const [ring, name, foot, hp] = await boxes(page, '[data-role=reel-ring]', '[data-role=reel-name]', '[data-role=reel-strip]', '#hp')

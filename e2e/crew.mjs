@@ -135,6 +135,8 @@ export const room = async ({ hostSite, friendSite = process.env.FRIEND_SITE, fil
   await inPlay(page)
   if (standby) await inPlay(standby)
   await host.evaluate(() => {
+    // The hour is late: whatever is aboard has seen them long ago (systems/calm.ts).
+    delete world.calm
     for (const e of world.entities) {
       if (e.ai) e.dead = true
       if (!e.playerCtl) continue

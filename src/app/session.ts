@@ -16,6 +16,9 @@ export interface RenderView {
   /** The events of the newest tick only (a client: of everything drained since
    * the last frame). A frame can run several ticks: see `eventLog`. */
   events: readonly SimEvent[]
+  /** What was done to `self` while this page was out of sight (oldNoise.ts). For the log
+   * alone: nobody makes a noise about it any more. */
+  missed?: readonly SimEvent[]
   /** Every recent tick's events, oldest first (eventLog.ts). A consumer that
    * must not miss a one-tick event on a frame that ran several ticks, or while
    * hitstop froze it, reads every entry after the last tick it saw. main.ts

@@ -7,6 +7,7 @@ import { setupFloor } from '../game/systems/missions'
 import { lockdownView } from '../game/systems/alarm'
 import { blackoutInForce } from '../game/systems/complexDirector'
 import { revealInForce } from '../game/systems/mireclaw'
+import { tethersInForce } from '../game/systems/tether'
 import { createWorld, stationAlerted, takeAway, tickWorld, type RunMode, type World } from '../game/world'
 import type { Entity } from '../game/entity'
 import { sealKeys } from '../game/sealKeys'
@@ -322,7 +323,7 @@ export class NetHostSession implements Session {
     p.queue.queueReliable(encodeJson(MsgType.GameStart, this.gameStartMsg()))
     p.queue.queueReliable(encodeJson(MsgType.Go, go))
     this.tellState(p)
-    const events = [revealInForce(this.world), blackoutInForce(this.world)].filter((ev) => ev !== undefined)
+    const events = [revealInForce(this.world), blackoutInForce(this.world), ...tethersInForce(this.world)].filter((ev) => ev !== undefined)
     if (events.length > 0) p.queue.queueReliable(encodeJson(MsgType.Events, { tick: this.world.tick, events: this.badges.news(events) }))
   }
 

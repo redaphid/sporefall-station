@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 //
 // Some news is told once: the Alpha has shown itself, the lights in this wing
-// are out. Whoever was on the stairs at the time still has to be told, or they
+// are out, those two are on one cord. Whoever was on the stairs at the time still has to be told, or they
 // walk into a lit room, look for a monster with no name, and wonder why the
 // others are whispering.
 //
@@ -13,6 +13,8 @@ import { walledRoom, worldFromRows } from '../game/testkit'
 import { emptyInput, type SimEvent } from '../game/types'
 import { createWorld, type World } from '../game/world'
 import { updateDarkWing, type DarkWing } from '../render/complexLook'
+import { tie, type TetherLine } from '../game/systems/tether'
+import { createTethers } from '../render/tetherLines'
 import { createScreens } from '../ui/screens'
 import type { Transport, TransportEvent } from '../net/types'
 import { NetClientSession } from './netClient'
@@ -77,6 +79,8 @@ const party = async (make: () => World) => {
     const screens = createScreens(mount)
     const heard: SimEvent[] = []
     let dark: DarkWing | null = null
+    const read = createTethers()
+    let cords: TetherLine[] = []
     const f = {
       session,
       heard,
@@ -101,10 +105,12 @@ const party = async (make: () => World) => {
         const view = session.renderView()
         heard.push(...view.events)
         dark = updateDarkWing(dark, view.events, view.simTick ?? view.tick)
+        cords = read(view, view.entities)
         screens.update(view)
       },
       bar: () => mount.querySelector<HTMLElement>('[data-role="boss-bar"]')!.style.display !== 'none',
       dark: () => dark,
+      cords: () => cords.map(({ a, b }) => [a, b]),
       told: (type: SimEvent['type']) => heard.filter((e) => e.type === type).length,
     }
     friends.push(f)
@@ -181,6 +187,37 @@ describe('news told once, to whoever was not there', () => {
     await play(6)
     expect(host.world.director!.dark).toBeUndefined()
     expect(late.dark()).toBeNull()
+  })
+
+  it('two on one cord: a latecomer sees it, and so does a friend whose line fell, for as long as it still holds', async () => {
+    const { host, friend, play } = await party(() => worldFromRows(walledRoom(12, 10), { seed: 5 }))
+    const f = await friend()
+    await f.come('a')
+    host.beginGame()
+    await play(4)
+    const { world } = host
+    const odile = world.entities.find((e) => e.playerCtl)!
+    const [a, b] = [4.5, 6.5].map((x) => {
+      const e = spawnNpc(world, 'mutant', x, 7.5)
+      delete e.ai
+      return e
+    })
+    await f.drop()
+    for (const e of [a, b]) tie(world, e, 90, odile.id)
+    await play(30)
+    expect(f.told('tether')).toBe(0)
+    await f.come('b')
+    const late = await friend()
+    await late.come('late')
+    await play(6)
+    for (const phone of [f, late]) expect(phone.cords()).toEqual([[a.id, b.id]])
+    await play(60)
+    expect(odile.playerCtl!.tether).toBeUndefined()
+    for (const phone of [f, late]) expect(phone.cords(), 'not four seconds from when they came').toEqual([])
+    const nobody = await friend()
+    await nobody.come('c')
+    await play(6)
+    expect(nobody.told('tether')).toBe(0)
   })
 
   it('is not told twice to a friend who saw it, dropped or not', async () => {

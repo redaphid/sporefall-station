@@ -28,7 +28,7 @@ const hall = (): { w: World; me: Entity; a: Entity; b: Entity; c: Entity } => {
 }
 
 /** Both screens, for `ticks`: how each has the line, tick by tick. `at` does the deed. */
-const watch = async (w: World, at: Record<number, () => void>, ticks: number, old = false) => {
+const watch = async (w: World, at: Record<number, () => void>, ticks: number, old = false, hidden: (tick: number, e: Entity) => boolean = () => false) => {
   const g = await netGuest()
   const [hostLog, guestLog] = [createEventLog(), createEventLog()]
   const [host, guest] = [createTethers(), createTethers()]
@@ -40,7 +40,7 @@ const watch = async (w: World, at: Record<number, () => void>, ticks: number, ol
     w.entities = w.entities.filter((e) => !e.dead)
     const news = wireEvents(w.events) as SimEvent[]
     if (news.length > 0 && !old) g.events(...news)
-    g.snap(...w.entities.map((e) => toWireEntity(e, w.tick)))
+    g.snap(...w.entities.filter((e) => !hidden(i, e)).map((e) => toWireEntity(e, w.tick)))
     g.session.tick()
     const drawn = g.session.renderView()
     guestLog.frame(drawn.tick, drawn.events)
@@ -74,6 +74,42 @@ describe('the line on both screens', () => {
     const seen = await watch(w, { 5: () => { tie(w, a, 120, me.id); tie(w, b, 120, me.id) }, 40: () => { b.pos.x = a.pos.x + TETHER_REACH + 1 } }, 70)
     expect([who(seen[30].host), who(seen[30].guest)]).toEqual([[[a.id, b.id]], [[a.id, b.id]]])
     expect([who(seen[65].host), who(seen[65].guest)]).toEqual([[], []])
+  })
+
+  it('one of them is out of the friend’s sight for a moment: that is no death, and the line is there again with them', async () => {
+    const { w, me, a, b } = hall()
+    const behindTheTank = (from: number, to: number, who: Entity[]) => (t: number, e: Entity) => t >= from && t < to && who.includes(e)
+    for (const gone of [[b], [a], [a, b]]) {
+      delete me.playerCtl!.tether
+      const seen = await watch(w, { 5: () => { tie(w, a, 120, me.id); tie(w, b, 120, me.id) } }, 140, false, behindTheTank(20, 50, gone))
+      expect(who(seen[15].guest)).toEqual([[a.id, b.id]])
+      expect(who(seen[40].guest), 'half a line is no mark either').toEqual([])
+      expect(who(seen[70].guest)).toEqual([[a.id, b.id]])
+      expect(who(seen[70].guest)).toEqual(who(seen[70].host))
+      expect(who(seen[135].guest), 'and it still ends when it ends').toEqual([])
+    }
+  })
+
+  it('tied before the friend has ever seen them: the line comes into view with the two', async () => {
+    const { w, me, a, b } = hall()
+    const seen = await watch(w, { 5: () => { tie(w, a, 120, me.id); tie(w, b, 120, me.id) } }, 80, false, (t, e) => t < 40 && e !== me)
+    expect(who(seen[30].guest)).toEqual([])
+    expect(who(seen[60].guest)).toEqual([[a.id, b.id]])
+  })
+
+  it('one falls while the friend cannot see him: the other is the marked one', async () => {
+    const { w, me, a, b } = hall()
+    const seen = await watch(w, { 5: () => { tie(w, a, 120, me.id); tie(w, b, 120, me.id) }, 40: () => kill(w, a) }, 90, false, (t, e) => t >= 20 && e === a)
+    expect([who(seen[70].host), who(seen[70].guest)]).toEqual([[[b.id, undefined]], [[b.id, undefined]]])
+  })
+
+  it('the Alpha, before anybody has set eyes on it: a friend’s phone has no count of its health, and it is no corpse', async () => {
+    const { w, me, a } = hall()
+    const alpha = spawnNpc(w, 'boss', 14.5, 5.5)
+    delete alpha.ai
+    const seen = await watch(w, { 5: () => { tie(w, a, 120, me.id); tie(w, alpha, 120, me.id) }, 40: () => kill(w, a) }, 80)
+    expect([who(seen[30].host), who(seen[30].guest)]).toEqual([[[a.id, alpha.id]], [[a.id, alpha.id]]])
+    expect([who(seen[70].host), who(seen[70].guest)]).toEqual([[[alpha.id, undefined]], [[alpha.id, undefined]]])
   })
 
   it('a host that knows nothing of lines says nothing, and nothing is drawn', async () => {

@@ -16,7 +16,7 @@ import { shock } from './interactions'
 import { nextFloor } from './missions'
 import { spawnObject } from './objects'
 import { addStatus, applyStatus } from './statusFx'
-import { passOn, tie, tetherNow, TETHER_REACH, TETHER_SHARE, TETHER_TICKS } from './tether'
+import { passOn, tethersInForce, tie, tetherNow, TETHER_REACH, TETHER_SHARE, TETHER_TICKS } from './tether'
 
 const HP = 1000
 
@@ -278,6 +278,18 @@ describe('saves, replays and the rest of the station', () => {
     runTicks(again, new Map(), 150)
     expect(serializeWorld(again)).toEqual(serializeWorld(w))
     expect(JSON.stringify(serializeWorld(w)), 'and leaves nothing behind').not.toContain('tether')
+  })
+
+  it('told again to whoever comes late, with what is left of the time, and never what is over', () => {
+    const { w, me, a, b } = pair()
+    expect(tethersInForce(w)).toEqual([])
+    bound(w, me, a, b)
+    runTicks(w, new Map(), 30)
+    expect(tethersInForce(w)).toEqual([{ type: 'tether', by: me.id, a: a.id, b: b.id, ticks: tetherOf(me)!.until - w.tick }])
+    a.dead = true // in this very tick: the line still names him
+    expect(tethersInForce(w)).toEqual([{ type: 'tether', by: me.id, a: b.id, ticks: tetherOf(me)!.until - w.tick }])
+    w.tick = tetherOf(me)!.until
+    expect(tethersInForce(w)).toEqual([])
   })
 
   it('what is left of a line, by the sim’s rule and the screen’s: garbage is no line', () => {

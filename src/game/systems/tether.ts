@@ -16,7 +16,7 @@
 // The state is one optional field on the player who tied it, in absolute ticks. No dice.
 
 import type { Entity } from '../entity'
-import { SIM_RATE, type EntityId } from '../types'
+import { SIM_RATE, type EntityId, type SimEvent } from '../types'
 import type { World } from '../world'
 import { hurt, kill, FLASH_TICKS } from './combat'
 import { vlen } from '../simMath'
@@ -98,6 +98,14 @@ export const passOn = (w: World, e: Entity, amount: number, had: number): void =
     if (other.health!.hp <= 0) kill(w, other)
   }
 }
+
+/** Every line that is up, told again with what is left of its time: for whoever was not
+ * there when it was tied. */
+export const tethersInForce = (w: World): SimEvent[] =>
+  w.entities.flatMap((e) => {
+    const t = standing(w, e)
+    return t ? [{ type: 'tether' as const, by: e.id, a: t.a, ...(t.b !== undefined && { b: t.b }), ticks: t.until - w.tick }] : []
+  })
 
 /** Let go of what has run out, snapped or fallen. */
 export const tetherSystem = (w: World): void => {

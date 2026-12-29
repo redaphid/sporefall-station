@@ -406,7 +406,8 @@ export const createScreens = (
   /** Low and in the middle; where something is there already, a step aside, or over it,
    * or, with no room under the player's feet, beside it. With cards there, over their
    * head. Across somebody, who walks on, sooner than across a friend's health or the
-   * cards. Looked up once for each. */
+   * cards. The hint about a button can wait: it goes when its place is needed. Looked up
+   * once for each. */
   const placeToast = (): void => {
     const put = (up: number, left = '50%', widest = 'calc(100% - 24px)'): void => {
       toast.style.setProperty('--sf-toast-up', `${up}px`)
@@ -431,7 +432,11 @@ export const createScreens = (
       // Over their heads is where the news is said. Only cards at the foot send it up there,
       // or the news itself, come down to their feet.
       const over = cardsAtTheFoot(mount) || news.some((b) => b.top > h / 2)
-      const { up, aside } = low ?? (over ? clearOf(words, w, taken, 0) : undefined) ?? clearOf(words, w, hud, over ? 0 : feet) ?? { up: 0, aside: 0 }
+      const { up, aside } =
+        low ??
+        (over ? clearOf(words, w, taken, 0) : undefined) ??
+        clearOf(words, w, hud, over ? 0 : feet) ??
+        clearOf(words, w, [...hudBoxes(mount, mount.querySelector<HTMLElement>('[data-role=trick]') ?? undefined), ...news], feet) ?? { up: 0, aside: 0 }
       put(up, aside ? `${w / 2 + aside}px` : '50%')
     }
     standNews(toast, 'toast', 0)

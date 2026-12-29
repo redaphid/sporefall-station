@@ -5,7 +5,7 @@
 //
 //   • his name lies neither on him nor on anybody of you, wherever you all stand
 //   • nor on his bar, the mission or your health, and it is on the glass
-//   • a message said meanwhile goes round it
+//   • a message said meanwhile goes round it, and a hint about a button makes room for that
 //   • with nobody there it stands where it always did
 //   • and once for real: you walk into his room and he sees you
 //
@@ -76,6 +76,11 @@ const PAGE = () => {
     return { name: inked('boss-card'), toast: inked('toast'), feet, huds }
   }
 }
+/** The one long hint, the way it stands with a controller's "Back" on it. */
+const hinted = () => {
+  const el = document.querySelector('[data-role=trick]')
+  return !!el && el.style.display === 'flex' && getComputedStyle(el).visibility !== 'hidden' && /throw/.test(el.textContent)
+}
 const meets = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b
 
 const SCREENS = [
@@ -93,6 +98,8 @@ const open = async ({ width, height, touch = false }, query) => {
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e)))
   await page.addInitScript(PAGE)
+  // They know how to roll and what a grenade is for: only the long hint is left to say.
+  await page.addInitScript(() => localStorage.setItem('sporefall.tricks', JSON.stringify({ v: 1, pad: { roll: 5, grenade: 5 } })))
   await page.goto(`${BASE}/?mode=solo&draft=off&e2e=1&${query}`)
   await page.waitForFunction(() => window.world?.tick > 40 && window.__renderedProject, null, { timeout: 90000 })
   return { context, page, errors }
@@ -159,6 +166,14 @@ for (const [name, size] of SCREENS) {
     if (!s.toast || meets(s.toast, s.name) || s.huds.some((b) => meets(b, s.toast))) bad.toast.push([i, s.toast, s.name, s.huds.filter((b) => s.toast && meets(b, s.toast))])
     await hush()
   }
+  // Once more down there, with something new in the bag and the station telling what to do with it.
+  await page.evaluate((to) => (window.spots = to), [[0, 0], ...ROOM[5]])
+  await page.evaluate(() => body(0).loadout.inventory.push({ itemId: 'molotov', qty: 2 }))
+  const told = await page.waitForFunction(hinted, null, { timeout: 40000 }).then(() => true, () => false)
+  const both = await enter([{ type: 'doorsReleased', count: 11 }])
+  await shot(page, 'hint')
+  const still = both.huds.some((b) => b.who === 'trick')
+  check(told && still && both.toast && !both.huds.some((b) => meets(b, both.toast)), 'nor with a long hint in its way: the hint makes room', [told, still, both.toast, both.huds])
   check(bad.under.length === 0, `seven ways to meet him, and his name is on nobody (${moved} times somewhere else than usual)`, bad.under)
   check(bad.onto.length === 0 && bad.off.length === 0, 'nor on his bar or your health, and it is on the glass', [bad.onto, bad.off])
   check(bad.toast.length === 0, 'and the message of the doors goes round it, and not onto anybody’s health', bad.toast)

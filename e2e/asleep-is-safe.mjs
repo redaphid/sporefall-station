@@ -3,6 +3,8 @@
 //
 //   • his phone goes dark: they were after him, and now he might as well be a pillar
 //   • it wakes: still a pillar, until he takes a step, and then he is not
+//   • the goal falls right beside him, by somebody else's hand: the station calls for Odile,
+//     fourteen steps away, and not for the nearest pillar
 //   • his page is gone for five minutes: the body goes, and the card lies where it stood
 //
 //   E2E_CHROMIUM=... [BASE_URL=https://.../betas/<name>] node e2e/asleep-is-safe.mjs
@@ -70,6 +72,32 @@ await playAll({
     check(!hurt.asleep, 'he takes a step, and is there again')
     check(hurt.hp < hurt.max, 'and so are they', JSON.stringify(hurt))
     await r.page.screenshot({ path: join(OUT, 'asleep-awake.png') })
+  },
+
+  goal: async () => {
+    const r = await room()
+    await pocket(r)
+    for (let i = 0; i < 100 && !(await bram(r.host)).asleep; i++) await sleep(100)
+    await corner(r.host)
+    const seen = await r.host.evaluate(async () => {
+      const [odile, bram] = [0, 1].map((n) => world.entities.find((e) => e.playerCtl?.playerId === n))
+      // One of the three is the goal, whatever this floor was about.
+      const goal = world.entities.filter((e) => e.ai && !e.dead).at(-1)
+      Object.assign(world.mission, { template: 'assassinate', targetEntityId: goal.id })
+      for (const p of [goal.pos, goal.prevPos]) Object.assign(p, { x: bram.pos.x + 1, y: bram.pos.y })
+      goal.dead = true
+      const after = new Set()
+      const from = world.tick
+      while (world.tick < from + 90) {
+        for (const e of world.entities) if (e.ai && !e.dead && e.ai.targetId === bram.id) after.add(e.id)
+        await new Promise((go) => setTimeout(go, 15))
+      }
+      return { called: { [odile.id]: 'Odile', [bram.id]: 'Bram' }[world.mission.alertFocusId], after: after.size, complete: world.mission.complete }
+    })
+    check(seen.complete && seen.called === 'Odile' && seen.after === 0, 'the goal falls beside him: nobody turns on the sleeper', JSON.stringify(seen))
+    await r.host.screenshot({ path: join(OUT, 'asleep-goal.png') })
+    const left = await bram(r.host)
+    check(left.hp === left.max && left.asleep, 'and he sleeps on', JSON.stringify(left))
   },
 
   'five minutes': async () => {

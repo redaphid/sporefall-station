@@ -81,6 +81,36 @@ describe('the boss health bar on a co-op guest', () => {
     expect(fill()).toBeGreaterThan(0)
   })
 
+  it('says what to burn while there is a cloud under it, and not a moment longer', () => {
+    const says = (): string => {
+      expect(frame()).toBe(true)
+      return bar().querySelector('#bossPhase')!.textContent!
+    }
+    // Not on top of the guest: two bodies on one spot push each other out of the cloud.
+    const [hurt, cloud, flames] = [wire(BOSS, 'boss', 0.4), wire(50, 'spore'), wire(51, 'fire')].map((e) => ({ ...e, x: 9.5, y: 5.5 }))
+    g.events(reveal())
+    g.snap(hurt)
+    expect(says()).toBe('BROOD SPENT')
+    // Its health does not move: only the line has news.
+    g.snap(hurt, cloud)
+    expect(says()).toBe('REGENERATING — BURN THE SPORES')
+    g.snap(hurt, cloud, flames)
+    expect(says(), 'burning').toBe('BROOD SPENT')
+    g.snap(hurt, cloud)
+    expect(says(), 'the fire is out before the cloud is').toBe('REGENERATING — BURN THE SPORES')
+    g.snap({ ...hurt, statuses: ['burning'] }, cloud)
+    expect(says(), 'alight itself').toBe('BROOD SPENT')
+    g.snap(hurt)
+    expect(says(), 'the cloud has gone').toBe('BROOD SPENT')
+  })
+
+  it('and whoever walks in halfway reads the same at once', () => {
+    g.events(reveal())
+    g.snap({ ...wire(BOSS, 'boss', 0.4), x: 9.5, y: 5.5 }, { ...wire(50, 'spore'), x: 9.5, y: 5.5 })
+    expect(frame()).toBe(true)
+    expect(bar().querySelector('#bossPhase')!.textContent).toBe('REGENERATING — BURN THE SPORES')
+  })
+
   it('goes down when the boss dies: the host stops sending it', () => {
     g.events(reveal())
     g.snap(wire(BOSS, 'boss'))

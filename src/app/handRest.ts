@@ -20,15 +20,26 @@ import type { World } from '../game/world'
 
 export const REST_TICKS = Math.round(0.6 * SIM_RATE)
 
+/** A friend's thumb is counted on the friend's own phone, in front of the cards. It takes
+ * a little longer there, for hosts who still count for themselves, as they did until
+ * lately. A bad line lands presses closer together than they left, and the ring round a
+ * card must not promise what such a host then refuses (netHandRest.test.ts). */
+export const FRIEND_REST_TICKS = REST_TICKS + 4
+
 export interface HandRest {
   /** Take the presses out of `inputs` that were not meant for the cards. */
   calm(w: World, inputs: Map<number, InputCmd>): void
   /** One tick of one player. `hand`: the cards in front of them, whatever tells one deal
    * from the next, or undefined for none. True when a press would count. */
   feel(playerId: number, hand: unknown, pressing: boolean): boolean
-  /** Whose cards are up and whose button takes none of them yet. */
-  restless(): number[]
+  /** Whose button takes none of the cards yet that are up now: `dealt`, by player. Cards
+   * that came up since the last tick are nobody's yet. */
+  restless(dealt: Iterable<readonly [playerId: number, hand: unknown]>): number[]
 }
+
+/** The hands of cards that are up in a world, by player. */
+export const handsUp = (w: World): [playerId: number, hand: unknown][] =>
+  w.entities.flatMap(({ playerCtl }) => (playerCtl?.draft ? [[playerCtl.playerId, playerCtl.draft]] : []))
 
 /** `rest`: how long a hand must be still. */
 export const createHandRest = (rest = REST_TICKS): HandRest => {
@@ -55,7 +66,11 @@ export const createHandRest = (rest = REST_TICKS): HandRest => {
         if (!self.feel(playerId, draft, pressing) && cmd) inputs.set(playerId, { ...cmd, attack: false, interact: false })
       }
     },
-    restless: () => [...holders].flatMap(([playerId, { still }]) => (still < rest ? [playerId] : [])),
+    restless: (dealt) =>
+      [...dealt].flatMap(([playerId, hand]) => {
+        const holder = holders.get(playerId)
+        return hand === undefined || (holder?.hand === hand && holder.still >= rest) ? [] : [playerId]
+      }),
   }
   return self
 }

@@ -529,14 +529,19 @@ export const createScreens = (
     floorToSay = undefined
   }
   /** A turned phone or a resized window lays the words out anew. So does a hand of cards
-   * that has lain over them and is down now, or has shrunk to a strip at the foot: one
-   * frame after that, when the friends' plates have found their own places round it. */
+   * that has lain over them and is down now, or has shrunk to a strip at the foot, or has
+   * come up there out of nothing, for somebody has just sat down: one frame after that,
+   * when the friends' plates have found their own places round it. A strip that goes makes
+   * room, and nobody has to move for that. */
   let screenKey = ''
   let cardsWere = false
+  let strip = { was: false, minded: false }
   const restandNews = (cards: boolean): void => {
     const key = `${window.innerWidth}x${window.innerHeight} ${cardsWere}`
     cardsWere = cards
-    if (key === screenKey) return
+    const cameUp = strip.was && !strip.minded
+    strip = { was: cardsAtTheFoot(mount), minded: strip.was }
+    if (key === screenKey && !cameUp) return
     screenKey = key
     if (banner.style.opacity === '1') placeBanner()
     if (toast.style.opacity === '1') placeToast()

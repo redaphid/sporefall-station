@@ -54,7 +54,7 @@ const world = (page) =>
       if (e.kind === 'npc') npcs.push({ id: e.id, frozen: !!(e.fx && e.fx.frozen), sleep: e.status ? e.status.sleep : 0 })
     }
     return {
-      slots: (s.playerCtl.inventory || []).map((x) => x.itemId),
+      slots: (s.loadout.inventory || []).map((x) => x.itemId),
       weapon: s.combat ? s.combat.weapon : null,
       npcs,
       fires,

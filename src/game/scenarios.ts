@@ -64,6 +64,19 @@ const findStage = (w: World, n: number): { x: number; y: number } => {
   return best
 }
 
+/** Stand the floor's salvage down. A real run's floor has a mission (setupFloor),
+ * and every way it completes throws EVERY door on the floor open (the station
+ * alert / gate-breach release): the prize picked up, or the target "gone",
+ * and clearing the cast deletes an assassinate/infiltrate boss outright.
+ * On seed 3 the sapper scenario seals the player into the prize room, so the
+ * player picked the canister up on tick 1 and the locked doors the Blast
+ * Diver came to blow were all open before it arrived. The set-piece is what is
+ * on the stage, not the salvage: the mission reads as done (like floor 10's
+ * `reach`), so nothing in missionSystem can unseal the map under it. */
+const standDown = (w: World, description: string): void => {
+  w.mission = { template: 'reach', complete: true, exitUnlocked: true, description }
+}
+
 /** A row of flammable crates ending in a hapless bystander; the near crate is
  * lit so fire spreads down the row and burns the NPC down. The player watches
  * from just north so the camera centres the blaze. */
@@ -541,6 +554,7 @@ const setupNpcCombat = (w: World): void => {
   w.entities = players
   w.byId.clear()
   for (const e of players) w.byId.set(e.id, e)
+  standDown(w, 'Watch them')
 
   const player = players[0]
   if (player) {
@@ -592,6 +606,7 @@ const setupNpcAi = (w: World): void => {
   w.entities = players
   w.byId.clear()
   for (const e of players) w.byId.set(e.id, e)
+  standDown(w, 'Watch them')
   w.hostile = false
 
   // The L-wall hide pocket: vertical x=23 rows 26..31, horizontal row 26 x 20..23.
@@ -669,6 +684,7 @@ const setupNpcDeliberate = (w: World): void => {
   w.entities = players
   w.byId.clear()
   for (const e of players) w.byId.set(e.id, e)
+  standDown(w, 'Watch them')
   w.hostile = true // rootcult cast — everyone on stage engages the player on sight
 
   const solidify = (x: number, y: number): void => {
@@ -795,16 +811,7 @@ const clearCast = (w: World): Entity | undefined => {
   for (const e of w.entities) w.byId.set(e.id, e)
   w.groups = undefined
   w.hostile = true
-  // Stand the floor's salvage down. A real run's floor has a mission (setupFloor),
-  // and every way it completes throws EVERY door on the floor open (the station
-  // alert / gate-breach release): the prize picked up, or the target "gone" —
-  // and clearing the cast above deletes an assassinate/infiltrate boss outright.
-  // On seed 3 the sapper scenario seals the player into the prize room, so the
-  // player picked the canister up on tick 1 and the locked doors the Blast
-  // Diver came to blow were all open before it arrived. The set-piece is the
-  // raid, not the salvage: the mission reads as done (like floor 10's `reach`), so
-  // nothing in missionSystem can unseal the map under it.
-  w.mission = { template: 'reach', complete: true, exitUnlocked: true, description: 'Hold out against the tide' }
+  standDown(w, 'Hold out against the tide')
   const player = w.entities.find((e) => e.playerCtl)
   if (player?.health) player.health = { hp: 100000, max: 100000, iframes: 0 }
   return player

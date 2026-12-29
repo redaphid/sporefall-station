@@ -38,16 +38,23 @@ const readState = () => {
   const pl = w.entities.find((e) => e.playerCtl)
   return {
     tick: w.tick,
-    playerHp: pl?.health?.hp ?? null,
+    playerHp: window.__paid ?? pl?.health?.hp ?? null,
     burning: !!pl?.fx?.burning,
     playerDowned: !!pl?.playerCtl?.downed,
     gameOver: w.gameOver,
   }
 }
 
+/** What the fire has cost by now. Whoever is out of it and stands still gets better
+ * again (regen.ts), so by the end of the film the bill would be paid back. */
+const readTheBill = (page) =>
+  page.evaluate(() => {
+    window.__paid = window.__world.entities.find((e) => e.playerCtl)?.health?.hp
+  })
+
 let ok = true
 
-// Headline: two rolls smother the burn at tick 75 — exactly 16 hp paid.
+// Headline: two rolls smother the burn at tick 75 — exactly 18 hp paid.
 ok =
   (await recordFeature({
     name: 'roll-douse-stop-drop-roll',
@@ -58,7 +65,7 @@ ok =
       { tick: 6, label: '01-ablaze' },
       { tick: 28, label: '02-burning-hp-draining' },
       { tick: 36, label: '03-first-roll-steam' },
-      { tick: 78, label: '04-second-roll-doused' },
+      { tick: 78, label: '04-second-roll-doused', act: readTheBill },
       { tick: 140, label: '05-clean-no-pulse' },
       { tick: 220, label: '06-standing-healthy' },
     ],

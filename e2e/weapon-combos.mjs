@@ -36,8 +36,8 @@ const armed = (weaponId, mods, hp) => {
   p.vel = { x: 0, y: 0 }
   p.facing = 0
   p.combat.weapon = weaponId
-  p.playerCtl.inventory = [{ itemId: weaponId, qty: 999, mods }]
-  p.playerCtl.activeSlot = 0
+  p.loadout.inventory = [{ itemId: weaponId, qty: 999, mods }]
+  p.loadout.activeSlot = 0
   if (hp !== undefined) p.health.hp = hp
   return w
 }

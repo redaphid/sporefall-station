@@ -18,8 +18,8 @@ const armed = (weaponId, mods, hp) => {
   const w = JSON.parse(JSON.stringify(base))
   const p = w.entities.find((e) => e.playerCtl)
   p.combat.weapon = weaponId
-  p.playerCtl.inventory = [{ itemId: weaponId, qty: 99, mods }]
-  p.playerCtl.activeSlot = 0
+  p.loadout.inventory = [{ itemId: weaponId, qty: 99, mods }]
+  p.loadout.activeSlot = 0
   if (hp !== undefined) p.health.hp = hp
   return w
 }

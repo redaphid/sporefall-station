@@ -39,7 +39,7 @@ const state = (page) =>
   page.evaluate(() => {
     const v = window.__sporefall.renderView()
     const s = v.self
-    const slots = (s.playerCtl.inventory || []).map((x) => ({ itemId: x.itemId, qty: x.qty }))
+    const slots = (s.loadout.inventory || []).map((x) => ({ itemId: x.itemId, qty: x.qty }))
     const ammoOf = (id) => {
       const slot = slots.find((x) => x.itemId === id)
       return slot ? slot.qty : null
@@ -48,7 +48,7 @@ const state = (page) =>
     for (const e of v.entities) if (e.kind === 'fire' && !e.dead) fires += 1
     return {
       weapon: s.combat ? s.combat.weapon : null,
-      activeSlot: s.playerCtl.activeSlot,
+      activeSlot: s.loadout.activeSlot,
       slots,
       pistolAmmo: ammoOf('rivetDriver'),
       grenades: ammoOf('grenade'),

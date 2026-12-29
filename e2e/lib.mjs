@@ -126,6 +126,8 @@ export const record = async (spec) => {
 
   const tick = () => page.evaluate(() => window.__world?.tick ?? 0)
   await page.goto(url, { waitUntil: 'networkidle' })
+  // The network being quiet says nothing about the game being up. This does: a world, or somebody waiting to be handed one.
+  await page.waitForFunction(() => !!window.__world || typeof window.__loadWorld === 'function', null, { timeout: 60_000 }).catch(() => {})
   await spec.beforeTicks?.(page)
 
   for (const s of spec.stills) {

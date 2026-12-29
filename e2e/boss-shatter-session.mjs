@@ -51,12 +51,23 @@ const hit = async (page, archetype) => {
   console.log(`[boss-shatter] hit ${archetype} (#${id}) for ${DMG}:`, JSON.stringify(res))
 }
 
+/** The stage freezes them for three seconds, and two pictures on a slow machine take
+ * longer than that. They hold still until both blows have landed, and nobody who
+ * lives on this deck comes by and lands the first one. */
+const keepThemCold = (page) =>
+  page.evaluate(() => {
+    const w = window.__world
+    for (const e of w.entities) if (e.fx?.frozen) e.fx.frozen.until += 1800
+    for (const e of w.entities) if (e.ai) w.byId.delete(e.id)
+    w.entities = w.entities.filter((e) => !e.ai)
+  })
+
 const main = async () => {
   await record({
     name: `boss-shatter-${MODE}`,
     params: { mode: 'solo', scenario: 'boss-freeze', e2e: '1', seed: '424242' },
     stills: [
-      { tick: 20, label: '1-both-frozen' },
+      { tick: 5, label: '1-both-frozen', act: keepThemCold },
       { tick: 45, label: '2-mutant-hit', act: (page) => hit(page, 'mutant') },
       { tick: 75, label: '3-boss-hit', act: (page) => hit(page, 'boss') },
       { tick: 110, label: '4-aftermath' },

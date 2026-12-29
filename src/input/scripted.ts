@@ -173,15 +173,13 @@ export const SCRIPTS: Record<string, ScriptStep[]> = {
   // Control for the dodge-roll video: never roll — the same bullet connects.
   dodgeControl: [{ ticks: 60 }],
 
-  // Fire-uses-active-item headline: the player holds a GRENADE in the active slot
-  // and presses FIRE — instead of a gun shot, the active item is USED (thrown) and
-  // spent. No bullet leaves the barrel. This staged a bandage-heal until the item
-  // cull removed every consumable; the RULE under test is unchanged (FIRE routes
-  // to `useHeld` when the active slot is not a weapon), only the item is.
+  // The hand and the gun are two things: the player holds a GRENADE and presses
+  // USE. It is thrown and spent, and no bullet leaves the barrel. (FIRE used to do
+  // this; since the one gun is always there, FIRE is the gun's alone.)
   // Backs feature-fire-item-roll.
-  fireUseItem: [
+  useHeldItem: [
     { ticks: 20 }, // establish: grenade in hand
-    { ticks: 1, attack: true }, // FIRE → uses the grenade, it leaves the hand
+    { ticks: 1, use: true }, // USE: the grenade leaves the hand
     { ticks: 49 }, // watch it land; no bullet was fired
   ],
 

@@ -110,7 +110,7 @@ const ok = await recordFeature({
   ],
   readState,
   expect: (s) => [
-    s.cast !== 'civilian,civilian,warden,warden,lurker,pod,sporeling' && `cast changed: ${s.cast}`,
+    s.cast !== 'civilian,civilian,lurker,pod,sporeling,warden,warden' && `cast changed: ${s.cast}`,
     s.rowStill !== 5 && `only ${s.rowStill}/5 of the standing row stayed put`,
     s.paceFlips < 4 && `pacers turned around only ${s.paceFlips} times; they did not cross`,
     s.playerHurt !== false && `player hurt or missing (${s.playerHurt})`,

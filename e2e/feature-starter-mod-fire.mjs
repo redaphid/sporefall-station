@@ -18,8 +18,8 @@ const world = () => {
   const w = JSON.parse(JSON.stringify(base))
   const p = w.entities.find((e) => e.playerCtl)
   p.combat.weapon = 'rivetDriver'
-  p.playerCtl.inventory = [{ itemId: 'rivetDriver', qty: 40 }] // the new slotted starter
-  p.playerCtl.activeSlot = 0
+  p.loadout.inventory = [{ itemId: 'rivetDriver', qty: 40 }] // the new slotted starter
+  p.loadout.activeSlot = 0
   let id = w.nextId
   w.entities.push({
     id: id++, kind: 'pickup', archetype: 'mod.frost',
@@ -41,7 +41,7 @@ const stills = [
 const readState = () => {
   const w = window.__world
   const p = w.entities.find((e) => e.playerCtl)
-  const slot = p?.playerCtl?.inventory?.[p.playerCtl.activeSlot]
+  const slot = p?.loadout?.inventory?.[p.loadout.activeSlot]
   const gems = w.entities.filter((e) => !e.dead && String(e.archetype).startsWith('mod.')).length
   const frozen = w.entities.filter((e) => e.fx && e.fx.frozen).length
   const mutantsAlive = w.entities.filter((e) => e.archetype === 'mutant' && !e.dead).length
@@ -69,7 +69,7 @@ const ok = await recordFeature({
     s.weapon !== 'rivetDriver' && `weapon changed: ${s.weapon}`,
     s.gemsLeft !== 0 && `frost gem not grabbed: ${s.gemsLeft} left`,
     !s.mods.includes('frost×1') && `frost not applied to the starter (mods: ${s.mods.join(',')})`,
-    s.ammo === 40 && 'pistol never fired (still 40 rounds) — finite ammo not spent',
+    s.ammo !== 40 && `the starting gun never runs dry, and this one counted down to ${s.ammo}`,
     s.mutantsAlive === 3 && 'no mutant was killed by the frozen rounds',
   ],
 })

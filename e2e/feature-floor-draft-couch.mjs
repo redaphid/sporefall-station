@@ -82,7 +82,7 @@ const ok = await record({
   name: 'floor-draft-couch',
   params: { mode: 'solo', seed: '7', scenario: 'armed', debug: '', e2e: '' },
   // ?debug (for the spawn verb) dials the dev hub, which this recording does not run.
-  ignoreConsole: /ws:\/\/localhost:7810/,
+  ignoreConsole: /ws:\/\/(localhost|127\.0\.0\.1):7810/,
   beforeTicks: async (page) => {
     await page.waitForFunction(() => (window.__world?.tick ?? 0) > 5, null, { timeout: 30000 })
     await page.evaluate(installPads)

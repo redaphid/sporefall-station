@@ -44,6 +44,7 @@ page.on('console', (m) => m.type() === 'error' && errs.push(`console: ${m.text()
 const params = { mode: 'solo', e2e: '1', seed: '7', world: '@inline' }
 if (zoom) params.zoom = zoom
 await page.goto(`${BASE}/?${new URLSearchParams(params)}`, { waitUntil: 'networkidle' })
+await page.waitForFunction(() => typeof window.__loadWorld === 'function')
 await page.evaluate((w) => window.__loadWorld(w), world)
 await page.waitForFunction(() => (window.__world?.tick ?? 0) > 20, null, { timeout: 20_000 })
 await page.waitForTimeout(1200)

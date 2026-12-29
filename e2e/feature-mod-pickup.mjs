@@ -18,8 +18,8 @@ const world = () => {
   const w = JSON.parse(JSON.stringify(base))
   const p = w.entities.find((e) => e.playerCtl)
   p.combat.weapon = 'rivetDriver'
-  p.playerCtl.inventory = [{ itemId: 'rivetDriver', qty: 99 }]
-  p.playerCtl.activeSlot = 0
+  p.loadout.inventory = [{ itemId: 'rivetDriver', qty: 99 }]
+  p.loadout.activeSlot = 0
   w.entities = w.entities.filter((e) => e.archetype !== 'mutant')
   let id = w.nextId
   const gem = (modId, x) => {
@@ -46,7 +46,7 @@ const stills = [
 const readState = () => {
   const w = window.__world
   const p = w.entities.find((e) => e.playerCtl)
-  const slot = p?.playerCtl?.inventory?.[p.playerCtl.activeSlot]
+  const slot = p?.loadout?.inventory?.[p.loadout.activeSlot]
   const gems = w.entities.filter((e) => !e.dead && String(e.archetype).startsWith('mod.')).length
   return {
     tick: w.tick,

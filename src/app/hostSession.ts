@@ -1,21 +1,17 @@
 import type { Entity } from '../game/entity'
-import { modifierView } from '../game/floorModifiers'
-import { sealKeys } from '../game/sealKeys'
 import { spawnPlayer } from '../game/player'
 import { dealOpeningDraft, dealOpeningHand } from '../game/systems/draft'
 import { playerSpawnPoint } from '../game/spawnPlacement'
 import { startRun } from '../game/runStart'
-import { farewell } from '../game/went'
-import { lockdownView } from '../game/systems/alarm'
-import { stationAlerted, tickWorld, type RunMode, type World } from '../game/world'
+import { tickWorld, type RunMode, type World } from '../game/world'
 import type { InputCmd } from '../game/types'
 import type { InputSource } from '../input/input'
 import type { CoopSample } from '../input/gamepadCoop'
 import { mergeCmd } from '../input/mergeCmd'
 import { createSpentPresses, createStartIsFree } from '../input/spentPresses'
 import { createHandRest } from './handRest'
-import { bloomView, missionText } from './missionText'
 import type { RenderView, Session } from './session'
+import { worldView } from './worldView'
 
 /** Local co-op provider: one sample() of every joined pad's player input. */
 export interface CoopSource {
@@ -152,8 +148,10 @@ export class HostSession implements Session {
     this.inputs.set(0, this.localInput.sample())
     if (sample) {
       // A controller joins once and keeps its place, while runs end and others begin:
-      // whoever plays and has had nobody in this one yet gets somebody.
-      for (const slot of [...sample.joins, ...sample.inputs.keys()]) this.spawnJoined(slot)
+      // whoever plays and has had nobody in this one yet gets somebody. Not in one that is
+      // over: nobody wakes up in it, and the last screen has said who was there. They are
+      // in the next one.
+      if (!this.world.gameOver) for (const slot of [...sample.joins, ...sample.inputs.keys()]) this.spawnJoined(slot)
       for (const [slot, cmd] of sample.inputs) {
         const existing = this.inputs.get(slot)
         this.inputs.set(slot, existing ? mergeCmd(existing, cmd) : cmd)
@@ -174,30 +172,6 @@ export class HostSession implements Session {
   }
 
   renderView(): RenderView {
-    return {
-      entities: this.world.entities,
-      events: this.world.events,
-      tick: this.world.tick,
-      runEpoch: this.runEpoch,
-      level: this.world.level,
-      floor: this.world.floor,
-      hostile: this.world.hostile,
-      missionText: missionText(this.world.mission),
-      sealKeys: sealKeys(this.world.entities),
-      missionComplete: this.world.mission.complete,
-      missionTargetId: this.world.mission.targetEntityId,
-      gameOver: this.world.gameOver,
-      alert: stationAlerted(this.world),
-      lockdown: lockdownView(this.world),
-      bloom: bloomView(this.world.mission, this.world.tick),
-      alarm: this.world.alarm,
-      mode: this.world.mode,
-      revivesLeft: this.world.revivesLeft,
-      ...(this.world.modifier ? { modifier: modifierView(this.world.modifier, this.world.tick) } : {}),
-      restless: this.hands.restless(),
-      ...farewell(this.world),
-      self: this.self,
-      annotations: this.world.annotations,
-    }
+    return { ...worldView(this.world), runEpoch: this.runEpoch, restless: this.hands.restless(), self: this.self }
   }
 }

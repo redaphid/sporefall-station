@@ -32,6 +32,7 @@ const STYLE = `${LIFE_BAR_STYLE}
 /** `buttons` is the run-over card's row. While the bar is up, it is in here. */
 export const createSeatBar = (mount: HTMLElement, buttons: HTMLElement, onNext: () => void): SeatBar => {
   const home = buttons.parentElement!
+  const below = buttons.nextSibling
   const style = document.createElement('style')
   style.textContent = STYLE
   const bar = document.createElement('div')
@@ -71,7 +72,8 @@ export const createSeatBar = (mount: HTMLElement, buttons: HTMLElement, onNext: 
       if (up !== !!watching) {
         up = !!watching
         bar.style.display = up ? '' : 'none'
-        ;(up ? row : home).appendChild(buttons)
+        if (up) row.appendChild(buttons)
+        else home.insertBefore(buttons, below)
       }
       if (!watching) return
       const { slot, other } = watching

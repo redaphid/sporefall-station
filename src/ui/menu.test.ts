@@ -128,6 +128,44 @@ describe('pickMode, on a phone that was hosting', () => {
   })
 })
 
+describe('pickMode, on a phone with a run of its own', () => {
+  const RUN = ['Back to your solo run', 'Floor 4, 5 cards, yesterday'] as const
+
+  it('names it where "Solo run" was, lights it up, and is the same button', async () => {
+    const root = mount()
+    const onPick = vi.fn()
+    let picked: string | null = null
+    void pickMode(root, onPick, undefined, { ownRun: RUN }).then((m) => (picked = m))
+    const all = menuButtons(root)
+    expect(all).toHaveLength(5) // the menu keeps its shape
+    expect(all[0]!.textContent).toBe(RUN.join(' '))
+    expect(all.map((b) => b.classList.contains('sf-start__btn--back'))).toEqual([true, false, false, false, false])
+    expect(all[0]!.classList).not.toContain('sf-start__btn--room') // half a row, as ever
+    expect(root.textContent).not.toContain('Just you vs the spores')
+    all[0]!.click()
+    await flush()
+    expect(picked).toBe('solo')
+    expect(onPick).toHaveBeenCalledWith('solo')
+  })
+
+  it('beside a room they were hosting, each says which it is', () => {
+    const root = mount()
+    void pickMode(root, undefined, undefined, { ownRun: RUN, wayBack: 'Room DAKY, floor 3, with Bram' })
+    expect(menuButtons(root).slice(0, 2).map((b) => b.textContent)).toEqual([
+      'Back to your game Room DAKY, floor 3, with Bram',
+      RUN.join(' '),
+    ])
+    expect(menuButtons(root).slice(0, 2).map((b) => b.classList.contains('sf-start__btn--room'))).toEqual([true, false])
+  })
+
+  it('without one it is "Solo run", unlit', () => {
+    const root = mount()
+    void pickMode(root, undefined, undefined, { ownRun: undefined })
+    expect(menuButtons(root)[0]!.textContent).toBe('Solo run Just you vs the spores')
+    expect(root.querySelector('.sf-start__btn--back')).toBeNull()
+  })
+})
+
 // Layout contract for phones (the visual proof is e2e/start-menu-fit.mjs, which
 // measures real boxes at phone viewports). These pin the pieces that proof
 // depends on, so a refactor back to a fixed, viewport-queried column fails here.

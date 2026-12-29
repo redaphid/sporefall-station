@@ -9,7 +9,7 @@ import { blackoutInForce } from '../game/systems/complexDirector'
 import { revealInForce } from '../game/systems/mireclaw'
 import { createWorld, stationAlerted, takeAway, tickWorld, type RunMode, type World } from '../game/world'
 import type { Entity } from '../game/entity'
-import { sealKeys } from '../game/sealKeys'
+import { floorCard, sealKeys } from '../game/sealKeys'
 import { outSlots } from '../game/out'
 import { farewell } from '../game/went'
 import type { EntityId, InputCmd, Vec2 } from '../game/types'
@@ -721,6 +721,7 @@ export class NetHostSession implements Session {
       floor: this.world.floor,
       missionText: missionText(this.world.mission),
       sealKeys: sealKeys(this.world.entities),
+      keycard: floorCard(this.world.entities),
       missionComplete: this.world.mission.complete,
       missionTargetId: goal === undefined ? undefined : this.badges.of(goal),
       gameOver: this.world.gameOver,

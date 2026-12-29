@@ -24,6 +24,7 @@ import {
   edgeBits,
   encodeInputBundle,
   INPUT_REDUNDANCY,
+  KEYCARD_ARCHETYPE,
   type InputRecord,
   type EventsMsg,
   type GameStartMsg,
@@ -974,6 +975,7 @@ export class NetClientSession implements Session {
         // says 3, HUD says 2. Never let the displayed floor go backwards; a fresh
         // run resets it above, in GameStart.
         this.state = { ...next, floor: Math.max(next.floor, this.state.floor) }
+        for (const e of this.entities.values()) this.dress(e)
         break
       }
       case MsgType.Inventory: {
@@ -1085,6 +1087,10 @@ export class NetClientSession implements Session {
 
   private dress(e: Entity): void {
     this.roster.dress(e, this.snapEpoch, this.floor, e.id === this.selfId)
+    // The snapshots show a hatch that wants a card, and a card. The host says whose.
+    const card = this.state.floor === this.floor ? this.state.keycard : undefined
+    if (e.door?.sealKind === 'keycard') e.door.keyId = card
+    if (e.pickup && e.archetype === KEYCARD_ARCHETYPE) e.pickup.itemId = card ?? 'keycard'
   }
 
   /** What this body's hp is counted out of, or 0 when that is not ours to know.

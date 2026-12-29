@@ -4,9 +4,8 @@
 // the button doesn't spam.
 //
 // The press reaches every peer as a `sealDenied` event. The walk-in is read off
-// the door entity. The wire sends a door's seal kind but not which key it wants,
-// so a joiner is told "the keycard" without its wing. Where the key went is the
-// host's to say (game/sealKeys.ts).
+// the door entity. Which card a hatch wants, and where that card went, is the
+// host's to say (game/sealKeys.ts); a friend of an older host reads "the keycard".
 
 import type { RenderView } from '../app/session'
 import { forWhom, perSeat } from '../app/sofa'

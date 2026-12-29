@@ -85,7 +85,7 @@ export const phone = async (name, site = BASE, film, scale = 2, query = '') => {
       }
     }
   })
-  const line = site === BASE && !road ? '' : `&ws=${encodeURIComponent(road ?? new URL('/ws', BASE).href.replace(/^http/, 'ws'))}`
+  const line = site === BASE && !road ? '' : `&ws=${encodeURIComponent(road ?? `${BASE.replace(/^http/, 'ws')}/ws`)}`
   /** To the online screen. Also after Main menu, which drops the address's `?e2e`. */
   const online = async (page) => {
     await page.goto(`${site}/?name=${name}&e2e&seed=3${line}${query}`)

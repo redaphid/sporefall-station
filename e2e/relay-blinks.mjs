@@ -7,11 +7,13 @@
 // `node e2e/relay-blinks.mjs`; env as in crew.mjs. TEA=1 adds the room that nobody
 // speaks in for six minutes, on a road that takes a line down after five without a
 // word from the relay.
+// WALKS: how often Bram changes networks, with nobody's phone busy: the count for a real evening.
 // LEAVES: how many goodbyes to count. OLD_SITE: a site serving an older build, for the evening after an update.
 
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { BASE, check, crew, dial, exchange, OUT, phone, playAll, room, seen, settled, via } from './crew.mjs'
+import { startUdpRoad } from './udp-road.mjs'
 import { startFaultProxy } from './ws-fault-proxy.mjs'
 
 // A preview is a page under a path of its own, and calls the same relay as everybody.
@@ -61,6 +63,16 @@ const until = async (what, ms = 20_000) => {
   return null
 }
 const playing = (page) => page.evaluate(() => window.__sporefall?.phase === 'playing' && !!window.__sporefall.peekView().self)
+
+/** Bram thinks he is in, and Odile's phone thinks so too: she has him on a line, and he
+ * sees her world go by. One without the other is a ghost. */
+const together = async (r) => {
+  const tick = () => r.page.evaluate(() => window.__sporefall.peekView().snapshot.tick)
+  if (!(await playing(r.page)) || !(await r.host.evaluate(() => window.__sporefall.peersBySlot.has(1)))) return false
+  const before = await tick()
+  await sleep(250)
+  return (await tick()) > before
+}
 
 /** Cleo turns up with the code. Is there a game behind it? */
 const cleoComes = async (code) => {
@@ -129,6 +141,54 @@ const cases = {
     const { ms } = await cleoComes(r.code)
     check(ms !== null, `Cleo types the code and is in (${ms} ms)`)
     await thenOnTheRelay(r.page)
+  },
+  // Bram walks out of the wifi. Both his lines are dead, and nobody has told anybody. He
+  // dials again after two seconds, and two seconds is also what Odile's phone gives a
+  // direct link that says nothing. "By the relay, then", it says to a line that has just
+  // been hung up, and the next one takes that for its own. Mostly it is quicker than he
+  // is, and says it to nobody; here it is busy for that second, as phones are.
+  "the friend's phone changes networks": async (name) => {
+    const udp = startUdpRoad()
+    const times = Number(process.env.WALKS ?? 4)
+    const r = await room({ udp, film: 'networks' })
+    road.delay(process.env.WALKS ? 40 : 200)
+    const waits = []
+    for (let i = 1; i <= times; i++) {
+      await direct(r.page)
+      await sleep(1_000)
+      // All of it in one moment, by the one clock that pages and film share.
+      const at = Date.now() + 700
+      await r.page.evaluate((at) => void setTimeout(() => window.cutLines('RTCPeerConnection'), at - Date.now()), at)
+      if (!process.env.WALKS)
+        await r.host.evaluate((at) => {
+          setTimeout(() => {
+            while (Date.now() < at + 2_800);
+          }, at + 1_900 - Date.now())
+        }, at)
+      await sleep(at - Date.now() - 15)
+      udp.mute(true)
+      road.strand('client')
+      const out = await until(async () => !(await playing(r.page)), 6_000)
+      if (out === null) check(false, `${name}, time ${i}: Bram is out`, await chip(r.page))
+      udp.mute(false)
+      await sleep(1_000)
+      if (i === 1) await shot(r.page, 'networks')
+      const back = (await until(() => together(r), 12_000)) !== null
+      waits.push(back ? ((Date.now() - at) / 1000).toFixed(1) : null)
+      if (back) continue
+      await shot(r.page, `networks-ghost-${i}`)
+      const healed = await until(() => together(r), process.env.WALKS ? 1_000 : 100_000)
+      console.log(`       time ${i}: ${healed === null ? 'never back' : `back after ${((Date.now() - at) / 1000).toFixed(1)} s`}. Bram reads "${await chip(r.page)}", phase ${await r.page.evaluate(() => window.__sporefall.phase)}`)
+      if (healed === null) break
+    }
+    road.delay(0)
+    check(waits.length === times && !waits.includes(null), `${name}: back each time, and his host knows it (after ${waits.join(', ')} s)`, JSON.stringify(waits))
+    check(JSON.stringify(await seen(r.page)) === JSON.stringify(r.old), 'in the same body, with scrip and gun', JSON.stringify([r.old, await seen(r.page)]))
+    await direct(r.page)
+    await r.host.evaluate(() => (world.entities.find((e) => e.playerCtl?.playerId === 1).playerCtl.cash = 777))
+    check((await until(async () => (await seen(r.page))?.scrip === 777, 8_000)) !== null, 'and what is his is still told him, by the new direct link', JSON.stringify(await seen(r.page)))
+    await shot(r.page, 'networks-after')
+    await udp.close()
   },
   'no direct link: the host is out for a while': async (name) => {
     const r = await room({ query: '&p2p=0' })

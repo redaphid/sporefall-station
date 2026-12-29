@@ -110,15 +110,18 @@ export const inPlay = (page) => page.waitForFunction(() => window.__sporefall?.p
 
 /** A room with Odile hosting and Bram in it, on a quiet floor, Bram with things to
  * lose. `third` names one more to stand by; `plug` runs first on each page of Bram's;
- * `query` goes on both their addresses. */
-export const room = async ({ hostSite, friendSite = process.env.FRIEND_SITE, film, third, plug, scale, query } = {}) => {
+ * `query` goes on both their addresses; `udp` is a road of udp-road.mjs, for the link
+ * between them. */
+export const room = async ({ hostSite, friendSite = process.env.FRIEND_SITE, film, third, plug, scale, query, udp } = {}) => {
   const odile = await phone('Odile', hostSite, film && `${film}-host`, scale, query)
+  await udp?.lead(odile, 'host')
   const host = await odile.open()
   await host.getByRole('button', { name: 'Host online game' }).tap()
   await host.waitForFunction(() => document.querySelector('#room-code')?.textContent?.length === 4, null, { timeout: 60000 })
   const code = await host.evaluate(() => document.querySelector('#room-code').textContent)
   const bram = await phone('Bram', friendSite, film && `${film}-friend`, scale, query)
   if (plug) await bram.ctx.addInitScript(plug)
+  await udp?.lead(bram, 'Bram')
   const page = await bram.open()
   await dial(page, code)
   const aboard = (n) => host.waitForFunction((n) => document.querySelectorAll('#players > *').length === n, n, { timeout: 60000 })
@@ -182,6 +185,26 @@ export const pocket = async (r, { cut = false } = {}) => {
     await cdp.send('Debugger.disable')
     await r.page.evaluate(() => window.putBehind(false))
   }
+}
+/** The whole app stands still, as in a real pocket: not only the page's script but the
+ * process that takes in its post, so on waking it is anybody's guess which is heard
+ * first, an alarm or a letter. Returns the way to wake it. */
+export const suspend = async (page) => {
+  await page.evaluate(() => window.putBehind(true))
+  const cdp = await browser.newBrowserCDPSession()
+  const { processInfo } = await cdp.send('SystemInfo.getProcessInfo')
+  await cdp.detach()
+  // Which of them is this page's? The one it cannot answer without.
+  for (const { id } of processInfo.filter((p) => p.type === 'renderer')) {
+    process.kill(id, 'SIGSTOP')
+    if ((await Promise.race([page.evaluate(() => 'awake').catch(() => 'awake'), sleep(700).then(() => 'gone')])) === 'gone')
+      return async () => {
+        process.kill(id, 'SIGCONT')
+        await page.evaluate(() => window.putBehind(false))
+      }
+    process.kill(id, 'SIGCONT')
+  }
+  throw new Error('no process belongs to this page')
 }
 /** The host's ninety seconds, gone by. */
 export const expire = (host) => host.evaluate(() => void (world.tick += 2800))

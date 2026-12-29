@@ -1,14 +1,16 @@
 import { execSync } from 'node:child_process'
+import { copyFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 // The caching plan lives in src/ as plain data so it can be unit-tested — three
 // of its rules are load-bearing and silently breakable (swConfig.test.ts).
 import {
+  frontPageOf,
+  keepFrontPageAs,
   SW_CLEANUP_OUTDATED_CACHES,
   SW_GLOB_PATTERNS,
   SW_MAX_FILE_BYTES,
-  SW_NAVIGATE_FALLBACK,
   SW_NAVIGATE_FALLBACK_DENYLIST,
   SW_RUNTIME_CACHING,
   SW_TAKEOVER,
@@ -127,7 +129,8 @@ export default defineConfig({
         // point of view — read the note on SW_TAKEOVER before changing it.
         globPatterns: [...SW_GLOB_PATTERNS],
         maximumFileSizeToCacheInBytes: SW_MAX_FILE_BYTES,
-        navigateFallback: SW_NAVIGATE_FALLBACK,
+        navigateFallback: frontPageOf(appVersion),
+        manifestTransforms: [keepFrontPageAs(frontPageOf(appVersion), (from, to) => copyFileSync(`dist/${from}`, `dist/${to}`))],
         navigateFallbackDenylist: [...SW_NAVIGATE_FALLBACK_DENYLIST],
         ...SW_TAKEOVER,
         cleanupOutdatedCaches: SW_CLEANUP_OUTDATED_CACHES,

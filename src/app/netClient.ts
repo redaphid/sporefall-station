@@ -14,6 +14,7 @@ import { isMovementLocked } from '../game/systems/statusFx'
 import { emptyInput, SIM_DT, type InputCmd, type SimEvent, type Vec2 } from '../game/types'
 import type { InputSource } from '../input/input'
 import { SendQueue } from '../net/channel/sendQueue'
+import { createKeeper } from '../net/protocol/kept'
 import { createRoster, type RosterMsg } from '../net/protocol/roster'
 import { decodeJson, encodeJson } from '../net/framing/codec'
 import { StreamReader } from '../net/framing/chunkedStream'
@@ -32,6 +33,7 @@ import {
   type InventoryMsg,
   type LobbyStateMsg,
   type PingMsg,
+  type ByeMsg,
   type PongMsg,
   type StateMsg,
   type WelcomeMsg,
@@ -39,11 +41,12 @@ import {
   type WireSnapshot,
 } from '../net/protocol/messages'
 import { isKnownMsgType, MsgType, PROTOCOL_VERSION, type DropReason, type LinkPath, type Transport } from '../net/types'
-import { DEGRADED_AFTER_MS, HOST_AWAY, HOST_OUT, LINK_COPY, linkHealth, PING_INTERVAL_MS, STALLED_AFTER_MS, WAITING_AFTER_TICKS, type LinkStatus } from './linkHealth'
+import { DEGRADED_AFTER_MS, HOST_AWAY, HOST_BUSY, HOST_OUT, LINK_COPY, linkHealth, PING_INTERVAL_MS, STALLED_AFTER_MS, WAITING_AFTER_TICKS, type LinkStatus } from './linkHealth'
 import { HEARD_MOST } from './callName'
 import { readReason } from './whyOver'
 import { crewNewsLine, NEWS_TICKS, type CrewLineNews } from './crewWatch'
-import { createElbows, type Seen } from './elbows'
+import { createElbows, near, type Seen } from './elbows'
+import { ONLINE_WINDOW, within } from './lineUp'
 import { createHandRest, REST_TICKS } from './handRest'
 import type { KeptPlace } from './keptPlace'
 import { createOwnHands } from './ownHands'
@@ -277,7 +280,7 @@ export class NetClientSession implements Session {
   /** Per remote entity: the newest snapshot position, the one before it, how many
    * of the host's ticks lie between them (`made`: the newest one's), and the
    * client tick it landed on — everything client-side velocity inference needs. */
-  private targets = new Map<number, { x: number; y: number; px: number; py: number; t: number; made: number; span: number }>()
+  private targets = new Map<number, { x: number; y: number; px: number; py: number; t: number; made: number; span: number; line: Readonly<WireEntity> }>()
   private selfId = -1
   private self?: Entity
   /** The body as it was one floor up, until a snapshot from down here has its say. */
@@ -328,6 +331,8 @@ export class NetClientSession implements Session {
   private snapEpoch = -1
   /** Who is which player, and what everyone else is holding. */
   private readonly roster = createRoster()
+  /** What stands still, as the host has told it once. */
+  private readonly keeper = createKeeper()
   /** Snapshots in a row from a run other than ours. */
   private epochMisses = 0
   /** Snapshots that moved our predicted avatar by a visible amount: rubber-banding. */
@@ -359,6 +364,7 @@ export class NetClientSession implements Session {
   private pendingInputs: { seq: number; cmd: InputCmd; lock: boolean }[] = []
   private readonly ownRoll = createOwnRoll()
   private readonly ownHands = createOwnHands()
+  private eyes: readonly Vec2[] = []
   private readonly elbows = createElbows((tx, ty) => this.blocked(tx, ty))
   /** From where our avatar is to where it is drawn. */
   private readonly lag = { x: 0, y: 0 }
@@ -495,7 +501,10 @@ export class NetClientSession implements Session {
     // Let in once, on a transport that can call again: keep trying quietly. The
     // host holds our avatar for 90s, and in the lobby anyone's chair is as good.
     const letIn = this.phase === 'playing' || this.phase === 'lobby' || this.phase === 'starting'
-    if (letIn && this.rejoinToken && this.transport.reconnect) {
+    // Nor has whoever knocked been turned away yet: the host's phone may be asleep, with
+    // the knock unread. Hung up on ('remote') is an answer.
+    const knocking = this.phase === 'connecting' && this.transport.medium === 'online' && reason !== 'remote'
+    if (((letIn && this.rejoinToken) || knocking) && this.transport.reconnect) {
       this.lookForHost()
       return
     }
@@ -545,7 +554,16 @@ export class NetClientSession implements Session {
         this.taken = false // radio still gone — try again
       }
     }
-    if (looking()) this.setPhase('ended')
+    if (looking()) this.giveUp()
+  }
+
+  /** Nobody came to the door. Whoever goes away from it hangs up first: a host who
+   * wakes later would find the knock and let somebody in who has read that it is over.
+   * In a run the page is still there, and whoever is let in late is in. */
+  private giveUp(): void {
+    const unheard = this.phase !== 'reconnecting' || (!this.rejoinToken && this.hostIsOut())
+    if (!this.boarded) void this.close().catch(() => {})
+    this.setPhase(unheard ? 'unreachable' : 'ended')
   }
 
   async start(): Promise<void> {
@@ -569,7 +587,7 @@ export class NetClientSession implements Session {
     if (this.phase === 'reconnecting') {
       this.lookedMs += Math.min(sinceTick, LOOKED_MS)
       if (this.knockedMs !== undefined) this.knockedMs += Math.min(sinceTick, LOOKED_MS)
-      if (this.lookedMs >= RECONNECT_GIVE_UP_MS) this.setPhase('ended')
+      if (this.lookedMs >= RECONNECT_GIVE_UP_MS) this.giveUp()
       return
     }
     if (this.transport.medium !== 'online' || this.phase !== 'playing') return
@@ -603,7 +621,9 @@ export class NetClientSession implements Session {
 
   /** What there is to read while we look for the host. */
   lineWords(): string {
-    return this.hostIsOut() ? HOST_OUT : LINK_COPY[this.transport.medium].reconnecting
+    if (!this.hostIsOut()) return LINK_COPY[this.transport.medium].reconnecting
+    // Whoever has never seen the host cannot have lost them.
+    return this.hostOut || this.rejoinToken ? HOST_OUT : HOST_BUSY
   }
 
   private hostIsOut(): boolean {
@@ -627,7 +647,7 @@ export class NetClientSession implements Session {
   /** Tell the host we are going, so that the crew does not wonder about our
    * phone. Our place is held all the same. */
   sayBye(): void {
-    this.queue?.lastWord(encodeJson(MsgType.Bye, {}))
+    this.queue?.lastWord(encodeJson(MsgType.Bye, (this.rejoinToken ? {} : { neverIn: true }) satisfies ByeMsg))
   }
 
   /** Leave on purpose (Main menu): hang up without the reconnect a drop would
@@ -704,7 +724,15 @@ export class NetClientSession implements Session {
         if (this.helloAttempts >= HELLO_MAX_ATTEMPTS) {
           // Out of attempts with the link still up. Say so — a join that keeps
           // retrying behind a frozen status line is the bug, not the fix.
-          this.setPhase('unreachable')
+          //
+          // A relay loses no knock: this one lies unread on a phone that is asleep, or
+          // shows the app where its owner is just reading out the code. So we stay at
+          // the door as long as anybody who was in before.
+          if (this.transport.medium === 'online' && this.transport.reconnect) {
+            this.taken = true
+            this.knockedMs = DEGRADED_AFTER_MS
+            this.lookForHost()
+          } else this.giveUp()
           return
         }
         this.sendHello()
@@ -734,6 +762,7 @@ export class NetClientSession implements Session {
     // old link would fire their taps a second time.
     this.sentRecords = []
     this.sentTaps = []
+    this.keeper.clear()
     const rejoining = this.phase === 'reconnecting' && this.rejoinToken && this.slot >= 0
     this.knockedMs = 0
     const kept = rejoining ? undefined : this.place?.ticket
@@ -743,6 +772,7 @@ export class NetClientSession implements Session {
     this.helloBytes = encodeJson(MsgType.Hello, {
       v: PROTOCOL_VERSION,
       name: this.name.slice(0, HEARD_MOST),
+      ...(this.transport.medium === 'online' ? { keeps: true } : {}),
       ...(rejoining ? { rejoin: { slot: this.slot, token: this.rejoinToken, ...(this.boarded ? {} : { orNew: true }) } } : {}),
       ...(kept ? { rejoin: { ...kept, orNew: true } } : {}),
     } satisfies HelloMsg)
@@ -764,6 +794,7 @@ export class NetClientSession implements Session {
   }
 
   private onMessage(msg: Uint8Array): void {
+    if (this.departure === 'we-left') return // on its way as we hung up
     try {
       this.handleMessage(msg)
     } catch {
@@ -1059,6 +1090,28 @@ export class NetClientSession implements Session {
     return npcHp(archetype, this.floor) ?? OBJECTS[archetype]?.hp ?? 0
   }
 
+  /** Word for word what we read in the book last time, so it has been at rest since then.
+   * Three hundred shelves need not be put up again ten times a second. */
+  private standsAsItStood(line: Readonly<WireEntity>, tick: number): boolean {
+    const t = this.targets.get(line.id)
+    if (t?.line !== line) return false
+    // What burns or flashes does so until a moment after the last word of it.
+    if (line.statuses?.length || (line.flags & (SnapFlags.HitFlash | SnapFlags.Cloaked)) !== 0) return false
+    t.made = tick
+    return true
+  }
+
+  /** Where we look from: where the host has us, and on a slow line that is some way behind
+   * where we have walked to since. The dead look from the friend they watch, or from where
+   * they last did. */
+  private eyesIn(snap: WireSnapshot): readonly Vec2[] {
+    const own = snap.entities.find((we) => we.id === this.selfId && we.archetype === 'player')
+    const at = own ? [own, this.self?.pos] : [this.asked && [...this.entities.values()].find((e) => e.playerCtl?.playerId === this.asked!.slot)?.pos]
+    const now = at.filter((v) => v !== undefined)
+    if (now.length) this.eyes = now.map(({ x, y }) => ({ x, y }))
+    return this.eyes
+  }
+
   private applySnapshot(snap: WireSnapshot): void {
     // Snapshots are the host SIMULATING, which means the run has started. If we
     // are still sitting in the lobby, our GameStart/Go was lost and no one will
@@ -1095,9 +1148,13 @@ export class NetClientSession implements Session {
     this.lastAckedSeq = liftAckedSeq(this.inputSeq, snap.lastInputSeq)
     const seen = new Set<number>()
     let own: WireEntity | undefined
-    for (const we of snap.entities) {
-      seen.add(we.id)
-      if (this.blowsTold) we.flags &= ~SnapFlags.HitFlash
+    // The book has the whole floor. What no screen shows stays in it: every shelf put up
+    // costs a little of every frame.
+    const eyes = this.eyesIn(snap)
+    for (const line of this.keeper.hang(snap, (l) => eyes.some((at) => within(l, at, ONLINE_WINDOW)))) {
+      seen.add(line.id)
+      if (this.standsAsItStood(line, snap.tick)) continue
+      const we = this.blowsTold ? { ...line, flags: line.flags & ~SnapFlags.HitFlash } : line
       let e = this.entities.get(we.id)
       const isNew = !e
       const tumbling = e?.playerCtl?.roll
@@ -1135,6 +1192,7 @@ export class NetClientSession implements Session {
           py: prev?.y ?? we.y,
           t: this.tickCount,
           made: snap.tick,
+          line,
           // By the host's clock. By ours, two snapshots the line had bunched up
           // showed a walk at three times its pace.
           span: snap.tick - (prev?.made ?? snap.tick),
@@ -1262,9 +1320,10 @@ export class NetClientSession implements Session {
     this.elbows.step(self, this.entities.values(), this.seen)
   }
 
+  /** Of whoever is within reach of our elbows. Most of a floor is not. */
   private seen = (id: number): Seen | undefined => {
     const t = this.targets.get(id)
-    if (!t) return undefined
+    if (!t || !this.self || !near(this.self.pos, t)) return undefined
     const [x, y] = [t.x - t.px, t.y - t.py]
     const walks = t.span > 0 && Math.hypot(x, y) <= SNAP_DIST
     return { at: t, going: walks ? { x: x / t.span, y: y / t.span } : { x: 0, y: 0 } }
@@ -1314,7 +1373,7 @@ export class NetClientSession implements Session {
       if (this.sentTaps.length > MAX_UNACKED_TAPS) this.sentTaps.shift()
     }
     if (hasPureEdge || lastWord) queue.queueReliable(encodeInputBundle([record]))
-    queue.queueSnapshot(encodeInputBundle(this.sentRecords))
+    queue.queueSnapshot(encodeInputBundle(this.sentRecords, this.keeper.heard))
     this.pendingEdges = { attack: false, interact: false, special: false, roll: false, throwItem: false }
     this.pendingHotbar = -1
     this.pendingModSwap = undefined

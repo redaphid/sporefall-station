@@ -122,6 +122,12 @@ unit-tested as data in `src/app/swConfig.ts` (see `swConfig.test.ts`):
   NEW precache whose predecessor `cleanupOutdatedCaches` had just deleted. That
   is the half-old/half-new state offline-first makes permanent. Turning them
   back on re-opens it.
+- **Every name in the precache belongs to one version.** For some 25 seconds after a
+  deploy the old version and the new one answer by turns, so a file that both know by
+  the same name can come from the wrong side. The scripts carry a hash; the front page
+  is kept as `assets/front-<version>.html` (`keepFrontPageAs`). Do not put `index.html`
+  back in the list: the worker once kept the old page with the new scripts, and that
+  copy never opened again.
 - **`/ota/*` must never be cached by the SW** (no precache glob, no runtime rule,
   and on the navigation denylist) or a client can never observe a new version.
 - **Content is checked, never status.** A missing file under `/assets/` or `/ota/`

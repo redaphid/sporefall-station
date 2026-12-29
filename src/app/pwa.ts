@@ -101,6 +101,18 @@ const readPrecache = async (): Promise<readonly PrecacheEntry[]> => {
   )
 }
 
+/** Tell the updater how the download of a new worker ends. One that got through and is
+ * put aside later, by a newer one, is no lost download. */
+export const followDownload = (worker: Pick<ServiceWorker, 'state' | 'addEventListener'>, updater: Pick<WebUpdater, 'onWorkerInstalled' | 'onWorkerLost'>): void => {
+  let whole = false
+  worker.addEventListener('statechange', () => {
+    if (worker.state === 'installed') {
+      whole = true
+      void updater.onWorkerInstalled()
+    } else if (worker.state === 'redundant' && !whole) updater.onWorkerLost()
+  })
+}
+
 /**
  * Register the offline service worker and start the background update loop.
  * Safe to call unconditionally — it no-ops on native (where Capgo owns
@@ -150,9 +162,7 @@ export const registerPwa = (): WebUpdater | null => {
     reg.addEventListener('updatefound', () => {
       const installing = reg.installing
       if (!installing) return
-      installing.addEventListener('statechange', () => {
-        if (installing.state === 'installed') void updater.onWorkerInstalled()
-      })
+      followDownload(installing, updater)
     })
     // The swap actually landed — now, and only now, is a reload meaningful.
     navigator.serviceWorker.addEventListener('controllerchange', () => updater.onControllerChange())

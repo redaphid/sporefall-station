@@ -62,7 +62,7 @@ describe('whose is it', () => {
   })
 
   it('a beta sees no run, no seat among friends and no mark in the lift of the live game, and cannot move them', () => {
-    const theirs = { [SAVE_KEY]: 'run', 'sor.savegame': 'old run', 'sporefall.place': 'seat', 'sporefall.deepest': 'mark' }
+    const theirs = { [SAVE_KEY]: 'run', 'sor.savegame': 'old run', 'sporefall.place': 'seat', 'sporefall.deepest': 'mark', 'sporefall.midrun': '2564' }
     for (const [k, v] of Object.entries(theirs)) localStorage.setItem(k, v)
     const beta = shelfFor(localStorage, 'pr-415')
     for (const key of Object.keys(theirs)) {
@@ -251,7 +251,7 @@ describe('somebody is sent a link to a beta, in the middle of a run', () => {
     page('/')
     await import('../main')
     await menu()
-    click('Solo run')
+    click('Back to your solo run')
     await playing()
     draw(1)
     expect(world().floor).toBe(6)
@@ -266,9 +266,18 @@ describe('somebody is sent a link to a beta, in the middle of a run', () => {
     draw(90)
     vi.resetModules()
     await openBeta()
-    click('Solo run')
+    click('Back to your solo run')
     await playing()
     expect([world().seed, world().tick > 40]).toEqual([seed, true])
+  })
+
+  it('nor does it go straight back into a run because the live game was left in the middle of one', async () => {
+    const run = liveRun()
+    sessionStorage.setItem('sporefall.midrun', '1') // the same tab, another address typed over it
+    await openBeta() // the menu, and not a word of a run on it
+    expect(document.querySelector('[data-role="start-menu"]')!.textContent).not.toContain('Back to')
+    expect([sessionStorage.getItem('sporefall.midrun'), localStorage.getItem(SAVE_KEY)]).toEqual(['1', run])
+    sessionStorage.clear()
   })
 
   it('its error card leads to its own menu', async () => {

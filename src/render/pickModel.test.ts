@@ -133,6 +133,17 @@ describe('cancel toast — a broken pick is never silent', () => {
     expect(t.update(view({ entities: [self, door], self, tick: 71 })).toast).toBeUndefined()
   })
 
+  it('and never hangs on a door of the next run, whose clock has only begun', () => {
+    const self = player(1, 10, 10)
+    const door = lockedDoor(2, 10.8, 10)
+    const t = createPickTracker()
+    expect(t.update(view({ entities: [self, door], self, tick: 6000, events: [{ type: 'pickCancel', entityId: 2, byId: 1, reason: 'moved' }] })).toast).toBeDefined()
+    for (const tick of [1, 2, 300, 5999, 6001]) {
+      const ui = t.update(view({ entities: [self, door], self, tick, runEpoch: 2 }))
+      expect([ui.toast, ui.prompt?.text], `tick ${tick}`).toEqual([undefined, 'Pick lock · 3.5s'])
+    }
+  })
+
   it('pickCancel(hurt) names the cause; pickCancel(gone) stays silent (the door just opened)', () => {
     const self = player(1, 10, 10)
     const door = lockedDoor(2, 10.8, 10)

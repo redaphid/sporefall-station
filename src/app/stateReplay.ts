@@ -33,7 +33,8 @@ export interface StateReplay {
   /** True while recorded frames remain. main.ts drives `step()` instead of
    * `session.tick()` for exactly this long. */
   readonly active: boolean
-  step(): void
+  /** Plays one tick, and says what was pressed in it. */
+  step(): Map<number, InputCmd> | undefined
 }
 
 // WHERE IT SITS: a caption in the lower left, the only room clear of everything
@@ -241,12 +242,13 @@ export const startStateReplay = (
     onDone?.(check)
   }
 
-  const step = (): void => {
+  const step = (): Map<number, InputCmd> | undefined => {
     const frame = frames[i]
-    if (!frame) return
+    if (!frame) return undefined
     i++
     const world = getWorld()
-    tickWorld(world, new Map(frame.inputs.map(([slot, cmd]: [number, InputCmd]) => [slot, { ...cmd }])))
+    const inputs = new Map(frame.inputs.map(([slot, cmd]: [number, InputCmd]) => [slot, { ...cmd }]))
+    tickWorld(world, inputs)
     // Signature check, deliberately EXACT: both halves are integers (a PRNG
     // cursor and an entity count), and neither is subject to float noise.
     if (divergedAtTick === undefined && frame.sig) {
@@ -256,6 +258,7 @@ export const startStateReplay = (
     const left = ((total - i) / SIM_RATE).toFixed(1)
     show(el, `⏵ REPLAY  ${i}/${total} ticks  ·  ${left}s to live`, 'rgba(30,30,40,.88)', '#ffd479')
     if (i >= total) finish()
+    return inputs
   }
 
   if (total === 0) {

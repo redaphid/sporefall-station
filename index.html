@@ -99,28 +99,48 @@
           })
         }
         // A part of the game that is gone: a deploy took it away while this page was
-        // opening. A page loaded anew names the new parts. So once, by itself; and
-        // `giveUp` puts the card up if that was no help, or if there is nobody to ask:
-        // offline that would be the browser's own error page, and the app has its parts
-        // in the box. Only while they come in: after __bootAllIn there may be a run, or
-        // friends in a lobby. The note that it was tried stays with this page's place in
-        // the history. It outlives the reload, and needs no storage.
-        let anew // the one try: under way, or over
+        // opening. A page loaded anew names the new parts. But a deploy needs some 25
+        // seconds to reach every machine that answers for the site, and until then one
+        // may hand out the new page and the next only the old parts. So not once but a
+        // few times, each after a longer pause; and `giveUp` puts the card up if that was
+        // no help, or if there is nobody to ask: offline a reload would be the browser's
+        // own error page, and the app has its parts in the box. Only while they come in:
+        // after __bootAllIn there may be a run, or friends in a lobby. How often it was
+        // tried stays with this page's place in the history. It outlives the reload, and
+        // needs no storage.
+        // A page out of the offline copy is loaded anew out of the same copy, and that has
+        // all its parts or it is broken: it was made while a deploy went round, and one
+        // file came from the other side. So the second try throws the copy away.
+        const PAUSES = [0, 2, 4, 8, 16] // seconds
+        const siteIsThere = () =>
+          Promise.race([fetch('/ota/check', { cache: 'no-store' }).then((r) => r.ok), new Promise((no) => setTimeout(no, 4000))])
+        let anew // the next try: under way, or over
+        let pausing = false
+        // Answers with what __bootRetry takes, or with nothing if there is no use in it.
         const tryAnew = async () => {
-          if (window.Capacitor?.isNativePlatform?.() || history.state?.bootAnew) return false
-          const there = fetch('/ota/check', { cache: 'no-store' }).then((r) => r.ok)
-          if (!(await Promise.race([there, new Promise((no) => setTimeout(no, 4000))]))) return false
-          history.replaceState({ ...history.state, bootAnew: true }, '')
-          return !!history.state?.bootAnew
+          const tried = Number(history.state?.bootAnew ?? 0)
+          if (window.Capacitor?.isNativePlatform?.() || !(tried in PAUSES) || !(await siteIsThere())) return
+          history.replaceState({ ...history.state, bootAnew: tried + 1 }, '')
+          if (history.state?.bootAnew !== tried + 1) return
+          if (part('text')) part('text').textContent = 'Updating to the latest build…'
+          if (!PAUSES[tried]) return ''
+          pausing = true // whoever would rather not wait has the button
+          if (part('retry')) part('retry').hidden = false
+          await new Promise((go) => {
+            setTimeout(go, PAUSES[tried] * 1000)
+            addEventListener('offline', go, { once: true })
+          })
+          if (!(await siteIsThere())) return
+          return (navigator.serviceWorker?.controller && [...document.scripts].find((s) => s.src.includes('/assets/'))?.src) || ''
         }
         window.__bootAnew = async (giveUp) => {
-          anew ??= tryAnew().catch(() => false)
-          if (!(await anew)) return giveUp()
-          if (part('text')) part('text').textContent = 'Updating to the latest build…'
-          window.__bootRetry('')
+          anew ??= tryAnew().catch(() => {})
+          const bad = await anew
+          if (bad === undefined) return giveUp()
+          window.__bootRetry(bad)
         }
         window.__bootAllIn = () => {
-          anew = false
+          anew = Promise.resolve()
           if (history.state?.bootAnew) history.replaceState({ ...history.state, bootAnew: undefined }, '')
         }
         part('retry').onclick = () => window.__bootRetry(broken)
@@ -129,7 +149,7 @@
           if (!part('retry') || !src.startsWith(location.origin) || !/\/assets\/.*\.js$/.test(src)) return
           window.__bootAnew(() => {
             broken = src
-            part('text').textContent = 'The game could not load.'
+            part('text').textContent = navigator.onLine === false ? 'No connection: the game could not load.' : 'The game could not load.'
             part('retry').hidden = false
           })
         }, true)
@@ -139,7 +159,7 @@
           if (!part('text')) return clearInterval(watch)
           since = part('text').textContent === seen ? since + 1000 : 0
           seen = part('text').textContent
-          part('retry').hidden = !broken && since < STUCK_MS
+          part('retry').hidden = !broken && !pausing && since < STUCK_MS
         }, 1000)
       }
     </script>

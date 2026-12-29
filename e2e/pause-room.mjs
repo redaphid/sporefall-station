@@ -10,6 +10,7 @@
 //   • the title, the gun's card, the wand strip and the buttons keep off each
 //     other and off the mission chip, which stays in reach
 //   • nothing of the HUD is painted over any of them
+//   • a button that asks "Press again" asks where it stands: none of them moves for it
 //   • the row that says which button does what is there for keys and controllers, not
 //     for thumbs, and gives way on the lowest phone
 //   • the card opens on the gun's name, and a finger brings up its last line
@@ -228,9 +229,24 @@ for (const { label, safe, pad, row, ...opts } of SCREENS) {
   await arm(MODS.slice(0, 4))
   await open()
   await check('four-mods')
-  // The longest label a button ever wears.
-  await press('Run it back')
-  if (!(await page.locator('[data-role="pause-run-it-back"]').textContent()).includes('Press again')) failures.push(`${label}: nothing armed`)
+  // Four of them ask first, and the answer is one more press on the same spot: so nothing
+  // moves for the question, and all of it can be read.
+  const places = () => page.evaluate(() =>
+    [...document.querySelectorAll('.sf-pause__row button')].map((b) => {
+      const { x, y, width, height } = b.getBoundingClientRect()
+      return { at: [x, y, width, height], says: b.textContent, spills: b.scrollHeight > b.clientHeight || b.scrollWidth > b.clientWidth }
+    }))
+  const still = await places()
+  for (const name of ['New Seed', 'Main menu', 'Refresh', 'Run it back']) {
+    await press(name)
+    const asking = await places()
+    const moved = asking.filter(({ at }, i) => at.some((v, k) => Math.abs(v - still[i].at[k]) >= 1))
+    report(`${label}, ${name} asks where it stands`, [
+      ...(asking.filter((b) => b.says.includes('Press again')).length === 1 ? [] : ['not one button asks']),
+      ...moved.map((b) => `"${b.says}" moves`),
+      ...asking.filter((b) => b.spills).map((b) => `"${b.says}" does not fit`),
+    ])
+  }
   await check('armed', true)
   await press('Resume')
 

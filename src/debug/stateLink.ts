@@ -296,10 +296,7 @@ export const isStateLinkPayload = (v: unknown): v is StateLinkPayload => {
  * 1 and 2 seconds of run-up — "play the game for a second as they load". */
 export const DEFAULT_REWIND_TICKS = 30
 
-interface Segment {
-  world: WorldJson
-  frames: StateFrame[]
-}
+type Segment = StateRewind
 
 /**
  * A rolling "last second or two" buffer. Double-buffered on purpose: a single
@@ -315,12 +312,16 @@ interface Segment {
  * constructs one.
  */
 export class StateRing {
-  private older: Segment | null = null
+  /** Full segments, oldest first. */
+  private past: Segment[] = []
   private current: Segment
 
   constructor(
     world: World,
     private readonly every: number = DEFAULT_REWIND_TICKS,
+    /** Ticks to have on hand for `lastTicks`. The copies are made anyway: this only
+     * says how long each one stays. */
+    private readonly reach: number = every,
   ) {
     this.current = { world: serializeWorld(world), frames: [] }
   }
@@ -329,22 +330,36 @@ export class StateRing {
   observe(world: World, inputs: ReadonlyMap<number, InputCmd>): void {
     this.current.frames.push({ tick: world.tick, inputs: cloneInputs(inputs), sig: sigOf(world) })
     if (this.current.frames.length >= this.every) {
-      this.older = this.current
+      this.past.push(this.current)
+      if ((this.past.length - 1) * this.every >= this.reach) this.past.shift()
       this.current = { world: serializeWorld(world), frames: [] }
     }
   }
 
   /** Checkpoint plus every input since it. Between `every` and 2x `every` ticks. */
   rewind(): StateRewind {
-    return this.older
-      ? { world: this.older.world, frames: [...this.older.frames, ...this.current.frames] }
-      : { world: this.current.world, frames: [...this.current.frames] }
+    return this.from(Math.max(0, this.past.length - 1))
+  }
+
+  /** The same, but at least `ticks` long, and all of it on one floor. Shorter when
+   * there is no more: the run, or the floor, had only just begun. */
+  lastTicks(ticks: number): StateRewind {
+    const all = [...this.past, this.current]
+    let at = all.length - 1
+    let have = this.current.frames.length
+    while (at > 0 && have < ticks && all[at - 1].world.floor === this.current.world.floor) have += all[--at].frames.length
+    return this.from(at)
+  }
+
+  private from(at: number): StateRewind {
+    const all = [...this.past, this.current].slice(at)
+    return { world: all[0].world, frames: all.flatMap((s) => s.frames) }
   }
 
   /** The session REPLACED the world (restart / new seed / a loaded state), so the
    * buffered history belongs to a world that no longer exists. Start over. */
   reset(world: World): void {
-    this.older = null
+    this.past = []
     this.current = { world: serializeWorld(world), frames: [] }
   }
 }

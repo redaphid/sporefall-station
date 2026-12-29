@@ -15,7 +15,7 @@
 import { serializeEntity } from '../debug/verbs'
 import type { Entity } from './entity'
 import { generateLevel } from './levelgen/generate'
-import { levelChecksum } from './levelgen/level'
+import { levelChecksum, type Level } from './levelgen/level'
 import { levelFromJson, levelToJson, type LevelJson } from './levelgen/levelText'
 import { hashLabel, mulberry32 } from './rng'
 import type { FloorModifier } from './floorModifiers'
@@ -153,7 +153,8 @@ export const serializeWorld = (w: World): WorldJson => ({
   ...(w.went ? { went: { ...w.went } } : {}),
 })
 
-const initOf = (j: WorldJson): WorldInit => {
+const initOf = (j: WorldJson, built?: Level): WorldInit => {
+  if (built) return { level: built, seed: j.seed, floor: j.floor, ...(j.levelChecksum !== undefined && { levelChecksumFromSeed: j.levelChecksum }) }
   if (j.level) return { level: levelFromJson(j.level), seed: j.seed, floor: j.floor }
   if (j.levelChecksum === undefined) throw new Error('snapshot carries neither a level nor a levelChecksum')
   const level = generateLevel(j.seed, j.floor)
@@ -164,9 +165,12 @@ const initOf = (j: WorldJson): WorldInit => {
 }
 
 /** Rebuild a fresh, standalone world from a snapshot — byte-identical on every
- * subsequent tick to the world it was captured from (given the same inputs). */
-export const deserializeWorld = (j: WorldJson): World => {
-  const w = worldFromState(initOf(j))
+ * subsequent tick to the world it was captured from (given the same inputs).
+ * `built`: the very level the snapshot was taken on, for a caller who still has it.
+ * No system writes to a level, so two worlds can stand on one, and building it again
+ * takes longer than all the rest. */
+export const deserializeWorld = (j: WorldJson, built?: Level): World => {
+  const w = worldFromState(initOf(j, built))
   w.tick = j.tick
   w.nextId = j.nextId
   w.alarm = j.alarm

@@ -571,7 +571,7 @@ describe('offline co-op — ghost slots & rejoin', () => {
     expect(host.peersBySlot.get(slot)?.entityId).toBe(entityId)
   })
 
-  it('bleeds out the avatar and rejects a rejoin after the grace window expires', async () => {
+  it('takes the avatar away and rejects a rejoin after the grace window expires', async () => {
     const hub = new MockHub()
     const host = new NetHostSession(12, 'Alice', stubInput(), hub.hostTransport)
     await host.start()
@@ -581,7 +581,7 @@ describe('offline co-op — ghost slots & rejoin', () => {
     host.world.tick += REJOIN_GRACE_TICKS + 1
     host.tick()
     await flush()
-    expect(host.world.byId.get(entityId)?.dead).toBe(true)
+    expect(host.world.byId.get(entityId)).toBeUndefined()
 
     const late = hub.addRawCentral()
     late.connect()

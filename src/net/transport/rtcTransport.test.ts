@@ -682,6 +682,36 @@ describe('the relay goes away and the direct link does not', () => {
     await t.stop()
   })
 
+  it.each([
+    ['for good', true],
+    ['and the next one is not', false],
+  ])('the direct link is dead, %s, and the host finds out just as the friend is back on a new line: each hears the other', async (_, forGood) => {
+    // "I give up on the wire", says the mainland to a ferry that has just cast off, and the
+    // next one in the berth takes it for its own.
+    const lost: string[] = []
+    for (let after = 0; after <= 400; after += 10) {
+      const t = await setup({ relayMs: 40, host: { silenceMs: 300, iceTimeoutMs: 500, retryDelaysMs: [1_000] }, client: { silenceMs: 1_500, iceTimeoutMs: 500 } })
+      await wait(200)
+      expect(t.host.pathOf(t.guest())).toBe('p2p')
+      let hellos = 0
+      t.client.on((e) => e.type === 'peerConnected' && void t.client.sendPacket('host', new Uint8Array([++hellos])))
+      t.net.silent = t.net.blocked = true
+      await wait(after)
+      await t.client.reconnect()
+      await wait(100)
+      t.net.silent = t.net.blocked = forGood
+      await wait(4_000)
+      if (dataOf(t.hostEvents).at(-1)?.bytes[0] !== hellos) lost.push(`the friend's hello, back after ${after} ms`)
+      await t.host.sendPacket(t.host.peers()[0], new Uint8Array([77]))
+      await wait(100)
+      if (dataOf(t.clientEvents).at(-1)?.bytes[0] !== 77) lost.push(`the host's answer, back after ${after} ms`)
+      const path = forGood ? 'relay' : 'p2p'
+      expect([hellos > 0, t.client.pathOf('host'), t.host.pathOf(t.host.peers()[0])], `back after ${after} ms`).toEqual([true, path, path])
+      await t.stop()
+    }
+    expect(lost).toEqual([])
+  })
+
   it('whatever breaks in whatever order, they find each other, and neither is told a lie', async () => {
     for (let luck = 1; luck <= 30; luck++) {
       let r = luck * 0x9e3779b9

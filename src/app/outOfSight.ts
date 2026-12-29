@@ -24,10 +24,11 @@ export interface Sight {
 }
 
 /** `pause` is called each time the page goes out of sight. One that was opened behind
- * another has not gone anywhere: its run begins with the first look at it. */
-export const watchSight = (page: Pick<Document, 'visibilityState' | 'addEventListener'>, pause: () => void): Sight => {
-  let returns = 0
-  let back = 0
+ * another has not gone anywhere: its run begins with the first look at it. `before`: the
+ * run is one they were in before, and have come back to by opening the page. */
+export const watchSight = (page: Pick<Document, 'visibilityState' | 'addEventListener'>, pause: () => void, before = false): Sight => {
+  let returns = before ? 1 : 0
+  let back = returns
   page.addEventListener('visibilitychange', () => {
     if (page.visibilityState === 'hidden') pause()
     else back = ++returns

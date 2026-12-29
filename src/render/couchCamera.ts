@@ -39,6 +39,8 @@ export interface Look {
 export interface CouchCamera {
   /** `steady`: it cuts from one group of people to another. */
   look(lead: Spot, others: readonly Spot[], glass: Glass, dt: number, steady?: boolean): Look
+  /** Another floor, or another run: there is no way there from where it looked before. */
+  arrive(): void
 }
 
 /** Screen px kept free round them: a body is 48 high, and the HUD lies along the top. */
@@ -122,6 +124,11 @@ export const createCouchCamera = (): CouchCamera => {
         if (near >= glass.zoom) near = undefined
       }
       return { x: lead.x + middle.x + rest.x, y: lead.y + middle.y + rest.y, ...(near !== undefined && { zoom: near }) }
+    },
+    arrive() {
+      last = near = undefined
+      held = new Set()
+      middle = rest = { x: 0, y: 0 }
     },
   }
 }

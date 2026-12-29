@@ -189,6 +189,18 @@ describe('event reader', () => {
     expect(b(view(log, 2))).toEqual([noise(1), noise(2)])
   })
 
+  it('after forget, nobody reads what was; and the same tick is not told again', () => {
+    const log = createEventLog()
+    log.afterTick(1, [noise(1)])
+    const held = log.entries
+    log.forget()
+    log.afterTick(1, [noise(1)])
+    expect(createEventReader()(view(log, 1))).toEqual([])
+    expect(log.entries).toBe(held) // the view of the run holds on to it
+    log.afterTick(2, [noise(2)])
+    expect(createEventReader()(view(log, 2))).toEqual([noise(2)])
+  })
+
   it('falls back to view.events when the view has no log', () => {
     expect(createEventReader()({ tick: 1, runEpoch: 0, events: [noise(1)] })).toEqual([noise(1)])
   })

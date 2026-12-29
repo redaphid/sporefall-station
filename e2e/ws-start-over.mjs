@@ -201,9 +201,9 @@ await playAll({
               const q = [...document.querySelectorAll('#btnRow button')].find((b) => b.offsetWidth && b.textContent.endsWith(label)).getBoundingClientRect()
               return { x: q.x, y: q.y, width: q.width, height: q.height }
             }, label)
-            const [x, y] = [b.x + b.width * fx, b.y + b.height * fy]
+            const [x, y] = [Math.round(b.x + b.width * fx), Math.round(b.y + b.height * fy)]
             // A finger lands on whole px, and a round corner is not the button: no spot.
-            if (!(await r.host.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('#btnRow button'), [Math.round(x), Math.round(y)]))) continue
+            if (!(await r.host.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('#btnRow button'), [x, y]))) continue
             spots++
             await r.host.touchscreen.tap(x, y)
             // The click comes a moment after the finger: on a busy machine, later than two frames.

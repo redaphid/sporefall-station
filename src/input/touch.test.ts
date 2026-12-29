@@ -3,7 +3,7 @@
 // joystick fires, twin-stick style), the action buttons form a compact bottom-
 // right cluster, and every control hides under an active gamepad.
 
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RenderView } from '../app/session'
 import { makeEntity } from '../game/entity'
 import { CARDS, markHudBox } from '../ui/hudRoom'
@@ -218,6 +218,51 @@ describe('touch controls — UI chrome is press-EXEMPT (the settings-gear bug cl
     zone.dispatchEvent(new PE('pointerdown', { pointerId: 9, clientX: 40, clientY: 40, bubbles: true }))
     gearish.dispatchEvent(new PE('pointerup', { pointerId: 9, clientX: 44, clientY: 42, bubbles: true }))
     expect(fired).toEqual([])
+  })
+})
+
+// Odile stands behind a barrel and waits, a thumb on the glass. The barrel's papers fly
+// up over the hounds, and stay for twenty seconds of the worst fight she has had.
+describe('a thumb that rests, and then goes on', () => {
+  const PE = (window as unknown as { PointerEvent: typeof PointerEvent }).PointerEvent
+  const said: string[] = []
+  let zone: HTMLElement
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    said.length = 0
+    const root = mount()
+    createTouch(root).setInspectHandler((mode, x, y) => said.push(`${mode} ${x},${y}`))
+    zone = root.querySelector<HTMLElement>('[data-stick-zone="left"]')!
+    zone.setPointerCapture = () => {}
+  })
+  afterEach(() => void vi.useRealTimers())
+  const finger = (type: string, x: number, pointerId = 7): void =>
+    void zone.dispatchEvent(new PE(type, { pointerId, clientX: x, clientY: 200, bubbles: true }))
+
+  it('asks, and takes it back the moment it walks', () => {
+    finger('pointerdown', 100)
+    vi.advanceTimersByTime(1000)
+    expect(said).toEqual(['longpress 100,200'])
+    finger('pointermove', 105)
+    expect(said).toHaveLength(1)
+    for (const x of [130, 150, 130]) finger('pointermove', x)
+    finger('pointerup', 130)
+    expect(said).toEqual(['longpress 100,200', 'walked 130,200'])
+  })
+
+  it('a thumb lifted again has asked and means it', () => {
+    finger('pointerdown', 100)
+    vi.advanceTimersByTime(1000)
+    finger('pointerup', 103)
+    expect(said).toEqual(['longpress 100,200'])
+  })
+
+  it('a thumb that walks at once says nothing at all', () => {
+    finger('pointerdown', 100)
+    finger('pointermove', 140)
+    vi.advanceTimersByTime(1000)
+    finger('pointerup', 140)
+    expect(said).toEqual([])
   })
 })
 

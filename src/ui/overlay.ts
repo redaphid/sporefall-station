@@ -64,6 +64,8 @@ export interface Overlay {
    * rules ruled the press neutral (never a stick, pinch, or button), already in
    * stage space. A miss dismisses any open popup. */
   inspectAt(mode: InspectMode, stageX: number, stageY: number): void
+  /** The thumb that asked was only resting (touch.ts 'walked'): put its card away. */
+  takeBack(): void
 }
 
 export interface OverlayOpts {
@@ -443,6 +445,7 @@ export const createOverlay = (mount: HTMLElement, cameraSource?: CameraSource, o
 
   return {
     inspectAt,
+    takeBack: close,
     update(view: RenderView): void {
       lastView = view
       const cam = camState(view)

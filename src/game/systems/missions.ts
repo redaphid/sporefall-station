@@ -1,4 +1,4 @@
-import { isOutOfFight } from '../asleep'
+import { isAsleep, isOutOfFight } from '../asleep'
 import { itemClass, itemName, keycardId } from '../data/items'
 import { makeEntity, SPAWN_GRACE_TICKS, type Entity, type Loadout } from '../entity'
 import { groundAnchor, stairReservedKeys } from '../stairs'
@@ -406,20 +406,25 @@ const roomCenter = (b: Building): { x: number; y: number } => {
 }
 
 /** The live player nearest (x,y) — the focus an escalation turns on (co-op
- * NPCs re-target the closest threat anyway; this just seeds the memory). Falls
- * back to any player entity if none are alive. */
+ * NPCs re-target the closest threat anyway; this just seeds the memory). Somebody
+ * on their feet before somebody down, and before a body whose phone is asleep: the
+ * goal may fall at that one's side, by whoever's hand. Falls back to any player
+ * entity if none are alive. */
 const nearestPlayer = (w: World, x: number, y: number): Entity | undefined => {
-  let best: Entity | undefined
-  let bestD = Infinity
-  for (const e of w.entities) {
-    if (!e.playerCtl || e.dead) continue
-    const d = vlen(e.pos.x - x, e.pos.y - y)
-    if (d < bestD) {
-      bestD = d
-      best = e
+  const nearest = (who: (e: Entity) => boolean): Entity | undefined => {
+    let best: Entity | undefined
+    let bestD = Infinity
+    for (const e of w.entities) {
+      if (!e.playerCtl || !who(e)) continue
+      const d = vlen(e.pos.x - x, e.pos.y - y)
+      if (d < bestD) {
+        bestD = d
+        best = e
+      }
     }
+    return best
   }
-  return best ?? w.entities.find((e) => e.playerCtl)
+  return nearest((e) => !e.dead && !isOutOfFight(e)) ?? nearest((e) => !e.dead && !isAsleep(e)) ?? nearest((e) => !e.dead) ?? w.entities.find((e) => e.playerCtl)
 }
 
 /**

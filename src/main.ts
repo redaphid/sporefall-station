@@ -1463,7 +1463,7 @@ const runLoop = (
     thumbnail: (artKey) => renderer.entityThumb(artKey),
     mouseShoots: !!own?.mouse,
   })
-  touch?.setInspectHandler((mode, x, y) => commOverlay.inspectAt(mode === 'tap' ? 'chip' : 'card', x, y))
+  touch?.setInspectHandler((mode, x, y) => (mode === 'walked' ? commOverlay.takeBack() : commOverlay.inspectAt(mode === 'tap' ? 'chip' : 'card', x, y)))
   const overlay = createControllersOverlay(uiMount)
   // Pause overlay carries the shared gun+mods panel and the Resume / New Seed /
   // Run-it-back / Main menu / Share-state actions. Solo can toggle pause with

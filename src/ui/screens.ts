@@ -104,6 +104,8 @@ const RESTART_HEADLINE: Record<RestartReason, string> = {
  */
 export type CameraSource = () => Omit<CameraState, 'levelW' | 'levelH'>
 
+const PASS_LABEL = 'Dare a friend'
+
 /** Floor-change flash, the run-over overlay, and the co-op locator. All DOM.
  * (The mission readout moved into missionPanel.ts — the tappable chip/panel.) */
 export const createScreens = (
@@ -124,6 +126,9 @@ export const createScreens = (
   onNextFriend: () => void = () => {},
   /** How deep this phone has been. Absent in a run that a link made up. */
   depth?: DepthLog,
+  /** Send a friend this station and the floor it ended on (yourTurn.ts). Resolves to what
+   * there is to say about it. Absent where the run is not one's own to give. */
+  onPass?: (floor: number) => Promise<string | undefined>,
 ): Screens => {
   markGlassEdges(mount)
   const banner = document.createElement('div')
@@ -272,13 +277,30 @@ export const createScreens = (
   overlay.appendChild(seeAgain)
   let watchReel: (() => void) | undefined
   seeAgain.addEventListener('click', () => watchReel?.())
+  const passBtn = document.createElement('button')
+  passBtn.dataset.role = 'gameover-pass'
+  passBtn.style.cssText = newseedBtn.style.cssText
+  passBtn.style.display = 'none'
+  let endedOn = 0
+  if (onPass) {
+    newseedBtn.after(passBtn)
+    let passing = false
+    passBtn.addEventListener('click', () => {
+      if (passing) return // the sheet is up
+      passing = true
+      void onPass(endedOn).then((words) => {
+        passing = false
+        if (words) say(passBtn, words)
+      })
+    })
+  }
   const seat = createSeatBar(mount, btnRow, onNextFriend)
   /** The seat, while its bar is up. A friend on this very screen is playing with the
    * controller. */
   let seated: Watched | undefined
   /** A menu lies over this screen, and has the controller to itself. */
   let beneath = false
-  installGamepadMenuNav(() => seated?.beside ? [] : [[seeAgain], [seat.next, restartBtn, newseedBtn, mainMenuBtn, ...startOver.answers]], {
+  installGamepadMenuNav(() => seated?.beside ? [] : [[seeAgain], [seat.next, restartBtn, newseedBtn, passBtn, mainMenuBtn, ...startOver.answers]], {
     suppress: () => beneath,
     get confirmButtons() {
       return seen && menuMayOpen(seen) ? [PAD_A] : MENU_CONFIRM_BUTTONS
@@ -838,6 +860,12 @@ export const createScreens = (
           headline.textContent = RESTART_HEADLINE[affordance.reason]
           // Freeze the fallen player's gun + mods into the panel as it opens.
           loadout.update(buildLoadout(view.self))
+          endedOn = view.floor
+          say(passBtn, PASS_LABEL)
+          const four = onPass && view.gameOver && view.mode !== 'casual'
+          passBtn.style.display = four ? '' : 'none'
+          // Four in a row on a small phone, too.
+          for (const b of [restartBtn, newseedBtn, passBtn, mainMenuBtn]) b.style.paddingInline = four ? `min(26px, ${onStage('2.6vw')})` : '26px'
           overlay.style.display = 'flex'
           // At once: fading, it would shine through the title for half a second. The
           // world standing still, and a friend's news, move along by themselves.

@@ -100,8 +100,11 @@ export const pickMode = (
   /** `openScenarios`: open the Test scenarios page at once (back from one).
    * `wayBack`: this phone was hosting a run that can be taken up again.
    * `ownRun`: and this one they were in by themselves.
-   * `onToday`: offer the day's station (today.ts), and hear which day they took. */
-  opts: { openScenarios?: boolean; wayBack?: string; ownRun?: readonly [name: string, line: string]; onToday?: (day: string) => void } = {},
+   * `onToday`: offer the day's station (today.ts), and hear which day they took.
+   * `turn`: a friend has sent them a station (yourTurn.ts). It stands in that one's place,
+   * and before a new run, for it is what they came for.
+   * `notice`: for whoever came by a link that leads nowhere, said where their mark is. */
+  opts: { openScenarios?: boolean; wayBack?: string; ownRun?: readonly [name: string, line: string]; onToday?: (day: string) => void; turn?: string; notice?: string } = {},
 ): Promise<GameMode | 'back' | 'today'> =>
   new Promise((resolve) => {
     installStartMenuStyle()
@@ -118,7 +121,7 @@ export const pickMode = (
     type Pick = GameMode | 'back' | 'today'
     const options: [Pick, string, string][] = [
       opts.ownRun ? ['solo', ...opts.ownRun] : ['solo', 'Solo run', 'Just you vs the spores'],
-      ...(opts.onToday ? [['today', "Today's station", ''] satisfies [Pick, string, string]] : []),
+      ...(opts.onToday ? [['today', opts.turn ? 'Your turn' : "Today's station", ''] satisfies [Pick, string, string]] : []),
       ['host', 'Host co-op', 'Nearby players join over Bluetooth'],
       ['join', 'Join co-op', 'Find a nearby host'],
       ['online', 'Play online', 'Host or join with a room code'],
@@ -145,7 +148,7 @@ export const pickMode = (
       const paint = (): void => {
         armed = false
         day = dayOf(Date.now())
-        say(line, todayLine(day))
+        say(line, opts.turn ?? todayLine(day))
       }
       paint()
       const clock = setInterval(paint, 5000)
@@ -161,6 +164,7 @@ export const pickMode = (
         return true
       }
     }
+    if (opts.turn && !opts.ownRun) options.unshift(...options.splice(1, 1))
     if (opts.wayBack) options.unshift(['back', 'Back to your game', ''])
     for (const [mode, label, blurb] of options) {
       const b = menuButton(blurbed(label, blurb))
@@ -169,7 +173,7 @@ export const pickMode = (
         b.lastElementChild!.textContent = opts.wayBack!
         b.classList.add('sf-start__btn--room')
       }
-      if (mode === 'back' || (mode === 'solo' && opts.ownRun)) b.classList.add('sf-start__btn--back')
+      if (mode === 'back' || (mode === 'solo' && opts.ownRun) || (mode === 'today' && opts.turn)) b.classList.add('sf-start__btn--back')
       const spent = mode === 'today' && offerToday(b)
       b.addEventListener('click', () => {
         if (spent && !spent()) return
@@ -233,7 +237,7 @@ export const pickMode = (
     // Brief, player-facing "what's new" notes directly under the version number.
     // Small and muted so it reads as supporting text, not a headline. Source of
     // truth + formatting live in releaseNotes.ts (curated per merge to `main`).
-    const deepest = deepestLine(loadDeepest())
+    const deepest = opts.notice ?? deepestLine(loadDeepest())
     if (deepest) {
       const mark = document.createElement('div')
       mark.className = 'sf-start__deepest'

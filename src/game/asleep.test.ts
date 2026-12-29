@@ -194,6 +194,66 @@ describe('a body whose phone is asleep', () => {
   })
 })
 
+// Somebody's stray shot, a barrel, two of them quarrelling: the goal falls, and the nearest
+// of the crew is standing right there with their eyes shut.
+describe('the goal falls at the sleeper\'s feet', () => {
+  /** Bram next to the goal, Ann at the far end, the whole hall awake. */
+  const beside = () => {
+    const it = hall()
+    const goal = spawnNpc(it.w, 'mutant', 15.5, 8.5)
+    Object.assign(it.w.mission, { template: 'assassinate', targetEntityId: goal.id, complete: false })
+    const roughs = roughsRound(it.w, it.ann)
+    return { ...it, goal, roughs }
+  }
+  const alert = (w: World) => w.events.find((e) => e.type === 'stationAlert')
+
+  it('the station calls for whoever is up, however far off, and nobody turns on the sleeper', () => {
+    const { w, ann, bram, goal } = beside()
+    doze(w)
+    goal.dead = true
+    runTicks(w, bramAway, 1)
+    expect(alert(w)).toMatchObject({ focusId: ann.id })
+    expect(w.mission.alertFocusId).toBe(ann.id)
+    for (const e of w.entities) if (e.ai && !e.dead) expect(e.ai.rel?.[bram.id], e.archetype).toBeUndefined()
+    for (let i = 0; i < 90; i++) {
+      runTicks(w, bramAway, 1)
+      ann.health!.hp = ann.health!.max
+      expect(w.entities.filter((e) => !e.dead && e.ai?.targetId === bram.id)).toEqual([])
+    }
+  })
+
+  it('with their phone in hand it is them, as ever', () => {
+    const { w, bram, goal } = beside()
+    goal.dead = true
+    runTicks(w, new Map(), 1)
+    expect(alert(w)).toMatchObject({ focusId: bram.id })
+  })
+
+  it('a friend on the floor is called for before the sleeper, and after anybody on their feet', () => {
+    const { w, ann, bram, goal } = beside()
+    const cleo = spawnPlayer(w, 2, 30.5, 8.5)
+    doze(w)
+    cleo.playerCtl!.downed = { bleedTicks: 900, reviveProgress: 0 }
+    goal.dead = true
+    const again = deserializeWorld(serializeWorld(w))
+    runTicks(w, bramAway, 1)
+    expect(alert(w)).toMatchObject({ focusId: ann.id })
+    again.byId.get(ann.id)!.dead = true
+    runTicks(again, bramAway, 1)
+    expect(alert(again)).toMatchObject({ focusId: cleo.id })
+    expect(bram.dead).toBeUndefined()
+  })
+
+  it('nobody but sleepers left: the doors fly open and the exit is free all the same', () => {
+    const { w, ann, bram, goal } = beside()
+    doze(w)
+    ann.dead = true
+    goal.dead = true
+    runTicks(w, bramAway, 1)
+    expect([w.mission.complete, w.mission.exitUnlocked, w.mission.alertFocusId]).toEqual([true, true, bram.id])
+  })
+})
+
 describe('awake again', () => {
   it.each<[string, Partial<InputCmd>]>([
     ['a step', { moveY: -1 }],

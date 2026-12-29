@@ -202,7 +202,7 @@ describe('the look of it', () => {
       const [rim, body, heart] = drawn(layer).parts
       expect([rim.tint, body.tint]).toEqual([LANE.shade, LANE.lit])
       expect(heart.tint).toBe(heartTint(composeBulletTraits(mods)))
-      expect(light(heart.tint) - light(LANE.lit), JSON.stringify(mods)).toBeGreaterThan(0)
+      expect(light(heart.tint) - light(LANE.lit), JSON.stringify(mods)).toBeGreaterThan(0.05)
     }
   })
 

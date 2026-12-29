@@ -179,7 +179,7 @@ const buildBehaviors = (casts: readonly ExecutedShot[]): LoadoutBehavior[] => {
       if (b.homing > 0) add({ key: 'homing', icon: '🧲', label: 'Homing' })
       const c = r.carries ?? {}
       if (b.explodeRadius > 0) add({ key: 'explosive', icon: '💣', label: carrying(`Explosive (${b.explodeDamage})`, c.explode) })
-      if (b.split > 0) add({ key: 'split', icon: '✳️', label: carrying(`Split ×${b.split}`, c.split) })
+      if (b.split > 0) add({ key: 'split', icon: '✳️', label: carrying(`Fork ×${b.split}`, c.split) })
       if (b.splinter > 0) add({ key: 'splinter', icon: '🔪', label: carrying(`Splinter ×${b.splinter}`, c.splinter) })
       if (b.lifestealFrac > 0) add({ key: 'lifesteal', icon: '🩸', label: `Lifesteal ${Math.round(b.lifestealFrac * 100)}%` })
     }

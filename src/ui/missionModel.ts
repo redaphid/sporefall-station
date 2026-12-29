@@ -127,16 +127,19 @@ export const missionChipText = (v: ChipView): string => {
 
 /** The chip's text and the shorter ways to say it, fullest first. The end of a goal
  * is the room it is in, so what goes is the front: the floor's number, then the
- * lockdown (the lamps say it too), then the goal's own words one by one. */
+ * lockdown (the lamps say it too), then every "the", as in a telegram, and only then
+ * the goal's own words one by one: the first of them is what to do there. */
 export const missionChipLines = (v: ChipView): string[] => {
   const whole = missionChipText(v)
   if (v.missionComplete) return [whole]
   const goal = goalText(v)
-  const words = goal.split(' ')
+  const brief = goal.replace(/\bthe /g, '')
+  const words = brief.split(' ')
   return [
     whole,
     ...(v.lockdown ? [`LOCKDOWN · ${goal}`] : []),
     goal,
+    ...(brief === goal ? [] : [brief]),
     ...words.slice(1).map((_, i) => `…${words.slice(i + 1).join(' ')}`),
   ]
 }

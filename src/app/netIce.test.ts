@@ -17,7 +17,7 @@ import { coopRig, FRAME } from './earshotTestkit'
 
 const TICK = 2 * FRAME
 const png = decodePng(readFileSync(join(process.cwd(), 'public', 'themes', 'swampspace', 'chars', 'frog-settler-e-idle.png')))
-const art: ArtRegistry = { ...fakeArt({}, {}, {}, undefined, CHAR_PX), bodyPixels: (_: Texture) => ({ data: png.rgba, w: png.width, h: png.height }) }
+const art: ArtRegistry = { ...fakeArt({}, {}, {}, undefined, CHAR_PX), bodyPixels: () => ({ data: png.rgba, w: png.width, h: png.height }) }
 interface Ghost {
   id: number
   ice?: { pieces: { sprite: { texture: Texture }; at: (t: number) => { x: number; y: number } }[] }

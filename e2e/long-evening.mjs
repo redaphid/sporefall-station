@@ -1,5 +1,6 @@
 // The station has been up for hours, and everything on it that was ever fired, dropped or
-// budded has had a number. Then the numbers run out. Does Bram's phone still know Bram?
+// budded has had a number. Then the numbers run out. Does Bram's phone still know Bram? And
+// does it know who has the card?
 //
 // `node e2e/long-evening.mjs`; env as in crew.mjs.
 
@@ -86,6 +87,65 @@ const prize = async (r) => {
   return hall && phone ? { what: phone.what, off: Math.hypot(hall.x - phone.x, hall.y - phone.y) } : { what: 'nothing', off: Infinity }
 }
 
+/** Everybody onto the stairs, a card from each hand, and nobody down there who minds. */
+const downstairs = async ({ host, page }) => {
+  await host.evaluate(() => {
+    world.mission.exitUnlocked = true
+    const me = window.__sporefall.self
+    for (const at of [me.pos, me.prevPos]) [at.x, at.y] = [world.level.exit.x + 0.5, world.level.exit.y + 0.5]
+  })
+  for (const p of [host, page]) {
+    await p.locator('.draft-card').first().waitFor({ state: 'visible', timeout: 10000 })
+    await sleep(700)
+    await p.locator('.draft-card').first().tap()
+  }
+  await host.waitForFunction(() => world.floor === 2 && world.entities.every((e) => !e.playerCtl?.draft), null, { timeout: 10000 })
+  await host.evaluate(() => {
+    // The one they came for stays, or every hatch springs open. It thinks of nothing.
+    for (const e of world.entities) {
+      if (!e.ai) continue
+      if (e.id === world.mission.targetEntityId) delete e.ai
+      else e.dead = true
+    }
+  })
+  await sleep(4000)
+}
+/** Write down each new thing the toast says on this phone. */
+const listen = (page) =>
+  page.evaluate(() => {
+    window.said = []
+    let was = ''
+    const read = () => {
+      const el = document.querySelector('[data-role=toast]')
+      const line = el?.style.opacity === '1' ? el.textContent : ''
+      if (line && line !== was) window.said.push(line)
+      was = line
+      requestAnimationFrame(read)
+    }
+    read()
+  })
+const sealed = async (page) => (await page.evaluate(() => window.said)).filter((l) => /^Sealed/.test(l))
+/** Bram on the open side of the sealed hatch, `gap` tiles from its middle. */
+const bramStands = (host, gap) =>
+  host.evaluate((gap) => {
+    const { w, solid } = world.level
+    const { pos } = world.entities.find((e) => e.door?.sealKind === 'keycard')
+    const shut = (x, y) => solid[Math.floor(y) * w + Math.floor(x)]
+    const [dx, dy] = [[-1, 0], [1, 0], [0, 1], [0, -1]].find(([dx, dy]) => [1, 2].every((n) => !shut(pos.x + dx * n, pos.y + dy * n)))
+    const bram = world.entities.find((e) => e.playerCtl?.playerId === 1)
+    for (const at of [bram.pos, bram.prevPos]) Object.assign(at, { x: pos.x + dx * gap, y: pos.y + dy * gap })
+  }, gap)
+const atHatch = async (r) => {
+  const heard = (await sealed(r.page)).length
+  await bramStands(r.host, 0.85)
+  await r.page.waitForFunction((n) => window.said.filter((l) => /^Sealed/.test(l)).length > n, heard, { timeout: 8000 }).catch(() => {})
+  await sleep(300)
+}
+const away = async (r) => {
+  await bramStands(r.host, 2.4)
+  await sleep(5000)
+}
+
 await playAll({
   'the numbers run out in a quiet room': async (name) => {
     const r = await room()
@@ -134,5 +194,33 @@ await playAll({
     check(names.includes('mutant') && names.every((n) => n === 'mutant' || n === 'player'), 'whatever is hit is somebody', JSON.stringify(hits))
     const left = await odd(r)
     check(left.length === 0, 'and both see the same room', left.join(', '))
+  },
+  'the hatch, late at night': async (name) => {
+    const r = await room()
+    // Whatever stands on the next floor is numbered past the last badge.
+    await hours(r.host, 0xffff + 300)
+    await downstairs(r)
+    const hatch = await r.host.evaluate(() => {
+      const { id, door } = world.entities.find((e) => e.door?.sealKind === 'keycard')
+      return { id, card: door.keyId.split('.')[2].replace(/_/g, ' ') }
+    })
+    check(hatch.id > 0xffff, `${name}: it has a long number`, hatch.id)
+    await listen(r.page)
+    await atHatch(r)
+    const find = `Sealed. Find the ${hatch.card} keycard, or blast it with your Grenade special`
+    check((await sealed(r.page)).at(-1) === find, `Bram reads "${find}"`, String(await sealed(r.page)))
+    await away(r)
+    // Odile walks over it in a side room.
+    await r.host.evaluate(() => {
+      const card = world.entities.find((e) => e.pickup?.itemId.startsWith('keycard.'))
+      const me = window.__sporefall.self
+      for (const at of [me.pos, me.prevPos]) Object.assign(at, card.pos)
+    })
+    await r.host.waitForFunction(() => window.__sporefall.self.loadout.inventory.some((s) => s.itemId.startsWith('keycard.')), null, { timeout: 8000 })
+    await sleep(6000)
+    await atHatch(r)
+    await shot(r.page, 'hatch-friend')
+    const held = `Sealed. A teammate has the ${hatch.card} keycard, or blast it with your Grenade special`
+    check((await sealed(r.page)).at(-1) === held, `and then "${held}"`, String(await sealed(r.page)))
   },
 })

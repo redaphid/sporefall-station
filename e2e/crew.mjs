@@ -183,6 +183,26 @@ export const pocket = async (r, { cut = false } = {}) => {
     await r.page.evaluate(() => window.putBehind(false))
   }
 }
+/** The whole app stands still, as in a real pocket: not only the page's script but the
+ * process that takes in its post, so on waking it is anybody's guess which is heard
+ * first, an alarm or a letter. Returns the way to wake it. */
+export const suspend = async (page) => {
+  await page.evaluate(() => window.putBehind(true))
+  const cdp = await browser.newBrowserCDPSession()
+  const { processInfo } = await cdp.send('SystemInfo.getProcessInfo')
+  await cdp.detach()
+  // Which of them is this page's? The one it cannot answer without.
+  for (const { id } of processInfo.filter((p) => p.type === 'renderer')) {
+    process.kill(id, 'SIGSTOP')
+    if ((await Promise.race([page.evaluate(() => 'awake').catch(() => 'awake'), sleep(700).then(() => 'gone')])) === 'gone')
+      return async () => {
+        process.kill(id, 'SIGCONT')
+        await page.evaluate(() => window.putBehind(false))
+      }
+    process.kill(id, 'SIGCONT')
+  }
+  throw new Error('no process belongs to this page')
+}
 /** The host's ninety seconds, gone by. */
 export const expire = (host) => host.evaluate(() => void (world.tick += 2800))
 

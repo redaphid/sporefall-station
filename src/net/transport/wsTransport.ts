@@ -73,6 +73,8 @@ export class WsTransport implements Transport {
    * closed the door is not away, they left. */
   private hostAwaySince: number | null = null
   private hostAwayTimer: ReturnType<typeof setTimeout> | undefined
+  /** The minute is up. So many echoes yet, and all that was said before is read. */
+  private lastWord = 0
   /** Host: when to say that the room is shut, and whether we have. */
   private shutTimer: ReturnType<typeof setTimeout> | undefined
   private shut = false
@@ -160,6 +162,7 @@ export class WsTransport implements Transport {
     if (text === MURMUR_BACK) {
       this.unanswered = 0
       this.pace.echo(performance.now())
+      if (this.lastWord > 0 && --this.lastWord === 0) this.missHost(true)
       const waiting = [...this.waiting]
       this.waiting.clear()
       for (const again of waiting) again()
@@ -209,13 +212,26 @@ export class WsTransport implements Transport {
       this.emit({ type: 'peerDisconnected', peer: 'host', reason: 'left' })
       return
     }
-    this.hostAwayTimer = setTimeout(() => this.missHost(true), left)
+    this.hostAwayTimer = setTimeout(() => this.minuteIsUp(), left)
+    // Does this relay echo? Better to know by then.
+    if (this.unanswered === null) this.pace.murmur(performance.now())
     this.emit({ type: 'peerDisconnected', peer: 'host', reason: 'away' })
+  }
+
+  /** A phone that wakes hears its alarms before it opens its post, and the host may
+   * have been back since long ago: it says so in there. The relay answers in its turn,
+   * so once it has, all of that is read. A line that has died is found out by the
+   * murmurs, and an older relay never answers. */
+  private minuteIsUp(): void {
+    if (this.unanswered === null) return this.missHost(true)
+    this.pace.murmur(performance.now())
+    this.lastWord = this.pace.waiting
   }
 
   private stopWaiting(): void {
     clearTimeout(this.hostAwayTimer)
     this.hostAwayTimer = undefined
+    this.lastWord = 0
   }
 
   /** The relay socket dropped: every peer we were routing through it is gone. A

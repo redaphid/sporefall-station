@@ -56,7 +56,7 @@ describe('missionChipLines', () => {
 
   it('has one way to say that the way out is open, or sealed', () => {
     expect(missionChipLines(goal('x', { missionComplete: true }))).toEqual(['Floor 12 — LAUNCH BAY is open!'])
-    expect(missionChipLines(goal('x', { missionComplete: true, lockdown: { secondsLeft: 9 } }))).toEqual(['Floor 12 — LAUNCH BAY SEALED · 9s'])
+    expect(missionChipLines(goal('x', { missionComplete: true, lockdown: { secondsLeft: 9 } }))).toEqual(['Floor 12 — LAUNCH BAY opens in 9s'])
   })
 
   it('takes a goal of one word, or none', () => {

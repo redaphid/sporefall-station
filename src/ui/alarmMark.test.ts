@@ -105,7 +105,7 @@ describe('a loud shift, level by level', () => {
     expect([lit(), cost()]).toEqual(['###', ''])
     p.grabCanister()
     p.run(1)
-    expect(p.missionLine()).toContain('LAUNCH BAY SEALED')
+    expect(p.missionLine()).toMatch(/LAUNCH BAY opens in \d+s/)
     expect([lit(), cost()]).toEqual(['###', ''])
     p.run(LOCKDOWN_TICKS + 1)
     expect(p.missionLine()).toContain('LAUNCH BAY is open')

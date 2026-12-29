@@ -220,7 +220,7 @@ await scene('for-good', TV, 2, async ({ page, wait, shot, glass, fell, put, hold
   await fell(0)
   await wait(500)
   const out = await glass()
-  check('player one is out for good: a line and no card', [out.card, out.corner], [null, 'P1 is out for good'])
+  check('player one is out for good: a line and no card', [out.card, out.corner], [null, 'P1 is out Back on the next floor'])
   await shot('out-for-good')
   await page.keyboard.press('Escape')
   await wait(400)

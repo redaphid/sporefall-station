@@ -973,6 +973,9 @@ export interface StateMsg {
   /** Who said goodbye and still has a body here (see RenderView.gone). Optional for
    * back-compat. */
   gone?: number[]
+  /** Who sits out this floor and is back on the next (see RenderView.out). Absent while
+   * everybody is on their feet, and from an older host. */
+  out?: number[]
   /** Who fell in this run (see RenderView.went), once it is over. Optional for
    * back-compat. */
   went?: Went

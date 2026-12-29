@@ -14,6 +14,7 @@ import { emptyInput, type InputCmd } from '../game/types'
 import { addEntity } from '../game/world'
 import { decodeSnapshot } from '../net/protocol/messages'
 import { Hub } from '../net/transport/testRelay'
+import { MsgType } from '../net/types'
 import { WsTransport } from '../net/transport/wsTransport'
 import { LAST_BADGE } from './badges'
 import type { Ticket } from './keptPlace'
@@ -160,6 +161,49 @@ describe('the badges go round', () => {
     expect(new Set(heard)).toEqual(new Set([same(bram, hurt).id]))
     expect(same(bram, hurt).combat?.weapon).toBe('scatterFunnel')
     expect(bram.renderView().missionTargetId).toBe(same(bram, prize).id)
+  })
+
+  it('no letter has a long number in it, whatever it is about', async () => {
+    // Millions, so that no clock, purse or stick of dynamite is taken for somebody.
+    const night = await lateNight(7_000_000)
+    const { host, run, bodyOf } = night
+    const said = new Map<number, string>()
+    const aboard = new Set<number>()
+    // Every friend's letters are opened, and passed on.
+    const post = NetClientSession.prototype as unknown as { onMessage(bytes: Uint8Array): void }
+    const read = post.onMessage
+    const opened = vi.spyOn(post, 'onMessage').mockImplementation(function (this: NetClientSession, bytes) {
+      if (bytes[0] !== MsgType.Snapshot) said.set(bytes[0], `${said.get(bytes[0]) ?? ''} ${new TextDecoder().decode(bytes.subarray(1))}`)
+      read.call(this, bytes)
+    })
+    open.push(() => opened.mockRestore())
+    const look = async (s: number) => {
+      for (let i = 0; i < s * 10; i++) {
+        await run(0.1)
+        for (const e of host.world.entities) if (e.id > LAST_BADGE) aboard.add(e.id)
+      }
+    }
+    // All there is to say at once: a goal, a fight, a lockdown, a fallen friend, one who
+    // comes late, one who goes, the next floor, and how it ended.
+    const [prize] = [9, 12, 15].map((x) => spawnNpc(host.world, 'mutant', x + 0.5, 6.5))
+    host.world.mission.targetEntityId = prize.id
+    host.world.hostile = true
+    host.world.alarm = 3
+    host.world.mission.lockdownTick = host.world.tick
+    host.world.mission.bloomTick = host.world.tick + 900
+    host.onTickInputs = (inputs) => void inputs.set(0, { ...emptyInput(), attack: true, aimX: 1 })
+    Object.assign(bodyOf(0), { pos: { x: 6, y: 6.5 } })
+    await look(4)
+    void night.board('Tam')
+    bodyOf(2).playerCtl!.downed = { bleed: 20 } as never
+    await look(3)
+    void (night.cleo as unknown as { transport: WsTransport }).transport.stop()
+    await look(4)
+    host.world.gameOver = true
+    await look(1)
+    expect(aboard.size).toBeGreaterThan(10)
+    expect([...said.keys()].sort()).toEqual(expect.arrayContaining([MsgType.State, MsgType.Events, MsgType.Go, MsgType.Inventory].sort()))
+    for (const [kind, words] of said) for (const [figure] of words.matchAll(/\d+/g)) expect(aboard.has(Number(figure)), `letter ${kind} speaks of ${figure}`).toBe(false)
   })
 
   it('Tam comes at one in the morning, and is who he is', async () => {

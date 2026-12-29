@@ -52,7 +52,9 @@ const SIDES: readonly { side: OverlaySide; dx: number; dy: number }[] = [
  * camera view every frame. Baked once per level.
  */
 export class TilemapView {
-  readonly root = new Container()
+  /** A group of its own: what is said about a floor that lies still stays said, however
+   * much is going on upon it. */
+  readonly root = new Container({ isRenderGroup: true })
   private chunks: Chunk[] = []
 
   build(level: Level, art: ArtRegistry): void {

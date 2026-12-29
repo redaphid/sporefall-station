@@ -136,6 +136,17 @@ export const SCRIPTS: Record<string, ScriptStep[]> = {
     { ticks: 60 },
   ],
 
+  // The same stand with the trigger held for half a minute, for a film that wants a
+  // still of every place in the gun's sequence and may be slow to take them.
+  holdFire: [
+    { ticks: 40 },
+    { ticks: 64, y: 1 },
+    { ticks: 40 },
+    { ticks: 52, x: 1 },
+    { ticks: 24 },
+    { ticks: 900, attack: true },
+  ],
+
   // Melee-swing headline (feat/weapon-sprites): drop onto the lane, march east
   // into the mutant line (combat-stage: mutants at x=12/15/18, y=11), then HOLD the
   // attack — the equipped melee weapon swings on its cooldown cadence, arcing

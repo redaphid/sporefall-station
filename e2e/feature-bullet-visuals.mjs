@@ -22,6 +22,9 @@ const armed = (weaponId, mods) => {
   return w
 }
 
+/** The Coil Repeater's (items.ts). */
+const SLOTS = 6
+
 const ALL_MODS = [
   'overload', 'bulk', 'rapid', 'heavy', 'choke', 'velocity', 'glassCannon',
   'frost', 'incendiary', 'shock', 'bounce', 'pierce', 'homing', 'explosive',
@@ -109,7 +112,8 @@ const runs = [
     // Every mod at the cap: the chromatic, throbbing, arcing monster build.
     expect: (s) => [
       s.moddedBulletsSeen < 3 && `only ${s.moddedBulletsSeen} modded bullets seen`,
-      s.seenMods.length !== ALL_MODS.length && `provenance lost mods: ${s.seenMods.length}/${ALL_MODS.length}`,
+      // The gun's six slots fire, one after another; what is stowed behind them rides along and fires nothing.
+      s.seenMods.join() !== [...ALL_MODS.slice(0, SLOTS)].sort().join() && `the slotted cards should all have flown, and no other: ${s.seenMods}`,
       s.mutantsAlive === 3 && 'monster build hit nothing',
     ],
   },

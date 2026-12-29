@@ -133,7 +133,7 @@ const runClip = async ({ name, world, beats, expect }) => {
   page.on('pageerror', (e) => errs.push(String(e)))
   page.on('console', (m) => m.type() === 'error' && errs.push(`console: ${m.text()}`))
 
-  const url = `${BASE}/?${new URLSearchParams({ mode: 'solo', e2e: '1', world: '@inline', script: 'shooting' })}`
+  const url = `${BASE}/?${new URLSearchParams({ mode: 'solo', e2e: '1', world: '@inline', script: 'holdFire' })}`
   await page.goto(url, { waitUntil: 'networkidle' })
   await page.waitForFunction(() => typeof window.__loadWorld === 'function', { timeout: 20000 })
   await page.evaluate((j) => window.__loadWorld(j), world)

@@ -3,9 +3,9 @@ import { walledRoom, worldFromRows } from '../game/testkit'
 import { emptyInput, type InputCmd } from '../game/types'
 import { frameMessage } from '../net/framing/chunkedStream'
 import { encodeJson } from '../net/framing/codec'
-import { edgeBits, encodeInputBundle, type InputRecord } from '../net/protocol/messages'
+import { cardsMark, decodeInputBundle, edgeBits, encodeInputBundle, NO_CARDS, type InputRecord } from '../net/protocol/messages'
 import { MsgType, PROTOCOL_VERSION, type PeerId, type Transport, type TransportEvent } from '../net/types'
-import { EDGE_WINDOW } from './inputGate'
+import { EDGE_WINDOW, foldInputRecord, newInputState, takeTickInput, type InputState } from './inputGate'
 import { NetHostSession } from './netHost'
 
 /**
@@ -159,5 +159,92 @@ describe('input gate: continuous state and edges are gated apart', () => {
       datagram(encodeInputBundle([rec(seq)]))
       expect(p.lastInputSeq).toBe(ack)
     }
+  })
+})
+
+describe('input gate: presses are for the cards they were made at', () => {
+  const FIRE = { attack: true, interact: false, special: false }
+  const USE = { attack: false, interact: true, special: false }
+  const seen = (r: InputRecord, cards: number): InputRecord => ({ ...r, cards })
+  const THESE = 9
+  const OTHERS = 10
+  const gate = (...records: InputRecord[]): InputState => {
+    const s = newInputState()
+    for (const r of records) foldInputRecord(s, r)
+    return s
+  }
+  const press = (cmd: InputCmd) => [cmd.attack, cmd.interact, cmd.moveX, cmd.draftPick]
+
+  it.each([
+    ['no cards', NO_CARDS],
+    ['the hand before', OTHERS],
+  ])('whoever looks at %s takes none, however they press, and pushes no mark along', (_, cards) => {
+    const s = gate(seen(rec(1, { attack: true, moveX: 1 }, FIRE), cards), seen(rec(2, { moveX: 1 }, USE), cards), seen(rec(3, { moveX: 1, draftPick: 2 }), cards))
+    expect(press(takeTickInput(s, THESE))).toEqual([false, false, 0, undefined])
+  })
+
+  it('and that press is gone: it does not come back once they see the cards', () => {
+    const s = gate(seen(rec(1, { attack: true }, FIRE), NO_CARDS))
+    takeTickInput(s, THESE)
+    foldInputRecord(s, seen(rec(2), THESE))
+    expect(press(takeTickInput(s, THESE))).toEqual([false, false, 0, undefined])
+  })
+
+  it('a burst after a silence: the shots in it are not a choice, the choice in it is one', () => {
+    const shots = [1, 2, 3, 4].map((n) => seen(rec(n, { attack: n % 2 === 0 }, FIRE), NO_CARDS))
+    expect(press(takeTickInput(gate(...shots, seen(rec(5), THESE)), THESE))).toEqual([false, false, 0, undefined])
+    expect(press(takeTickInput(gate(...shots, seen(rec(5), THESE), seen(rec(6, {}, FIRE), THESE)), THESE))).toEqual([true, false, 0, undefined])
+  })
+
+  it('a shot that comes in after the cards were seen is still a shot', () => {
+    const late = gate(seen(rec(8), THESE), seen(rec(6, {}, FIRE), NO_CARDS), seen(rec(7, { draftPick: 1 }), OTHERS))
+    expect(press(takeTickInput(late, THESE))).toEqual([false, false, 0, undefined])
+  })
+
+  it('with no cards here, what they look at changes nothing: they shoot, walk and open doors', () => {
+    for (const cards of [undefined, NO_CARDS, OTHERS]) {
+      const s = gate({ ...rec(1, { attack: true, moveX: 1 }, USE), cards })
+      expect(press(takeTickInput(s))).toEqual([true, true, 1, undefined])
+    }
+  })
+
+  it('an older phone says nothing, and is taken at its word as ever', () => {
+    const s = gate(rec(1, { attack: true, moveX: 1, draftPick: 2 }, USE))
+    expect(press(takeTickInput(s, THESE))).toEqual([true, true, 1, 2])
+  })
+
+  it('rolls, throws and the rest of the bag have nothing to do with it', () => {
+    const s = gate(seen(rec(1, { hotbar: 2, throwItem: true, modSwap: 3 }, { ...FIRE, roll: true, throwItem: true, attack: false }), NO_CARDS))
+    expect(takeTickInput(s, THESE)).toMatchObject({ hotbar: 2, roll: true, throwItem: true, modSwap: 3 })
+  })
+})
+
+describe('the mark of a hand of cards on the wire', () => {
+  const sent = (r: InputRecord): InputRecord => decodeInputBundle(encodeInputBundle([r]))[0]
+
+  it('fits beside whatever else a record carries, for every mark there is', () => {
+    for (let until = 0; until < 140; until++) {
+      const cards = cardsMark({ until })
+      expect(cards).toBeGreaterThan(NO_CARDS)
+      for (const extra of [{}, { modSwap: 0xfffe }, { draftPick: 0xe3 }, { modSwap: 1, draftPick: 0 }]) {
+        const back = sent({ ...rec(until, { attack: true, ...extra }), cards })
+        expect(back.cards).toBe(cards)
+        expect([back.cmd.modSwap, back.cmd.draftPick]).toEqual([(extra as InputCmd).modSwap, (extra as InputCmd).draftPick])
+      }
+    }
+    expect(sent({ ...rec(1), cards: cardsMark(undefined) }).cards).toBe(NO_CARDS)
+  })
+
+  it('costs nothing, and a letter without one is byte for byte what it was', () => {
+    const plain = encodeInputBundle([rec(7, { attack: true, draftPick: 1 })])
+    const marked = encodeInputBundle([{ ...rec(7, { attack: true, draftPick: 1 }), cards: cardsMark({ until: 60 }) }])
+    expect(marked.length).toBe(plain.length)
+    expect([...plain].filter((b, i) => b !== marked[i])).toHaveLength(1)
+    expect(sent(rec(7))).not.toHaveProperty('cards')
+  })
+
+  it('tells one hand from the next, whenever within two seconds the next one comes', () => {
+    for (let until = 600; until < 700; until++)
+      for (let later = 1; later < 62; later++) expect(cardsMark({ until })).not.toBe(cardsMark({ until: until + later }))
   })
 })

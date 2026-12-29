@@ -20,6 +20,12 @@ import type { World } from '../game/world'
 
 export const REST_TICKS = Math.round(0.6 * SIM_RATE)
 
+/** A friend's thumb is counted on the friend's own phone, in front of the cards. It takes
+ * a little longer there, for hosts who still count for themselves, as they did until
+ * lately. A bad line lands presses closer together than they left, and the ring round a
+ * card must not promise what such a host then refuses (netHandRest.test.ts). */
+export const FRIEND_REST_TICKS = REST_TICKS + 4
+
 export interface HandRest {
   /** Take the presses out of `inputs` that were not meant for the cards. */
   calm(w: World, inputs: Map<number, InputCmd>): void

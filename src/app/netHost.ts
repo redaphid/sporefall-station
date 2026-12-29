@@ -20,6 +20,7 @@ import { frameMessage, StreamReader } from '../net/framing/chunkedStream'
 import { MAX_DATAGRAM } from '../net/transport/rtcTransport'
 import {
   encodeSnapshot,
+  cardsMark,
   readInput,
   joinEvents,
   toWireEntity,
@@ -448,7 +449,10 @@ export class NetHostSession implements Session {
     if (!this.started) return
     this.inputs.clear()
     this.inputs.set(0, this.localInput.sample())
-    for (const p of this.peers.values()) this.inputs.set(p.slot, takeTickInput(p))
+    for (const p of this.peers.values()) {
+      const hand = this.world.byId.get(p.entityId ?? NO_BODY)?.playerCtl?.draft
+      this.inputs.set(p.slot, takeTickInput(p, hand && cardsMark(hand)))
+    }
     this.hands.calm(this.world, this.inputs)
     this.onTickInputs?.(this.inputs)
     tickWorld(this.world, this.inputs)

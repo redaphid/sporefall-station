@@ -22,9 +22,11 @@ import {
   applyWireEntity,
   decodeSnapshot,
   edgeBits,
+  cardsMark,
   encodeInputBundle,
   INPUT_REDUNDANCY,
   type InputRecord,
+  NO_CARDS,
   type EventsMsg,
   type GameStartMsg,
   type GoMsg,
@@ -47,7 +49,7 @@ import { readReason } from './whyOver'
 import { crewNewsLine, NEWS_TICKS, type CrewLineNews } from './crewWatch'
 import { createElbows, near, type Seen } from './elbows'
 import { ONLINE_WINDOW, within } from './lineUp'
-import { createHandRest, REST_TICKS } from './handRest'
+import { createHandRest, FRIEND_REST_TICKS } from './handRest'
 import type { KeptPlace } from './keptPlace'
 import { AWAY_MS, createNewsBox } from './oldNoise'
 import { createOwnHands } from './ownHands'
@@ -106,10 +108,6 @@ const CATCH_UP_STANDING = 0.3
 const CATCH_UP_LEAST = 0.02 // tiles per tick at a stand, so the last of it does not crawl
 /** A guess this far out, in tiles, was plainly wrong. */
 const MISGUESS = 0.5
-/** Ticks our count of a still hand runs behind the host's. A bad line lands presses closer
- * together than they left, and the ring round a card must not promise what the host then
- * refuses (netHandRest.test.ts). */
-const REST_MARGIN = 4
 /** The wire says where you are to 1/32 of a tile, up or down. */
 const WIRE_ROUNDING = 1 / 64
 const NUDGES = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const
@@ -389,9 +387,12 @@ export class NetClientSession implements Session {
   private pendingModSwap?: number
   /** Floor-draft card tapped since the last input packet, shipped reliably. */
   private pendingDraftPick?: number
-  /** Whether our button takes a card yet. The host decides, and counts from our presses
-   * as they reach it: so we count the same ones here, and need not ask. */
-  private readonly hands = createHandRest(REST_TICKS + REST_MARGIN)
+  /** Whether our button takes a card yet. It is counted here, for only we know when the
+   * cards were seen: until then no press of ours leaves for them. An older host counts
+   * for itself, from our presses as they reach it. */
+  private readonly hands = createHandRest(FRIEND_REST_TICKS)
+  /** The mark of the cards in front of us, and every letter bears it. */
+  private cards = NO_CARDS
   /** Mod casting rule the host announced in GameStart (absent = default fold). */
   /** The host's clock: its tick as the newest snapshot gave it, and the local tick
    * count when that landed, to carry it forward from (they arrive every few ticks).
@@ -1362,7 +1363,7 @@ export class NetClientSession implements Session {
     if (this.pendingModSwap !== undefined) out.modSwap = this.pendingModSwap
     delete out.draftPick
     if (this.pendingDraftPick !== undefined) out.draftPick = this.pendingDraftPick
-    const record: InputRecord = { cmd: out, edges: edgeBits(this.pendingEdges) }
+    const record: InputRecord = { cmd: out, edges: edgeBits(this.pendingEdges), cards: this.cards }
     this.sentRecords.push(record)
     if (this.sentRecords.length > this.inputRedundancy) this.sentRecords.shift()
     const hasPureEdge =
@@ -1406,12 +1407,22 @@ export class NetClientSession implements Session {
       this.sampling = false
     }
     if (this.channel) this.workTheLock(this.channel)
+    // Up the stairs, news of the new cards can be here before we are. Nobody sees them
+    // yet, and a hand is not at rest that has nothing in front of it.
+    const dealt = this.state.huds[this.slot]?.draft
+    const hand = this.self && dealt
     // Everything pressed at a stopped world would reach the host at once when its
     // phone wakes. We stand where we are, and may look about.
     if (this.waiting()) cmd = { ...emptyInput(), aimX: cmd.aimX, aimY: cmd.aimY }
     else {
-      const until = this.state.huds[this.slot]?.draft?.until
-      this.hands.feel(this.slot, until === undefined ? undefined : `${this.runEpoch}:${until}`, cmd.attack || cmd.interact)
+      const rested = this.hands.feel(this.slot, dealt && `${this.runEpoch}:${dealt.until}`, !hand || cmd.attack || cmd.interact)
+      if (!rested) cmd = { ...cmd, attack: false, interact: false }
+    }
+    const cards = cardsMark(hand)
+    if (cards !== this.cards) {
+      this.cards = cards
+      this.pendingEdges.attack = this.pendingEdges.interact = false
+      this.pendingDraftPick = undefined
     }
     cmd.seq = ++this.inputSeq
     this.pendingEdges.attack ||= cmd.attack

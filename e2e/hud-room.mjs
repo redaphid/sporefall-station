@@ -451,7 +451,7 @@ for (const s of SCREENS) {
       for (const b of names)
         // Not the player HUD or the touch buttons: they are dimmed and dead under this screen.
         if (a < b && ![a, b].some((n) => /^(hud:|side:(?!pause|gear))/.test(n)) && cross(now[a], now[b])) hit.push(`${a} over ${b}`)
-    for (const n of ['run:title', 'run:loadout', 'run:what got you', 'toast', 'top:strip', ...(state === 'game over' ? [] : ['top:chip'])]) if (!now[n]) hit.push(`no ${n}`)
+    for (const n of ['run:title', 'run:loadout', 'run:what got you', 'toast', ...(state === 'game over' ? [] : ['top:chip', 'top:strip'])]) if (!now[n]) hit.push(`no ${n}`)
     for (const [n, b] of Object.entries(now)) if (/^(run:|toast)/.test(n) && (b.l < 0 || b.t < 0 || b.r > w || b.b > h)) hit.push(`${n} off the screen`)
     if (now['run:loadout'] && thin(now['run:loadout']) < 60) hit.push('no room left for the loadout')
     report(`run-over (${state}): everything keeps to itself`, hit)

@@ -51,10 +51,10 @@ const world = (page) =>
       if (e.dead) continue
       if (e.kind === 'fire') fires += 1
       if (e.kind === 'projectile') projectiles += 1
-      if (e.kind === 'npc') npcs.push({ id: e.id, frozen: !!(e.fx && e.fx.frozen), sleep: e.status ? e.status.sleep : 0 })
+      if (e.kind === 'npc') npcs.push({ id: e.id, hp: e.health ? e.health.hp : null, frozen: !!(e.fx && e.fx.frozen), sleep: e.status ? e.status.sleep : 0 })
     }
     return {
-      slots: (s.playerCtl.inventory || []).map((x) => x.itemId),
+      slots: (s.loadout.inventory || []).map((x) => x.itemId),
       weapon: s.combat ? s.combat.weapon : null,
       npcs,
       fires,
@@ -111,14 +111,14 @@ const main = async () => {
   await sleep(1000)
   let st = await world(page)
   await screenshot(page, 'grenade-blast')
-  const hurt = (a, b) => b.npcs.some((n, i) => a.npcs[i] && n.hp < a.npcs[i].hp)
+  const hurt = (a, b) => a.npcs.some((was) => !(b.npcs.find((n) => n.id === was.id)?.hp >= was.hp)) // less, or no longer there
   check(hurt(beforeThrow, st), 'a thrown grenade blasts a nearby NPC')
 
   // SHOTGUN ⇒ spread of pellets. Sample fast right after firing and grab the
   // peak count / a frame with the fan mid-flight (pellets are small and quick).
   await ready(page, 'items')
   await equip(page, 'scatterFunnel')
-  await page.keyboard.press('Space')
+  await page.keyboard.down('Space')
   let peak = 0
   for (let i = 0; i < 10; i++) {
     const cur = await world(page)
@@ -128,6 +128,7 @@ const main = async () => {
     }
     await sleep(30)
   }
+  await page.keyboard.up('Space')
   if (peak <= 1) await screenshot(page, 'shotgun-spread')
   // More than one pellet per trigger pull is the shotgun's signature (a pistol
   // fires exactly one). The exact 5-pellet fan is pinned by the unit test; here

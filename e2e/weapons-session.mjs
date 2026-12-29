@@ -1,12 +1,9 @@
 // @ts-check
 // Parity M5 proof: drives the inventory/weapons loadout in a real browser with
 // real KEYBOARD input, records a video + screenshots, and asserts live:
-//   EQUIP:  pressing a hotbar key changes the active weapon.
-//   AMMO:   firing the gun decrements its ammo and stops at zero (empty click).
+//   HAND:   the weapon in hand stays there; a hotbar key only picks what is held beside it.
+//   FIRE:   is the weapon's alone, with a grenade held too (combat.ts says why).
 //   THROW:  a thrown grenade leaves the inventory and detonates.
-//   NOTE: this harness also still assumes per-gun MAGAZINES, which the repo
-//   removed before this change — it was already stale, and the item cull only
-//   re-points its throwable. It is not on the CI path (e2e/run.sh).
 import { chromium } from 'playwright-core'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
@@ -39,8 +36,8 @@ const state = (page) =>
   page.evaluate(() => {
     const v = window.__sporefall.renderView()
     const s = v.self
-    const slots = (s.playerCtl.inventory || []).map((x) => ({ itemId: x.itemId, qty: x.qty }))
-    const ammoOf = (id) => {
+    const slots = (s.loadout.inventory || []).map((x) => ({ itemId: x.itemId, qty: x.qty }))
+    const countOf = (id) => {
       const slot = slots.find((x) => x.itemId === id)
       return slot ? slot.qty : null
     }
@@ -48,10 +45,9 @@ const state = (page) =>
     for (const e of v.entities) if (e.kind === 'fire' && !e.dead) fires += 1
     return {
       weapon: s.combat ? s.combat.weapon : null,
-      activeSlot: s.playerCtl.activeSlot,
+      activeSlot: s.loadout.activeSlot,
       slots,
-      pistolAmmo: ammoOf('rivetDriver'),
-      grenades: ammoOf('grenade'),
+      grenades: countOf('grenade'),
       fires,
     }
   })
@@ -89,40 +85,39 @@ const main = async () => {
     const s = window.__sporefall
     return !!s && !!s.renderView && !!s.renderView().self
   }, { timeout: 20000 })
+  // The stage stands on a live floor, and whoever lives there would end the lesson.
+  await page.evaluate(() => { for (const e of window.world.entities) if (e.ai) e.dead = true })
   await sleep(400)
 
   const start = await state(page)
   log('loadout', JSON.stringify(start))
   await screenshot(page, 'loadout')
-  check(start.weapon === 'pressureLance', 'starts equipped with the wrench (slot 0)')
-  check(start.pistolAmmo === 3 && start.grenades === 2, 'hotbar holds pistol (3) + grenade (2)')
+  check(start.weapon === 'pressureLance', 'starts equipped with the lance (slot 0)')
+  check(start.slots.some((x) => x.itemId === 'rivetDriver') && start.grenades === 2, 'the bag holds a gun and two grenades')
 
-  // EQUIP the pistol via hotbar key "2".
+  // The gun in slot 2 is not picked by its key: a run has one weapon, and it is in the hand.
   await page.keyboard.press('Digit2')
   await sleep(200)
-  const equipped = await state(page)
-  log('after equip 2', JSON.stringify(equipped))
-  await screenshot(page, 'pistol-equipped')
-  check(equipped.weapon === 'rivetDriver' && equipped.activeSlot === 1, 'pressing 2 equips the pistol')
+  const asked = await state(page)
+  log('after 2', JSON.stringify(asked))
+  check(asked.weapon === 'pressureLance' && asked.activeSlot === 0, 'pressing 2 leaves the lance in the hand')
 
-  // FIRE until empty: hold-tap Space; cooldown is ~0.6s.
-  let ammo = equipped.pistolAmmo
-  for (let i = 0; i < 8 && ammo > 0; i++) {
-    await page.keyboard.press('Space')
-    await sleep(700)
-    const st = await state(page)
-    log('shot', i + 1, 'ammo', st.pistolAmmo)
-    ammo = st.pistolAmmo
-  }
-  const emptied = await state(page)
-  await screenshot(page, 'gun-empty')
-  check(emptied.pistolAmmo === 0, 'firing drains the magazine to zero')
-  // One more trigger pull on the empty gun must not go negative or refill.
-  await page.keyboard.press('Space')
-  await sleep(400)
-  const afterEmpty = await state(page)
-  check(afterEmpty.pistolAmmo === 0, 'empty gun cannot fire (ammo stays 0)')
-  check(afterEmpty.slots.some((s) => s.itemId === 'rivetDriver'), 'empty gun stays in the inventory')
+  // A grenade is held beside it.
+  await page.keyboard.press('Digit3')
+  await sleep(200)
+  const held = await state(page)
+  log('after 3', JSON.stringify(held))
+  await screenshot(page, 'grenade-held')
+  check(held.weapon === 'pressureLance' && held.activeSlot === 2, 'pressing 3 holds the grenade beside the lance')
+
+  // FIRE swings the lance and spends no grenade.
+  const swing = page.waitForFunction(() => window.__sporefall.renderView().self.combat.cooldown > 0, null, { timeout: 3000 }).then(() => true, () => false)
+  await page.keyboard.down('Space')
+  const swung = await swing
+  await screenshot(page, 'lance-swing')
+  await page.keyboard.up('Space')
+  const after = await state(page)
+  check(swung && after.grenades === 2, 'fire swings the lance and leaves the grenades alone')
 
   // THROW a grenade via key "Q".
   await page.keyboard.press('KeyQ')
@@ -149,7 +144,7 @@ const main = async () => {
     log('FAILURES:', failures.join('; '))
     process.exit(1)
   }
-  log('SUCCESS: equip + ammo + throw verified, zero page errors')
+  log('SUCCESS: hand + fire + throw verified, zero page errors')
 }
 
 main().catch((e) => { console.error(e); process.exit(1) })

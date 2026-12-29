@@ -15,7 +15,7 @@ import { mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { chromium } from 'playwright'
-import { BASE, OUT } from './lib.mjs'
+import { BASE, OUT, holdStill } from './lib.mjs'
 
 const NAME = process.env.OBJECTIVE_NAME ?? 'coop-objective'
 const ROOM = `objective-${process.pid}`
@@ -49,7 +49,7 @@ await until(host, 'the guest in the lobby', () => document.querySelectorAll('#pl
 await host.getByRole('button', { name: 'Start game' }).click()
 await until(host, 'the host world', () => window.world?.tick > 30)
 await until(guest, 'the guest world', () => window.world?.entities?.length > 1)
-await context.clock.pauseAt((await host.evaluate(() => Date.now())) + 1000)
+await holdStill(context.clock, host, 1000)
 
 let film = 0
 const roll = async (seconds) => {
@@ -76,7 +76,7 @@ if (!theirs) errors.push('the guest has no arrow to the objective')
 const metres = (a) => Number(a?.says.match(/(\d+)m/)?.[1])
 if (mine && theirs && Math.abs(metres(mine) - metres(theirs)) > 3) errors.push(`${mine.says} for the host, ${theirs.says} for the guest`)
 
-await guest.locator('button', { hasText: 'Floor 1' }).first().click()
+await guest.locator('[data-mission-chip]').click()
 await roll(0.2)
 const row = guest.locator('[data-mission-panel] button').first()
 if (await row.count()) await row.click()

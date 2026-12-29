@@ -284,6 +284,7 @@ for (const [name, { width, height, touch = false }] of SCREENS) {
   check(errors.length === 0, 'no errors', errors)
   await context.close()
 }
+if (process.env.ONLY && !SCREENS.some(([name]) => name === process.env.ONLY)) check(false, 'no such screen', process.env.ONLY)
 await browser.close()
 console.log(failures ? `${failures} FAILED` : 'all good')
 process.exit(failures ? 1 : 0)

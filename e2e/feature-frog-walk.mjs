@@ -95,7 +95,7 @@ const readState = () => {
     // Distinct drawn directions in play (the renderer mirrors e/se/ne for the
     // west half, so 5 drawn keys cover 8 sectors).
     facings: [...new Set(civs.map((e) => Math.round((e.facing / Math.PI) * 4)))].length,
-    playerHp: pl?.health?.hp ?? null,
+    playerHurt: pl ? pl.health.hp < pl.health.max : null,
   }
 }
 
@@ -115,7 +115,7 @@ const ok = await recordFeature({
     s.civilians !== 8 && `expected 8 frogs alive, got ${s.civilians}`,
     s.moved < 6 && `only ${s.moved}/8 frogs moved — they are not walking`,
     s.facings < 4 && `only ${s.facings} distinct facings — the ring collapsed`,
-    s.playerHp !== 100 && `player took damage (${s.playerHp}) — this clip is about locomotion`,
+    s.playerHurt !== false && 'player took damage — this clip is about locomotion',
   ],
 })
 

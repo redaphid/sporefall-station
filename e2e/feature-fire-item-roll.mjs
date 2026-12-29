@@ -1,9 +1,7 @@
-// FIRE/USE arbitration headline (feat/fire-use-roll): FIRE uses a usable active
-// item or fires the weapon; the dodge-roll fallback lives on the USE button.
-//   • fire-uses-item : a player holding a GRENADE presses FIRE → the item is
-//                      USED (thrown) and spent; NO bullet is fired. This staged a
-//                      bandage-heal until the item cull removed every consumable;
-//                      the RULE is unchanged, only the item that demonstrates it.
+// The USE button (feat/fire-use-roll): it spends what the hand holds, and rolls
+// when the hand holds nothing. FIRE is the gun's alone (combat.ts says why).
+//   • use-spends-item: a player holding a GRENADE presses USE → it is thrown and
+//                      spent; NO bullet is fired.
 //   • use-rolls      : hands hold nothing usable (an empty gun), so pressing USE
 //                      dodge-rolls through an inbound bullet — hp UNCHANGED.
 // Both effects are asserted on the post-run world. Built on the committed
@@ -36,42 +34,42 @@ const readState = () => {
     rolling: !!pl?.playerCtl?.roll,
     downed: !!pl?.playerCtl?.downed,
     bullets: w.entities.filter((e) => e.kind === 'projectile' && e.archetype === 'projectile' && !e.dead).length,
-    hasHeldItem: (pl?.playerCtl?.inventory ?? []).some((s) => s.itemId === 'grenade'),
+    hasHeldItem: (pl?.loadout?.inventory ?? []).some((s) => s.itemId === 'grenade'),
     thrown: w.entities.filter((e) => e.kind === 'projectile' && e.archetype === 'grenade' && !e.dead).length,
   }
 }
 
 let ok = true
 
-// 1) Fire a grenade → it is thrown, no shot. The held item is what FIRE spends.
+// 1) USE with a grenade in hand → it is thrown, no shot.
 {
   const { w, p } = clearedStage()
-  p.playerCtl.inventory = [{ itemId: 'grenade', qty: 1 }]
-  p.playerCtl.activeSlot = 0
+  p.loadout.inventory = [{ itemId: 'grenade', qty: 1 }]
+  p.loadout.activeSlot = 0
   ok =
     (await recordFeature({
-      name: 'fire-uses-item',
+      name: 'use-spends-item',
       world: w,
-      script: 'fireUseItem',
+      script: 'useHeldItem',
       stills: [
         { tick: 10, label: '01-grenade-in-hand' },
-        { tick: 25, label: '02-fired-grenade-thrown' },
+        { tick: 25, label: '02-grenade-thrown' },
         { tick: 55, label: '03-grenade-landed' },
       ],
       readState,
       expect: (s) => [
         s.hasHeldItem && 'the held grenade was not consumed',
-        s.bullets > 0 && `a bullet was fired (${s.bullets}) — fire should have used the item`,
+        s.bullets > 0 && `a bullet was fired (${s.bullets}) — USE should only throw`,
       ],
     })) && ok
 }
 
-// 2) Fire an empty gun → dodge-roll through the bullet. Full hp, pistol at 0 ammo.
+// 2) USE with only an empty gun → dodge-roll through the bullet. Full hp, pistol at 0 ammo.
 {
   const { w, p } = clearedStage()
   p.health = { hp: p.health.max, max: p.health.max, iframes: 0 }
-  p.playerCtl.inventory = [{ itemId: 'rivetDriver', qty: 0 }] // empty mag
-  p.playerCtl.activeSlot = 0
+  p.loadout.inventory = [{ itemId: 'rivetDriver', qty: 0 }] // empty mag
+  p.loadout.activeSlot = 0
   const bullet = {
     id: w.nextId,
     kind: 'projectile',

@@ -333,6 +333,9 @@ await playAll({
       }
       return seen
     }
+    // Between two pictures the light moves by a fifth or so, and the darkest moment may lie
+    // between them: it got darker up to there, gets lighter from there, and is dark on both sides.
+    const inTheDark = (part, i) => i > 0 && part[i - 1].dark > 0.7 && part[i].dark > 0.7 && !(part[i - 2]?.dark > part[i - 1].dark) && !(part[i + 1]?.dark > part[i].dark)
     await dies(host, 0)
     await until(host, 'the card', (g) => g.card)
     await sleep(2300)
@@ -344,14 +347,14 @@ await playAll({
     check(peak > 2 && steps(down.slice(0, peak + 1), true) && steps(down.slice(peak), false), 'once dark, once light, no flicker')
     check(down.every((f) => (f.card ? !f.who : !!f.who)), 'at every moment the card or the bar, never both and never neither')
     const turned = down.findIndex((f) => !f.card)
-    check(down[turned].dark > 0.9, 'and they change places in the dark', down[turned].dark)
+    check(inTheDark(down, turned), 'and they change places in the dark', down.slice(Math.max(0, turned - 1), turned + 1).map((f) => f.dark))
     await slowly(1)
     await until(host, 'the light', (g) => g.dark === 0)
     await slowly(40)
     await host.locator('[data-role=seat-next]').tap()
     const over = await film('next', 30000)
     console.log(`    ${over.map((f) => `${f.who.slice(-2)} ${f.dark.toFixed(2)}`).join(', ')}`)
-    check(over.every((f, i) => !i || f.who === over[i - 1].who || f.dark > 0.9), 'the name changes in the dark too')
+    check(over.every((f, i) => !i || f.who === over[i - 1].who || inTheDark(over, i)), 'the name changes in the dark too', over.map((f) => f.dark))
   },
 
   // One screen, two controllers. P1 is dead, and P2 is in the middle of something.
@@ -390,9 +393,10 @@ await playAll({
     const g = await until(page, 'the seat', (g) => g.who && g.dark === 0)
     await page.screenshot({ path: join(OUT, 'seat-sofa.png') })
     check(g.who === 'Watching P2' && !g.next, 'P1 looks at P2, whose screen this is as well', JSON.stringify(g))
-    for (let i = 0; i < 6; i++) await press(i % 2, A)
-    const after = await glass(page)
-    check(after.who === 'Watching P2' && !after.line && (await page.evaluate(() => world.entities.some((e) => e.id === window.p2))), 'neither controller presses anything on the bar while P2 fights', JSON.stringify(after))
+    // After every press: the first opens a question and the second one shuts it.
+    let after = g
+    for (let i = 0; i < 6 && after.who === g.who && after.line === g.line; i++) await press(i % 2, A), (after = await glass(page))
+    check(after.who === 'Watching P2' && after.line === g.line && (await page.evaluate(() => world.entities.some((e) => e.id === window.p2))), 'neither controller presses anything on the bar while P2 fights', JSON.stringify(after))
     await press(1, START)
     check(await page.evaluate(() => document.querySelector('[data-role=pause-title]')?.getClientRects().length > 0), 'P2’s Start opens the menu')
     await page.screenshot({ path: join(OUT, 'seat-sofa-menu.png') })
@@ -401,9 +405,11 @@ await playAll({
     await page.evaluate(() => (world.entities.find((e) => e.id === window.p2).dead = true))
     const end = await until(page, 'the end', (g) => g.card)
     check(!end.who && end.dark === 0, 'P2 falls as well: the end screen', JSON.stringify(end))
-    await sleep(600)
-    await press(0, A)
-    check(!!(await until(page, 'the new run', (g) => !g.card && !g.who && g.hud)), 'and now A runs it back')
+    // It takes a press once the thumbs have rested (src/ui/restedHands.ts), and a frame
+    // that took long is no proof of that. So they press as anybody would: again.
+    const running = (g) => !g.card && !g.who && g.hud
+    for (let i = 0; i < 10 && !running(await glass(page)); i++) await sleep(900), await press(0, A)
+    check(!!(await until(page, 'the new run', running)), 'and now A runs it back')
   },
 
   // Bram and Odile are both dead, and Cleo takes the stairs.

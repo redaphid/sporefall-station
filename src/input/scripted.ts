@@ -82,9 +82,10 @@ export const SCRIPTS: Record<string, ScriptStep[]> = {
   'npc-ai': [
     { ticks: 40 }, // establish: patrol walks its beat, scavenger heads for loot
     { ticks: 12, attack: true }, // punch the civilian east of us (a misdeed!)
-    { ticks: 60, x: -1 }, // flee west along the lane, hunter in pursuit
-    { ticks: 54, y: -1 }, // cut north past the wall's open west end
-    { ticks: 12, x: 1 }, // tuck into the pocket behind the L-wall
+    { ticks: 57, x: -1 }, // flee west along the lane, hunter in pursuit
+    { ticks: 59, y: -1 }, // cut north past the walls' open west end
+    { ticks: 9, x: 1 }, // round the end of the screen
+    { ticks: 25, y: 1 }, // and back down behind it
     { ticks: 330 }, // hide: alert lands, hunter sweeps, scavenger cleans up
   ],
   demo: [
@@ -136,6 +137,17 @@ export const SCRIPTS: Record<string, ScriptStep[]> = {
     { ticks: 60 },
   ],
 
+  // The same stand with the trigger held for half a minute, for a film that wants a
+  // still of every place in the gun's sequence and may be slow to take them.
+  holdFire: [
+    { ticks: 40 },
+    { ticks: 64, y: 1 },
+    { ticks: 40 },
+    { ticks: 52, x: 1 },
+    { ticks: 24 },
+    { ticks: 900, attack: true },
+  ],
+
   // Melee-swing headline (feat/weapon-sprites): drop onto the lane, march east
   // into the mutant line (combat-stage: mutants at x=12/15/18, y=11), then HOLD the
   // attack — the equipped melee weapon swings on its cooldown cadence, arcing
@@ -173,15 +185,13 @@ export const SCRIPTS: Record<string, ScriptStep[]> = {
   // Control for the dodge-roll video: never roll — the same bullet connects.
   dodgeControl: [{ ticks: 60 }],
 
-  // Fire-uses-active-item headline: the player holds a GRENADE in the active slot
-  // and presses FIRE — instead of a gun shot, the active item is USED (thrown) and
-  // spent. No bullet leaves the barrel. This staged a bandage-heal until the item
-  // cull removed every consumable; the RULE under test is unchanged (FIRE routes
-  // to `useHeld` when the active slot is not a weapon), only the item is.
+  // The hand and the gun are two things: the player holds a GRENADE and presses
+  // USE. It is thrown and spent, and no bullet leaves the barrel. (FIRE used to do
+  // this; since the one gun is always there, FIRE is the gun's alone.)
   // Backs feature-fire-item-roll.
-  fireUseItem: [
+  useHeldItem: [
     { ticks: 20 }, // establish: grenade in hand
-    { ticks: 1, attack: true }, // FIRE → uses the grenade, it leaves the hand
+    { ticks: 1, use: true }, // USE: the grenade leaves the hand
     { ticks: 49 }, // watch it land; no bullet was fired
   ],
 

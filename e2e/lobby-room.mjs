@@ -183,7 +183,7 @@ await ctx.close()
 
 // ── one press of A ──────────────────────────────────────────────────────────
 console.log('a controller')
-for (const [choice, downs, where] of [['Play online', 3, 'online-menu'], ['Host co-op', 1, 'lobby']]) {
+for (const [choice, where] of [['Play online', 'online-menu'], ['Host co-op', 'lobby']]) {
   for (const ms of [60, 250]) {
     const pad = await browser.newContext({ viewport: { width: 852, height: 393 } })
     await pad.addInitScript(() => {
@@ -205,9 +205,11 @@ for (const [choice, downs, where] of [['Play online', 3, 'online-menu'], ['Host 
         window.press([])
         await wait(120)
       }, [b, hold])
-    for (let i = 0; i < downs; i++) await press(13, 60)
+    // By name, not by counting: the menu grows.
+    const under = () => page.evaluate(() => document.activeElement?.textContent ?? '')
+    for (let i = 0; i < 12 && !(await under()).startsWith(choice); i++) await press(13, 60)
     const bad = []
-    const on = await page.evaluate(() => document.activeElement?.textContent ?? '')
+    const on = await under()
     if (!on.startsWith(choice)) bad.push(`the cursor was on "${on}"`)
     await press(0, ms)
     await page.waitForTimeout(1200)

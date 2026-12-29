@@ -100,7 +100,7 @@ const combat = JSON.parse(readFileSync(join(__dirname, '../src/game/__fixtures__
   const w = JSON.parse(JSON.stringify(combat))
   const p = w.entities.find((e) => e.playerCtl)
   p.combat.weapon = 'coilRepeater'
-  p.playerCtl.inventory = [
+  p.loadout.inventory = [
     {
       itemId: 'coilRepeater',
       qty: 99,
@@ -112,7 +112,7 @@ const combat = JSON.parse(readFileSync(join(__dirname, '../src/game/__fixtures__
       ],
     },
   ]
-  p.playerCtl.activeSlot = 0
+  p.loadout.activeSlot = 0
   await recordFeature({
     name: 'shaderfx-trail',
     world: w,

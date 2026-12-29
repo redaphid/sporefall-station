@@ -93,6 +93,11 @@ pnpm run e2e:features            # all e2e/feature-*.mjs
 pnpm run e2e:feature:fire        # just the fire one
 ```
 
+To play **every** film there is, `./e2e/run-all.sh` (or only some: `./e2e/run-all.sh
+coop-late mouse`). CI plays a handful; the others are played by hand, and a rule that
+changed since makes them tell an old story. When one is red, find out first who is
+wrong: the film, or the station.
+
 The script (`e2e/run-features.sh`) builds, serves the bundle on its own port,
 runs the tests, and writes `e2e/output/feature-<name>.mp4` (+ labeled stills).
 **Requires the preview server + ffmpeg** — it is NOT part of the vitest unit path

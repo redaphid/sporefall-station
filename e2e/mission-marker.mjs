@@ -1,18 +1,18 @@
 import { record } from './lib.mjs'
 
 // Mission-marker parity proof (the "icon points at empty ground" bug, fixed):
-// on the REAL generated floor 1 of seed 7 the mission canister sits at
-// (58,58) — deep in the map's SE corner, exactly where the camera's soft
+// on the REAL generated floor 1 of seed 7 the mission canister sits deep in a
+// corner of the map, exactly where the camera's soft
 // overscan clamp reshapes the view and where the old duplicated overlay clamp
 // drifted by up to 0.4*half-view. The clip follows the 🎯 marker from spawn to
 // the actual canister (teleport hops + a real final walk-on pickup), and the
 // asserts compare the DOM marker against `__renderedProject` — the pixi world
 // container's LIVE transform, not any re-derived camera math:
 //
-//   1. spawn (NW corner): edge 🎯 arrow visible, rotated toward the true
+//   1. spawn (the far side): edge 🎯 arrow visible, rotated toward the true
 //      target bearing, with the true tile distance.
 //   2. mid-map hop: same invariant holds while the clamp is inactive.
-//   3. inside the objective room (SE corner, BOTH clamp axes active): the
+//   3. inside the objective room (in the corner, BOTH clamp axes active): the
 //      caret sits ON the canister's rendered pixel — pre-fix it floated
 //      ~(256,144)px past it, over empty ground.
 //   4. the final hop lands inside pickup range and the REAL autoPickup system
@@ -113,6 +113,18 @@ const installHelpers = (page) =>
 
 const snap = (label) => (page) => page.evaluate((k) => window.__snapMarker(k), label)
 const hop = (x, y) => (page) => page.evaluate(([hx, hy]) => window.__hopTo(hx, hy), [x, y])
+/** Beside the canister or the exit, this many tiles off towards the middle of the map.
+ * Which corner they lie in is the level generator's to say, and it has changed its mind. */
+const hopBeside = (what, dx, dy) => (page) =>
+  page.evaluate(
+    ([what, dx, dy]) => {
+      const w = window.__world
+      const target = w.entities.find((e) => e.id === w.mission.targetEntityId && !e.dead)
+      const at = what === 'canister' ? target.pos : { x: w.level.exit.x + 0.5, y: w.level.exit.y + 0.5 }
+      return window.__hopTo(at.x + dx * Math.sign(w.level.w / 2 - at.x), at.y + dy * Math.sign(w.level.h / 2 - at.y))
+    },
+    [what, dx, dy],
+  )
 /** Wait (on rAF, in-page) until the camera glide has ACTUALLY settled — the
  * player's rendered position stops moving — so marker-vs-rendered asserts never
  * race the one-frame lag of an in-flight pan. 6s cap so a hang still snaps. */
@@ -165,14 +177,14 @@ const ok = await record({
   stills: [
     { tick: 30, label: '01-spawn-edge-arrow', act: snap('spawn') },
     { tick: 60, label: '02-hop-mid-map', act: seq(hop(32.5, 30.5), settleCamera, snap('mid')) },
-    { tick: 120, label: '03-hop-se-district', act: seq(hop(52.5, 55.5), settleCamera, snap('near')) },
-    // Inside the objective room, 1.5 tiles west of the canister. The camera
+    { tick: 120, label: '03-hop-near-the-corner', act: seq(hopBeside('canister', 6, 3), settleCamera, snap('near')) },
+    // Inside the objective room, 1.5 tiles beside the canister. The camera
     // follow needs ~a second to settle onto the corner clamp before the shot.
-    { tick: 180, label: '04-caret-on-canister-corner-clamped', act: seq(hop(56.5, 58.0), settleCamera, snap('corner')) },
+    { tick: 180, label: '04-caret-on-canister-corner-clamped', act: seq(hopBeside('canister', 1.5, 0), settleCamera, snap('corner')) },
     // The final approach lands inside pickup range → the REAL autoPickup system
     // grabs the canister on the next sim tick; wait for the completion, don't
     // guess a tick (every beat here is act-sequenced, immune to wall-clock).
-    // The exit (62,62) is on-screen from there: the 🏁 caret must sit on ITS
+    // The exit is on-screen from there: the 🏁 caret must sit on ITS
     // rendered pixel — same rigor as the canister money shot.
     {
       tick: 210,
@@ -200,14 +212,14 @@ const ok = await record({
     // edge-arrow machinery must pin inside the CANVAS with the true bearing.
     { tick: 240, label: '06-exit-edge-arrow-mid-map', act: seq(hop(32.5, 30.5), settleCamera, snap('exitEdge')) },
     // Back beside the exit for the closing beat: caret on the exit tile.
-    { tick: 270, label: '07-exit-caret-closeup', act: seq(hop(59.5, 62.5), settleCamera, snap('exitNear')) },
+    { tick: 270, label: '07-exit-caret-closeup', act: seq(hopBeside('exit', 2.5, 0), settleCamera, snap('exitNear')) },
   ],
   readState: () => window.__shots,
   expect: (s) => {
     const f = []
     // 1) Spawn: steal mission live, target far off-screen → edge arrow with
     // true bearing + true distance readout.
-    if (!/Extract the specimen canister/.test(s.spawn?.chipText ?? '')) f.push(`not a steal mission: "${s.spawn?.chipText}"`)
+    if (!/specimen canister/.test(s.spawn?.chipText ?? '')) f.push(`not a steal mission: "${s.spawn?.chipText}"`)
     if (!s.spawn?.edgeVisible) f.push('spawn: edge 🎯 indicator not visible')
     if (s.spawn?.caretVisible) f.push('spawn: caret should be hidden while target is off-screen')
     if (!bearingOk(s.spawn)) f.push(`spawn: edge arrow bearing wrong (angle=${s.spawn?.edgeAngle})`)
@@ -215,7 +227,7 @@ const ok = await record({
     if (!(s.spawn?.edgeLabel ?? '').includes(`${wantDist}m`)) f.push(`spawn: distance label "${s.spawn?.edgeLabel}" != ~${wantDist}m`)
     // 2) Mid-map: the invariant holds en route.
     if (!s.mid?.edgeVisible || !bearingOk(s.mid)) f.push(`mid: edge arrow wrong (${JSON.stringify(s.mid)})`)
-    // 3) THE MONEY SHOT — SE corner, both clamp axes engaged: the caret must
+    // 3) THE MONEY SHOT — in the corner, both clamp axes engaged: the caret must
     // sit on the canister's RENDERED pixel (tolerance covers px rounding).
     const c = s.corner
     if (!c?.caretVisible) f.push('corner: caret not visible over the canister')

@@ -8,7 +8,8 @@
 //   pnpm exec tsx scripts/test/gen-indoor-tour.mts [outDir]
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Building } from '../../src/game/levelgen/level'
+import { biomeForFloor } from '../../src/game/levelgen/floors'
+import type { BiomeName, Building } from '../../src/game/levelgen/level'
 import { spawnPlayer } from '../../src/game/player'
 import { populateWorld } from '../../src/game/populate'
 import { serializeWorld } from '../../src/game/serialize'
@@ -91,14 +92,18 @@ const inDoor = (b: Building): { x: number; y: number } => {
 }
 
 // Scenes 1-4: one per biome, parked just inside the mess hall (or the biggest room).
-const biomeScenes: [string, number, number][] = [
-  ['indoor-1-habitation', 3, 3],
-  ['indoor-2-flooded', 3, 4],
-  ['indoor-3-reactor', 3, 5],
-  ['indoor-4-overgrown', 3, 6],
+// Every run has the biomes in an order of its own, so ask this run where each one lies.
+const RUN = 3
+const biomeScenes: [string, BiomeName][] = [
+  ['indoor-1-habitation', 'habitation'],
+  ['indoor-2-flooded', 'flooded'],
+  ['indoor-3-reactor', 'reactor'],
+  ['indoor-4-overgrown', 'overgrown'],
 ]
-for (const [name, seed, floor] of biomeScenes) {
-  const w = buildFloor(seed, floor)
+for (const [name, biome] of biomeScenes) {
+  const floor = [3, 4, 5, 6].find((f) => biomeForFloor(RUN, f) === biome)
+  if (!floor) throw new Error(`run ${RUN} has no ${biome} floor from 3 to 6`)
+  const w = buildFloor(RUN, floor)
   const mess =
     w.level.buildings.find((b) => b.role === 'mess') ??
     [...w.level.buildings].sort((a, b) => b.rooms[0].w * b.rooms[0].h - a.rooms[0].w * a.rooms[0].h)[0]

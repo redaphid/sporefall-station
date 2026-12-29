@@ -5,9 +5,24 @@
 import { spawn } from 'node:child_process'
 import { setTimeout as sleep } from 'node:timers/promises'
 
+const answers = async (port) => {
+  try {
+    await fetch(`http://localhost:${port}/ota/check`, { signal: AbortSignal.timeout(2000) })
+    return true
+  } catch (err) {
+    return err?.name === 'TimeoutError' // it took the call and says nothing: somebody is there
+  }
+}
+
 /** Start `wrangler dev` on `port`, resolving once the Worker answers a request.
  * Returns `{ proc, stop }`; call `await stop()` to tear it down. */
 export const startWrangler = async (port) => {
+  // A film that was cut short leaves its workerd behind, and that serves another build:
+  // a mended game was filmed as broken. The one before may still be on its way out.
+  for (let i = 0; await answers(port); i++) {
+    if (i === 10) throw new Error(`port ${port} is taken: whoever answers there would be filmed, and not this build`)
+    await sleep(500)
+  }
   const proc = spawn('node_modules/.bin/wrangler', ['dev', '--port', String(port)], {
     stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CI: 'true' },

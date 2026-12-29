@@ -42,20 +42,20 @@ const readWorld = (page) =>
   page.evaluate(() => {
     const v = window.__sporefall.renderView()
     const self = { x: v.self.pos.x, y: v.self.pos.y }
-    let barrels = 0
-    let crate = false
+    const barrels = []
+    const crates = []
     let fires = 0
     const pickups = []
     const civs = []
     for (const e of v.entities) {
       if (e.dead) continue
       if (e.kind === 'fire') fires += 1
-      if (e.archetype === 'barrel') barrels += 1
-      if (e.archetype === 'crate') crate = true
+      if (e.archetype === 'barrel') barrels.push(e.id)
+      if (e.archetype === 'crate') crates.push(e.id)
       if (e.kind === 'pickup') pickups.push({ itemId: e.pickup.itemId, x: e.pos.x })
       if (e.kind === 'npc' && e.ai && e.ai.faction === 'civ') civs.push({ id: e.id, x: e.pos.x, hp: e.health ? e.health.hp : null })
     }
-    return { self, barrels, crate, fires, pickups, civs, cash: v.self.playerCtl ? v.self.playerCtl.cash : 0 }
+    return { self, barrels, crates, fires, pickups, civs, cash: v.self.playerCtl ? v.self.playerCtl.cash : 0 }
   })
 
 const shoot = async (page, n, gap = 300) => {
@@ -92,12 +92,16 @@ const main = async () => {
   await sleep(400)
 
   const start = await readWorld(page)
-  // The scenario bystander is spawned after the populated crowd, so it has the
-  // highest id among civilians; track it by id through the blast.
+  // The floor has crates, barrels and people of its own. The scenario's are spawned
+  // after them, so they have the highest ids; track them by id through the blast.
   const bystander = start.civs.slice().sort((a, b) => b.id - a.id)[0]
-  log('start', JSON.stringify({ barrels: start.barrels, crate: start.crate, bystander, pickups: start.pickups.length }))
+  const newest = (ids, n) => ids.slice().sort((a, b) => b - a).slice(0, n)
+  const row = newest(start.barrels, 3)
+  const [box] = newest(start.crates, 1)
+  const barrelsLeft = (world) => row.filter((id) => world.barrels.includes(id)).length
+  log('start', JSON.stringify({ row, box, bystander, pickups: start.pickups.length }))
   await screenshot(page, 'scene')
-  check(start.barrels === 3 && start.crate, 'scene has 3 barrels and a crate')
+  check(row.length === 3 && box !== undefined, 'scene has 3 barrels and a crate')
 
   // USE: the vending machine (adjacent west) returns change. It dispensed a
   // BURGER until the item cull removed every consumable; it now pays cash, so
@@ -115,7 +119,7 @@ const main = async () => {
   await shoot(page, 3)
   const afterCrate = await readWorld(page)
   await screenshot(page, 'crate-loot')
-  check(!afterCrate.crate, 'the crate was destroyed by gunfire')
+  check(!afterCrate.crates.includes(box), 'the crate was destroyed by gunfire')
   check(afterCrate.pickups.length > pickupsBeforeCrate, 'the broken crate dropped a loot pickup')
 
   // CHAIN: keep shooting east — the bullets reach the barrel row and detonate it.
@@ -124,8 +128,8 @@ const main = async () => {
   const afterBarrels = await readWorld(page)
   await screenshot(page, 'barrel-explosion')
   const bystanderAfter = bystander ? afterBarrels.civs.find((c) => c.id === bystander.id) : undefined
-  log('after barrels', JSON.stringify({ barrels: afterBarrels.barrels, fires: afterBarrels.fires, bystanderAfter }))
-  check(afterBarrels.barrels <= 1, 'the barrel row chain-detonated (barrels destroyed)')
+  log('after barrels', JSON.stringify({ barrels: barrelsLeft(afterBarrels), fires: afterBarrels.fires, bystanderAfter }))
+  check(barrelsLeft(afterBarrels) <= 1, 'the barrel row chain-detonated (barrels destroyed)')
   check(afterBarrels.fires > 0, 'the explosion ignited fire')
   check(!!bystander && (!bystanderAfter || bystanderAfter.hp < bystander.hp), 'the blast killed or hurt the nearby bystander')
 

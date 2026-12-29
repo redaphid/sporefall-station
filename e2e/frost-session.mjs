@@ -91,7 +91,8 @@ const runFrost = async (page) => {
   // lethal to a 25hp bystander; the twin eats the plain 14 and walks.
   const DMG = 14
   const MULT = 5
-  const frozenRes = await page.evaluate(([id, d]) => window.__debug.hit(id, d), [frozen.id, DMG])
+  // Cold again right before the blow: the ice lasts three seconds, and a picture on a slow machine nearly as long.
+  const frozenRes = await page.evaluate(([id, d]) => (window.__debug.freeze(id), window.__debug.hit(id, d)), [frozen.id, DMG])
   const twinRes = await page.evaluate(([id, d]) => window.__debug.hit(id, d), [twin.id, DMG])
   log('after hit — frozen', JSON.stringify(frozenRes), 'twin', JSON.stringify(twinRes))
   await screenshot(page, 'after-shatter')
@@ -152,6 +153,18 @@ const main = async () => {
   })
   page.on('console', (m) => {
     if (m.type() === 'error') log('console.error:', m.text())
+  })
+
+  // The stage to themselves: those who live on this deck shoot, and a stray shot was the frozen one's end
+  // before the film had begun. The staged ones have no mind of their own; whoever has one leaves with the first frame.
+  await page.addInitScript(() => {
+    const clear = () => {
+      const w = window.__world
+      if (!w) return requestAnimationFrame(clear)
+      for (const e of w.entities) if (e.ai) w.byId.delete(e.id)
+      w.entities = w.entities.filter((e) => !e.ai)
+    }
+    clear()
   })
 
   await runFrost(page)

@@ -16,7 +16,7 @@ import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { chromium } from 'playwright'
-import { BASE, OUT } from './lib.mjs'
+import { BASE, OUT, holdStill } from './lib.mjs'
 
 const NAME = process.env.DOORS_NAME ?? 'coop-doors'
 const ROOM = `doors-${process.pid}`
@@ -97,7 +97,7 @@ const agree = (what, [mine, theirs]) => {
 const ask = (fn, arg) => Promise.all(both.map(([, page]) => page.evaluate(fn, arg)))
 
 await host.evaluate(alone)
-await context.clock.pauseAt((await host.evaluate(() => Date.now())) + 1000)
+await holdStill(context.clock, host, 1000)
 await roll(0.5)
 // The button changes its words, so mark it while it still says USE.
 await ask(() => (window.useButton = [...document.querySelectorAll('[data-role="touch-controls"] *')].find((b) => !b.children.length && b.textContent === 'USE')))
@@ -146,7 +146,7 @@ for (const floor of [2, 3]) {
 await until(guest, 'the guest on floor 3', () => window.world.floor === 3 || window.world.entities.some((e) => e.door))
 await host.evaluate(alone)
 await sleep(500)
-await context.clock.pauseAt((await host.evaluate(() => Date.now())) + 500)
+await holdStill(context.clock, host, 500)
 const hatch = await gather("e.door && (e.door.overgrown || ['keycard', 'power'].includes(e.door.sealKind))", 1.8)
 if (!hatch) errors.push('no sealed hatch on this floor: badly staged')
 await roll(0.5)

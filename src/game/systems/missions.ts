@@ -14,6 +14,7 @@ import { dealFloorDraft } from './draft'
 import { raiseFloorAggro } from './relationships'
 import { alarmSystem, exitSealed } from './alarm'
 import { clearFootings } from '../footing'
+import { nearestTile } from '../nearestTile'
 import { letBackIn } from '../out'
 import { addEntity, type World } from '../world'
 import { vlen } from '../simMath'
@@ -165,7 +166,8 @@ const generateMission = (w: World): void => {
 const generateSporefallMission = (w: World, rng: Rng, building: Building, buildingIdx: number): boolean => {
   const spot = roomCenter(building)
   if (rng.chance(0.5)) {
-    const node = spawnObject(w, 'sporeNode', Math.floor(spot.x), Math.floor(spot.y))
+    const k = growsAt(w, tileOf(w, spot))
+    const node = spawnObject(w, 'sporeNode', k % w.level.w, Math.floor(k / w.level.w))
     w.mission = {
       template: 'contain',
       targetEntityId: node.id,
@@ -309,6 +311,18 @@ const goalsRoom = (w: World): Uint8Array | undefined => {
   return floodLinked(w.level, tileOf(w, goal.pos), (k) => doors.has(k))
 }
 
+const doorTiles = (w: World): Set<number> => new Set(w.level.buildings.flatMap((b) => b.doors.map((d) => d.y * w.level.w + d.x)))
+
+/** Where the goal's node grows: at the heart of its room. With a crate there, in the
+ * open beside it. A node in a crate is a crate, to whoever has come to burn a node. */
+const growsAt = (w: World, heart: number): number => {
+  const things = new Set(w.entities.filter((e) => e.kind === 'interactable' && !e.dead).map((e) => tileOf(w, e.pos)))
+  if (!things.has(heart)) return heart
+  const doors = doorTiles(w)
+  const beside = (good: (k: number) => boolean): number | undefined => nearestTile(w.level, heart, good, (k) => doors.has(k))
+  return beside(standsWell(w)) ?? beside((k) => !things.has(k)) ?? heart
+}
+
 /** May a generator or a node stand on this tile? By the rule of all the furniture
  * (populate.furnishInteriors): it takes no way from anybody, nor the last clear
  * side of a thing beside it. And not right before a door, where it would be nearer
@@ -316,13 +330,8 @@ const goalsRoom = (w: World): Uint8Array | undefined => {
 const standsWell = (w: World): ((k: number) => boolean) => {
   const W = w.level.w
   const beside = (k: number): number[] => [k + 1, k - 1, k + W, k - W]
-  const doors = new Set<number>()
-  const things = new Set<number>()
-  for (const e of w.entities) {
-    if (e.dead) continue
-    if (e.door) doors.add(tileOf(w, e.pos))
-    else if (e.kind === 'interactable') things.add(tileOf(w, e.pos))
-  }
+  const doors = doorTiles(w)
+  const things = new Set(w.entities.filter((e) => e.kind === 'interactable' && !e.door && !e.dead).map((e) => tileOf(w, e.pos)))
   const reach = (also?: number): Uint8Array => floodLinked(w.level, tileOf(w, w.level.spawn), (k) => k === also || things.has(k))
   const count = (mask: Uint8Array): number => mask.reduce((n, on) => n + on, 0)
   const open = reach()

@@ -24,7 +24,7 @@ import { hostOnline, watchForHost } from './app/onlineSession'
 import { LINK_COPY } from './app/linkHealth'
 import { installLinkChip } from './ui/linkChip'
 import { pickOnline } from './ui/onlineMenu'
-import { keepScreenAwake } from './app/wakeLock'
+import { CALM_FPS, createRest } from './app/atRest'
 import { whyNot, whyOver } from './app/whyOver'
 import { APP_VERSION } from './app/version'
 import { createDebugApi } from './game/debug'
@@ -797,14 +797,6 @@ const boot = async (): Promise<void> => {
     if (params.has('debug'))
       console.log('sporefall: state sharing armed — await sporefallShare("what broke"), or use the pause menu')
   }
-  // A sleeping screen freezes this player — and if this player is the host, it
-  // freezes the authoritative sim and therefore EVERYONE, which looks like a
-  // crash rather than a phone. Acquired here because this is the point of no
-  // return into gameplay: `runLoop` never returns, game-over swaps the world in
-  // place rather than going back to the menu, so the only way out of a game is a
-  // page navigation (Main menu and Refresh both leave that way) — and the
-  // browser releases the lock for us on unload.
-  keepScreenAwake()
   runLoop(
     session,
     renderer,
@@ -1619,6 +1611,20 @@ const runLoop = (
     ends: () => eventLog.forget(),
   })
 
+  // A sleeping screen freezes this player — and if this player is the host, it
+  // freezes the authoritative sim and therefore EVERYONE, which looks like a
+  // crash rather than a phone. Held from here because this is the point of no
+  // return into gameplay: `runLoop` never returns, game-over swaps the world in
+  // place rather than going back to the menu, so the only way out of a game is a
+  // page navigation (Main menu and Refresh both leave that way) — and the
+  // browser releases the lock for us on unload.
+  // Only a run of one's own that waits, paused or over, may lie about in the dark.
+  let calm = false
+  let owed = 0
+  const rest = createRest((yes) => {
+    calm = yes
+    renderer.app.ticker.maxFPS = yes ? CALM_FPS : 0
+  })
   let acc = 0
   /** How far into the tick the picture is: between where all were and where they are. */
   let alpha = 0
@@ -1658,7 +1664,7 @@ const runLoop = (
     // (throttled, never muted — see ui/frameErrorModel.ts) and put on screen.
     const whole = guardFrame(
       () => {
-        const dt = Math.min((now - last) / 1000, 0.25)
+        let dt = Math.min((now - last) / 1000, 0.25)
         last = now
         const dark = renderer.pictureGone
         if (dark && !wasDark) pauseItself()
@@ -1696,7 +1702,13 @@ const runLoop = (
           }
         }
         reels.develop(dt)
+        rest(canPause && menuOpen(), canPause && !!hostWorld()?.gameOver, dt)
         if (reels.show(dark ? 0 : dt)) return
+        // Nobody stirs, and nothing in the station does: all below can take longer strides.
+        owed += dt
+        if (calm && owed < 1 / CALM_FPS) return
+        dt = owed
+        owed = 0
         // Time goes by on the pause card too, but not in the station: whoever was on the
         // way somewhere would else be drawn walking the same step for ever.
         if (!session.isPaused) alpha = acc / SIM_DT

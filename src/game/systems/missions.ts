@@ -14,6 +14,7 @@ import { dealFloorDraft } from './draft'
 import { raiseFloorAggro } from './relationships'
 import { alarmSystem, exitSealed } from './alarm'
 import { clearFootings } from '../footing'
+import { rollLootOut } from '../looseLoot'
 import { letBackIn } from '../out'
 import { addEntity, type World } from '../world'
 import { vlen } from '../simMath'
@@ -31,8 +32,10 @@ export const setupFloor = (w: World): void => {
   tagObjectiveGate(w)
   // On its own stream: nothing above moves with or without it.
   applyFloorModifier(w)
-  // Last of all, once every crate and door is in: nobody starts inside one.
+  // Last of all, once every crate and door is in: nobody starts inside one, and
+  // nothing worth picking up lies in one.
   clearFootings(w)
+  rollLootOut(w)
 }
 
 /** Sporefall flavour for each generic building role: the derelict station's

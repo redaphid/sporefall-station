@@ -8,6 +8,7 @@
 
 import { chromium } from 'playwright'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { PADS } from './pads.mjs'
 
 const BASE = (process.env.BASE_URL ?? 'http://localhost:4173').replace(/\/$/, '')
 let failures = 0
@@ -48,24 +49,29 @@ const WATCH = () => {
   let ahead = 0
   const real = window.requestAnimationFrame.bind(window)
   window.requestAnimationFrame = (f) => real((now) => f(now + ahead))
+  window.turns = 0
   const step = () => {
+    window.turns++
     ahead += window.hurry
     real(step)
   }
   real(step)
 }
 
-const scene = async (name, play) => {
+const scene = async (name, play, query = 'seed=3') => {
   if (process.env.ONLY && !name.includes(process.env.ONLY)) return
   console.log(name)
   const page = await (await browser.newContext({ viewport: { width: 740, height: 360 }, hasTouch: true, isMobile: true })).newPage()
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.addInitScript(WATCH)
-  await page.goto(`${BASE}/?seed=3`)
+  await page.addInitScript(PADS)
+  await page.goto(`${BASE}/?${query}`)
   const button = (words) => page.locator('button').filter({ hasText: words }).filter({ visible: true }).first()
-  await button('Solo run').waitFor({ timeout: 60000 })
-  await button('Solo run').tap()
+  if (!query.includes('mode=')) {
+    await button('Solo run').waitFor({ timeout: 60000 })
+    await button('Solo run').tap()
+  }
   await page.waitForFunction(() => window.world?.tick > 20, null, { timeout: 60000 })
   await page.evaluate(() => {
     delete world.entities.find((e) => e.playerCtl).playerCtl.draft
@@ -84,14 +90,17 @@ const scene = async (name, play) => {
   }
   /** On the table: `seconds` go by for the page, and nobody touches it. */
   const lies = async (seconds) => {
-    const from = await page.evaluate(() => ((window.hurry = 230), performance.now()))
-    let gone = 0
-    while (gone < seconds) {
-      const frames = await page.evaluate(() => new Promise((done) => { let n = 0; const f = () => (++n < 20 ? setTimeout(() => requestAnimationFrame(f)) : done(n)); requestAnimationFrame(f) }))
-      gone += frames * 0.23
-    }
-    await page.evaluate(() => (window.hurry = 0))
-    return from
+    // The game counts no frame for longer than a quarter of a second.
+    await page.evaluate(
+      (turns) =>
+        new Promise((done) => {
+          const end = window.turns + turns
+          window.hurry = 240
+          const look = () => (window.turns < end ? setTimeout(look) : done((window.hurry = 0)))
+          look()
+        }),
+      seconds * 4,
+    )
   }
   await play({ page, button, pause, pace, lies, lit: () => page.evaluate(() => window.lit) }).catch((e) => check(false, 'it was played to the end', String(e).slice(0, 300)))
   check(!errors.length, 'no page errors', errors)
@@ -150,6 +159,72 @@ await scene('the last card', async ({ page, lies, lit }) => {
   await sleep(300)
   check((await lit()) === 1, 'a touch, and it is lit again', await lit())
 })
+
+await scene('it goes dark, and is taken up again', async ({ page, button, pause, lies, lit }) => {
+  const look = (visible) =>
+    page.evaluate((visible) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (visible ? 'visible' : 'hidden') })
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => !visible })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, visible)
+  await pause()
+  await lies(130)
+  const tick = await page.evaluate(() => world.tick)
+  await look(false)
+  await sleep(1000)
+  await look(true)
+  await sleep(300)
+  check((await lit()) === 1, 'taken up: lit, before any touch', await lit())
+  check(await page.locator('[data-role=pause-menu]').isVisible(), 'the pause card is there')
+  check((await page.evaluate(() => world.tick)) === tick, 'and nothing has happened', tick)
+  await lies(130)
+  check((await lit()) === 0, 'and put down again', await lit())
+  await sleep(700) // the card takes no press in its first moment
+  await button('Resume').tap()
+  await page.waitForFunction((t) => world.tick > t, tick, { timeout: 10000 })
+  check((await lit()) === 1, 'they play on, lit', await lit())
+})
+
+await scene('a stick that never comes back to the middle', async ({ page, pause, lies, lit }) => {
+  await page.evaluate(() => {
+    window.plugIn(1)
+    window.press(0, 0, true)
+  })
+  await sleep(300)
+  await page.evaluate(() => window.press(0, 0, false))
+  await pause()
+  await page.evaluate(() => (window.__pads[0].axes[2] = 0.6))
+  await lies(130)
+  check((await lit()) === 0, 'it keeps nobody awake', await lit())
+  await page.evaluate(() => (window.__pads[0].axes[2] = -0.5))
+  await sleep(300)
+  check((await lit()) === 1, 'a hand on it does', await lit())
+})
+
+await scene('see it again', async ({ page, pace, lies, lit }) => {
+  const run = await pace()
+  await page.evaluate(() => {
+    world.revivesLeft = 0
+    const me = world.entities.find((e) => e.playerCtl)
+    me.health.hp = 90
+    for (const [kind, dx] of [['brute', 5], ['mutant', -5]]) sporefall.verb(`spawn npc ${kind} ${me.pos.x + dx} ${me.pos.y}`)
+  })
+  await page.waitForFunction(() => world.gameOver, null, { timeout: 90000 })
+  await page.locator('[data-role=see-again]').waitFor({ state: 'visible', timeout: 20000 })
+  await sleep(1000)
+  await lies(130)
+  check((await lit()) === 0, 'the last card, left lying', await lit())
+  await page.locator('[data-role=see-again]').tap()
+  await sleep(700)
+  const plays = () => page.evaluate(() => !!document.querySelector('[data-role=reel]'))
+  const film = await pace(3000)
+  check((await plays()) && film > run * 0.5, 'it plays at full pace', { run, film })
+  check((await lit()) === 1, 'and is lit', await lit())
+  await page.waitForFunction(() => !document.querySelector('[data-role=reel]'), null, { timeout: 60000 })
+  check((await lit()) === 1, 'to its end', await lit())
+  await lies(130)
+  check((await lit()) === 0, 'and then left lying', await lit())
+}, 'mode=solo&draft=off&e2e=1&seed=3')
 
 await scene('the settings over a paused run', async ({ page, pause, pace }) => {
   await pause()

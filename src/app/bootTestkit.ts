@@ -22,15 +22,15 @@ interface Night {
   waiting: boolean
   comes: () => Promise<void>
 }
-const kept = globalThis as unknown as { __night?: Night; __settings?: { open: boolean }; __glass?: { gone: boolean; alphas: number[] } }
+const kept = globalThis as unknown as { __night?: Night; __settings?: { open: boolean }; __glass?: { gone: boolean; alphas: number[]; time: number } }
 export const night: Night = (kept.__night ??= { broken: false, swaps: 0, waiting: false, comes: () => Promise.reject(new Error('no page yet')) })
 
 /** The settings panel: the picture draws it, so here it is only open or shut. */
 export const settings = (kept.__settings ??= { open: false })
 
 /** Whether the phone has taken the picture away, and how far into its tick each picture
- * was drawn. */
-export const glass = (kept.__glass ??= { gone: false, alphas: [] })
+ * was drawn, and how much time all of them have been told of. */
+export const glass = (kept.__glass ??= { gone: false, alphas: [], time: 0 })
 
 export const noWorker = () => ({
   registerPwa: () => {
@@ -63,7 +63,7 @@ export const noPicture = () => ({
       get pictureGone() {
         return glass.gone
       },
-      draw: (_: unknown, alpha: number) => void glass.alphas.push(alpha), resize: nothing, setLevel: nothing, setPads: nothing, setReticles: nothing, setUseSigns: nothing,
+      draw: (_: unknown, alpha: number, dt: number) => void (glass.time += dt, glass.alphas.push(alpha)), resize: nothing, setLevel: nothing, setPads: nothing, setReticles: nothing, setUseSigns: nothing,
       setTheme: () => Promise.resolve(),
       entityThumb: nothing, weaponThumb: nothing, overHead: nothing,
       leftHanded: () => false,
@@ -83,7 +83,7 @@ export const page = (path: string): void => {
   frames = []
   Object.assign(night, { broken: false, swaps: 0, waiting: false })
   settings.open = false
-  Object.assign(glass, { gone: false, alphas: [] })
+  Object.assign(glass, { gone: false, alphas: [], time: 0 })
   document.body.innerHTML = '<div id="stage"><div id="app"></div><div id="ui"><div data-role="boot-progress"><div data-part="text"></div></div></div></div>'
   history.replaceState(null, '', path)
   vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => frames.push(f))

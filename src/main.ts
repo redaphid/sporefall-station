@@ -1611,7 +1611,7 @@ const runLoop = (
   // browser releases the lock for us on unload.
   // Only a run of one's own that waits, paused or over, may lie about in the dark.
   let calm = false
-  let undrawn = 0
+  let owed = 0
   const rest = createRest((yes) => {
     calm = yes
     renderer.app.ticker.maxFPS = yes ? CALM_FPS : 0
@@ -1655,7 +1655,7 @@ const runLoop = (
     // (throttled, never muted — see ui/frameErrorModel.ts) and put on screen.
     const whole = guardFrame(
       () => {
-        const dt = Math.min((now - last) / 1000, 0.25)
+        let dt = Math.min((now - last) / 1000, 0.25)
         last = now
         const dark = renderer.pictureGone
         if (dark && !wasDark) pauseItself()
@@ -1690,7 +1690,13 @@ const runLoop = (
           if (w) persister.maybeSave(w)
         }
         reels.develop(dt)
+        rest(canPause && menuOpen(), canPause && !!hostWorld()?.gameOver, dt)
         if (reels.show(dark ? 0 : dt)) return
+        // Nobody stirs, and nothing in the station does: all below can take longer strides.
+        owed += dt
+        if (calm && owed < 1 / CALM_FPS) return
+        dt = owed
+        owed = 0
         // Time goes by on the pause card too, but not in the station: whoever was on the
         // way somewhere would else be drawn walking the same step for ever.
         if (!session.isPaused) alpha = acc / SIM_DT
@@ -1753,11 +1759,7 @@ const runLoop = (
         const useBy = (slot: number): string | undefined => (slot === followed ? useKey(vis, caps, pads, slot) : padUseKey())
         const use = useSigns.update(view, useBy, menuOpen() || renderer.settingsUi.isOpen())
         renderer.setUseSigns(use.signs, useBy)
-        undrawn += dt
-        if (!calm || undrawn >= 1 / CALM_FPS) {
-          renderer.draw(view, alpha, undrawn)
-          undrawn = 0
-        }
+        renderer.draw(view, alpha, dt)
         hud.update(view)
         vis = stepVisibility(vis, {
           padJoined: anyPadActive(pads),
@@ -1854,7 +1856,6 @@ const runLoop = (
         const paused = menuOpen()
         sight.frame(paused)
         if (!paused) cameBack = undefined // they are in it again
-        rest(canPause && paused, canPause && !!view.gameOver, dt)
         crew = new Set(view.entities.flatMap((e) => (e.playerCtl && !e.dead ? [e.playerCtl.playerId] : [])))
         if (canPause && byHand) batteries.frame(coop.dark(), crew, paused)
         pauseOverlay.update(paused, view)

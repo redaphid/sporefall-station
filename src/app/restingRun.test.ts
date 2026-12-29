@@ -38,6 +38,8 @@ const run = async (at = '/?seed=3'): Promise<void> => {
   delete me().playerCtl!.draft
   await wait(1)
 }
+/** Nobody comes near for so many seconds: in the longest strides a page takes. */
+const lie = (seconds: number): void => draw(seconds * 4, 250)
 /** Pictures drawn in the next `seconds`, by the second. */
 const pace = (seconds: number): number => {
   const before = glass.alphas.length
@@ -52,13 +54,15 @@ it('a run is lit and drawn at every turn; a paused one is not, and comes back wh
 
   press('pause-button')
   draw(CALM_S * FPS + 2)
+  const { time } = glass
   const still = pace(4)
+  expect(glass.time - time).toBeCloseTo(4, 0) // fewer pictures, not less time
   expect(still).toBeGreaterThanOrEqual(CALM_FPS * 0.7)
   expect(still).toBeLessThanOrEqual(CALM_FPS)
-  draw((LEFT_S - 10) * FPS)
+  lie(LEFT_S - 10)
   await wait(1)
   expect(lit).toBe(1)
-  draw(10 * FPS)
+  lie(10)
   await wait(1)
   expect(lit).toBe(0)
   const tick = world().tick
@@ -74,7 +78,7 @@ it('a run is lit and drawn at every turn; a paused one is not, and comes back wh
 it('a run nobody touches is still a run', async () => {
   await run()
   for (const e of world().entities) if (e.ai) e.dead = true
-  draw((LEFT_S + 20) * FPS)
+  lie(LEFT_S + 20)
   await wait(1)
   expect(world().gameOver).toBeFalsy()
   expect(lit).toBe(1)
@@ -88,11 +92,11 @@ it('the last card is drawn at full pace, and may go dark', async () => {
   me().health!.hp = 0
   draw(5)
   await until(() => world().gameOver)
-  draw((LEFT_S - 5) * FPS)
+  lie(LEFT_S - 5)
   expect(pace(1)).toBe(FPS)
   await wait(1)
   expect(lit).toBe(1)
-  draw(10 * FPS)
+  lie(10)
   await wait(1)
   expect(lit).toBe(0)
 })
@@ -112,11 +116,21 @@ it('a host with the menu up carries the others: lit, and drawn at every turn', a
   await until(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Start game'))
   click('Start game')
   await playing()
-  draw(2)
+  // The post has its turn between any two pictures.
+  const turns = async (n: number, ms: number): Promise<number> => {
+    const before = glass.alphas.length
+    for (let i = 0; i < n; i++) {
+      draw(1, ms)
+      await wait(1)
+    }
+    return glass.alphas.length - before
+  }
+  await turns(2, 34)
   press('pause-button')
-  draw((LEFT_S + 5) * FPS)
-  await wait(1)
+  const { tick } = world()
+  await turns((LEFT_S + 5) * 4, 250)
+  expect(world().tick - tick).toBeGreaterThan(LEFT_S * FPS * 0.9)
   expect(lit).toBe(1)
-  expect(pace(1)).toBe(FPS)
+  expect(await turns(60, 34)).toBeGreaterThan(55)
   Reflect.deleteProperty(navigator, 'locks')
 })

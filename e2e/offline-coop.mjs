@@ -150,7 +150,7 @@ const main = async () => {
 
   const server = await serveDist()
   const BASE = `http://127.0.0.1:${PORT}`
-  const browser = await chromium.launch({ headless: true })
+  const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, headless: true })
   const errs = []
   /** Every request the app tried to send anywhere but our local server. */
   const external = []

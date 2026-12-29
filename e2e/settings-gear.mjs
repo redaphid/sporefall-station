@@ -83,7 +83,7 @@ const shot = async (page, label) => {
 
 const run = async () => {
   mkdirSync(OUT, { recursive: true })
-  const browser = await chromium.launch({ headless: true })
+  const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, headless: true })
 
   // ========================================================================
   // TOUCH CONTEXT — the phone case that shipped broken.

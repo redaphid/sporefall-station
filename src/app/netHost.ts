@@ -730,7 +730,7 @@ export class NetHostSession implements Session {
     return {
       floor: this.world.floor,
       missionText: missionText(this.world.mission),
-      sealKeys: sealKeys(this.world.entities),
+      sealKeys: sealKeys(this.world.entities, this.badges.of),
       keycard: floorCard(this.world.entities),
       missionComplete: this.world.mission.complete,
       missionTargetId: goal === undefined ? undefined : this.badges.of(goal),

@@ -25,7 +25,7 @@ const screenshot = async (page, label) => {
 }
 
 const main = async () => {
-  const browser = await chromium.launch({ headless: true })
+  const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, headless: true })
   const context = await browser.newContext({
     viewport: { width: 1280, height: 720 },
     recordVideo: { dir: VIDEO_DIR, size: { width: 1280, height: 720 } },

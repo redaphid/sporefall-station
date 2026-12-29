@@ -62,7 +62,7 @@ const loadouts = [
 
 mkdirSync(OUT, { recursive: true })
 if (SHARE) mkdirSync(SHARE, { recursive: true })
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, headless: true })
 const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
 let failures = 0
 

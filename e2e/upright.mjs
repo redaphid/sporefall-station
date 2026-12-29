@@ -96,10 +96,11 @@ for (const [long, short] of SIZES) {
         }
         await page.evaluate(set)
       }
-      // The beast's name comes up with a swing, and stands still after that.
-      await page.waitForTimeout(name === 'the run is over' ? 3500 : name === 'the beast' ? 1900 : 1300)
+      await page.waitForTimeout(name === 'the run is over' ? 3500 : 1300)
+      // Measured first: the beast's name is up for 2.6 seconds, and a picture takes its time.
+      const stands = await page.evaluate(STANDS)
       await page.screenshot({ path: join(OUT, `${long}-${name.replace(/\W+/g, '-')}-${i ? 'upright' : 'side'}.png`) })
-      return page.evaluate(STANDS)
+      return stands
     }))
     const off = []
     for (const [words, box] of side) {

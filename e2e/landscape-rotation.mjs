@@ -39,7 +39,7 @@ const ok = (m) => console.log(`  ok — ${m}`)
 
 mkdirSync(OUT, { recursive: true })
 
-const browser = await chromium.launch()
+const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined })
 
 /** Boot the game in a context of the given size, with touch + a coarse pointer. */
 const open = async (size) => {

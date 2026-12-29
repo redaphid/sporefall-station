@@ -121,7 +121,9 @@ await playAll({
     await r.host.evaluate(() => {
       world.hostile = true
       const bram = world.entities.find((e) => e.playerCtl?.playerId === 1)
-      bram.health = { hp: 60, max: 100, iframes: 0 }
+      // One blow will do, and it is on its way: a moment later the station knows that his phone
+      // is asleep, and nothing hunts him any more (src/game/asleep.ts).
+      bram.health = { hp: 20, max: 100, iframes: 0 }
       // Odile is at the lift already, and gets nobody up from there.
       Object.assign(world.entities.find((e) => e.playerCtl?.playerId === 0).pos, { x: world.level.exit.x + 0.5, y: world.level.exit.y + 2.5 })
       sporefall.verb(`spawn npc brute ${bram.pos.x + 1.2} ${bram.pos.y}`)

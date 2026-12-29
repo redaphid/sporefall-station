@@ -141,7 +141,7 @@ const weaponPatch = () => {
 }
 
 const { world, cells } = stage()
-const browser = await chromium.launch()
+const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined })
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 })
 const page = await context.newPage()
 page.on('console', (m) => {

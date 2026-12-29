@@ -40,7 +40,7 @@ const check = (cond, m) => (cond ? console.log(`  ok — ${m}`) : fail(m))
 mkdirSync(OUT, { recursive: true })
 // No GPU: see start-menu-fit.mjs — WSL's headless GPU process can take the
 // browser down when pixi asks for a context.
-const browser = await chromium.launch({ args: ['--disable-gpu', '--disable-software-rasterizer'] })
+const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, args: ['--disable-gpu', '--disable-software-rasterizer'] })
 const ctx = await browser.newContext({ viewport: { width: 844, height: 390 } })
 const page = await ctx.newPage()
 const logs = []

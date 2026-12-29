@@ -38,7 +38,7 @@ const world = (mods) => {
   return w
 }
 
-const browser = await chromium.launch()
+const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined })
 const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 })).newPage()
 const shots = []
 for (const [label, mods] of BUILDS) {

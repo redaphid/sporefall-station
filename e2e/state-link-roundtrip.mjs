@@ -81,7 +81,7 @@ const landing = async (page) => {
 }
 
 const main = async () => {
-  const browser = await chromium.launch()
+  const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined })
 
   // ── A. play, then capture ────────────────────────────────────────────────
   const a = await boot(browser, `${ORIGIN}/?mode=solo&draft=off&seed=${SEED}&debug`)

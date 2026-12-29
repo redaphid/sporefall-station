@@ -32,7 +32,7 @@ const check = (cond, msg) => {
   console.log(`${cond ? 'OK  ' : 'FAIL'} ${msg}`)
 }
 
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, headless: true })
 const context = await browser.newContext({ viewport: SIZE, recordVideo: { dir: videoDir, size: SIZE } })
 const page = await context.newPage()
 const errs = []

@@ -82,7 +82,7 @@ const pixelStats = (page, png, rect) =>
 const main = async () => {
   mkdirSync(OUT, { recursive: true })
   if (CDP) assertNotPersonalChrome(CDP)
-  const browser = CDP ? await chromium.connectOverCDP(CDP) : await chromium.launch({ headless: true })
+  const browser = CDP ? await chromium.connectOverCDP(CDP) : await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, headless: true })
   const context = await browser.newContext({ viewport: PORTRAIT, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
   const report = { base: BASE, via: CDP ? `cdp ${CDP}` : 'headless chromium', gallery: {}, scenes: [] }
   try {

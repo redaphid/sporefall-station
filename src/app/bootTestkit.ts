@@ -8,7 +8,7 @@
 //   beforeEach(() => { vi.resetModules(); localStorage.clear() })
 //   page('/'); await import('../main'); await menu(); click('Solo run'); await playing(); draw(60)
 
-import { vi } from 'vitest'
+import { afterAll, vi } from 'vitest'
 import type { Entity } from '../game/entity'
 import type { World } from '../game/world'
 import { createWebUpdater } from './webUpdate'
@@ -22,7 +22,7 @@ interface Night {
   waiting: boolean
   comes: () => Promise<void>
 }
-const kept = globalThis as unknown as { __night?: Night; __settings?: { open: boolean }; __glass?: { gone: boolean; alphas: number[]; time: number; maxFPS: number } }
+const kept = globalThis as unknown as { __bench?: true; __night?: Night; __settings?: { open: boolean }; __glass?: { gone: boolean; alphas: number[]; time: number; maxFPS: number } }
 export const night: Night = (kept.__night ??= { broken: false, swaps: 0, waiting: false, comes: () => Promise.reject(new Error('no page yet')) })
 
 /** The settings panel: the picture draws it, so here it is only open or shut. */
@@ -75,6 +75,28 @@ export const noPicture = () => ({
     })
   },
 })
+
+/** What the page has set to come round later. A press settles after 50 ms; a test file
+ * that ends on one is gone by then, and vitest has taken `document` with it. */
+const due = new Set<ReturnType<typeof setTimeout>>()
+
+/** Nothing of this page comes round any more. */
+export const clearBench = (): void => {
+  for (const timer of due) clearTimeout(timer)
+  due.clear()
+}
+
+// Once a file: a mock's factory loads this module anew, in the middle of a test.
+if (!kept.__bench) {
+  kept.__bench = true
+  const set = globalThis.setTimeout
+  globalThis.setTimeout = Object.assign((...a: Parameters<typeof set>) => {
+    const timer = set(...a)
+    due.add(timer)
+    return timer
+  }, set)
+  afterAll(clearBench)
+}
 
 let frames: FrameRequestCallback[] = []
 let clock = 0

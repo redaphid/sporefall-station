@@ -33,7 +33,7 @@ me.loadout.inventory.push({ itemId: 'grenade', qty: GRENADES })
 // The mutants are big ones tonight: they live to see the fifth grenade.
 for (const e of world.entities) e.health.hp = e.health.max = 900
 
-const browser = await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM })
+const browser = await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined })
 const context = await browser.newContext({ viewport: { width: 740, height: 360 }, hasTouch: true })
 await context.clock.install()
 const page = await context.newPage()

@@ -95,7 +95,7 @@ if (ONLY !== 'steps') {
 }
 
 if (ONLY !== 'video') {
-  const browser = await chromium.launch({ headless: true })
+  const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, headless: true })
   for (const s of scenes) {
     const dir = join(OUT, `${s.name}-steps`)
     mkdirSync(dir, { recursive: true })

@@ -130,7 +130,7 @@ const swipe = async (cdp, [x, y], turned, way = 'up') => {
 
 const middle = (r) => [(r.left + r.right) / 2, (r.top + r.bottom) / 2]
 
-const browser = await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM })
+const browser = await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined })
 for (const { label, safe, ...opts } of SCREENS) {
   if (only && !label.includes(only)) continue
   console.log(`\n${label}`)

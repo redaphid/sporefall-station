@@ -93,7 +93,7 @@ const run = async () => {
   rmSync(videoDir, { recursive: true, force: true })
   mkdirSync(videoDir, { recursive: true })
 
-  const browser = await chromium.launch({ headless: true })
+  const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, headless: true })
 
   // ========================================================================
   // TOUCH CONTEXT (recorded) — real stick zones, real claiming, CDP touches.

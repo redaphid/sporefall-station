@@ -313,6 +313,8 @@ describe('the same body at the same tick, whatever the frames do', () => {
 // fix/hit-flash-1225 regenerated the mutant's windows, from the renderer at
 // dfdcfcf9: which frame a hurt body shows is the flash's business
 // (hitFlash.views.test.ts), so the digest says only that it is hurt.
+// fix/dead-as-big-1229 regenerated one window, the hive spire's in the rocket scene: it falls
+// as large as it stood (deadAsBig.views.test.ts). All the others are byte for byte as before.
 const ON_GOLDEN = join(process.cwd(), 'src', 'render', '__fixtures__', 'death-tumble-on-trace.json')
 
 describe('the tumble, pinned', () => {

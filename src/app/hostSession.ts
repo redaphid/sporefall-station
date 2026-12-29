@@ -11,7 +11,7 @@ import type { InputSource } from '../input/input'
 import type { CoopSample } from '../input/gamepadCoop'
 import { mergeCmd } from '../input/mergeCmd'
 import { createSpentPresses, createStartIsFree } from '../input/spentPresses'
-import { createHandRest } from './handRest'
+import { createHandRest, handsUp } from './handRest'
 import { createNewDealPress } from './newDeal'
 import type { RenderView, Session } from './session'
 import { worldView } from './worldView'
@@ -187,6 +187,6 @@ export class HostSession implements Session {
   }
 
   renderView(): RenderView {
-    return { ...worldView(this.world), runEpoch: this.runEpoch, restless: this.hands.restless(), self: this.self }
+    return { ...worldView(this.world), runEpoch: this.runEpoch, restless: this.hands.restless(handsUp(this.world)), self: this.self }
   }
 }

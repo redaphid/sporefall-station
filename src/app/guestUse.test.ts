@@ -10,7 +10,7 @@ import { walledRoom, worldFromRows } from '../game/testkit'
 import { emptyInput, type InputCmd } from '../game/types'
 import { addEntity, type World } from '../game/world'
 import { coopRig, FRAME } from './earshotTestkit'
-import { REST_TICKS } from './handRest'
+import { FRIEND_REST_TICKS } from './handRest'
 
 const TICK = 2 * FRAME
 
@@ -83,7 +83,7 @@ describe('a guest\'s Use', () => {
 
   it('takes the card it is pointing at, and leaves the door behind it alone', async () => {
     for (const at of [0, 1]) {
-      const { door, cards, guest } = await press([at], { deal: REST_TICKS + 2 })
+      const { door, cards, guest } = await press([at], { deal: FRIEND_REST_TICKS + 4 })
       expect(cards, `tick ${at}`).toEqual([{ byId: guest, timedOut: false }])
       expect(door, `tick ${at}`).toEqual([])
     }

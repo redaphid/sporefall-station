@@ -680,6 +680,12 @@ const boot = async (): Promise<void> => {
   if (params.has('e2e')) {
     ;(window as unknown as { __sporefall: Session }).__sporefall = session
     ;(window as unknown as { __pictureGone: () => boolean }).__pictureGone = () => renderer.pictureGone
+    // GROUND TRUTH projection: where the world container ACTUALLY drew a
+    // world point this frame (post edge-clamp + shake). e2es assert the DOM
+    // overlays (mission 🎯, locator) against THIS, so any drift between the
+    // overlay math and the render transform fails loudly. On a friend's phone too.
+    ;(window as unknown as { __renderedProject: (wx: number, wy: number) => { x: number; y: number } }).__renderedProject =
+      (wx, wy) => renderer.worldToScreen(wx, wy)
     if (session instanceof HostSession) {
       const hostWorld = session.world
       ;(window as unknown as { __debug: unknown }).__debug = createDebugApi(hostWorld)
@@ -722,12 +728,6 @@ const boot = async (): Promise<void> => {
           const [l, t, r, b] = [box.left, box.top, box.right, box.bottom].map((px) => Math.round(px * currentScale()))
           return { words: [...sign.keys, sign.text].join(' '), by: sign.readers, box: { l, t, r, b } }
         })
-      // GROUND TRUTH projection: where the world container ACTUALLY drew a
-      // world point this frame (post edge-clamp + shake). e2es assert the DOM
-      // overlays (mission 🎯, locator) against THIS, so any drift between the
-      // overlay math and the render transform fails loudly.
-      ;(window as unknown as { __renderedProject: (wx: number, wy: number) => { x: number; y: number } }).__renderedProject =
-        (wx, wy) => renderer.worldToScreen(wx, wy)
     }
   }
   if (script && session instanceof HostSession) {

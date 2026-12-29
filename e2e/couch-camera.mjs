@@ -106,7 +106,7 @@ await scene('tv', TV, async ({ page, shot, join, stand, walk, arrows }) => {
   await join(1)
   await stand(31)
   const alone = await walk([1], 1500)
-  check('one player: a tile is the size it always was', [...new Set(sizes(alone).map((z) => z.toFixed(2)))], ['32.00'])
+  check('one player: a tile is the size this screen starts with', [...new Set(sizes(alone).map((z) => z.toFixed(2)))], ['42.67'])
 
   await join(2)
   check('two controllers, two divers', await page.evaluate(() => window.players().length), 2)
@@ -124,7 +124,7 @@ await scene('tv', TV, async ({ page, shot, join, stand, walk, arrows }) => {
   await walk([-1, 1], 1600)
   const gone = await walk([0, 0], 5000)
   const last = gone.at(-1)
-  check('too far: a tile is its usual size again', last.size.toFixed(1), '32.0')
+  check('too far: a tile is its usual size again', last.size.toFixed(1), '42.7')
   check('the first is in the picture, the second is not', last.on.map(inside(TV)), [true, false])
   check('and an arrow points at them', await arrows(), ['P2'])
   await shot('too-far')

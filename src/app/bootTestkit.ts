@@ -60,7 +60,7 @@ export const noPicture = () => ({
     mount.appendChild(canvas)
     return Promise.resolve({
       app: { canvas, screen: { width: 1280, height: 720 }, render: nothing, ticker: Object.defineProperty({ stop: nothing }, 'maxFPS', { set: (n: number) => void (glass.maxFPS = n) }) },
-      camera: { x: 0, y: 0, zoom: 1, zoomTarget: 1, unit: 32, steady: true, follow: nothing, snapTo: nothing, snapZoom: nothing, setZoom: nothing, resetZoom: nothing, stepBack: nothing },
+      camera: { x: 0, y: 0, zoom: 1, zoomTarget: 1, unit: 32, home: 1, steady: true, follow: nothing, snapTo: nothing, snapZoom: nothing, setZoom: nothing, resetZoom: nothing, stepBack: nothing },
       get pictureGone() {
         return glass.gone
       },
@@ -68,7 +68,7 @@ export const noPicture = () => ({
       setTheme: () => Promise.resolve(),
       entityThumb: nothing, weaponThumb: nothing, overHead: nothing,
       leftHanded: () => false,
-      settingsUi: { open: () => void (settings.open = true), close: () => void (settings.open = false), isOpen: () => settings.open },
+      settingsUi: { open: () => void (settings.open = true), close: () => void (settings.open = false), isOpen: () => settings.open, sound: { on: () => true, flip: nothing } },
       signsNow: () => [],
       turnedMine: () => ({ times: 0 }),
       worldToScreen: () => ({ x: 0, y: 0 }),

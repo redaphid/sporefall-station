@@ -11,6 +11,7 @@ import type { Entity } from '../game/entity'
 import type { SimEvent } from '../game/types'
 import { TILE_PX } from './art'
 import { nearness, oursIn, type Glass } from './nearness'
+import type { Shot } from './shots'
 
 export interface Heard {
   /** 1 is as it was made, 0 is not at all. */
@@ -36,6 +37,11 @@ const NEAR_CUT = 8000
 const THUD = 0.12
 const CALL = 0.35
 
+/** A friend's gun, or theirs, is never as loud as yours: this much beside you, and this
+ * much of that at the edge of the picture. */
+const GUN_BESIDE = 0.7
+const GUN_AT_THE_EDGE = 0.4
+
 /** What makes both sides together exactly as loud as the same sound in the middle, on a
  * StereoPannerNode, which turns by equal power. A phone's one speaker plays the sum. */
 export const evenOut = (pan: number): number => {
@@ -48,12 +54,12 @@ export const hearingIn = (view: Pick<RenderView, 'self' | 'sofa' | 'entities'>, 
   const ours = oursIn(view)
   const body = (id: number | undefined): Entity | undefined => (id === undefined ? undefined : view.entities.find((e) => e.id === id))
   /** The faintest it gets. A friend who falls calls through any floor. */
-  const least = (ev: SimEvent, here: boolean): number => {
+  const least = (ev: SimEvent | Shot, here: boolean): number => {
     if (ev.type === 'death' && body(ev.entityId)?.playerCtl) return CALL
     if (!here) return 0
     return ev.type === 'windup' ? CALL : ev.type === 'explosion' || ev.type === 'doorBreach' ? THUD : 0
   }
-  return (ev: SimEvent): Heard => {
+  return (ev: SimEvent | Shot): Heard => {
     const whom = 'targetId' in ev ? ev.targetId : 'entityId' in ev ? ev.entityId : undefined
     const who = 'byId' in ev ? ev.byId : undefined
     if (ours(whom) || ours(who)) return AT_YOUR_EAR
@@ -63,8 +69,10 @@ export const hearingIn = (view: Pick<RenderView, 'self' | 'sofa' | 'entities'>, 
     const here = onStorey(at.x)
     const near = here ? nearness(glass, at.x, at.y, 'radius' in ev ? ev.radius : 0) : 0
     const side = here ? Math.max(-1, Math.min(1, (at.x * TILE_PX - glass.x) / (glass.w / 2) - 1)) : 0
+    const far = Math.min(1, Math.hypot(side, ((at.y * TILE_PX - glass.y) / (glass.h / 2) - 1) || 0))
+    const gun = ev.type === 'shot' ? GUN_BESIDE * (1 - (1 - GUN_AT_THE_EDGE) * far) : 1
     return {
-      vol: Math.max(near * near, least(ev, here)),
+      vol: gun * Math.max(near * near, least(ev, here)),
       pan: PAN_MAX * side || 0,
       cut: near === 1 ? Infinity : FAR_CUT * (NEAR_CUT / FAR_CUT) ** near,
     }

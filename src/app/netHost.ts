@@ -1,4 +1,5 @@
 import { spawnPlayer } from '../game/player'
+import { startCalm } from '../game/systems/calm'
 import { dealOpeningDraft, dealOpeningHand } from '../game/systems/draft'
 import { playerSpawnPoint } from '../game/spawnPlacement'
 import { populateWorld } from '../game/populate'
@@ -374,7 +375,10 @@ export class NetHostSession implements Session {
       p.entityId = e.id
       entityIds[p.slot] = this.badges.of(e.id)
     }
-    if (this.opening) dealOpeningDraft(this.world)
+    if (this.opening) {
+      dealOpeningDraft(this.world)
+      startCalm(this.world)
+    }
     const start: GameStartMsg = this.gameStartMsg()
     const go: GoMsg = { startTick: this.world.tick, entityIds }
     this.broadcastJson(MsgType.GameStart, start)

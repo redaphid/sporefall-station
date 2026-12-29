@@ -177,6 +177,26 @@ describe('each New scenario plays the beat its card promises', () => {
     expect([...engagedAt.values()].some((t) => p.shot.tick >= t && p.shot.tick < t + 16)).toBe(true)
   })
 
+  it('boss-crouch: the picture is of a crouch, stood still it lands, and stepped out of it does not', () => {
+    const p = entry('boss-crouch')
+    let crouchedAt = -1
+    watch(p, p.shot.tick, (w) => {
+      const a = w.entities.find((e) => e.archetype === 'boss')?.ai?.attack
+      if (a?.phase === 'windup') crouchedAt = w.tick
+    })
+    expect(crouchedAt).toBe(p.shot.tick)
+    for (const steps of [false, true]) {
+      const w = buildPlayWorld(p.start)
+      const boss = w.entities.find((e) => e.archetype === 'boss')!
+      boss.ai!.summonAt = 1_000_000 // her and it, and nothing underfoot
+      for (let i = 0; i < 400 && boss.ai!.attack?.phase !== 'windup'; i++) tickWorld(w, new Map([[0, emptyInput()]]))
+      const hp = player(w).health!.hp
+      const across = { moveX: -Math.sin(boss.facing), moveY: Math.cos(boss.facing) }
+      for (let i = 0; i < 30; i++) tickWorld(w, new Map([[0, { ...emptyInput(), ...(steps && boss.ai!.attack?.phase === 'windup' ? across : {}) }]]))
+      expect(player(w).health!.hp < hp, steps ? 'stepped aside' : 'stood still').toBe(!steps)
+    }
+  })
+
   it('hard-hits: shotgun volleys kill the sleepers one by one, the first just before the picture', () => {
     const p = entry('hard-hits')
     const { events, w } = run(p, 120)

@@ -23,6 +23,7 @@ import type { DirectorState } from './systems/complexDirector'
 import type { GroupsState } from './systems/groups'
 import type { Out } from './out'
 import type { Annotation, SimEvent } from './types'
+import type { Calm } from './systems/calm'
 import type { Went } from './went'
 import {
   REVIVES_PER_RUN,
@@ -105,6 +106,8 @@ interface WorldJsonFields {
   went?: Went
   /** Who comes back on the next floor (World.satOut). Omitted when nobody does. */
   satOut?: Out[]
+  /** Nobody has done anything yet (World.calm). Omitted once somebody has. */
+  calm?: Calm
 }
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
@@ -155,6 +158,7 @@ export const serializeWorld = (w: World): WorldJson => ({
   ...(w.modifier ? { modifier: { ...w.modifier } } : {}),
   ...(w.went ? { went: { ...w.went } } : {}),
   ...(w.satOut?.length ? { satOut: clone(w.satOut) } : {}),
+  ...(w.calm ? { calm: clone(w.calm) } : {}),
 })
 
 const initOf = (j: WorldJson, built?: Level): WorldInit => {
@@ -204,5 +208,6 @@ export const deserializeWorld = (j: WorldJson, built?: Level): World => {
   if (j.went) w.went = { ...j.went }
   else delete w.went
   if (j.satOut) w.satOut = clone(j.satOut)
+  if (j.calm) w.calm = clone(j.calm)
   return w
 }

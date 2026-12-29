@@ -48,6 +48,7 @@ import { crewNewsLine, NEWS_TICKS, type CrewLineNews } from './crewWatch'
 import { createElbows, near, type Seen } from './elbows'
 import { ONLINE_WINDOW, within } from './lineUp'
 import { createHandRest, REST_TICKS } from './handRest'
+import { createNewDealPress } from './newDeal'
 import type { KeptPlace } from './keptPlace'
 import { AWAY_MS, createNewsBox } from './oldNoise'
 import { createOwnHands } from './ownHands'
@@ -392,6 +393,7 @@ export class NetClientSession implements Session {
   /** Whether our button takes a card yet. The host decides, and counts from our presses
    * as they reach it: so we count the same ones here, and need not ask. */
   private readonly hands = createHandRest(REST_TICKS + REST_MARGIN)
+  private readonly newDeal = createNewDealPress()
   /** Mod casting rule the host announced in GameStart (absent = default fold). */
   /** The host's clock: its tick as the newest snapshot gave it, and the local tick
    * count when that landed, to carry it forward from (they arrive every few ticks).
@@ -1410,8 +1412,10 @@ export class NetClientSession implements Session {
     // phone wakes. We stand where we are, and may look about.
     if (this.waiting()) cmd = { ...emptyInput(), aimX: cmd.aimX, aimY: cmd.aimY }
     else {
-      const until = this.state.huds[this.slot]?.draft?.until
-      this.hands.feel(this.slot, until === undefined ? undefined : `${this.runEpoch}:${until}`, cmd.attack || cmd.interact)
+      const hand = this.state.huds[this.slot]?.draft
+      const deal = hand && `${this.runEpoch}:${hand.until}:${hand.deals ?? 0}`
+      this.hands.feel(this.slot, deal, cmd.attack || cmd.interact)
+      cmd = this.newDeal(this.slot, hand?.deals === undefined ? undefined : hand, cmd, deal)
     }
     cmd.seq = ++this.inputSeq
     this.pendingEdges.attack ||= cmd.attack
@@ -1589,6 +1593,7 @@ export class NetClientSession implements Session {
       crewNews: this.ownDeathNews() ?? crewNewsLine(this.state.crew, this.slot),
       gone: this.state.gone,
       restless: this.hands.restless(),
+      ...(hud?.draft && hud.draft.deals === undefined ? { noNewDeal: true } : {}),
       // Ids are handed out again on the next floor, half a second before the news is.
       sealKeys: this.state.floor === this.floor ? this.state.sealKeys : undefined,
       missionComplete: this.state.missionComplete,

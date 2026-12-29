@@ -11,7 +11,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyInput } from '../game/types'
 import { type LinkMedium, MsgType, type Transport, type TransportEvent } from '../net/types'
-import { type ClientPhase, NetClientSession, RECONNECT_GIVE_UP_MS } from './netClient'
+import { type ClientPhase, NetClientSession, PLACE_KEPT_MS, RECONNECT_GIVE_UP_MS } from './netClient'
 import { NetHostSession } from './netHost'
 
 const still = { sample: () => emptyInput() }
@@ -134,6 +134,8 @@ describe.each([
   ['in the run', true],
   ['in the lobby', false],
 ])('%s, a knock nobody heard', (_, run) => {
+  const patience = run ? PLACE_KEPT_MS : RECONNECT_GIVE_UP_MS
+
   it.each([
     ['Tam says who it is', [MsgType.Hello]],
     ['the host says welcome', [MsgType.Welcome, MsgType.GameStart, MsgType.Go]],
@@ -159,7 +161,7 @@ describe.each([
     a.deafen()
     await a.wait(60_000)
     expect([a.tam.phase, a.said.hello, a.said.dials]).toEqual(['reconnecting', 9, 1])
-    await a.wait(RECONNECT_GIVE_UP_MS - 62_000)
+    await a.wait(patience - 62_000)
     expect(a.tam.phase).toBe('reconnecting')
     await a.wait(6_000)
     expect(a.phases).toEqual(['reconnecting', 'ended'])
@@ -199,7 +201,7 @@ describe.each([
     const a = await airlock({ run, medium: 'online' })
     a.breaks()
     a.deafen()
-    await a.wait(RECONNECT_GIVE_UP_MS - 2_000)
+    await a.wait(patience - 2_000)
     expect([a.tam.phase, a.said.hello, a.said.dials]).toEqual(['reconnecting', 1, 1])
     await a.wait(6_000)
     expect(a.tam.phase).toBe('ended')

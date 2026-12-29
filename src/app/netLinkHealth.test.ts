@@ -5,7 +5,7 @@ import { frameMessage, StreamReader } from '../net/framing/chunkedStream'
 import type { GameStartMsg, GoMsg, PingMsg, WelcomeMsg } from '../net/protocol/messages'
 import { isKnownMsgType, MsgType, type DropReason, type LinkMedium, type Transport, type TransportEvent } from '../net/types'
 import { DEGRADED_AFTER_MS, linkChip, linkHealth, PING_INTERVAL_MS, STALLED_AFTER_MS, type LinkStatus } from './linkHealth'
-import { NetClientSession, RECONNECT_GIVE_UP_MS, WAKING_MS } from './netClient'
+import { NetClientSession, PLACE_KEPT_MS, WAKING_MS } from './netClient'
 
 /**
  * The client's online link watchdog, driven against a scripted host: the test
@@ -218,7 +218,7 @@ describe('online client: silence on an open socket', () => {
   it('a host the relay still lists but that never answers gives up as a lost connection', async () => {
     const r = rig('online')
     await admit(r)
-    await r.advance(STALLED_AFTER_MS + RECONNECT_GIVE_UP_MS - 1000)
+    await r.advance(STALLED_AFTER_MS + PLACE_KEPT_MS - 1000)
     expect(r.client.phase).toBe('reconnecting')
     await r.advance(2000)
     expect(r.client.phase).toBe('ended')
@@ -394,7 +394,7 @@ describe('a phone in a pocket', () => {
     sleep(ms)
     await r.advance(WAKING_MS + 200)
     expect(seen).toEqual(['reconnecting'])
-    await r.advance(RECONNECT_GIVE_UP_MS - 1000)
+    await r.advance(PLACE_KEPT_MS - 1000)
     expect(seen).toEqual(['reconnecting'])
     await r.advance(2000)
     expect(seen).toEqual(['reconnecting', 'ended'])
@@ -411,7 +411,7 @@ describe('a phone in a pocket', () => {
       await r.advance(5_000)
       expect(r.client.phase).toBe('reconnecting')
     }
-    await r.advance(RECONNECT_GIVE_UP_MS)
+    await r.advance(PLACE_KEPT_MS)
     expect(r.client.phase).toBe('ended')
   })
 
@@ -420,7 +420,7 @@ describe('a phone in a pocket', () => {
     await admit(r)
     r.onReopen.value = 'no signal'
     r.drop('error')
-    await r.advance(RECONNECT_GIVE_UP_MS - 2000)
+    await r.advance(PLACE_KEPT_MS - 2000)
     expect(r.client.phase).toBe('reconnecting')
     expect(r.reconnects).toBeGreaterThan(40)
     await r.advance(3000)
@@ -433,7 +433,7 @@ describe('a phone in a pocket', () => {
     for (let i = 0; i < 3; i++) {
       r.onReopen.value = 'silent'
       r.drop('error')
-      await r.advance(RECONNECT_GIVE_UP_MS - 5000)
+      await r.advance(PLACE_KEPT_MS - 5000)
       expect(r.client.phase).toBe('reconnecting')
       r.hostSays(encodeJson(MsgType.Welcome, { slot: 1, token: 'tok', players: [] }))
       r.hostSays(encodeJson(MsgType.GameStart, { epoch: 0, seed: 7, players: [], floor: 1 }))
@@ -588,7 +588,7 @@ describe('copy follows the medium', () => {
     const seen: string[] = []
     const r = rig('online')
     await admit(r)
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 310; i++) {
       await r.advance(1000)
       seen.push(r.client.renderView().missionText)
     }

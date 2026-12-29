@@ -21,7 +21,7 @@ import { oneEasel } from './easel'
 import { bringLateImages, lateImage, lettersAgain, watchPicture, type Drawer } from './lostPicture'
 import { loadSpriteTextures, loadThemeChain, listThemes, type ArtProgress } from './themeLoader'
 import { setActiveThemeChain } from './themeState'
-import { worldScale } from './bigScreen'
+import { homeZoom, worldScale } from './bigScreen'
 import { Camera } from './camera'
 import { DARK_ALPHA, floorTintFor, updateDarkWing, type DarkWing } from './complexLook'
 import { EffectsLayer } from './effects'
@@ -571,7 +571,7 @@ export const createRenderer = async (
   const resize = (): void => {
     const larger = currentScale()
     app.renderer.resolution = density()
-    camera.setUnit(worldScale(larger))
+    camera.setUnit(worldScale(larger), homeZoom(larger))
     pipeline.setDensity(larger)
     app.resize()
   }

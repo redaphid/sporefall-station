@@ -5,7 +5,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { worldScale } from '../render/bigScreen'
+import { homeZoom, worldScale } from '../render/bigScreen'
 import { Camera } from '../render/camera'
 import type { Container } from 'pixi.js'
 import { clientToStage, currentScale, DRAWN_FOR, installStage, onStage, pickScale, stageSize, stageTransform, toStage, type Stage } from './orientation'
@@ -111,11 +111,41 @@ describe('the world on it', () => {
     return world.scale.x
   }
 
-  it('shows as many tiles as ever: the camera takes out what the page puts in', () => {
+  it('a zoom means the same pixels of the glass on every screen', () => {
     for (const [w, h] of [[960, 540], [1366, 768], [1920, 1080], [3840, 2160]] as const) expect(worldScale(desk(w, h)) * desk(w, h)).toBeCloseTo(1, 12)
   })
 
-  it('and would come closer with the page if the owner says so', () => expect(worldScale(2, true)).toBe(1))
+  it.each([[960, 540], [1280, 720], [1366, 768], [1920, 1080], [2560, 1440], [3840, 2160]])('%i x %i starts thirty tiles across and seventeen down', (w, h) => {
+    const T = 32 * homeZoom(desk(w, h)) // px of the glass
+    expect(w / T).toBeGreaterThanOrEqual(29.9)
+    expect(w / T).toBeLessThan(32)
+    expect(h / T).toBeCloseTo(16.875, 0)
+  })
+
+  it('a phone or a tablet starts where it always did', () => {
+    for (const [vw, vh] of [[568, 320], [852, 393], [1024, 768], [1920, 1200]] as const) expect(homeZoom(pickScale({ vw, vh, coarsePrimary: true }))).toBe(1)
+  })
+
+  it('who never chose starts close, and gets the start of the next screen when it is wheeled in', () => {
+    const c = new Camera()
+    c.setUnit(1 / 2, homeZoom(2))
+    expect([c.zoom, c.zoomTarget]).toEqual([1, 2])
+    c.setUnit(1 / 4, homeZoom(4))
+    expect([c.zoom, c.zoomTarget]).toEqual([1, 4])
+    c.setUnit(1, homeZoom(1))
+    expect([c.zoom, c.zoomTarget]).toEqual([1, 1])
+  })
+
+  it('who chose keeps it to the pixel, on the television too, until they reset it', () => {
+    const c = new Camera()
+    c.setUnit(1 / 2, homeZoom(2))
+    c.snapZoom(1.3)
+    expect(drawn(c) * 2).toBeCloseTo(1.3, 10)
+    c.setUnit(1 / 4, homeZoom(4))
+    expect(c.zoomTarget).toBe(1.3)
+    c.resetZoom()
+    expect(drawn(c)).toBe(1)
+  })
 
   it('the zoom they chose means what it meant, and is kept through a change of screen', () => {
     const c = new Camera()

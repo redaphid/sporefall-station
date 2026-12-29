@@ -1,4 +1,5 @@
 import { spawnPlayer } from '../game/player'
+import { startBosses } from '../game/systems/bosses'
 import { startCalm } from '../game/systems/calm'
 import { dealOpeningDraft, dealOpeningHand } from '../game/systems/draft'
 import { playerSpawnPoint } from '../game/spawnPlacement'
@@ -6,6 +7,7 @@ import { populateWorld } from '../game/populate'
 import { setupFloor } from '../game/systems/missions'
 import { lockdownView } from '../game/systems/alarm'
 import { blackoutInForce } from '../game/systems/complexDirector'
+import { echoInForce } from '../game/systems/echo'
 import { revealInForce } from '../game/systems/mireclaw'
 import { createWorld, stationAlerted, takeAway, tickWorld, type RunMode, type World } from '../game/world'
 import type { Entity } from '../game/entity'
@@ -322,7 +324,7 @@ export class NetHostSession implements Session {
     p.queue.queueReliable(encodeJson(MsgType.GameStart, this.gameStartMsg()))
     p.queue.queueReliable(encodeJson(MsgType.Go, go))
     this.tellState(p)
-    const events = [revealInForce(this.world), blackoutInForce(this.world)].filter((ev) => ev !== undefined)
+    const events = [revealInForce(this.world), echoInForce(this.world), blackoutInForce(this.world)].filter((ev) => ev !== undefined)
     if (events.length > 0) p.queue.queueReliable(encodeJson(MsgType.Events, { tick: this.world.tick, events: this.badges.news(events) }))
   }
 
@@ -380,6 +382,7 @@ export class NetHostSession implements Session {
     if (this.opening) {
       dealOpeningDraft(this.world)
       startCalm(this.world)
+      startBosses(this.world)
     }
     const start: GameStartMsg = this.gameStartMsg()
     const go: GoMsg = { startTick: this.world.tick, entityIds }

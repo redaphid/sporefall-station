@@ -14,6 +14,7 @@ import { makeEntity, resistMult, type Entity, type EntityKind } from '../entity'
 import { addEntity, type World } from '../world'
 import { blame } from './blame'
 import { hurt, kill } from './combat'
+import { echoLearn, echoMult } from './echo'
 import { applyStatus } from './statusFx'
 import { vlen } from '../simMath'
 
@@ -140,7 +141,7 @@ export const elementSystem = (w: World): void => {
       if (w.tick % def.interval !== 0) continue
       // #78 damage affinity: a fireproof body barely feels burning; a flammable
       // one takes extra. Missing table → ×1 (unchanged DOT).
-      const mult = resistMult(e, kind)
+      const mult = resistMult(e, kind) * echoMult(e, kind)
       if (mult <= 0) continue // immune (mult 0) — the status lingers but does no harm
       // hp is whole, so deal what this tick owes rounded up and bank the rest
       // against the next tick (#131). Rounding each tick alone made a cinder's
@@ -155,6 +156,7 @@ export const elementSystem = (w: World): void => {
       if (dmg <= 0) continue
       const whose = blame(w, e, dmg, kind, entry.source)
       hurt(w, e.health, dmg)
+      echoLearn(w, e, kind, dmg)
       w.events.push({ type: 'hit', x: e.pos.x, y: e.pos.y, targetId: e.id, amount: dmg, ...whose })
       if (e.health.hp <= 0) {
         kill(w, e)

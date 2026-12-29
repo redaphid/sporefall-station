@@ -110,6 +110,8 @@ interface WorldJsonFields {
   aside?: Record<string, unknown>[]
   /** Nobody has done anything yet (World.calm). Omitted once somebody has. */
   calm?: Calm
+  /** Boss floors left behind (World.bosses). Omitted in a run that does not count them. */
+  bosses?: number
 }
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
@@ -162,6 +164,7 @@ export const serializeWorld = (w: World): WorldJson => ({
   ...(w.satOut?.length ? { satOut: clone(w.satOut) } : {}),
   ...(w.aside?.length ? { aside: w.aside.map(serializeEntity) } : {}),
   ...(w.calm ? { calm: clone(w.calm) } : {}),
+  ...(w.bosses !== undefined ? { bosses: w.bosses } : {}),
 })
 
 const initOf = (j: WorldJson, built?: Level): WorldInit => {
@@ -213,5 +216,6 @@ export const deserializeWorld = (j: WorldJson, built?: Level): World => {
   if (j.satOut) w.satOut = clone(j.satOut)
   if (j.aside) w.aside = j.aside.map((e) => clone(e) as unknown as Entity)
   if (j.calm) w.calm = clone(j.calm)
+  if (j.bosses !== undefined) w.bosses = j.bosses
   return w
 }

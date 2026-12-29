@@ -1328,6 +1328,10 @@ export const BEHAVIORS: Record<string, BehaviorDef> = {
     about: '#69 Mireclaw Alpha boss — phased: pressure & summon, retreat-to-spore-regen, then enrage',
     considerations: ['enrage', 'retreatToSpore', 'threat', 'hunt', 'wander'],
   },
+  echo: {
+    about: 'the Echo boss: comes straight for the nearest player and never breaks off (systems/echo.ts does the learning)',
+    considerations: ['enrage', 'threat', 'hunt', 'wander'],
+  },
   barricader: {
     about: 'a defender that plugs its wing’s doorways with junk barricades, then holds its turf',
     considerations: ['threat', 'defendMyWing', 'pursueMemory', 'fleeMemory', 'manhunt', 'investigate', 'fortify', 'garrison', 'workMyRoom', 'wander'],

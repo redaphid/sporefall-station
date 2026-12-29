@@ -3,8 +3,9 @@ import { makeEntity, SPAWN_GRACE_TICKS, type Entity, type Loadout } from '../ent
 import { groundAnchor, stairReservedKeys } from '../stairs'
 import { generateLevel } from '../levelgen/generate'
 import { isFloorTile, isSolidTile, levelChecksum, themeNamed, type Building, type BuildingRole } from '../levelgen/level'
-import { populateWorld, spawnNpc } from '../populate'
+import { populateWorld } from '../populate'
 import type { Rng } from '../rng'
+import { bossName, spawnMissionBoss } from './bosses'
 import { applyFloorModifier } from './modifierSystem'
 import { spawnObject } from './objects'
 import { playerSpawnPoint } from '../spawnPlacement'
@@ -144,14 +145,14 @@ const generateMission = (w: World): void => {
     }
   } else {
     const spot = roomCenter(building)
-    const boss = spawnNpc(w, 'boss', spot.x, spot.y)
+    const boss = spawnMissionBoss(w, spot.x, spot.y)
     w.mission = {
       template: 'assassinate',
       targetEntityId: boss.id,
       targetBuilding: buildingIdx,
       complete: false,
       exitUnlocked: false,
-      description: `Purge the Mireclaw Alpha in the ${wingNameOn(w, building.role)}`,
+      description: `Purge the ${bossName(boss)} in the ${wingNameOn(w, building.role)}`,
     }
   }
 }
@@ -175,14 +176,14 @@ const generateSporefallMission = (w: World, rng: Rng, building: Building, buildi
       bloomTick: w.tick + BLOOM_TICKS,
     }
   } else {
-    const boss = spawnNpc(w, 'boss', spot.x, spot.y)
+    const boss = spawnMissionBoss(w, spot.x, spot.y)
     w.mission = {
       template: 'infiltrate',
       targetEntityId: boss.id,
       targetBuilding: buildingIdx,
       complete: false,
       exitUnlocked: false,
-      description: `Breach the biolock and purge the Mireclaw Alpha in the ${wingNameOn(w, building.role)}`,
+      description: `Breach the biolock and purge the ${bossName(boss)} in the ${wingNameOn(w, building.role)}`,
     }
   }
   return true
@@ -678,6 +679,7 @@ const leaveFloorKeys = (ld: Loadout): void => {
 export const nextFloor = (w: World, bySlot?: number): void => {
   const crew = w.entities.filter((e) => e.playerCtl)
   const players = crew.filter((e) => !e.dead)
+  if (w.bosses !== undefined && (w.mission.template === 'assassinate' || w.mission.template === 'infiltrate')) w.bosses++
   w.floor++
   // A floor transition is worldgen: the next floor of any run, authored or
   // not, is generated from the run's seed.

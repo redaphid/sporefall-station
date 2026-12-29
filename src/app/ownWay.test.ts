@@ -21,9 +21,14 @@ describe('the game goes its own way', () => {
   it('and there is no other door: whatever leaves the page while a run may be up goes through it', () => {
     const doors = files.filter((f) => f !== BEFORE_A_RUN).flatMap((f) => {
       const lines = readFileSync(join(process.cwd(), 'src', f), 'utf8').split('\n')
-      return lines.flatMap((line, i) => (/\blocation\.(reload|replace|assign)\(/.test(line) ? [{ at: `${f}:${i + 1}`, ok: `${lines[i - 1]}${line}`.includes('goOwnWay(() =>') }] : []))
+      return lines.flatMap((line, i) => (/\blocation\.(reload|replace|assign)\(/.test(line) ? [{ at: `${f}:${i + 1}`, ok: /go(OwnWay|Away)\(\(\) =>/.test(`${lines[i - 1]}${line}`) }] : []))
     })
     expect(doors.length).toBeGreaterThanOrEqual(4)
     expect(doors.filter((d) => !d.ok)).toEqual([])
+    // `goAway` takes the browser's Back along (backKey.ts), and then the same door.
+    const goAway = readFileSync(join(process.cwd(), 'src/main.ts'), 'utf8').split('const goAway = ')[1].split('\n}\n')[0]
+    expect(goAway).toContain('goOwnWay(go)')
+    expect(goAway.split('goes()')).toHaveLength(2)
+    expect(goAway).not.toMatch(/\bgo\(\)/)
   })
 })

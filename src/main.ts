@@ -60,7 +60,7 @@ import { backLine, keptRunWords, markMidRun, runToGoBackTo, takeMidRun } from '.
 import type { Film } from './app/lastSeconds'
 import { createReels } from './app/reels'
 import { createTape } from './app/tape'
-import { createPersister, type Persister } from './app/persistence'
+import { createPersister, type KeptRun, type Persister } from './app/persistence'
 import { shelf } from './app/shelf'
 import { loadSettings } from './app/settings'
 import { createSwapQueues, withCoopSwaps, withModSwaps, type SwapQueues } from './input/modSwapQueue'
@@ -96,7 +96,7 @@ import { createMouse, type Mouse } from './input/mouse'
 import { createAimRing } from './ui/aimRing'
 import { createScriptedInput, scriptTicks, SCRIPTS } from './input/scripted'
 import { createTouch, mergeInputs, type TouchInput } from './input/touch'
-import { buttonsOf, heldWith, padUseKey, takeButton, useKey } from './input/useKey'
+import { buttonsOf, dealButton, heldWith, padUseKey, takeButton, useKey } from './input/useKey'
 import type { InputSource } from './input/input'
 import { Capacitor } from '@capacitor/core'
 import { notifyOtaReady } from './app/ota'
@@ -114,7 +114,7 @@ import type { Transport } from './net/types'
 import { beltY } from './render/anim'
 import { createCouchCamera, crowd, type Seen, type Spot } from './render/couchCamera'
 import { createRenderer, type GameRenderer } from './render/renderer'
-import type { ZoomSink } from './render/zoomModel'
+import { ZOOM_DEFAULT, type ZoomSink } from './render/zoomModel'
 import { loadZoom, persistZoomSink } from './render/zoomPersist'
 import { wireWheelZoom } from './input/wheelZoom'
 import { createPadZoom, type PadZoom } from './input/padZoom'
@@ -126,6 +126,7 @@ import { createTrickLine, trickKey } from './ui/tricks'
 import { createPlatesWord, platesTold, savePlatesTold } from './ui/platesModel'
 import { createTricks, loadTold, saveTold, trickMoment } from './ui/tricksModel'
 import { createDepthLog, loadDeepest, saveDeepest } from './ui/deepest'
+import { dayOfSeed, seedOfDay, stationWords, withToday } from './ui/today'
 import { createHands, createLessons, loadDone, saveDone, type Step } from './ui/firstStepsModel'
 import { markHudBox, NEWS, standsAt } from './ui/hudRoom'
 import { createDebugLog } from './ui/debugLog'
@@ -150,6 +151,7 @@ import { resolveLink } from './ui/missionModel'
 import { focusCameraTarget, focusPanRate, startFocus, tickFocus, type FocusState } from './ui/focusModel'
 import { projectToScreen } from './ui/locatorModel'
 import { createChoosingTag } from './ui/choosingTag'
+import { newDealPick } from './game/systems/draft'
 import { cardHands, cardHint, createAnsweredHand, createDraftScreen, createHandTitle, handSecondsLeft, localDraft } from './ui/draftScreen'
 import { withDraftPicks, type DraftPickSource } from './input/draftPick'
 
@@ -233,7 +235,9 @@ const boot = async (): Promise<void> => {
 
   const params = new URLSearchParams(location.search)
   const link = readDeepLink(params)
-  const seed = link.seed ?? (Math.random() * 0xffffffff) >>> 0
+  let seed = link.seed ?? (Math.random() * 0xffffffff) >>> 0
+  /** The day whose station they asked for (ui/today.ts): it begins at the beginning. */
+  let today: string | undefined
   // A beta build (served from /betas/<slug>/) plays in its OWN rooms. The sim is
   // deterministic and the host is authoritative, so a beta peer and a production
   // peer sharing room 'car' do not see a version warning — they DESYNC, and it
@@ -346,6 +350,11 @@ const boot = async (): Promise<void> => {
    * and the log it stood in. From the press on, no other page can have either. */
   let back: LogEntry | undefined
   let log: CaptainsLog | undefined
+  const keptWords = (own: KeptRun): [string, string] => {
+    const [name, line] = keptRunWords(own)
+    const day = dayOfSeed(own.world.seed, Date.now())
+    return [day ? `Back to ${stationWords(day, Date.now())}` : name, line]
+  }
   const startMenu = async (): Promise<GameMode> => {
     const kept = await readLog(logDeps())
     const own = runToGoBackTo(shelf())
@@ -353,8 +362,10 @@ const boot = async (): Promise<void> => {
       // Main menu from a test scenario lands back on its list.
       openScenarios: location.hash === TEST_SCENARIOS_HASH,
       wayBack: kept && wayBackLine(kept),
-      ownRun: own && keptRunWords(own),
+      ownRun: own && keptWords(own),
+      onToday: (day) => (seed = seedOfDay((today = day))),
     })
+    if (pick === 'today') return 'solo'
     if (pick !== 'back') return pick
     log = await openLog(logDeps())
     back = log?.read()
@@ -402,7 +413,7 @@ const boot = async (): Promise<void> => {
   // last session before any input wiring (snapZoom: no animated glide at boot)
   // — the explicit `?zoom=` param, applied further down, still wins over the
   // restore — and every change through the sink saves it back, debounced.
-  renderer.camera.snapZoom(loadZoom())
+  renderer.camera.snapZoom(loadZoom(renderer.camera.home))
   const zoomSink: ZoomSink = persistZoomSink({
     get: () => renderer.camera.zoomTarget,
     set: (z, ax, ay) => renderer.camera.setZoom(z, ax, ay),
@@ -535,6 +546,7 @@ const boot = async (): Promise<void> => {
   const scenario = link.scenario
   // Words for a run that did not begin just now. A new code has to be passed on.
   const resumed = back && `${online === back.room ? 'Back in room' : `Room ${back.room} was taken. Your code now is`} ${online}`
+  if (today) persister?.clear() // they were asked, and nothing is left to go back to
   const kept = persister && session instanceof HostSession && resumesSave(link) ? runToGoBackTo(store) : undefined
   if (kept && session instanceof HostSession) {
     session.resume(kept.world)
@@ -1283,15 +1295,24 @@ const runLoop = (
   // A net client hears its hand closed only on the next 2 Hz state message, so
   // after a tap the local seat is hidden until then (createAnsweredHand).
   const answered = createAnsweredHand()
+  /** The same for a new deal, by how many the hand had: a friend's cards are on their way,
+   * and a tap meant for the old ones must not take a new one unseen. */
+  const asked = createAnsweredHand()
   const handTitle = createHandTitle()
   const choosingTag = createChoosingTag(uiMount)
   const draftScreen = createDraftScreen(uiMount, (index) => {
     const view = session.peekView()
     const hand = view.self?.playerCtl?.draft
-    if (!hand || !draftPicks) return
+    if (!hand || !draftPicks || asked.until(view.runEpoch, view.tick) === (hand.deals ?? 0)) return
     answered.mark(hand.until, view.runEpoch, view.tick)
     draftPicks.pick(index)
-  }, (index) => draftPicks?.point(index))
+  }, (index) => draftPicks?.point(index), () => {
+    const view = session.peekView()
+    const hand = view.self?.playerCtl?.draft
+    if (!hand || !draftPicks || asked.until(view.runEpoch, view.tick) === (hand.deals ?? 0)) return
+    asked.mark(hand.deals ?? 0, view.runEpoch, view.tick)
+    draftPicks.pick(newDealPick(hand))
+  })
   // The OS cursor is hidden over the canvas while they can shoot, and a ring marks
   // the spot instead (ui/aimRing.ts). It is back whenever there is something to
   // click: a menu, a hand of cards, the end of the run. Overlays live on #ui (a
@@ -1396,7 +1417,7 @@ const runLoop = (
   /** Whose shoulder a player who is dead for good looks over. */
   const seat = createSeat()
   const lids = createLids(uiMount)
-  const screens = createScreens(uiMount, onRestart, cameraSource, onNewSeed, renderer.weaponThumb, onMainMenu, renderer.entityThumb, seat.next, ownRun(new URLSearchParams(location.search)) ? createDepthLog(loadDeepest(), saveDeepest) : undefined)
+  const screens = createScreens(uiMount, onRestart, cameraSource, onNewSeed, renderer.weaponThumb, onMainMenu, renderer.entityThumb, seat.next, ownRun(new URLSearchParams(location.search)) ? withToday(createDepthLog(loadDeepest(), saveDeepest), seedOf) : undefined)
   // Mission panel + objective hyperlinks: tapping a linked objective row starts a
   // VIEW-ONLY camera focus (focusModel.ts) — an animated glide to the target and
   // back. Nothing here writes sim state; determinism is untouched.
@@ -1527,6 +1548,7 @@ const runLoop = (
           ownsRoom: session instanceof NetHostSession,
         }),
     weaponThumb: renderer.weaponThumb,
+    sound: renderer.settingsUi.sound,
     heldWith: (view) => heldWith(vis, caps, coop.debug(), view.self?.playerCtl?.playerId),
     back: () => sight.back + batteries.visit(),
     line: () => (session instanceof NetClientSession && session.over ? whyOver(session.rejectReason) : (controllerLine(batteries.words, crew.size < 2) ?? cameBack?.line ?? null)),
@@ -1648,7 +1670,8 @@ const runLoop = (
   // loop of its own. With friends there is one loop, for Pixi's would go on drawing in
   // the turns we give to the post.
   if (networked) renderer.app.ticker.stop()
-  const nextFrame = networked ? createMailFirst() : requestAnimationFrame
+  // Asked of the window anew each time: whoever films us may have its clock in hand.
+  const nextFrame = networked ? createMailFirst() : (turn: FrameRequestCallback) => requestAnimationFrame(turn)
   const draw = networked ? () => renderer.app.render() : undefined
   let wasDark = false
   const noPicture = createNoPicture(
@@ -1757,8 +1780,8 @@ const runLoop = (
         if (view.self) {
           const { lead, others, here } = crowd(view.entities, localIds, view.self, watching, standIn)
           const at = ({ id, pos, prevPos }: Seen): Spot => ({ id, x: prevPos.x + (pos.x - prevPos.x) * alpha, y: prevPos.y + (pos.y - prevPos.y) * alpha })
-          const { unit, zoomTarget } = renderer.camera
-          const glass = { w: renderer.app.screen.width / unit, h: renderer.app.screen.height / unit, zoom: zoomTarget }
+          const { unit, zoomTarget, home } = renderer.camera
+          const glass = { w: renderer.app.screen.width / unit, h: renderer.app.screen.height / unit, zoom: zoomTarget, ...(zoomTarget === home && { usual: ZOOM_DEFAULT }) }
           const { x: px, y: py, zoom } = couch.look(at(lead), others.map(at), glass, dt, renderer.camera.steady)
           renderer.camera.stepBack(zoom)
           lids.show(here ? 0 : seat.dark)
@@ -1810,13 +1833,16 @@ const runLoop = (
         // Floor draft: one card row shared by every LOCAL player still holding a
         // hand (the keyboard/touch player plus joined pads); remote peers pick on
         // their own screens.
-        const draft = localDraft(view.entities, localIds, view.self, answered.until(view.runEpoch, view.tick), view.restless)
+        const draft = localDraft(view.entities, localIds, view.self, answered.until(view.runEpoch, view.tick), view.restless, !view.noNewDeal)
         bare(inRun && (!draft.offer || !!draft.inPlay))
         // The menu and the run-over screen own the moment: cards over either would
         // bury the only buttons that work (a paused sim takes no pick).
         draftScreen.update(
           menuOpen() || view.gameOver ? null : draft.offer,
-          draft.seats,
+          draft.seats.map((seat) => {
+            const on = seat.mine && hands ? hands : padIds.has(seat.playerId) ? 'pad' : 'thumbs'
+            return on === 'thumbs' ? seat : { ...seat, dealKey: dealButton(on) }
+          }),
           handSecondsLeft(draft.until, view),
           draft.inPlay ? 'strip' : 'full',
           handTitle(view, localIds, draft.opening),

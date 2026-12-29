@@ -20,6 +20,7 @@ import { frameMessage, StreamReader } from '../net/framing/chunkedStream'
 import { MAX_DATAGRAM } from '../net/transport/rtcTransport'
 import {
   encodeSnapshot,
+  cardsMark,
   readInput,
   joinEvents,
   toWireEntity,
@@ -53,7 +54,8 @@ import { createRosterDesk } from '../net/protocol/roster'
 import { createBadges, type Badges } from './badges'
 import { callName } from './callName'
 import type { HostedRun, Seat } from './captainsLog'
-import { createHandRest } from './handRest'
+import { createHandRest, handsUp } from './handRest'
+import { createNewDealPress } from './newDeal'
 import { hostKnows } from './hostKnows'
 import { bloomView, missionText } from './missionText'
 import type { RenderView, Session } from './session'
@@ -192,6 +194,7 @@ export class NetHostSession implements Session {
   private readonly crewWatch = createCrewWatch()
   private inputs = new Map<number, InputCmd>()
   private readonly hands = createHandRest()
+  private readonly newDeal = createNewDealPress()
   started = false
   private runEpoch = 0
   private badges = this.newBadges()
@@ -448,8 +451,11 @@ export class NetHostSession implements Session {
   tick(): void {
     if (!this.started) return
     this.inputs.clear()
-    this.inputs.set(0, this.localInput.sample())
-    for (const p of this.peers.values()) this.inputs.set(p.slot, takeTickInput(p))
+    this.inputs.set(0, this.newDeal(0, this.self?.playerCtl?.draft, this.localInput.sample()))
+    for (const p of this.peers.values()) {
+      const hand = this.world.byId.get(p.entityId ?? NO_BODY)?.playerCtl?.draft
+      this.inputs.set(p.slot, takeTickInput(p, hand && cardsMark(hand)))
+    }
     this.hands.calm(this.world, this.inputs)
     this.onTickInputs?.(this.inputs)
     tickWorld(this.world, this.inputs)
@@ -675,7 +681,7 @@ export class NetHostSession implements Session {
       const ctl = p.entityId === undefined ? undefined : this.world.byId.get(p.entityId)?.playerCtl
       const hand = ctl?.draft
       const sitsOut = !ctl && this.world.satOut?.some((o) => o.id === p.entityId)
-      const now = hand ? `${hand.until}:${hand.cursor}` : sitsOut ? 'out' : ''
+      const now = hand ? `${hand.until}:${hand.deals ?? 0}:${hand.cursor}` : sitsOut ? 'out' : ''
       const ends = fallEnds(ctl, this.world.tick)
       if (now === p.lastHand && (ends === undefined || ends === p.lastFall)) continue
       p.lastHand = now
@@ -711,7 +717,7 @@ export class NetHostSession implements Session {
         abilityCd: e.playerCtl.abilityCooldown,
         bandages: (e.loadout?.inventory ?? []).filter((s) => s.itemId !== 'canister').reduce((n, s) => n + s.qty, 0),
         canister: (e.loadout?.inventory ?? []).some((s) => s.itemId === 'canister'),
-        ...(e.playerCtl.draft ? { draft: e.playerCtl.draft } : {}),
+        ...(e.playerCtl.draft ? { draft: { deals: 0, ...e.playerCtl.draft } } : {}),
         ...(ends === undefined ? {} : { fallEnds: ends }),
       }
     }
@@ -755,7 +761,7 @@ export class NetHostSession implements Session {
       runEpoch: this.runEpoch,
       crewNews: crewNewsLine(this.crewWatch.news, 0),
       ...this.gone(),
-      restless: this.hands.restless(),
+      restless: this.hands.restless(handsUp(this.world)),
       self: this.self,
     }
   }

@@ -177,6 +177,21 @@ describe('a body whose phone is asleep', () => {
     runTicks(w, bramAway, 200)
     expect(bram.playerCtl!.downed).toBeUndefined()
   })
+
+  it('but a friend half on their feet is not let go, and a second fall is another matter', () => {
+    const { w, ann, bram } = hall({ hostile: false, revives: 3 })
+    ann.pos = { x: bram.pos.x + 0.8, y: bram.pos.y }
+    kill(w, ann)
+    runTicks(w, new Map(), 20)
+    runTicks(w, bramAway, 60)
+    expect(ann.playerCtl!.downed!.reviveProgress).toBeGreaterThan(75)
+    runTicks(w, bramAway, 20)
+    expect([ann.playerCtl!.downed, w.revivesLeft]).toEqual([undefined, 2])
+    ann.health!.iframes = 0
+    kill(w, ann)
+    runTicks(w, bramAway, 200)
+    expect(ann.playerCtl!.downed).toMatchObject({ reviveProgress: 0 })
+  })
 })
 
 describe('awake again', () => {

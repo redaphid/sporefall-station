@@ -3,6 +3,7 @@ import { spawnPlayer } from '../game/player'
 import { dealOpeningDraft, dealOpeningHand } from '../game/systems/draft'
 import { startCalm } from '../game/systems/calm'
 import { playerSpawnPoint } from '../game/spawnPlacement'
+import { comeIn, setAside } from '../game/aside'
 import { outSlots } from '../game/out'
 import { startRun } from '../game/runStart'
 import { tickWorld, type RunMode, type World } from '../game/world'
@@ -11,7 +12,8 @@ import type { InputSource } from '../input/input'
 import type { CoopSample } from '../input/gamepadCoop'
 import { mergeCmd } from '../input/mergeCmd'
 import { createSpentPresses, createStartIsFree } from '../input/spentPresses'
-import { createHandRest } from './handRest'
+import { createHandRest, handsUp } from './handRest'
+import { createNewDealPress } from './newDeal'
 import type { RenderView, Session } from './session'
 import { worldView } from './worldView'
 
@@ -36,12 +38,15 @@ export class HostSession implements Session {
   private runEpoch = 0
   private inputs = new Map<number, InputCmd>()
   private readonly hands = createHandRest()
+  private readonly newDeal = createNewDealPress()
   private readonly spend = createSpentPresses()
   private readonly startIsFree = createStartIsFree()
   /** M5: net layer deposits latest per-player commands here. */
   readonly remoteInputs = new Map<number, InputCmd>()
 
   private joined = new Set<number>()
+  /** Seats of a saved run that nobody has taken again yet. */
+  private absent = new Set<number>()
   private authored?: () => World
   private stopped = false
   /** Whose controller stopped the run, while it is stopped by one. */
@@ -103,6 +108,7 @@ export class HostSession implements Session {
       this.authored = undefined
     }
     this.joined.clear()
+    this.absent.clear()
     this.buildRun()
     this.isPaused = false
   }
@@ -110,14 +116,27 @@ export class HostSession implements Session {
   /** Pick a saved run up again. Whoever is out of it has no body in the save, and
    * the first hand on a controller or the keys is always player one's. So those who are
    * left move up, in the order they sat in; else whoever opens it steers an empty seat.
-   * Those who sit this floor out (game/out.ts) come after them. */
+   * Those who sit this floor out (game/out.ts) come after them.
+   *
+   * Everybody but player one is set aside (game/aside.ts) until a controller asks for
+   * them: a body that nobody holds would only stand there and be eaten. */
   resume(saved: World): void {
-    const crew = saved.entities.filter((e) => e.playerCtl).sort((a, b) => a.playerCtl!.playerId - b.playerCtl!.playerId)
+    const bySeat = (a: Entity, b: Entity): number => a.playerCtl!.playerId - b.playerCtl!.playerId
+    const crew = [...saved.entities.filter((e) => e.playerCtl).sort(bySeat), ...(saved.aside ?? []).sort(bySeat)]
     for (const [seat, e] of crew.entries()) e.playerCtl!.playerId = seat
     saved.satOut?.sort((a, b) => a.playerId - b.playerId).forEach((o, i) => (o.playerId = crew.length + i))
     this.world = saved
     this.seed = saved.seed // "Run it back" is this station again, not the one the new page would have had
     this.self = crew.length > 0 ? crew[0] : this.self
+    this.joined.clear()
+    this.absent = new Set([...crew.keys(), ...outSlots(saved)].filter((slot) => slot > 0))
+    this.setAbsentAside()
+  }
+
+  /** Also after every tick, for the lift lets those out as well whom nobody holds. */
+  private setAbsentAside(): void {
+    if (this.absent.size === 0 || this.world.gameOver) return
+    for (const e of this.world.entities) if (e.playerCtl && this.absent.has(e.playerCtl.playerId)) setAside(this.world, e, this.self)
   }
 
   /** The current run's seed — the app layer reads it to choose a DIFFERENT one
@@ -136,6 +155,8 @@ export class HostSession implements Session {
     if (slot === 0) return // player 0 already exists (self)
     if (this.joined.has(slot)) return
     this.joined.add(slot)
+    this.absent.delete(slot)
+    if (comeIn(this.world, slot, this.world.entities.find((e) => e.playerCtl && !e.dead) ?? this.self)) return
     // A saved run comes back with everybody who was in it, or will be on the next floor.
     if (this.world.entities.some((e) => e.playerCtl?.playerId === slot) || outSlots(this.world).includes(slot)) return
     const at = playerSpawnPoint(this.world.level, slot)
@@ -168,12 +189,17 @@ export class HostSession implements Session {
     const menu = this.isPaused || this.world.gameOver
     for (const [slot, cmd] of this.inputs) this.inputs.set(slot, this.spend(slot, cmd, menu))
     if (this.isPaused) return
+    for (const { playerCtl } of this.world.entities) {
+      const cmd = playerCtl && this.inputs.get(playerCtl.playerId)
+      if (cmd) this.inputs.set(playerCtl.playerId, this.newDeal(playerCtl.playerId, playerCtl.draft, cmd))
+    }
     for (const [playerId, cmd] of this.remoteInputs) this.inputs.set(playerId, cmd)
     this.hands.calm(this.world, this.inputs)
     this.onTickInputs?.(this.inputs)
     tickWorld(this.world, this.inputs)
     // Whoever sat out the last floor is back in a new body with the old number.
     this.self = this.world.byId.get(this.self.id) ?? this.self
+    this.setAbsentAside()
   }
 
   peekView(): RenderView {
@@ -181,6 +207,6 @@ export class HostSession implements Session {
   }
 
   renderView(): RenderView {
-    return { ...worldView(this.world), runEpoch: this.runEpoch, restless: this.hands.restless(), self: this.self }
+    return { ...worldView(this.world), runEpoch: this.runEpoch, restless: this.hands.restless(handsUp(this.world)), self: this.self }
   }
 }

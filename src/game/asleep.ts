@@ -1,7 +1,7 @@
 // The phone is in a pocket, and its owner on a bus, and their body stands in the corridor.
 //
 // The station does not hunt those who are not there. Nothing sees such a body, nothing
-// hurts it, and it hauls nobody to their feet either. It is over with the first press of
+// hurts it, and it begins to haul nobody to their feet either. It is over with the first press of
 // the friend who comes back. Whose phone is asleep is for the host to say (netHost.ts).
 
 import type { Entity } from './entity'

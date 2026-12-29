@@ -147,29 +147,54 @@ export const overlaps = (a: Rect, b: Rect, thr = 2): boolean => {
   return ox > thr && oy > thr
 }
 
+/** How far a note keeps from the point somebody stands at, in px at zoom 1: from the hair
+ * down to the feet, and as wide as the shoulders. */
+const BODY = { side: 8, up: 25, down: 14 }
+
+/** The gap to ask {@link entityLabelAnchor} for: a note that stands there is left there. */
+export const noteGap = (zoom = 1): number => (BODY.up + 1) * zoom
+
+/** A note stands this much further off, px, rather than on somebody it is not about. */
+const FOR_A_NEIGHBOUR = 40
+
+type At = { x: number; y: number }
+
+/** Who stands where on the screen. */
+export interface Bystanders {
+  /** Whom each box is about, if anybody. */
+  about?: readonly (At | undefined)[]
+  /** The player who reads all this. */
+  you?: At
+  /** How large they are drawn. */
+  zoom?: number
+  /** The highest a box may go: from above it would be pushed back into the picture, onto
+   * whatever it had just got out of the way of. */
+  top?: number
+}
+
 /**
- * Nudge boxes vertically so none overlap, preserving input order (earlier boxes
- * hold their place; later ones are pushed DOWN below whatever they collide with).
+ * Nudge boxes up or down so none overlap, preserving input order: earlier boxes hold
+ * their place, later ones go to the nearest free one, below if above is as near.
  * Deterministic and side-effect-free — returns fresh rects. Two boxes at the same
  * point come out stacked with a `gap` between them.
+ *
+ * A note never hides the one it is about, nor you. It would rather not hide its
+ * neighbours either, but it stays near its own: far off, it would seem to be about
+ * somebody else.
  */
-export const deOverlap = (rects: readonly Rect[], gap = 4, thr = 2): Rect[] => {
+export const deOverlap = (rects: readonly Rect[], gap = 4, thr = 2, { about = [], you, zoom = 1, top = -Infinity }: Bystanders = {}): Rect[] => {
+  const body = ({ x, y }: At): Rect => ({ x: x - BODY.side * zoom, y: y - BODY.up * zoom, w: 2 * BODY.side * zoom, h: (BODY.up + BODY.down) * zoom })
+  const everybody = about.flatMap((at) => (at ? [body(at)] : []))
   const placed: Rect[] = []
-  for (const r of rects) {
-    const cur: Rect = { ...r }
-    // Re-resolve against all placed boxes until a full pass finds no collision
-    // (bounded by the count so a pathological cluster can't spin forever).
-    for (let iter = 0; iter <= placed.length; iter++) {
-      let moved = false
-      for (const p of placed) {
-        if (overlaps(cur, p, thr)) {
-          cur.y = p.y + p.h + gap
-          moved = true
-        }
-      }
-      if (!moved) break
-    }
-    placed.push(cur)
+  for (const [i, r] of rects.entries()) {
+    const own = about[i]
+    const keepOff = [...placed, ...(own ? [body(own)] : []), ...(you ? [body(you)] : [])]
+    const price = (c: Rect): number => Math.abs(c.y - r.y) + FOR_A_NEIGHBOUR * zoom * everybody.filter((b) => overlaps(c, b, thr)).length
+    const free = [r.y, ...[...keepOff, ...everybody].flatMap((p) => [p.y + p.h + gap, p.y - gap - r.h])]
+      .filter((y) => y === r.y || y >= top)
+      .map((y) => ({ ...r, y }))
+      .filter((c) => !keepOff.some((p) => overlaps(c, p, thr)))
+    placed.push(free.reduce((a, b) => (price(b) < price(a) ? b : a), free[0] ?? { ...r }))
   }
   return placed
 }

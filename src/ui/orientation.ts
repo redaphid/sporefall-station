@@ -254,6 +254,8 @@ export const installStage = (el: HTMLElement, gate: { coarsePrimary: boolean }, 
       el.style.height = `${size.h}px`
       el.style.transform = stageTransform(vw, rot, scale)
       el.style.setProperty('--sf-scale', `${scale}`)
+      // Up and down the stage, as the browser sees it. For what must scroll that way only.
+      el.style.setProperty('--sf-scroll', rot === 90 ? 'pan-x' : 'pan-y')
       for (const [k, v] of Object.entries(safeAreaVars(rot))) el.style.setProperty(k, v)
       if (changed) stage.onChange?.()
     },

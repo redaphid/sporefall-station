@@ -36,6 +36,7 @@ import { CORNER_REACH, markUiChrome, widenTap, handBackKeys } from '../ui/chrome
 import { markHudBox } from '../ui/hudRoom'
 import { enterFullscreen, exitFullscreen } from '../ui/fullscreenModel'
 import { installGamepadMenuNav, type GamepadMenuNavOptions, type MenuNavControl } from '../ui/gamepadMenu'
+import { thumbSlider } from '../ui/thumbSlider'
 
 export interface SettingsPanel {
   settings(): GameSettings
@@ -46,6 +47,14 @@ export interface SettingsPanel {
   openForPad(): void
   close(): void
   isOpen(): boolean
+  /** The one switch for sound, for whoever else has a button for it. */
+  sound: SoundSwitch
+}
+
+/** On, off, and nothing in between. */
+export interface SoundSwitch {
+  on(): boolean
+  flip(): void
 }
 
 export interface ThemeOption {
@@ -178,6 +187,10 @@ export const createSettingsPanel = (
     <label style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
       <input type="checkbox" id="fs"> Fullscreen
     </label>`
+  const soundRow = `
+    <label style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
+      <input type="checkbox" id="snd"> Sound
+    </label>`
   const hapticRows = `
     <label style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
       <input type="checkbox" id="hen"> Vibration
@@ -186,7 +199,7 @@ export const createSettingsPanel = (
       <input type="range" id="hin" min="0" max="1" step="0.1" style="width:100%;margin-top:3px">
     </label>`
 
-  panel.innerHTML = qualityRow + handRow + themeRow + flagRows + fullscreenRow + hapticRows
+  panel.innerHTML = qualityRow + soundRow + handRow + themeRow + flagRows + fullscreenRow + hapticRows
 
   // ---- Controller section: button remapping (remap.ts overlay) ------------
   let map = getButtonMap()
@@ -374,6 +387,11 @@ export const createSettingsPanel = (
   const hin = panel.querySelector<HTMLInputElement>('#hin')!
   hen.checked = current.hapticsEnabled
   hin.value = String(current.hapticsIntensity)
+  thumbSlider(hin)
+
+  const snd = panel.querySelector<HTMLInputElement>('#snd')!
+  const showSound = (): void => void (snd.checked = !current.muted)
+  showSound()
 
   const apply = (next: Partial<GameSettings>): void => {
     current = { ...current, ...next }
@@ -441,6 +459,11 @@ export const createSettingsPanel = (
     apply({ steady: steady.checked })
     showSteady()
   })
+  const sound = (on: boolean): void => {
+    apply({ muted: !on })
+    showSound()
+  }
+  snd.addEventListener('change', () => sound(snd.checked))
   left?.addEventListener('change', () => apply({ leftHanded: left.checked }))
   fx.addEventListener('change', () => apply({ shaderFx: fx.value as ShaderFxMode }))
   th?.addEventListener('change', () => apply({ theme: th.value }))
@@ -469,5 +492,6 @@ export const createSettingsPanel = (
     },
     close: () => setOpen(false),
     isOpen,
+    sound: { on: () => !current.muted, flip: () => sound(current.muted === true) },
   }
 }

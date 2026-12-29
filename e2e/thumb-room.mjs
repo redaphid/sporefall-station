@@ -7,6 +7,8 @@
 //   • the two buttons in the corner: a thumb that lands a little beside one still
 //     gets it, and never the other
 //   • the settings: every row a thumb tall, and a finger gets down to Close, whole
+//   • the slider in them: a finger along it slides it, and one that scrolls past it
+//     scrolls, and leaves it where it was
 //
 // Run: ./e2e/run-thumb-room.sh   (own port + own-server verification)
 // Screenshots land in $E2E_OUT/thumb-room/.
@@ -44,7 +46,7 @@ const report = (what, bad) => {
 const handFaults = () => {
   const root = document.querySelector('.draft-screen')
   const leaf = (start) => [...root.querySelectorAll('div')].find((d) => d.children.length === 0 && d.textContent.startsWith(start))
-  const parts = { title: leaf('FLOOR CLEARED'), countdown: leaf('auto-takes'), hint: leaf('◀') }
+  const parts = { title: leaf('FLOOR CLEARED'), countdown: leaf('auto-takes'), hint: leaf('Tap a card') ?? leaf('◀') }
   root.querySelectorAll('.draft-card').forEach((c) => (parts[c.dataset.modId] = c))
   const pause = document.querySelector('[data-role="pause-button"]').getBoundingClientRect()
   // The words, not the box: a title's box is as wide as its row.
@@ -104,9 +106,23 @@ const settingsNow = () => {
   }
 }
 
-/** One finger, up for whoever holds the phone: across the glass when the stage is turned. */
-const swipeUp = async (cdp, [x, y], turned) => {
-  const to = (k) => [{ x: x + (turned ? 9 * k : 0), y: y - (turned ? 0 : 9 * k) }]
+/** The slider in the settings, brought to the middle of them: where it is, what it says. */
+const sliderNow = () => {
+  const slider = document.querySelector('.sf-settings input[type=range]')
+  slider.scrollIntoView({ block: 'center' })
+  const r = slider.getBoundingClientRect()
+  return { at: [(r.left + r.right) / 2, (r.top + r.bottom) / 2], value: Number(slider.value), scrolled: document.querySelector('.sf-settings').scrollTop }
+}
+const sliderAfter = () => {
+  const slider = document.querySelector('.sf-settings input[type=range]')
+  return { value: Number(slider.value), scrolled: document.querySelector('.sf-settings').scrollTop }
+}
+
+/** One finger, 90 px up for whoever holds the phone, or to the left: when the stage is
+ * turned, up is across the glass, and left is up it. */
+const swipe = async (cdp, [x, y], turned, way = 'up') => {
+  const [dx, dy] = way === 'up' ? (turned ? [9, 0] : [0, -9]) : turned ? [0, -9] : [-9, 0]
+  const to = (k) => [{ x: x + dx * k, y: y + dy * k }]
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: to(0) })
   for (let k = 1; k <= 10; k++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: to(k) })
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
@@ -148,8 +164,28 @@ for (const { label, safe, ...opts } of SCREENS) {
   let set = await page.evaluate(settingsNow)
   const wrong = [...(set.open ? [] : ['a tap does not open them']), ...(set.whole ? [] : ['they run off the screen']), ...(opts.isMobile ? set.low : [])]
   const cdp = await context.newCDPSession(page)
+  if (opts.isMobile) {
+    // Not from the middle, where the finger lands: that is where a tap would put it.
+    await page.evaluate(() => {
+      const slider = document.querySelector('.sf-settings input[type=range]')
+      slider.value = '0.9'
+      slider.dispatchEvent(new Event('input'))
+    })
+    let was = await page.evaluate(sliderNow)
+    await swipe(cdp, was.at, set.turned)
+    await page.waitForTimeout(500)
+    let is = await page.evaluate(sliderAfter)
+    if (is.scrolled < was.scrolled + 40) wrong.push('a finger that starts on the slider does not scroll them')
+    if (is.value !== was.value) wrong.push(`a finger that scrolls past the slider moves it from ${was.value} to ${is.value}`)
+    was = await page.evaluate(sliderNow)
+    await swipe(cdp, was.at, set.turned, 'left')
+    await page.waitForTimeout(300)
+    is = await page.evaluate(sliderAfter)
+    if (is.value > 0.3) wrong.push(`a finger along the slider leaves it at ${is.value}`)
+    if (Math.abs(is.scrolled - was.scrolled) > 2) wrong.push('a finger along the slider scrolls them')
+  }
   for (let i = 0; i < 30 && !set.closeWhole; i++) {
-    await swipeUp(cdp, set.middle, set.turned)
+    await swipe(cdp, set.middle, set.turned)
     await page.waitForTimeout(60)
     set = await page.evaluate(settingsNow)
   }

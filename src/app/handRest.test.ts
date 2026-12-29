@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CoopSample } from '../input/gamepadCoop'
 import { serializeWorld, deserializeWorld } from '../game/serialize'
-import { DRAFT_TICKS, floorDraftOffer, OPENING_DRAFT_STREAM } from '../game/systems/draft'
+import { dealFloorDraft, DRAFT_TICKS, floorDraftOffer, OPENING_DRAFT_STREAM } from '../game/systems/draft'
 import { weaponStack } from '../game/systems/inventory'
 import { expectWorldEqual } from '../game/testkit'
 import { emptyInput, type InputCmd } from '../game/types'
@@ -48,6 +48,20 @@ const then = (first: Hands, at: number, after: Hands): Hands => (t) => (t < at ?
 const press: Hands = (t) => ({ attack: t === 0 })
 
 describe('the ring round a card', () => {
+  it('is faint from the first frame, for cards that came up a moment ago', () => {
+    const r = landfall(still)
+    expect(r.s.renderView().restless, 'the opening hand').toEqual([0])
+    r.run(REST_TICKS)
+    expect(r.s.renderView().restless).toEqual([])
+    // Two sets of stairs, the second taken by whoever did not wait for Gale.
+    dealFloorDraft(r.s.world, 1)
+    expect(r.s.renderView().restless, 'the next one').toEqual([0])
+    r.run(REST_TICKS)
+    expect(r.s.renderView().restless).toEqual([])
+    delete r.s.self.playerCtl!.draft
+    expect(r.s.renderView().restless, 'no cards at all').toEqual([])
+  })
+
   it('waits for each player at this screen by themselves, tick for tick with the button', () => {
     const r = landfall(then(hammering, 30, still), still)
     r.run(REST_TICKS - 1)

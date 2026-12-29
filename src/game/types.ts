@@ -31,7 +31,8 @@ export interface InputCmd {
   modSwap?: number
   /** Floor draft: take card N of this player's hand this tick (a tap or click on
    * the card). Optional and edge-triggered like `modSwap`; pad and keyboard
-   * players steer the hand with move + attack/interact instead. */
+   * players steer the hand with move + attack/interact instead. From `NEW_DEAL` up
+   * it takes no card: it pays scrip for three others (systems/draft.ts). */
   draftPick?: number
   /** Host only, never on the wire: this player's phone has fallen silent (asleep.ts). */
   away?: true

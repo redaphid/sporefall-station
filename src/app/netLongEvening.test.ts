@@ -140,6 +140,44 @@ describe('the badges go round', () => {
     expectAlike(night)
   })
 
+  it('a locker is broken open, and what falls out has its number: he sees what fell out', async () => {
+    const night = await lateNight(500)
+    const { host, bram, run } = night
+    const locker = night.crates(18, 7)[17] // out of everybody's reach
+    await run(1)
+    expect(same(bram, locker).kind).toBe('interactable')
+    locker.dead = true
+    host.world.nextId = locker.id + LAST_BADGE
+    const { x, y } = locker.pos
+    const tin = makeEntity('pickup', 'pickup.grenade', x, y, 0.3)
+    tin.pickup = { itemId: 'grenade', qty: 2 }
+    addEntity(host.world, tin)
+    await run(1)
+    expect(same(bram, tin).id).toBe(locker.id)
+    expect(same(bram, tin)).toMatchObject({ kind: 'pickup', pickup: { itemId: 'grenade' } })
+    expect(same(bram, tin).interact).toBeUndefined()
+    expectAlike(night)
+  })
+
+  it('somebody steps out from behind it, with its number: he was never where the locker stood', async () => {
+    const night = await lateNight(500)
+    const { host, bram, run } = night
+    const locker = addEntity(host.world, makeEntity('interactable', 'locker', 12.5, 7.5, 0.3))
+    await run(1)
+    locker.dead = true
+    host.world.nextId = locker.id + LAST_BADGE
+    const stranger = spawnNpc(host.world, 'mutant', 13.5, 7.5)
+    delete stranger.ai
+    const at = new Set<number>()
+    for (let i = 0; i < 20; i++) {
+      await run(1 / 30)
+      const seen = seenBy(bram).find((e) => e.archetype === 'mutant')
+      if (seen) at.add(Math.round(seen.pos.x * 10) / 10)
+    }
+    expect(same(bram, stranger).id).toBe(locker.id)
+    expect([...at]).toEqual([13.5])
+  })
+
   it('the news is of whom it was about, and the arrow points at the prize', async () => {
     const night = await lateNight(LAST_BADGE - 1)
     const { host, bram, run } = night

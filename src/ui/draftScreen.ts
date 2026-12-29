@@ -14,13 +14,13 @@
 import { createEventReader } from '../app/eventLog'
 import type { RenderView } from '../app/session'
 import { MODS } from '../game/data/mods'
-import { draftCards, draftLoadout, type DraftCard, type DraftLoadout } from '../game/systems/draft'
+import { draftCards, draftLoadout, newDealPrice, type DraftCard, type DraftLoadout } from '../game/systems/draft'
 import { weaponStack } from '../game/systems/inventory'
 import { makesRoom, turnBehind } from '../game/systems/modEffect'
 import type { Entity } from '../game/entity'
 import { SIM_RATE } from '../game/types'
 import { playerColor, playerLabel } from '../render/playerIdentity'
-import { markUiChrome } from './chrome'
+import { handBackKeys, markUiChrome } from './chrome'
 import { CARDS, markHudBox, shortStage } from './hudRoom'
 import { arrow, cardSums, turnWords, type CardSum } from './loadoutModel'
 import { arrowColor } from './loadoutPanel'
@@ -45,6 +45,14 @@ export interface DraftSeat {
   restless?: boolean
   /** What they would build on. */
   gun?: DraftLoadout
+  /** Their three cards. One who paid for others has a row of their own. */
+  offer?: readonly string[]
+  /** What another three would cost them, and what they have. Absent where nobody sells. */
+  deal?: { price: number; purse: number }
+  /** The button that pays for them, by name. Absent for a thumb, which finds it on the glass. */
+  dealKey?: string
+  /** A tap or a click on this screen is theirs. */
+  mine?: true
 }
 
 /** A card as this screen shows it, to everybody here who is still choosing. */
@@ -120,7 +128,8 @@ export interface LocalDraft {
 /**
  * Collect the local players still holding a hand. `answeredUntil` hides the
  * `self` seat after a tap, until a hand with a different deadline arrives
- * (a net client hears its hand closed only on the next state message).
+ * (a net client hears its hand closed only on the next state message). `sells`: the
+ * host knows of new deals.
  */
 export const localDraft = (
   entities: readonly Entity[],
@@ -128,6 +137,7 @@ export const localDraft = (
   self: Entity | undefined,
   answeredUntil: number,
   restless: readonly number[] = [],
+  sells = true,
 ): LocalDraft => {
   const out: LocalDraft = { offer: null, seats: [], until: 0, inPlay: false, opening: false }
   for (const e of entities) {
@@ -145,7 +155,15 @@ export const localDraft = (
     // A friend's phone hears of its gun's mods in a letter of their own, a moment after it
     // is back. Until then nothing is said of a gun nobody has looked at.
     const known = !e.combat || e.combat.weapon === 'fists' || weaponStack(e) !== undefined
-    out.seats.push({ playerId: ctl.playerId, cursor: hand.cursor, gun: known ? draftLoadout(e) : undefined, restless: restless.includes(ctl.playerId) })
+    out.seats.push({
+      playerId: ctl.playerId,
+      cursor: hand.cursor,
+      gun: known ? draftLoadout(e) : undefined,
+      restless: restless.includes(ctl.playerId),
+      offer: hand.offer,
+      ...(sells && { deal: { price: newDealPrice(hand), purse: ctl.cash } }),
+      ...(e === self && { mine: true }),
+    })
   }
   return out
 }
@@ -232,7 +250,12 @@ export const cardHint = (hands: CardHands, take: string): string =>
     couch: `◀ ▶ choose  ·  ${take} or SPACE takes it  ·  or tap a card`,
   })[hands]
 
-export type DraftLayout = 'full' | 'strip'
+/** The new deal, as its button says it: the price, and what there is to pay it with. */
+export const dealWords = ({ price, purse }: { price: number; purse: number }): string => `New deal for ${price} scrip (you have ${purse})`
+
+/** `row`: one of several hands on this screen, for somebody here has paid for others.
+ * `spread`: the same, with room to say what the cards do. */
+export type DraftLayout = 'full' | 'strip' | 'row' | 'spread'
 
 export interface DraftScreen {
   /** Show `offer` with each seat's cursor, or hide when `offer` is null. A card that
@@ -265,6 +288,8 @@ const ROOT_STYLE: Record<DraftLayout, string> = {
   strip:
     'position:absolute;left:0;right:0;bottom:0;top:auto;align-items:flex-end;justify-content:center;' +
     'background:none;z-index:60;backdrop-filter:none;overflow:visible;pointer-events:none',
+  row: 'align-items:flex-end;justify-content:center;pointer-events:none',
+  spread: 'align-items:flex-end;justify-content:center;pointer-events:none',
 }
 
 /** One card on one gun: "14 → 28 dmg ▲", "1.7/s → 1.2/s ▼". */
@@ -284,9 +309,19 @@ const SUM_FONT = 'font:700 12.5px/1.25 system-ui;color:#c3c8d4'
 const oneSum = (cards: readonly HandCard[]): boolean =>
   cards.every(({ sums }) => sums.every((s) => JSON.stringify(s) === JSON.stringify(sums[0])))
 
+/** What still does not fit comes a little closer together, letters and all. */
+const shrink = (el: HTMLElement, room: number): void => {
+  if (el.offsetHeight > room && room > 0) el.style.setProperty('zoom', String(Math.max(0.6, Math.floor((room / el.offsetHeight) * 100) / 100)))
+}
+
 /** `onPoint`: the mouse has come to this card. Not a finger, which takes what it lands
  * on, and not an arrow that was lying there when the cards came up under it. */
-export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) => void, onPoint?: (index: number) => void): DraftScreen => {
+export const createDraftScreen = (
+  mount: HTMLElement,
+  onPick: (index: number) => void,
+  onPoint?: (index: number) => void,
+  onDeal?: () => void,
+): DraftScreen => {
   const root = document.createElement('div')
   root.className = 'draft-screen'
   root.dataset.role = 'draft-screen'
@@ -311,6 +346,8 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
   let timer: HTMLDivElement | null = null
   let foot: HTMLDivElement | null = null
   let sofa: HTMLDivElement | null = null
+  let till: HTMLDivElement | null = null
+  let table: ReturnType<typeof createTable> | undefined
 
   const build = (cards: readonly HandCard[], seats: readonly DraftSeat[], heading: string): void => {
     const alike = oneSum(cards)
@@ -428,6 +465,10 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
       panel.appendChild(sofa)
     }
 
+    till = document.createElement('div')
+    till.className = 'draft-till'
+    panel.appendChild(till)
+
     const hint = document.createElement('div')
     hintEl = hint
     hint.style.cssText = 'font:600 14px system-ui;color:#cfd6e4;opacity:.85;text-align:center'
@@ -439,18 +480,56 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
     root.appendChild(panel)
   }
 
+  /** A button for everybody here who may pay for another three. Under one hand they each
+   * have their own, for each has a purse of their own. */
+  const layTill = (seats: readonly DraftSeat[]): void => {
+    if (!till) return
+    const buyers = seats.filter((s) => s.deal)
+    till.style.display = buyers.length > 0 ? 'flex' : 'none'
+    while (till.children.length > buyers.length) till.lastChild!.remove()
+    buyers.forEach(({ playerId, deal, dealKey, mine, restless }, i) => {
+      let button = till!.children[i] as HTMLButtonElement | undefined
+      if (!button) {
+        button = document.createElement('button')
+        button.className = 'draft-deal'
+        button.onclick = () => onDeal?.()
+        handBackKeys(button)
+        till!.appendChild(button)
+      }
+      // Grey is for a purse that is too light. A hand that has not come to rest finds it
+      // dead for a moment, like the ring on the cards: a second tap of the same thumb is
+      // no second deal.
+      const poor = deal!.purse < deal!.price
+      const dead = poor || !!restless || !mine
+      if (button.disabled !== dead) button.disabled = dead
+      const say = `${dealKey ? `[${dealKey}] ` : ''}${dealWords(deal!)}`
+      const text = layout === 'full' && seats.length === 1 ? say : `${playerLabel(playerId)} ${dealKey ? `[${dealKey}] ` : ''}New deal: ${deal!.price} of ${deal!.purse}`
+      const look = `${text}|${poor}|${layout}|${compact}|${tight}`
+      if (button.dataset.look === look) return
+      button.dataset.look = look
+      button.textContent = text
+      button.style.cssText =
+        `font:700 ${layout === 'full' && !tight ? 14 : 12}px system-ui;white-space:nowrap;pointer-events:auto;touch-action:manipulation;` +
+        `padding:${layout !== 'full' ? '3px 8px' : tight ? '5px 14px' : compact ? '8px 16px' : '11px 20px'};border-radius:9px;` +
+        (poor
+          ? 'color:#8a93a6;background:#20242e;border:1px solid #3a4150;cursor:default'
+          : 'color:#1b1405;background:#ffd76a;border:1px solid #ffe9a8;cursor:pointer')
+    })
+  }
+
   /** Size the built hand for `next`. The strip keeps cards tappable but small. */
   const applyLayout = (next: DraftLayout): void => {
     layout = next
-    const strip = next === 'strip'
+    const strip = next !== 'full'
     const small = strip || compact
     // Half the height of the smallest phone would be cards, and the fight is behind them.
     const least = strip && shortStage()
+    const spread = next === 'spread'
     root.style.cssText = ROOT_STYLE[next] + ';display:flex'
     const narrow = compact && root.clientWidth < NARROW_STAGE_PX
     // With a fight behind it the hand is one more thing on the glass, and what is said
     // meanwhile keeps clear of it. Over everything there is nothing to keep clear of.
-    if (panelEl && strip) markHudBox(panelEl, CARDS)
+    if (panelEl && next === 'strip') markHudBox(panelEl, CARDS)
     else delete panelEl?.dataset.hudBox
     if (panelEl)
       panelEl.style.cssText =
@@ -460,6 +539,8 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
       titleEl.style.fontSize = !compact ? '22px' : narrow ? '15px' : '18px'
     }
     if (hintEl) hintEl.style.display = strip ? 'none' : ''
+    if (till) Object.assign(till.style, { gap: '6px', flexWrap: 'wrap', justifyContent: 'center' })
+    if (timer) timer.style.display = next === 'row' || spread ? 'none' : ''
     // Four on the smallest phone, two to a row, and the ram has three numbers to say.
     if (sofa) sofa.style.cssText = `${SUM_FONT};display:${strip ? 'none' : 'grid'};grid-template-columns:auto auto;gap:${narrow ? '0 16px' : compact ? '1px 26px' : '4px 40px'}${narrow ? ';font-size:11px' : ''}`
     // One line on a short stage: under the hint, the countdown fell off the smallest
@@ -471,7 +552,7 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
     if (row) row.style.cssText = `display:flex;gap:${strip ? 8 : compact ? 12 : 18}px;flex-wrap:${small ? 'nowrap' : 'wrap'};justify-content:center`
     for (const card of cardEls) {
       card.style.position = least ? 'relative' : ''
-      card.style.width = least ? '100px' : strip ? '112px' : compact ? '172px' : '190px'
+      card.style.width = least ? '100px' : spread ? '136px' : strip ? '112px' : compact ? '172px' : '190px'
       card.style.minHeight = small ? '0' : '240px'
       card.style.gap = least ? '2px' : strip || tight ? '4px' : compact ? '6px' : '12px'
       card.style.padding = least ? '11px 1px 4px' : strip ? '6px 3px' : tight ? '5px 8px 6px' : compact ? '8px 10px' : '18px 14px'
@@ -482,7 +563,7 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
       const icon = card.children[1] as HTMLElement | undefined
       if (icon) icon.style.fontSize = least || tight ? '22px' : strip ? '28px' : compact ? '40px' : '56px'
       const blurb = card.querySelector<HTMLElement>('.draft-blurb')
-      if (blurb) blurb.style.display = strip ? 'none' : ''
+      if (blurb) Object.assign(blurb.style, { display: strip && !spread ? 'none' : '', fontSize: spread ? '12px' : '13px' })
       // The strip has a fight behind it. The name keeps to one line, and a warning
       // takes the place of the rarity, which the frame's colour tells as well. Who gets
       // nothing out of which card they have read while nobody was fighting yet.
@@ -513,20 +594,24 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
   const fitHand = (): void => {
     tight = false
     applyLayout('full')
-    if (!compact || !panelEl || panelEl.offsetHeight <= root.clientHeight) return
-    tight = true
+    if (!panelEl || panelEl.offsetHeight <= root.clientHeight) return
+    tight = compact
     applyLayout('full')
+    shrink(panelEl, root.clientHeight)
   }
 
   const screen: DraftScreen = {
     get visible() {
-      return shownKey !== ''
+      return shownKey !== '' || !!table?.visible
     },
     get layout() {
       return layout
     },
     update(offer, seats, secondsLeft, next = 'full', title = FLOOR_TITLE, hint = cardHint('couch', 'A')) {
-      if (!offer || offer.length === 0 || seats.length === 0) {
+      const rows = offer ? handsApart(seats) : []
+      if (rows.length > 1) (table ??= createTable(mount, onPick, onPoint, onDeal)).update(rows, secondsLeft, next, title)
+      else table?.update([], 0)
+      if (!offer || offer.length === 0 || seats.length === 0 || rows.length > 1) {
         if (shownKey) {
           root.style.display = 'none'
           root.replaceChildren()
@@ -547,14 +632,16 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
       if (fresh) build(cards, seats, title)
       shownKey = key
       const turned = fresh || next !== layout
-      if (turned && next === 'strip') {
+      if (turned && next !== 'full') {
         tight = false
         applyLayout(next)
       }
       if (hintEl && hintEl.textContent !== hint) hintEl.textContent = hint
       if (timer) timer.textContent = `auto-takes the highlighted card in ${Math.max(0, secondsLeft)}s`
+      layTill(seats)
       // Measured with its last line in: that one is the first to fall off the glass.
       if (next === 'full' && (measureCompact() || turned)) fitHand()
+      layTill(seats)
       cardEls.forEach((card, i) => {
         const here = seats.filter((s) => s.cursor === i)
         // The ring is what a button takes, so it is faint until a button takes it. The
@@ -592,4 +679,75 @@ export const createDraftScreen = (mount: HTMLElement, onPick: (index: number) =>
     },
   }
   return screen
+}
+
+/** Who still looks at the same three cards, and who has paid for others. */
+export const handsApart = (seats: readonly DraftSeat[]): DraftSeat[][] => {
+  const rows = new Map<string, DraftSeat[]>()
+  for (const seat of seats) {
+    const cards = (seat.offer ?? []).join()
+    rows.set(cards, [...(rows.get(cards) ?? []), seat])
+  }
+  return [...rows.values()]
+}
+
+/** One screen, and not everybody at it has the same three cards: every hand in a small
+ * row of its own, under one title, and one clock for all. Behind them the dark, or, where
+ * somebody is back in the fight, nothing at all. */
+const createTable = (mount: HTMLElement, onPick: (index: number) => void, onPoint?: (index: number) => void, onDeal?: () => void) => {
+  const root = document.createElement('div')
+  root.className = 'draft-table'
+  root.style.display = 'none'
+  const title = document.createElement('div')
+  const rowsEl = document.createElement('div')
+  const clock = document.createElement('div')
+  const all = document.createElement('div')
+  all.append(title, rowsEl, clock)
+  root.append(all)
+  markUiChrome(root)
+  mount.appendChild(root)
+  /** Whose cards lie in each row right now. A tap takes a card from one's own hand only. */
+  let whose: DraftSeat[][] = []
+  const hands: DraftScreen[] = []
+  let look = ''
+  const own = (k: number) => whose[k]?.some((s) => s.mine)
+  return {
+    get visible() {
+      return whose.length > 0
+    },
+    update(rows: DraftSeat[][], secondsLeft: number, layout: DraftLayout = 'full', heading = ''): void {
+      const was = whose.length
+      whose = rows
+      if (rows.length === 0) {
+        if (was === 0) return
+        root.style.display = 'none'
+        for (const hand of hands) hand.update(null, [], 0)
+        return
+      }
+      const strip = layout !== 'full'
+      const { clientWidth: w, clientHeight: h } = mount
+      const short = h > 0 && h < SHORT_STAGE_PX
+      // Whoever paid for three cards wants to read what they do, where there is room.
+      const roomy = !strip && (h >= 520 || (rows.length === 2 && w >= 900 && h >= 360))
+      clock.textContent = `auto-takes the highlighted cards in ${secondsLeft}s`
+      rows.forEach((seats, k) => {
+        hands[k] ??= createDraftScreen(rowsEl, (i) => own(k) && onPick(i), (i) => own(k) && onPoint?.(i), onDeal)
+        hands[k].update(seats[0].offer ?? [], seats, secondsLeft, roomy ? 'spread' : 'row')
+      })
+      hands.slice(rows.length).forEach((hand) => hand.update(null, [], 0))
+      if (title.textContent !== heading) title.textContent = heading
+      const now = [layout, w, h, ...rows.map((seats) => [seats.length, seats[0].offer])].join()
+      if (was > 0 && now === look) return
+      look = now
+      root.style.cssText = `${ROOT_STYLE[strip ? 'strip' : 'full']};display:flex`
+      all.style.cssText = `display:flex;flex-direction:column;align-items:center;gap:${strip ? 0 : short ? 4 : 18}px`
+      title.style.cssText = `font:800 ${short ? 15 : 22}px system-ui;color:#ffd75e;text-shadow:0 2px 6px #000;display:${strip ? 'none' : ''}`
+      rowsEl.style.cssText = `display:flex;flex-wrap:wrap;justify-content:center;gap:${short ? '2px 12px' : '18px 40px'}`
+      clock.style.cssText = `font:600 ${short ? 12 : 13}px system-ui;color:#8a93a6`
+      // With a fight on they get half of the glass at most.
+      shrink(all, strip ? h / 2 : h)
+      if (strip) markHudBox(rowsEl, CARDS)
+      else delete rowsEl.dataset.hudBox
+    },
+  }
 }

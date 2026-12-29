@@ -6,8 +6,9 @@
 
 import { MODS, modMaxStacks, stackMod, type ModDef, type ModRarity } from '../data/mods'
 import { WEAPONS, type WeaponDef } from '../data/items'
-import { SPAWN_GRACE_TICKS, type Entity, type ItemStack, type WeaponMod } from '../entity'
+import { SPAWN_GRACE_TICKS, type DraftHand, type Entity, type ItemStack, type WeaponMod } from '../entity'
 import { hashLabel, mulberry32, type Rng } from '../rng'
+import { powInt } from '../simMath'
 import { emptyInput, SIM_RATE, type InputCmd } from '../types'
 import type { World } from '../world'
 import { applyModPickup, weaponStack } from './inventory'
@@ -30,9 +31,10 @@ export interface DraftCard {
 }
 
 /** Draw `count` DISTINCT mod ids from the registry, weighted by rarity, without
- * replacement — a pure function of the supplied RNG stream position. */
-export const draftOffer = (rng: Rng, count = 3): string[] => {
-  const remaining: ModDef[] = Object.values(MODS)
+ * replacement — a pure function of the supplied RNG stream position. `but`: cards
+ * that are not in the box this time. */
+export const draftOffer = (rng: Rng, count = 3, but: readonly string[] = []): string[] => {
+  const remaining: ModDef[] = Object.values(MODS).filter((m) => !but.includes(m.id))
   const chosen: string[] = []
   while (chosen.length < count && remaining.length > 0) {
     const total = remaining.reduce((s, m) => s + RARITY_WEIGHT[m.rarity], 0)
@@ -210,10 +212,43 @@ export const dealOpeningDraft = (w: World): void => {
   for (const e of w.entities) dealOpeningHand(w, e)
 }
 
+/** What the first new deal of a hand costs, in scrip. Each further one in the same
+ * hand costs twice the last: 60, 120, 240. The next floor starts at 60 again. */
+export const NEW_DEAL_SCRIP = 60
+/** A new deal leaves at least this long to read it, and never gives the whole clock back. */
+export const NEW_DEAL_READ_TICKS = 8 * SIM_RATE
+/** A `draftPick` from here up is no card but "another three": `NEW_DEAL` plus how many
+ * new deals the hand in front of the player has had. So a second tap on the same button,
+ * or one that comes late from a friend's phone, does not pay for a second deal. A host
+ * that knows nothing of it looks for card 224, finds none, and leaves the hand alone. */
+export const NEW_DEAL = 0xe0
+const MOST_DEALS = 0xfe - NEW_DEAL
+
+export const newDealPick = (hand: Pick<DraftHand, 'deals'>): number => NEW_DEAL + (hand.deals ?? 0)
+export const newDealPrice = (hand: Pick<DraftHand, 'deals'>): number => NEW_DEAL_SCRIP * powInt(2, hand.deals ?? 0)
+
+/** Another three cards, out of the player's own pocket: none of the three they give
+ * back, and the same three for everybody who asks at the same point. A stream of its
+ * own, so no other dice in the station hear of it. */
+const dealAgain = (w: World, e: Entity): void => {
+  const ctl = e.playerCtl!
+  const hand = ctl.draft!
+  const price = newDealPrice(hand)
+  const deals = (hand.deals ?? 0) + 1
+  // Whoever is on the floor does not see the cards, let alone the price.
+  if (ctl.downed || !(ctl.cash >= price) || deals > MOST_DEALS) return
+  const from = hand.opening ? OPENING_DRAFT_STREAM : w.floor - 1
+  const offer = draftOffer(mulberry32(hashLabel(w.seed >>> 0, `draft:${from}:deal:${deals}`)), hand.offer.length, hand.offer)
+  if (offer.length === 0) return
+  ctl.cash -= price
+  const until = Math.max(hand.until, w.tick + NEW_DEAL_READ_TICKS)
+  ctl.draft = { ...hand, offer, cursor: firstGood(e, offer), until, held: PREV | NEXT | CONFIRM, deals }
+}
+
 /**
  * Run every open hand for one tick and return the inputs the rest of the sim
  * should see. A drafting player's command steers the hand (move = cursor,
- * attack/interact = take, `draftPick` = take that card) and is replaced by a
+ * attack/interact = take, `draftPick` = take that card or pay for others) and is replaced by a
  * neutral one, so the drafter stands still and cannot fire; they are also
  * invulnerable until they pick. Everyone else plays on: nobody waits.
  */
@@ -236,6 +271,7 @@ export const draftSystem = (w: World, inputs: Map<number, InputCmd>): Map<number
     if (pressed & NEXT) hand.cursor = (hand.cursor + 1) % n
     const direct = cmd?.draftPick
     if (direct !== undefined && Number.isInteger(direct) && direct >= 0 && direct < n) takeCard(w, e, direct, false)
+    else if (direct === newDealPick(hand)) dealAgain(w, e)
     else if (pressed & CONFIRM) takeCard(w, e, hand.cursor, false)
     else if (w.tick >= hand.until) takeCard(w, e, hand.cursor, true)
     else if (e.health) e.health.iframes = Math.max(e.health.iframes, 2)

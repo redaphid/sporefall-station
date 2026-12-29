@@ -695,7 +695,8 @@ export const nextFloor = (w: World, bySlot?: number): void => {
   w.entities = []
   w.byId.clear()
   w.rng = w.baseRng.fork(`sim:${w.floor}`)
-  for (const p of players) {
+  // Whoever is set aside goes along in the luggage, by the same rules.
+  for (const p of [...players, ...(w.aside ?? [])]) {
     const at = playerSpawnPoint(w.level, p.playerCtl!.playerId)
     p.pos.x = at.x
     p.pos.y = at.y
@@ -715,6 +716,7 @@ export const nextFloor = (w: World, bySlot?: number): void => {
       p.playerCtl.misdeedUntilTick = 0
       if (p.loadout) leaveFloorKeys(p.loadout)
     }
+    if (w.aside?.includes(p)) continue
     p.dead = false
     w.entities.push(p)
     w.byId.set(p.id, p)

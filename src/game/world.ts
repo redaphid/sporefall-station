@@ -213,6 +213,9 @@ export interface World {
   /** Players who died for good on this floor and come back on the next (out.ts). Absent
    * when there are none, and serialized only then. */
   satOut?: Out[]
+  /** Players of a saved run whom nobody holds a controller for, body and all (aside.ts).
+   * Absent when there are none, and serialized only then. */
+  aside?: Entity[]
   /** Nobody has done anything in this run yet, and the enemies leave the players
    * alone (systems/calm.ts). Gone with the first input, and serialized only
    * while it is there. */

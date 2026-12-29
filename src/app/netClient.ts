@@ -32,6 +32,7 @@ import {
   type InventoryMsg,
   type LobbyStateMsg,
   type PingMsg,
+  type ByeMsg,
   type PongMsg,
   type StateMsg,
   type WelcomeMsg,
@@ -39,7 +40,7 @@ import {
   type WireSnapshot,
 } from '../net/protocol/messages'
 import { isKnownMsgType, MsgType, PROTOCOL_VERSION, type DropReason, type LinkPath, type Transport } from '../net/types'
-import { DEGRADED_AFTER_MS, HOST_AWAY, HOST_OUT, LINK_COPY, linkHealth, PING_INTERVAL_MS, STALLED_AFTER_MS, WAITING_AFTER_TICKS, type LinkStatus } from './linkHealth'
+import { DEGRADED_AFTER_MS, HOST_AWAY, HOST_BUSY, HOST_OUT, LINK_COPY, linkHealth, PING_INTERVAL_MS, STALLED_AFTER_MS, WAITING_AFTER_TICKS, type LinkStatus } from './linkHealth'
 import { HEARD_MOST } from './callName'
 import { readReason } from './whyOver'
 import { crewNewsLine, NEWS_TICKS, type CrewLineNews } from './crewWatch'
@@ -548,7 +549,16 @@ export class NetClientSession implements Session {
         this.taken = false // radio still gone — try again
       }
     }
-    if (looking()) this.setPhase('ended')
+    if (looking()) this.giveUp()
+  }
+
+  /** Nobody came to the door. Whoever goes away from it hangs up first: a host who
+   * wakes later would find the knock and let somebody in who has read that it is over.
+   * In a run the page is still there, and whoever is let in late is in. */
+  private giveUp(): void {
+    const unheard = this.phase !== 'reconnecting' || (!this.rejoinToken && this.hostIsOut())
+    if (!this.boarded) void this.close().catch(() => {})
+    this.setPhase(unheard ? 'unreachable' : 'ended')
   }
 
   async start(): Promise<void> {
@@ -572,7 +582,7 @@ export class NetClientSession implements Session {
     if (this.phase === 'reconnecting') {
       this.lookedMs += Math.min(sinceTick, LOOKED_MS)
       if (this.knockedMs !== undefined) this.knockedMs += Math.min(sinceTick, LOOKED_MS)
-      if (this.lookedMs >= RECONNECT_GIVE_UP_MS) this.setPhase('ended')
+      if (this.lookedMs >= RECONNECT_GIVE_UP_MS) this.giveUp()
       return
     }
     if (this.transport.medium !== 'online' || this.phase !== 'playing') return
@@ -606,7 +616,9 @@ export class NetClientSession implements Session {
 
   /** What there is to read while we look for the host. */
   lineWords(): string {
-    return this.hostIsOut() ? HOST_OUT : LINK_COPY[this.transport.medium].reconnecting
+    if (!this.hostIsOut()) return LINK_COPY[this.transport.medium].reconnecting
+    // Whoever has never seen the host cannot have lost them.
+    return this.hostOut || this.rejoinToken ? HOST_OUT : HOST_BUSY
   }
 
   private hostIsOut(): boolean {
@@ -630,7 +642,7 @@ export class NetClientSession implements Session {
   /** Tell the host we are going, so that the crew does not wonder about our
    * phone. Our place is held all the same. */
   sayBye(): void {
-    this.queue?.lastWord(encodeJson(MsgType.Bye, {}))
+    this.queue?.lastWord(encodeJson(MsgType.Bye, (this.rejoinToken ? {} : { neverIn: true }) satisfies ByeMsg))
   }
 
   /** Leave on purpose (Main menu): hang up without the reconnect a drop would
@@ -707,7 +719,15 @@ export class NetClientSession implements Session {
         if (this.helloAttempts >= HELLO_MAX_ATTEMPTS) {
           // Out of attempts with the link still up. Say so — a join that keeps
           // retrying behind a frozen status line is the bug, not the fix.
-          this.setPhase('unreachable')
+          //
+          // A relay loses no knock: this one lies unread on a phone that is asleep, or
+          // shows the app where its owner is just reading out the code. So we stay at
+          // the door as long as anybody who was in before.
+          if (this.transport.medium === 'online' && this.transport.reconnect) {
+            this.taken = true
+            this.knockedMs = DEGRADED_AFTER_MS
+            this.lookForHost()
+          } else this.giveUp()
           return
         }
         this.sendHello()
@@ -767,6 +787,7 @@ export class NetClientSession implements Session {
   }
 
   private onMessage(msg: Uint8Array): void {
+    if (this.departure === 'we-left') return // on its way as we hung up
     try {
       this.handleMessage(msg)
     } catch {

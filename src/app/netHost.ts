@@ -6,7 +6,7 @@ import { setupFloor } from '../game/systems/missions'
 import { lockdownView } from '../game/systems/alarm'
 import { blackoutInForce } from '../game/systems/complexDirector'
 import { revealInForce } from '../game/systems/mireclaw'
-import { createWorld, stationAlerted, tickWorld, type RunMode, type World } from '../game/world'
+import { createWorld, stationAlerted, takeAway, tickWorld, type RunMode, type World } from '../game/world'
 import type { Entity, EntityKind } from '../game/entity'
 import { modifierView } from '../game/floorModifiers'
 import { sealKeys } from '../game/sealKeys'
@@ -29,6 +29,7 @@ import {
   type InventoryMsg,
   type LobbyPlayer,
   type PingMsg,
+  type ByeMsg,
   type PongMsg,
   type StateMsg,
   type WatchMsg,
@@ -128,6 +129,8 @@ interface PeerState extends InputState {
   rttMs: number | null
   /** They said goodbye. */
   left?: boolean
+  /** And that they had never heard us say come in. */
+  neverIn?: boolean
   /** Dead for good, and this friend's slot is whose shoulder they look over. */
   watching?: number
   /** Where their eyes last were, and when. */
@@ -756,6 +759,11 @@ export class NetHostSession implements Session {
     // remember the slot so the same player can rejoin within the grace window.
     if (this.started && p.slot >= 0 && p.entityId !== undefined) {
       const { slot, name, token, entityId, left } = p
+      // They had gone before we read that they had come: nobody lives in this one.
+      if (p.neverIn) {
+        takeAway(this.world, entityId)
+        return
+      }
       this.keepSeat({ slot, name, token, entityId, left }, this.world.tick - p.quietTicks, p.hasInput || this.transport.medium !== 'online' ? undefined : p.peer)
     }
   }
@@ -771,8 +779,7 @@ export class NetHostSession implements Session {
     for (const [slot, ghost] of this.ghosts) {
       if (this.world.tick < ghost.expiresAtTick) continue
       this.ghosts.delete(slot)
-      const avatar = this.world.byId.get(ghost.entityId)
-      if (avatar) avatar.dead = true
+      takeAway(this.world, ghost.entityId)
     }
   }
 
@@ -857,6 +864,7 @@ export class NetHostSession implements Session {
     }
     if (type === MsgType.Bye) {
       p.left = true
+      p.neverIn = decodeJson<ByeMsg | null>(msg)?.neverIn === true
       return
     }
     if (type === MsgType.Watch) {

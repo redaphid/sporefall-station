@@ -796,6 +796,12 @@ export interface PingMsg {
   rtt?: number
 }
 
+/** A goodbye. */
+export interface ByeMsg {
+  /** From somebody who knocked, and went away before anyone had let them in. */
+  neverIn?: boolean
+}
+
 export interface PongMsg {
   t: number
 }

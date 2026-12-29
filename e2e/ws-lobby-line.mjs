@@ -183,6 +183,40 @@ await playAll({
       check((await playing(r.bram)) && (await crew(host)) === '0,1', `one body each${how}`, await crew(host))
     }
   },
+  // Odile reads the code out in another app, and stays there to talk. Bram is quick.
+  'the host is in another app for half a minute': async () => {
+    for (const [how, going] of [['', false], [' (the run is going)', true]]) {
+      const host = await (await phone('Odile')).open()
+      await host.getByRole('button', { name: 'Host online game' }).tap()
+      await host.waitForFunction(() => document.querySelector('#room-code')?.textContent?.length === 4, null, { timeout: 60000 })
+      const code = await host.evaluate(() => document.querySelector('#room-code').textContent)
+      const r = { host, bram: await (await phone('Bram')).open() }
+      if (going) {
+        await host.getByRole('button', { name: 'Start game' }).tap()
+        await playing(host)
+      }
+      const back = host.evaluate(() => {
+        const t = performance.now()
+        while (performance.now() - t < 32_000);
+      })
+      await sleep(200)
+      await dial(r.bram, code)
+      await listen(r.bram)
+      await sleep(26_000)
+      check(/The host is away — waiting…$/.test(await said(r.bram)), `he is told, and waits${how}`, await said(r.bram))
+      if (!how) await r.bram.screenshot({ path: join(OUT, 'lobby-line-away-bram.png') })
+      await back
+      if (!going) {
+        check((await aboard(host, 2)) && (await aboard(r.bram, 2)), 'she is back, and there are two on both lists')
+        await shoot(r, 'back')
+        await host.getByRole('button', { name: 'Start game' }).tap()
+      }
+      check(await playing(r.bram), `and he is in the run${how}`)
+      if (!how) await shoot(r, 'back-run')
+      check((await crew(host)) === '0,1', `one body each${how}`, await crew(host))
+      check(!/never answered|Lost the connection/.test(await said(r.bram)), `nobody told him that it was over${how}`, await said(r.bram))
+    }
+  },
   'the host goes home': async () => {
     const r = await lobby()
     await listen(r.bram)

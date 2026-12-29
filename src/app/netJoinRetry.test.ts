@@ -302,6 +302,25 @@ describe('join handshake — retried until answered, then given up on OUT LOUD',
     expect(c.session.phase).toBe('unreachable')
   })
 
+  it('and means it: an answer that comes later opens nothing', async () => {
+    // The page has closed the book by then. "Connected" would be a room without a door:
+    // a body in the run, and its owner looking at the lobby for good.
+    const hub = new LossyHub()
+    const host = new NetHostSession(17, 'Alice', stubInput(), hub.hostTransport)
+    await host.start()
+    hub.h2cDrops = [{ type: MsgType.Welcome, times: 9 }]
+    const c = hub.addClient('Bob')
+    await c.session.start()
+    c.connect()
+    await settle()
+    await advance(60_000)
+    expect(c.session.phase).toBe('unreachable')
+    host.beginGame()
+    await settle()
+    await advance(5_000)
+    expect(c.session.phase).toBe('unreachable')
+  })
+
   it('costs ZERO bytes once the join has completed', async () => {
     // The whole point of retry-not-keepalive: a joined client must never put a
     // single extra byte on the wire, on a radio this game shares with the game.

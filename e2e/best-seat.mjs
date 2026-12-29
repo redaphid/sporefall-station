@@ -78,7 +78,7 @@ const GLASS = () => {
     next: text('[data-role=seat-next]'),
     line: text('[data-role=seat-line]'),
     dark: up(lids) ? Number(lids.style.opacity) : 0,
-    buttons: [...document.querySelectorAll('button')].filter(up).map((b) => b.textContent.trim()).filter((t) => /back|Seed|menu|playing|End it/i.test(t)),
+    buttons: [...document.querySelectorAll('button')].filter(up).map((b) => b.textContent.trim()).filter((t) => /back|map|menu|playing|End it/i.test(t)),
     hud: up(document.querySelector('#hp')),
   }
 }

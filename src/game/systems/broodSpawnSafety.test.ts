@@ -84,7 +84,9 @@ const summonedBrood = (seed: number) => {
 
 describe('the boss summons brood into places a body actually fits', () => {
   it('no brood add materialises inside a solid tile', () => {
-    const brood = summonedBrood(1)
+    // Eight alive are all it calls for. On seed 1 fewer die under it than used to, so it
+    // stops at ten; on seed 6 it calls eighteen.
+    const brood = summonedBrood(6)
     expect(brood.length, 'the boss never summoned — scenario is not exercising the fight').toBeGreaterThan(10)
     const walled = brood.filter((b) => b.inWall)
     expect(

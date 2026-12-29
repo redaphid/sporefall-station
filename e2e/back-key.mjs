@@ -60,7 +60,7 @@ const scene = async (name, play) => {
   await page.context().close()
 }
 
-await scene('once, twice, and forward again', async ({ page, run, back, left, card, tick }) => {
+await scene('once, twice, and forward again', async ({ page, run, back, left, card, tick, resume }) => {
   await page.goto(BASE + '/')
   await run()
   await sleep(1500)
@@ -75,6 +75,11 @@ await scene('once, twice, and forward again', async ({ page, run, back, left, ca
   await page.waitForFunction(() => window.world?.tick > 0, null, { timeout: 60000 }).catch(() => {})
   await sleep(500)
   check((await tick()) === stands && (await card()), 'forward again: the same moment, and the card', { stands, now: await tick() })
+  await resume()
+  await sleep(300)
+  check((await tick()) > stands, 'and on they play')
+  await back()
+  check(!left() && (await card()), 'and Back is the card again')
 })
 
 await scene('twenty times', async ({ page, run, back, left, card, pages, resume, tick }) => {
@@ -117,27 +122,70 @@ await scene('five runs, and five times the main menu', async ({ page, button, ru
   check(left(), 'and from the menu one Back is enough', page.url().slice(0, 40))
 })
 
-await scene('the settings', async ({ page, run, back, left, card }) => {
+await scene('what lies open over a run', async ({ page, run, back, left, card }) => {
   await page.goto(BASE + '/')
   await run()
-  const open = () => page.evaluate(() => { const panel = document.querySelector('[data-role=settings-close]'); return !!panel?.checkVisibility() })
-  const gear = () => page.locator('button[aria-label="Settings"]').tap()
+  const open = () => page.evaluate(() => !!document.querySelector('[data-role=settings-close]')?.checkVisibility())
+  const gear = async () => {
+    await page.locator('button[aria-label="Settings"]').tap()
+    await sleep(300)
+  }
   await gear()
-  await sleep(200)
-  check(await open(), 'they are open over a run')
+  check(await open(), 'the settings are open')
   await back()
   check(!left() && !(await open()) && !(await card()), 'Back closes them, and nothing else')
-  await page.touchscreen.tap(370, 200)
   await back()
-  check(await card(), 'the next one is the card')
+  check(!left() && (await card()), 'once more, without a touch in between: the card')
   await sleep(700)
   await gear()
-  await sleep(200)
-  check(await open(), 'open over the card')
   await back()
-  check(!left() && !(await open()) && (await card()), 'they close first')
+  check(!left() && !(await open()) && (await card()), 'open over the card they close first')
   await back()
   check(left(), 'and then it is out')
+})
+
+await scene('the pages before a run', async ({ page, button, back, left, pages }) => {
+  await page.goto(BASE + '/')
+  const menu = () => button('Solo run').isVisible()
+  const shown = (what) => page.evaluate((what) => !!document.querySelector(what)?.checkVisibility(), what)
+  await button('Solo run').waitFor({ timeout: 60000 })
+  const deep = await pages()
+  for (const [press, what] of [
+    ['Settings', '[data-role=settings-close]'],
+    ['Test scenarios', '[data-role=test-scenarios]'],
+    ['Play online', '[data-role=online-code]'],
+  ]) {
+    await button(press).tap()
+    await page.waitForFunction((what) => document.querySelector(what)?.checkVisibility(), what, { timeout: 10000 })
+    await sleep(200)
+    await back()
+    await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => /Solo run/.test(b.textContent) && b.checkVisibility()), null, { timeout: 30000 }).catch(() => {})
+    check(!left() && !(await shown(what)) && (await menu()), `${press}: Back is the menu again`, page.url().slice(0, 60))
+  }
+  check((await pages()) <= deep + 1, 'and nothing piles up', { deep, now: await pages() })
+  await back()
+  check(left(), 'from the menu itself it is out', page.url().slice(0, 40))
+})
+
+await scene('the page is loaded anew', async ({ page, button, run, quiet, back, left, card }) => {
+  await page.goto(BASE + '/')
+  await button('Test scenarios').waitFor({ timeout: 60000 })
+  await button('Test scenarios').tap()
+  await sleep(500)
+  await page.reload()
+  await button('Solo run').waitFor({ timeout: 60000 })
+  await back()
+  check(left(), 'with a list open: it is gone, and so is its Back', page.url().slice(0, 40))
+  await page.goto(BASE + '/')
+  await run()
+  await page.locator('button[aria-label="Settings"]').tap()
+  await sleep(1800)
+  await page.reload()
+  await quiet().catch(() => {}) // back in the run by itself, at its card
+  await sleep(500)
+  check(await card(), 'in a run with the settings open: they are back at the card')
+  await back()
+  check(left(), 'and one Back is out', page.url().slice(0, 40))
 })
 
 await scene('the last screen', async ({ page, run, back, left }) => {
@@ -156,7 +204,7 @@ await scene('the last screen', async ({ page, run, back, left }) => {
 })
 
 await scene('a thumb on the stick', async ({ page, run, back, card, resume }) => {
-  await page.goto(BASE + '/')
+  await page.goto(BASE + '/?seed=3') // with room to walk
   await run()
   const cdp = await page.context().newCDPSession(page)
   const me = () => page.evaluate(() => { const { x, y } = world.entities.find((e) => e.playerCtl).pos; return [x, y] })

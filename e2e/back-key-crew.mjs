@@ -23,12 +23,16 @@ const byHand = async (name, press) => {
   if (press) await page.getByRole('button', { name: press }).tap()
   return page
 }
-const crew = async () => {
+const lobby = async () => {
   const host = await byHand('Odile', 'Host online game')
   await host.waitForFunction(() => document.querySelector('#room-code')?.textContent?.length === 4, null, { timeout: 60000 })
   const friend = await byHand('Bram')
   await dial(friend, await host.evaluate(() => document.querySelector('#room-code').textContent))
   await host.waitForFunction(() => document.querySelectorAll('#players > *').length === 2, null, { timeout: 60000 })
+  return { host, friend }
+}
+const crew = async () => {
+  const { host, friend } = await lobby()
   await host.getByRole('button', { name: 'Start game' }).tap()
   for (const page of [host, friend]) await page.locator('[data-role=pause-button]').waitFor({ timeout: 60000 })
   await host.evaluate(() => {
@@ -76,6 +80,19 @@ await playAll({
     await sleep(4000)
     const heard = await friend.evaluate(() => window.heard)
     check(!heard.some(([w]) => w === 'HOST LEFT'), 'is waited for, as before', heard)
+  },
+  'in the lobby': async () => {
+    const { host, friend } = await lobby()
+    await back(host)
+    check(await host.getByRole('button', { name: 'Stop hosting? Press again' }).isVisible(), 'the host is asked first')
+    check((await host.evaluate(() => document.querySelectorAll('#players > *').length)) === 2, 'and the room is whole')
+    await back(friend)
+    await friend.getByRole('button', { name: 'Solo run' }).waitFor({ timeout: 30000 }).catch(() => {})
+    check(await friend.getByRole('button', { name: 'Solo run' }).isVisible(), 'a friend is at the menu', friend.url().slice(0, 60))
+    await back(friend)
+    check(friend.url() === CHAIRS, 'and then out', friend.url().slice(0, 40))
+    await back(host)
+    check(host.url() === CHAIRS, 'the host means it', host.url().slice(0, 40))
   },
   'a friend': async () => {
     const { host, friend } = await crew()

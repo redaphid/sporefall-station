@@ -104,10 +104,9 @@ const lift = () => {
 }
 
 describe('while they are on it', () => {
-  it('the first floor says so, the rest is as in any run, and the end says how far', () => {
+  it('the floors are as in any run, and the end says which station and how far', () => {
     const r = lift()
     r.go(1)
-    expect(r.log.nameOf(1)).toBe("FLOOR 1 — TODAY'S STATION")
     r.go(2)
     expect(r.log.nameOf(2)).toBe('FLOOR 2')
     r.go(3)
@@ -131,7 +130,7 @@ describe('while they are on it', () => {
     expect(bestOn('2026-12-29')).toBe(2)
     expect(r.log.epitaph(2)).toBe("29 December's station, your best: floor 2")
     r.go(1, { runEpoch: 2 }) // Run it back: the same map again
-    expect(r.log.nameOf(1)).toBe("FLOOR 1 — 29 DECEMBER'S STATION")
+    expect(r.log.epitaph(1)).toBe("29 December's station, your best: floor 2")
   })
 
   it('New Seed leaves it, with nothing more said or kept', () => {
@@ -139,7 +138,6 @@ describe('while they are on it', () => {
     r.go(1)
     r.phone.seed = 7
     r.go(5, { runEpoch: 2 })
-    expect(r.log.nameOf(1)).toBe('FLOOR 1')
     expect(r.log.epitaph(5)).toBe('your deepest yet')
     expect(bestOn('2026-12-29')).toBe(1)
   })

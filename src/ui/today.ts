@@ -70,8 +70,8 @@ export const todayLine = (day: string): string => {
   return best ? `${dayWords(day)}. Your best: floor ${best}` : `${dayWords(day)}. One map for everybody`
 }
 
-/** The log of depths (deepest.ts), which says on a day's station that it is one, and how
- * far down it this phone has been. What counts is what counts there. */
+/** The log of depths (deepest.ts), which says at the end of a day's station that it was
+ * one, and how far down it this phone has been. What counts is what counts there. */
 export const withToday = (log: DepthLog, seed: () => number, now: () => number = Date.now): DepthLog => {
   let run: number | undefined
   let day: string | undefined
@@ -91,7 +91,7 @@ export const withToday = (log: DepthLog, seed: () => number, now: () => number =
       best = view.floor
       keepBest(day, best, now())
     },
-    nameOf: (floor) => (day && floor === 1 ? `FLOOR 1 — ${stationWords(day, now()).toUpperCase()}` : log.nameOf(floor)),
+    nameOf: (floor) => log.nameOf(floor),
     epitaph: (floor) => (day && best ? `${stationWords(day, now())}, your best: floor ${best}` : log.epitaph(floor)),
   }
 }

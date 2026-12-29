@@ -545,8 +545,8 @@ const boot = async (): Promise<void> => {
   const scenario = link.scenario
   // Words for a run that did not begin just now. A new code has to be passed on.
   const resumed = back && `${online === back.room ? 'Back in room' : `Room ${back.room} was taken. Your code now is`} ${online}`
-  if (today) persister?.clear() // they were asked
-  const kept = !today && persister && session instanceof HostSession && resumesSave(link) ? runToGoBackTo(store) : undefined
+  if (today) persister?.clear() // they were asked, and nothing is left to go back to
+  const kept = persister && session instanceof HostSession && resumesSave(link) ? runToGoBackTo(store) : undefined
   if (kept && session instanceof HostSession) {
     session.resume(kept.world)
     renderer.setLevel(kept.world.level)

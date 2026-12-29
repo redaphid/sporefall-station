@@ -70,6 +70,10 @@ const START_MENU_CSS = `
   .sf-start__buttons{grid-template-columns:repeat(2,minmax(0,1fr));width:min(520px,100% - 68px)}
   .sf-start__notes{max-width:min(520px,100%)}
 }
+/* Four rows of buttons on a low phone: the latest news only, and none of it cut in two. */
+@container (max-height:400px) and (min-width:480px){
+  .sf-start__notes>:nth-child(n+2){display:none}
+}
 `
 
 const START_MENU_STYLE_ID = 'sf-start-menu-style'

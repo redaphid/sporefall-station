@@ -1,8 +1,8 @@
 // TODAY'S STATION, from the menu to the last screen, on the sizes a hand can hold.
 //
 // Per screen: the button is all there, says the day and the best floor, and nothing of
-// the menu needs a scroll to be pressed; a phone with a kept run is asked first; the sign
-// over the first floor fits; the last screen says how far, in full.
+// the menu needs a scroll to be pressed; a phone with a kept run is asked first; the last
+// screen says how far, in full.
 // And a second phone, in another part of the world, gets the very same walls.
 //
 // Run: BASE_URL=http://localhost:<port> node e2e/todays-station.mjs
@@ -90,14 +90,6 @@ for (const { label, ...opts } of SCREENS) {
   await press(page, "Today's station")
   await page.waitForFunction(() => window.world?.tick > 1, null, { timeout: 60000 })
   walls.push(await floorOf(page))
-  // The opening hand lies over the sign: it is read when the hand is down.
-  await page.evaluate(() => (world.entities.find((e) => e.playerCtl).playerCtl.draft = undefined))
-  await page.waitForFunction(() => /TODAY'S STATION/.test(document.querySelector('#ui').textContent), null, { timeout: 20000 }).catch(() => {})
-  await page.waitForTimeout(250)
-  const sign = await shown(page, "TODAY'S STATION")
-  check(`${label}: the sign over the first floor is whole`, sign === 'whole', sign)
-  await page.screenshot({ path: join(OUT, `${label}-sign.png`) })
-
   // Gone from the page and back: the run is kept, and is asked about.
   await page.waitForTimeout(2500)
   await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))

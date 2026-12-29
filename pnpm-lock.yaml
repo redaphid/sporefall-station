@@ -182,7 +182,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  '@capgo/capacitor-bluetooth-low-energy@8.2.0': ecb10c9a8b3218e19dbeac20451e3d13ea76d5673c0ab35b312aa30650a8283b
+  '@capgo/capacitor-bluetooth-low-energy@8.2.12': d70d7ec552c74993ba3d755ce4ce6f6270babd85481ffd30bdd93365932d6e5d
 
 importers:
 
@@ -198,8 +198,8 @@ importers:
         specifier: ^8.0.2
         version: 8.0.2(@capacitor/core@8.4.1)
       '@capgo/capacitor-bluetooth-low-energy':
-        specifier: ^8.2.0
-        version: 8.2.0(patch_hash=ecb10c9a8b3218e19dbeac20451e3d13ea76d5673c0ab35b312aa30650a8283b)(@capacitor/core@8.4.1)
+        specifier: ^8.2.12
+        version: 8.2.12(patch_hash=d70d7ec552c74993ba3d755ce4ce6f6270babd85481ffd30bdd93365932d6e5d)(@capacitor/core@8.4.1)
       '@capgo/capacitor-updater':
         specifier: ^8.51.0
         version: 8.51.0(@capacitor/core@8.4.1)
@@ -795,8 +795,8 @@ packages:
     peerDependencies:
       '@capacitor/core': '>=8.0.0'
 
-  '@capgo/capacitor-bluetooth-low-energy@8.2.0':
-    resolution: {integrity: sha512-Ql0d1SalNUOBDCq075HNc5V9GNKwYdVxTodNV03uX4YKdtzbzsfdkwp3XTwZtTb+dkzweXbdQC9MkNIUDEs2AA==}
+  '@capgo/capacitor-bluetooth-low-energy@8.2.12':
+    resolution: {integrity: sha512-G9+J49oervdJInDq6LdoKXxCgcvfUQPp/IxPMj6NRvwxPRH+qmNkx8VTus9a1DIIOQ6qbS1y5sJLxxKB02EpZw==}
     peerDependencies:
       '@capacitor/core': '>=8.0.0'
 
@@ -4576,7 +4576,7 @@ snapshots:
     dependencies:
       '@capacitor/core': 8.4.1
 
-  '@capgo/capacitor-bluetooth-low-energy@8.2.0(patch_hash=ecb10c9a8b3218e19dbeac20451e3d13ea76d5673c0ab35b312aa30650a8283b)(@capacitor/core@8.4.1)':
+  '@capgo/capacitor-bluetooth-low-energy@8.2.12(patch_hash=d70d7ec552c74993ba3d755ce4ce6f6270babd85481ffd30bdd93365932d6e5d)(@capacitor/core@8.4.1)':
     dependencies:
       '@capacitor/core': 8.4.1
 

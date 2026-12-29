@@ -135,7 +135,6 @@ for (const [width, height] of [[852, 393], [568, 320]]) {
   const [host, pal] = [await context.newPage(), await context.newPage()]
   await enter(host, 'transport=tabs&room=drawer&mode=host&name=Odile&debug&e2e=1&draft=off')
   await enter(pal, 'transport=tabs&room=drawer&mode=join&name=Bram&debug&e2e=1&draft=off')
-  await host.bringToFront()
   await host.waitForFunction(() => document.querySelectorAll('#players > div').length >= 2, null, { timeout: 60000 })
   await host.getByRole('button', { name: /start game/i }).tap()
   await up(host)

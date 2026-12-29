@@ -74,7 +74,9 @@ export const kickDust = (blow: Blow, id: number, t: number): Puff[] => {
  * long you have. Px and ticks. */
 export const LANE = {
   dim: 0x8f3a1c,
-  lit: 0xff8a3c,
+  /** As light as it can be before it passes for the gold of the way out: whoever sees no
+   * red has only its lightness to go by (dangerColour.test.ts). */
+  lit: 0xffa552,
   hot: 0xffecb8,
   /** One px under every lit mark, so it reads on a tan deck as on dark water. */
   shade: 0x2a0f08,

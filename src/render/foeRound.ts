@@ -22,7 +22,7 @@ export const FOE_ROUND: Record<'rim' | 'body' | 'heart', readonly Px[]> = {
 /** How hot its middle is: what its gun was built with, most of the way to white, so
  * that a dull mod still glows and a fiery one does not vanish into the body. */
 export const heartTint = ({ power, color }: BulletTraits): number =>
-  power > 0 ? [16, 8, 0].reduce((c, at) => c | (Math.round(((color >> at) & 255) * 0.4 + 255 * 0.6) << at), 0) : LANE.hot
+  power > 0 ? [16, 8, 0].reduce((c, at) => c | (Math.round(((color >> at) & 255) * 0.25 + 255 * 0.75) << at), 0) : LANE.hot
 
 const drawn = (edge: readonly Px[]): GraphicsContext =>
   new GraphicsContext().poly([...edge, ...edge.slice(1, -1).reverse().map(([x, y]) => [x, -y])].flat()).fill(0xffffff)

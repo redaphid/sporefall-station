@@ -69,6 +69,6 @@ export const backLine = (kept: KeptRun, build: string, was?: string, now?: numbe
   return {
     who: crew.length > 1 ? crew : [],
     text: was !== undefined && was !== build ? 'The game was updated' : 'Back in your run',
-    hint: crew.length > 1 ? `Press a button in turn: ${crew.map(playerLabel).join(', ')}. Whoever does not sits out` : `All as you left it${then && ` ${then}`}`,
+    hint: crew.length > 1 ? `Press in turn to play: ${crew.map(playerLabel).join(', ')}` : `All as you left it${then && ` ${then}`}`,
   }
 }

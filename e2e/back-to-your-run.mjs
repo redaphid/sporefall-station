@@ -245,7 +245,7 @@ await playAll({
       const at = await look(page)
       check(/^Back to your run Floor 2, 2 players/.test(at.menu[0]), 'two: the menu says so', at.menu[0])
       await page.locator('.sf-start__btn').first().tap()
-      const then = await waits(page, 'two', /^P1 and P2: Back in your run ?Press a button in turn: P1, P2\. Whoever does not sits out$/)
+      const then = await waits(page, 'two', /^P1 and P2: Back in your run ?Press in turn to play: P1, P2$/)
       if (!first) await shot(page, 'sofa-card')
       check(then.you.length === 1, 'two: nobody holds the second yet, and she is not there', JSON.stringify(then.you))
       await page.evaluate(() => plugIn(2))
@@ -282,7 +282,7 @@ await playAll({
     for (const [name, size] of [['tv', { width: 1280, height: 720 }], ['phone', { width: 740, height: 360 }], ['small', { width: 568, height: 320 }]]) {
       const page = await tuesday(await monday(size, 2), size)
       await page.locator('.sf-start__btn').first().tap()
-      const then = await waits(page, `one of two, ${name}`, /Whoever does not sits out$/)
+      const then = await waits(page, `one of two, ${name}`, /Press in turn to play: P1, P2$/)
       const line = await page.evaluate(() => {
         const el = document.querySelector('[data-role=pause-pads]')
         const r = el.getBoundingClientRect()

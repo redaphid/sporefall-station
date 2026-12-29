@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { Entity } from '../entity'
+import { makeEntity, type Entity } from '../entity'
 import { spawnPlayer } from '../player'
 import { populateWorld, spawnNpc } from '../populate'
 import { runTicks, walledRoom, worldFromRows } from '../testkit'
-import { createWorld, type World } from '../world'
+import { addEntity, createWorld, type World } from '../world'
 import { detonate, meleeAttack, spawnProjectile } from './combat'
 import { setupFloor } from './missions'
 import { spawnObject } from './objects'
@@ -103,8 +103,8 @@ describe('what the crew has a hand in still hurts it', () => {
   })
 })
 
-describe('only the goal, and only that goal', () => {
-  it('a crate, a node that seals a hatch, and everybody\'s furniture take it as ever', () => {
+describe('nothing else is spared', () => {
+  it('a crate, and a node that has nothing to do with it, take it as ever', () => {
     for (const what of ['crate', 'sporeNode'] as const) {
       const { w, node, halloran } = room()
       node.pos.x = node.prevPos.x = 14.5
@@ -118,6 +118,88 @@ describe('only the goal, and only that goal', () => {
     w.mission.targetEntityId = moss.id
     moss.pos.x = moss.prevPos.x = 5.2
     expect(hurtBy(moss, () => void meleeAttack(w, halloran, 12, 1.5, 3))).toBeGreaterThan(0)
+  })
+})
+
+/** The same room, and in the egg's place the thing that keeps the goal's hatch shut. The
+ * egg itself is behind the hatch, where Halloran always said it should have gone. */
+const cellar = (what: 'generator' | 'sporeNode') => {
+  const r = room(what === 'generator' ? 'infiltrate' : 'contain')
+  const { w, node: goal } = r
+  goal.pos.x = goal.prevPos.x = 17.5
+  const key = spawnObject(w, what, 5, 4)
+  const hatch = addEntity(w, makeEntity('door', 'door', 14.5, 0.5, 0.5))
+  if (what === 'generator') key.wing = 'wing3'
+  hatch.door = { open: false, locked: true, lockLevel: 2, ...(what === 'generator' ? { sealKind: 'power', wing: 'wing3' } : { overgrown: true, growthHp: 12, nodeId: key.id }) }
+  w.mission.objectiveDoorId = hatch.id
+  return { ...r, key, hatch: hatch.door }
+}
+const KEYS = ['generator', 'sporeNode'] as const
+
+describe('what holds the goal\'s hatch shut is the crew\'s to break', () => {
+  it('a swing, a shot and a blast between two creatures leave it be, and the hatch stays shut', () => {
+    for (const what of KEYS)
+      for (const blow of [
+        (w: World, h: Entity) => meleeAttack(w, h, 60, 1.5, 3),
+        (w: World, h: Entity) => shot(w, h),
+        (w: World, h: Entity) => detonate(w, 5.5, 4.5, 2, 60, h.id),
+      ]) {
+        const { w, key, hatch, halloran } = cellar(what)
+        expect(hurtBy(key, () => blow(w, halloran)), what).toBe(0)
+        runTicks(w, new Map(), 2)
+        expect(hatch.locked, what).toBe(true)
+      }
+  })
+
+  it('the crew\'s blow opens it, and so does one that was meant for them', () => {
+    for (const what of KEYS)
+      for (const whose of ['theirs', 'meant for them']) {
+        const { w, crew, key, hatch, halloran } = cellar(what)
+        if (whose === 'theirs') {
+          halloran.dead = true
+          crew.pos.x = crew.prevPos.x = 4.5
+          crew.facing = EAST
+        } else halloran.ai!.targetId = crew.id
+        meleeAttack(w, whose === 'theirs' ? crew : halloran, 60, 1.5, 3)
+        expect(key.dead, `${what}, ${whose}`).toBe(true)
+        runTicks(w, new Map(), 2)
+        expect(hatch.locked, `${what}, ${whose}`).toBe(false)
+      }
+  })
+
+  it('once the hatch is open it is a thing like any other', () => {
+    for (const what of KEYS) {
+      const { w, key, hatch, halloran } = cellar(what)
+      Object.assign(hatch, { locked: false, open: true })
+      expect(hurtBy(key, () => void meleeAttack(w, halloran, 12, 1.5, 3)), what).toBeGreaterThan(0)
+    }
+  })
+
+  it('a machine that feeds another wing, or nothing at all, was never the crew\'s business', () => {
+    for (const wing of ['wing4', undefined]) {
+      const { w, key, halloran } = cellar('generator')
+      key.wing = wing
+      expect(hurtBy(key, () => void meleeAttack(w, halloran, 12, 1.5, 3)), String(wing)).toBeGreaterThan(0)
+    }
+  })
+
+  it('nor is anything, when somebody forgot to wire the hatch up', () => {
+    const { w, key, hatch, halloran } = cellar('generator')
+    delete hatch.wing
+    delete key.wing
+    expect(hurtBy(key, () => void meleeAttack(w, halloran, 12, 1.5, 3))).toBeGreaterThan(0)
+  })
+
+  it('nor is the machine of a wing whose hatch asks for a card', () => {
+    const { w, key, hatch, halloran } = cellar('generator')
+    Object.assign(hatch, { sealKind: 'keycard', keyId: 'keycard.pump' })
+    expect(hurtBy(key, () => void meleeAttack(w, halloran, 12, 1.5, 3))).toBeGreaterThan(0)
+  })
+
+  it('a hatch nobody can find holds nothing', () => {
+    const { w, key, halloran } = cellar('sporeNode')
+    w.mission.objectiveDoorId = 9999
+    expect(hurtBy(key, () => void meleeAttack(w, halloran, 12, 1.5, 3))).toBeGreaterThan(0)
   })
 })
 
@@ -138,6 +220,20 @@ describe('on the floors where they used to win it for you', () => {
       expect(blood, `${label}: they do fight`).toBeGreaterThan(0)
       expect(node.health!.hp, label).toBe(node.health!.max)
       expect(w.mission.complete, label).toBe(false)
+    }
+  })
+
+  it('nor do they open the hatch', () => {
+    for (const [seed, floor] of [[391, 8], [37, 6], [55, 7], [213, 4]]) {
+      const w = createWorld(seed, floor)
+      populateWorld(w)
+      setupFloor(w)
+      spawnPlayer(w, 0, w.level.spawn.x, w.level.spawn.y)
+      const hatch = w.byId.get(w.mission.objectiveDoorId!)!.door!
+      const label = `seed ${seed} floor ${floor}`
+      for (let t = 0; t < 150; t++) runTicks(w, new Map(), 1)
+      expect(hatch.locked, label).toBe(true)
+      expect(w.alarm, label).toBe(0)
     }
   })
 })

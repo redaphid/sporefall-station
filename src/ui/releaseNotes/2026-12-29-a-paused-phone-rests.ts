@@ -1,1 +1,1 @@
-export default 'A paused phone goes to sleep, and saves power'
+export default 'A paused phone goes dark, and saves power'

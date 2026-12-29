@@ -31,6 +31,7 @@ import type { World } from '../world'
 import { blame } from './blame'
 import { hurt, kill } from './combat'
 import { addStatus, controlBlocked, isMovementLocked, isWet } from './statusFx'
+import { passOn } from './tether'
 import { vlen } from '../simMath'
 
 /** hp a wet body loses per electrocution (StatusEffects.cs spillWater case). */
@@ -100,8 +101,10 @@ export const shock = (
     if (e.health && !e.playerCtl?.downed && !guarded && dmg > 0) {
       // A downed body is out of the fight — shock damage can't re-kill it (#52).
       const whose = e.playerCtl && { amount: dmg, ...blame(w, e, dmg, 'electrified', source) }
+      const had = e.health.hp
       hurt(w, e.health, dmg)
       w.events.push({ type: 'shock', x: e.pos.x, y: e.pos.y, targetId: e.id, ...whose })
+      passOn(w, e, dmg, had)
       if (e.health.hp <= 0) kill(w, e)
     }
     for (const n of w.entities) {

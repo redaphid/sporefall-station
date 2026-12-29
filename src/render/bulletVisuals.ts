@@ -125,6 +125,9 @@ export const MOD_VISUALS: Record<string, BulletTraitDelta> = {
   incendiary: { hue: { color: 0xff7a2a, weight: 1 }, glowAdd: 0.35, glowColor: 0xff6018, trailAdd: 1, trailColor: 0xffb040, jitterAdd: 0.18, distortAdd: 0.3 },
   shock: { hue: { color: 0xfff27a, weight: 1 }, glowAdd: 0.3, glowColor: 0xaad4ff, jitterAdd: 0.6, trailAdd: 0.5, trailColor: 0xd8f0ff, distortAdd: 0.35 },
 
+  // Tether: a violet round that draws a thread after it.
+  tether: { lengthMul: 1.15, hue: { color: 0xb48cff, weight: 1 }, glowAdd: 0.25, glowColor: 0x8a4dff, trailAdd: 1.5, trailColor: 0xb48cff },
+
   // ---- BEHAVIOR: bullet mechanics -------------------------------------------
   // Bouncy: the trail flips signature lime — a ricochet reads mid-flight.
   bounce: { hue: { color: 0x9dff57, weight: 0.5 }, trailAdd: 1, trailColor: 0x9dff57 },

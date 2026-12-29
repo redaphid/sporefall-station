@@ -15,6 +15,7 @@ import { addEntity, type World } from '../world'
 import { blame } from './blame'
 import { hurt, kill } from './combat'
 import { applyStatus } from './statusFx'
+import { passOn } from './tether'
 import { vlen } from '../simMath'
 
 /** Ticks a freshly-lit cell burns before guttering out (~12s at 30tps). */
@@ -154,8 +155,10 @@ export const elementSystem = (w: World): void => {
       entry.prepaidMicroHp = dmg * MICRO_HP - owed || undefined
       if (dmg <= 0) continue
       const whose = blame(w, e, dmg, kind, entry.source)
+      const had = e.health.hp
       hurt(w, e.health, dmg)
       w.events.push({ type: 'hit', x: e.pos.x, y: e.pos.y, targetId: e.id, amount: dmg, ...whose })
+      passOn(w, e, dmg, had)
       if (e.health.hp <= 0) {
         kill(w, e)
         break

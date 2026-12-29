@@ -705,6 +705,7 @@ export const nextFloor = (w: World, bySlot?: number): void => {
       p.playerCtl.downed = undefined
       p.playerCtl.channel = undefined
       p.playerCtl.misdeedUntilTick = 0
+      delete p.playerCtl.tether // whoever was on it is a floor behind
       if (p.loadout) leaveFloorKeys(p.loadout)
     }
     if (w.aside?.includes(p)) continue

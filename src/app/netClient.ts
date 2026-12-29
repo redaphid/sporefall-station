@@ -50,6 +50,7 @@ import { crewNewsLine, NEWS_TICKS, type CrewLineNews } from './crewWatch'
 import { createElbows, near, type Seen } from './elbows'
 import { ONLINE_WINDOW, within } from './lineUp'
 import { createHandRest, FRIEND_REST_TICKS } from './handRest'
+import { CARDS_KNOWN } from './knownCards'
 import { createNewDealPress } from './newDeal'
 import type { KeptPlace } from './keptPlace'
 import { AWAY_MS, createNewsBox } from './oldNoise'
@@ -777,6 +778,7 @@ export class NetClientSession implements Session {
     this.helloBytes = encodeJson(MsgType.Hello, {
       v: PROTOCOL_VERSION,
       name: this.name.slice(0, HEARD_MOST),
+      deck: CARDS_KNOWN,
       ...(this.transport.medium === 'online' ? { keeps: true } : {}),
       ...(rejoining ? { rejoin: { slot: this.slot, token: this.rejoinToken, ...(this.boarded ? {} : { orNew: true }) } } : {}),
       ...(kept ? { rejoin: { ...kept, orNew: true } } : {}),

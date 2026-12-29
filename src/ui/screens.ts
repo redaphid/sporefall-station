@@ -198,10 +198,7 @@ export const createScreens = (
   const startOver = createStartOverAsk(btnRow, stats, () => quitGroup.disarmAll())
   const newseedBtn = overlay.querySelector<HTMLButtonElement>('#newseed')!
   if (onNewSeed) {
-    startOver.wire(newseedBtn, () => {
-      overlay.style.display = 'none'
-      onNewSeed()
-    })
+    startOver.wire(newseedBtn, onNewSeed)
   } else {
     // Client (or no seed authority): New map isn't ours to drive.
     newseedBtn.style.display = 'none'
@@ -240,10 +237,7 @@ export const createScreens = (
   if (onRestart) {
     // Host/solo own "play again": rebuild the run in place — NO page reload, so a
     // co-op BLE connection survives and clients resume over the same link.
-    startOver.wire(restartBtn, () => {
-      overlay.style.display = 'none'
-      onRestart()
-    })
+    startOver.wire(restartBtn, onRestart)
   } else {
     // Client: the host drives the restart; a fresh GameStart arrives over the link.
     restartBtn.textContent = 'Waiting for the host…'

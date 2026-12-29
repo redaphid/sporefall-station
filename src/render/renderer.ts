@@ -228,7 +228,9 @@ export const createRenderer = async (
     bodyHull: (f) => inner.bodyHull(f),
     fistCap: (f, b) => inner.fistCap(f, b),
   }
-  const world = new Container()
+  // What the camera moves. A group of its own, so that it moves one thing and not every
+  // tile and body on the floor, each frame, in sight or not.
+  const world = new Container({ isRenderGroup: true })
   const tilemap = new TilemapView()
   const { flags } = loadSettings()
   const entities = new EntityViews(art, {

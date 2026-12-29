@@ -248,7 +248,7 @@ const pressPhrase = (e: Entity, self: Entity | undefined): string | undefined =>
     if (e.door.open) return 'Close'
     const seal = sealOf(e)
     if (seal && !(seal === 'keycard' && self && hasKeycard(self, e.door.keyId))) return undefined
-    return e.door.locked ? 'Unlock' : 'Open'
+    return !e.door.locked ? 'Open' : seal ? 'Unlock' : 'Pick lock'
   }
   return OBJECTS[e.archetype]?.hackable ? 'Cut power' : pretty(e.interact.verb)
 }

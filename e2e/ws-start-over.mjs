@@ -193,7 +193,7 @@ await playAll({
       await sleep(400)
       const missed = []
       let spots = 0
-      for (const label of ['Run it back', 'New Seed']) {
+      for (const label of ['Run it back', 'New map']) {
         for (const fx of [0.02, 0.25, 0.5, 0.75, 0.98]) {
           for (const fy of [0.05, 0.5, 0.95]) {
             await hold()
@@ -210,7 +210,7 @@ await playAll({
             await r.host.waitForFunction(() => [...document.querySelectorAll('#btnRow button')].some((b) => b.offsetWidth && b.textContent === 'Keep playing'), null, { timeout: 1500 }).catch(() => {})
             const under = await r.host.evaluate(([x, y]) => document.elementFromPoint(x, y)?.textContent.slice(0, 20), [x, y])
             if (under !== 'Keep playing') missed.push(`${label} ${fx},${fy}: ${under}`)
-            if (label === 'New Seed' && fx === 0.5 && fy === 0.5) await r.host.screenshot({ path: join(OUT, `start-over-glass-${width}x${height}.png`) })
+            if (label === 'New map' && fx === 0.5 && fy === 0.5) await r.host.screenshot({ path: join(OUT, `start-over-glass-${width}x${height}.png`) })
             await r.host.evaluate(() => [...document.querySelectorAll('#btnRow button')].find((b) => b.offsetWidth && b.textContent === 'Keep playing')?.click())
           }
         }
@@ -262,7 +262,7 @@ await playAll({
     await sleep(700)
     await fall(r, 0)
     const again = await runs(r)
-    await r.host.getByRole('button', { name: 'New Seed' }).focus()
+    await r.host.getByRole('button', { name: 'New map' }).focus()
     await r.host.keyboard.press('Enter')
     await r.host.keyboard.press('Tab')
     await r.host.keyboard.press('Enter')

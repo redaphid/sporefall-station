@@ -1,8 +1,8 @@
-// "New Seed" is an APP-LAYER concern: the sim is a pure function OF a seed, so
+// "New map" is an APP-LAYER concern: the sim is a pure function OF a seed, so
 // CHOOSING a fresh one lives here (never in `src/game/`, where Math.random is
 // banned for determinism). `pickNewSeed` turns an app-layer random source into a
 // 32-bit unsigned seed that is guaranteed DIFFERENT from the current run's seed,
-// so "New Seed" always produces a visibly new level rather than replaying the old
+// so "New map" always produces a visibly new level rather than replaying the old
 // one. The random source is injected so the choice is unit-testable.
 
 /** Largest value a run seed takes (matches `main.ts`'s initial-seed masking). */

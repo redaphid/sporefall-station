@@ -55,10 +55,10 @@ describe('computeTouchLabels', () => {
     expect(labels.useEnabled).toBe(false)
   })
 
-  it('USE reads Open/Close/Unlock from the nearest door', () => {
+  it('USE reads Open/Close/Pick lock from the nearest door', () => {
     expect(computeTouchLabels(view(player(), [door(false)])).use).toBe('Open')
     expect(computeTouchLabels(view(player(), [door(true)])).use).toBe('Close')
-    expect(computeTouchLabels(view(player(), [door(false, true)])).use).toBe('Unlock')
+    expect(computeTouchLabels(view(player(), [door(false, true)])).use).toBe('Pick lock')
     expect(computeTouchLabels(view(player(), [door(false)])).useEnabled).toBe(true)
   })
 
@@ -113,7 +113,7 @@ describe('USE while lockpicking', () => {
     expect(labels.use).toBe('Picking…')
     expect(labels.useEnabled).toBe(true)
     self.playerCtl!.channel = undefined
-    expect(computeTouchLabels(view(self, [self, d])).use).toBe('Unlock')
+    expect(computeTouchLabels(view(self, [self, d])).use).toBe('Pick lock')
   })
 
   it('ADVERSARIAL: Picking… wins even if the nearest interactable changed mid-channel', () => {

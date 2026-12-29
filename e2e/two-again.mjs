@@ -123,12 +123,12 @@ await shot('plugged-in-again')
 
 await theEnd()
 await wait(1500)
-await page.getByRole('button', { name: 'New Seed' }).first().click()
+await page.getByRole('button', { name: 'New map' }).first().click()
 await wait(1500)
-if ((await who()).length === 0 || (await page.evaluate(() => world.gameOver))) await page.getByRole('button', { name: /New Seed|sure/i }).first().click()
+if ((await who()).length === 0 || (await page.evaluate(() => world.gameOver))) await page.getByRole('button', { name: /New map|sure/i }).first().click()
 await wait(1500)
 await answer()
-check('"New Seed": both land there too', await who(), [1, 2])
+check('"New map": both land there too', await who(), [1, 2])
 
 const purse = await page.evaluate(() => {
   const two = world.entities.find((e) => e.playerCtl?.playerId === 1)

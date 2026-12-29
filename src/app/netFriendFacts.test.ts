@@ -314,7 +314,7 @@ describe('what a friend`s phone says about the thing in front of them', () => {
     await put(7.65, 5.5)
     expect(createSealHint((a) => a).update(friend.peekView())).toBeUndefined()
     expect(createPickTracker().update(friend.peekView()).prompt).toBeDefined()
-    expect(computeTouchLabels(friend.peekView()).use).toBe('Unlock')
+    expect(computeTouchLabels(friend.peekView()).use).toBe('Pick lock')
     const { door } = world.entities.find((e) => e.door)!
     Object.assign(door!, { open: true, locked: false })
     // Two people on one spot shoulder each other into the doorway, so one waits here.

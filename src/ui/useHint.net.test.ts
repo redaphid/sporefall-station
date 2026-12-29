@@ -128,7 +128,7 @@ describe('what the guest is told, and what the host then does', () => {
   it('a plain lock has its own prompt, with its price, and then its own ring', async () => {
     const g = await duo((w) => door(w, 6, 4, LOCK))
     await g.stand(...NEAR)
-    expect(g.button()).toBe('Unlock')
+    expect(g.button()).toBe('Pick lock')
     expect(g.lock().prompt?.text).toContain('Pick lock')
     expect(g.tag(), 'one sign to a lock').toBeUndefined()
     expect(await g.press()).toMatchObject({ type: 'pickStart' })
@@ -186,7 +186,8 @@ function sleeper(w: World, x: number, y: number): Entity {
 const KEPT: Record<string, (did: Answer | undefined) => boolean> = {
   Open: (d) => d?.type === 'doorToggle' && d.open,
   Close: (d) => d?.type === 'doorToggle' && !d.open,
-  Unlock: (d) => d?.type === 'pickStart' || d?.type === 'sealOpen',
+  'Pick lock': (d) => d?.type === 'pickStart',
+  Unlock: (d) => d?.type === 'sealOpen',
 }
 
 describe('between two things, the guest points at the one the host will pick', () => {
@@ -261,7 +262,7 @@ describe('the floor changes under the tag', () => {
     expect(read()).toBe('Needs keycard')
     g.startRun(1)
     g.snap(hatch({}))
-    expect(read()).toBe('Unlock')
+    expect(read()).toBe('Pick lock')
     g.snap(hatch({ locked: false }))
     expect(read()).toBe('Open')
   })

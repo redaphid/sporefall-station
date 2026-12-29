@@ -1,4 +1,4 @@
-/** After "New Seed", the client's STALE selfId (from the old run) can match a
+/** After "New map", the client's STALE selfId (from the old run) can match a
  *  NON-PLAYER entity of the new world that is inside the first snapshot.
  *  Find seed pairs where that happens. */
 import { createWorld } from '../../src/game/world'

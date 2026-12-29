@@ -71,7 +71,7 @@ describe('the run there is to go back to', () => {
     expect(runToGoBackTo(store)).toBeDefined()
   })
 
-  it('and New Seed leaves none', () => {
+  it('and New map leaves none', () => {
     const store = drawer()
     const persister = createPersister(store)
     persister.maybeSave(monday())

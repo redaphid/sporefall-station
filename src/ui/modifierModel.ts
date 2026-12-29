@@ -28,6 +28,10 @@ export const modifierStripText = (m: ModifierView | undefined, announcing: boole
   return head
 }
 
+/** A pack comes about every forty seconds, and the strip says so each time. In words it
+ * is told once a floor; from then on the strip itself makes itself big for a moment. */
+export const isPack = (ev: SimEvent): boolean => ev.type === 'huntersArrive'
+
 /** One-line toast for a modifier beat this tick, if any. */
 export const modifierToast = (ev: SimEvent): string | undefined => {
   if (ev.type === 'tide' && ev.rising) return '🌊 The tide is coming in'

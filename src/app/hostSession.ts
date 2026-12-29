@@ -100,7 +100,7 @@ export class HostSession implements Session {
 
   /** Play again from a game-over: rebuild the run in place. (Solo has no
    * transport; everybody who holds a controller lands with the next tick.) A `seed`
-   * argument starts a FRESH run from a new seed ("New Seed"); omitted replays the
+   * argument starts a FRESH run from a new seed ("New map"); omitted replays the
    * current seed. */
   restart(seed?: number): void {
     if (seed !== undefined) {
@@ -140,7 +140,7 @@ export class HostSession implements Session {
   }
 
   /** The current run's seed — the app layer reads it to choose a DIFFERENT one
-   * for "New Seed". */
+   * for "New map". */
   get currentSeed(): number {
     return this.seed
   }

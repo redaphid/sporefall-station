@@ -1,6 +1,7 @@
 import { createEventReader } from '../app/eventLog'
 import { eyesOf, type RenderView, type Watched } from '../app/session'
 import { forWhom, seatsHere } from '../app/sofa'
+import { STEADY } from '../app/steady'
 import { cameraRect, onViewerStorey } from '../game/stairs'
 import { routToast } from '../render/groupBeatsModel'
 import { themeDisplayName } from '../render/themeState'
@@ -26,7 +27,7 @@ import { createReviveDial } from './reviveDial'
 import { createHourglass } from './hourglass'
 import { createStartOverAsk } from './startOver'
 import { createTwoPressGroup, MAIN_MENU_ARMED_LABEL, MAIN_MENU_LABEL } from './twoPress'
-import { ANNOUNCE_MS, modifierKey, modifierStripText, modifierToast } from './modifierModel'
+import { ANNOUNCE_MS, isPack, modifierKey, modifierStripText, modifierToast } from './modifierModel'
 import { createKeycardNews } from './keycardNews'
 import { createSealHint } from './sealHintModel'
 import { createWorldHint } from './worldHintModel'
@@ -112,7 +113,7 @@ export const createScreens = (
   mount: HTMLElement,
   onRestart?: () => void,
   cameraSource?: CameraSource,
-  /** "New Seed" — restart into a FRESH seed. Wired on host/solo; omitted on a
+  /** "New map" — restart into a FRESH seed. Wired on host/solo; omitted on a
    * client (which can't drive the seed) so the button simply isn't shown. */
   onNewSeed?: () => void,
   /** Procedural weapon-art thumbnail provider for the loadout panel. */
@@ -169,7 +170,7 @@ export const createScreens = (
       <button id="restart" style="font:600 16px system-ui;padding:10px 26px;border-radius:8px;border:0;
         background:#7fd17f;color:#0b0b12;cursor:pointer">Run it back</button>
       <button id="newseed" style="font:600 16px system-ui;padding:10px 26px;border-radius:8px;border:1px solid #ffd76a;
-        background:#1b1e28;color:#ffd76a;cursor:pointer">🎲 New Seed</button>
+        background:#1b1e28;color:#ffd76a;cursor:pointer">🎲 New map</button>
     </div>
   `
   mount.appendChild(overlay)
@@ -201,7 +202,7 @@ export const createScreens = (
       onNewSeed()
     })
   } else {
-    // Client (or no seed authority): New Seed isn't ours to drive.
+    // Client (or no seed authority): New map isn't ours to drive.
     newseedBtn.style.display = 'none'
   }
 
@@ -250,7 +251,7 @@ export const createScreens = (
     restartBtn.style.background = '#3a3a44'
   }
   // Controller support on the run-over overlay: a gamepad-only player can move
-  // between "Run it back" / "New Seed" and confirm. The nav loop lives for the
+  // between "Run it back" / "New map" and confirm. The nav loop lives for the
   // overlay's lifetime; it idles cheaply while the overlay is hidden (its buttons
   // report no offsetParent) and skips the disabled/hidden client variants.
   // Main menu ends the run for everyone at this table, so it takes two presses
@@ -562,6 +563,32 @@ export const createScreens = (
     'background:rgba(12,14,22,.45);border-radius:999px;padding:2px 10px;pointer-events:none;z-index:70;display:none;transition:opacity .3s'
   markHudBox(modStrip)
   mount.appendChild(modStrip)
+  const packCss = document.createElement('style')
+  packCss.textContent =
+    '[data-pack]{animation:sporefall-pack 1.1s ease-out 1}' +
+    `[${STEADY}] [data-pack]{animation-name:sporefall-pack-still}` +
+    '@keyframes sporefall-pack{0%{transform:translateX(-50%) scale(1.4);color:#ffd76a}55%{transform:translateX(-50%) scale(1);color:#ffd76a}}' +
+    '@keyframes sporefall-pack-still{0%,55%{color:#ffd76a}}' +
+    '[data-boss-enters] [data-mission-chip]{opacity:0}'
+  mount.appendChild(packCss)
+  /** The floor on which a pack has been told of in words, and one that has just come. */
+  let packToldOn = ''
+  let packComes: string | undefined
+  let packDone: (() => void) | undefined
+  /** The first pack of a floor is told in words, and so is any that comes while the strip
+   * is out of sight. The rest swell the strip. */
+  const tellPack = (view: RenderView): void => {
+    const words = packComes
+    packComes = undefined
+    if (!words) return
+    const floor = `${view.runEpoch}:${view.floor}`
+    const unseen = modStrip.style.display === 'none' || modStrip.style.opacity === '0'
+    if (floor !== packToldOn || unseen) showToast(words)
+    packToldOn = floor
+    modStrip.dataset.pack = ''
+    packDone?.()
+    packDone = hourglass.after(1200, () => delete modStrip.dataset.pack)
+  }
   let modKey = ''
   let modAnnounced: (() => void) | undefined
   let modAnnounce = false
@@ -594,6 +621,7 @@ export const createScreens = (
     modStrip.style.display = text && !view.gameOver && bossCard.style.opacity !== '1' ? 'block' : 'none'
     // The big news only reaches it on a small phone, with a boss's bar above.
     modStrip.style.opacity = underBanner() ? '0' : '1'
+    tellPack(view)
   }
 
   // ---- The BOSS: entrance card + pinned health bar ------------------------
@@ -617,7 +645,14 @@ export const createScreens = (
     const boss = seen?.entities.find((e) => e.id === bossId)
     stepPast(bossCard, 'boss-card', 0.5, [...peopleHere(), ...(cam && boss ? [bossBody(boss.pos, cam)] : [])])
   }
+  /** While the big card stands, it alone says his name: his bar waits for its own, and a
+   * goal that is about him steps aside. */
+  const introduce = (name?: string): void => {
+    for (const el of [bossNameEl, bossPhaseEl]) el.style.visibility = name ? 'hidden' : ''
+    mount.toggleAttribute('data-boss-enters', !!name && !!seen && !seen.missionComplete && seen.missionText.toLowerCase().includes(name.toLowerCase()))
+  }
   const showBossCard = (name: string): void => {
+    introduce(name)
     // Between what hangs from the top of the smallest phone and the hair of whoever plays
     // there is one line, and that one is his name.
     const least = shortStage()
@@ -639,6 +674,7 @@ export const createScreens = (
    * taken down. */
   const hideBossCard = (): void => {
     bossCardDone?.()
+    introduce()
     bossCard.style.opacity = '0'
     bossCard.style.transform = 'translate(-50%,-50%) scale(.85)'
     stand(mount, 'boss-card')
@@ -826,7 +862,8 @@ export const createScreens = (
             }
           }
           const modToast = modifierToast(ev)
-          if (modToast) showToast(modToast)
+          if (modToast && isPack(ev)) packComes = modToast
+          else if (modToast) showToast(modToast)
           const raidToast = routToast(ev)
           if (raidToast) showToast(raidToast, 2400)
         }

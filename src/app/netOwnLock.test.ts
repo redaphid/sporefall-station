@@ -67,7 +67,7 @@ const atTheLock = async (lockLevel = 2) => {
 describe('a friend picks a lock', () => {
   it('reads what the host would have read there, from the first moment to the last', async () => {
     const { sees, press, step, each, door } = await atTheLock()
-    expect(sees()).toMatchObject({ use: 'Unlock', prompt: { text: 'Pick lock · 3.5s' } })
+    expect(sees()).toMatchObject({ use: 'Pick lock', prompt: { text: 'Pick lock · 3.5s' } })
     const apart: number[] = []
     const words = new Set<string>()
     each.see = (brams, truth) => {
@@ -81,7 +81,7 @@ describe('a friend picks a lock', () => {
     expect(apart.length).toBeGreaterThan(90)
     expect(Math.max(...apart)).toBeLessThan(0.05)
     // Nothing in between: no lock to pick again for the blink before the door is seen to open.
-    expect([...words]).toEqual(['Unlock / Pick lock · 3.5s', 'Picking…', 'Close'])
+    expect([...words]).toEqual(['Pick lock / Pick lock · 3.5s', 'Picking…', 'Close'])
     expect(sees().ring).toBeUndefined()
   })
 
@@ -106,7 +106,7 @@ describe('a friend picks a lock', () => {
     expect(sees().ring).toBeUndefined()
     Object.assign(bram.pos, { x: 6.5, y: 4.5 })
     await step(5)
-    expect([sees().use, truth().use]).toEqual(['Unlock', 'Unlock'])
+    expect([sees().use, truth().use]).toEqual(['Pick lock', 'Pick lock'])
     await press()
     expect(sees().use).toBe('Picking…')
     bram.health!.iframes = 0 // the grace of a fresh arrival
@@ -116,7 +116,7 @@ describe('a friend picks a lock', () => {
     addEntity(world, spark)
     await step(12)
     expect(bram.health!.hp).toBeLessThan(bram.health!.max)
-    expect(sees()).toMatchObject({ use: 'Unlock', toast: { text: 'Pick broken — you got hit!' } })
+    expect(sees()).toMatchObject({ use: 'Pick lock', toast: { text: 'Pick broken — you got hit!' } })
     expect(door.door!.locked).toBe(true)
   })
 
@@ -149,7 +149,7 @@ describe('a friend picks a lock', () => {
     await step(5)
     await press(odilesThumbs)
     expect(odile.playerCtl!.channel).toBeDefined()
-    expect(sees()).toMatchObject({ use: 'Unlock', prompt: { text: 'Pick lock · 3.5s' } })
+    expect(sees()).toMatchObject({ use: 'Pick lock', prompt: { text: 'Pick lock · 3.5s' } })
     expect(sees().ring).toBeUndefined()
     await step(50)
     await press()

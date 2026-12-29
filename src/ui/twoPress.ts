@@ -1,4 +1,4 @@
-// Buttons that end a run (New Seed, Run it back, Main menu) act only on a
+// Buttons that end a run (New map, Run it back, Main menu) act only on a
 // second press. The first press arms the button and says so; the second acts.
 // A group keeps at most one button armed, and leaving a button disarms it. The
 // owner closes a menu with disarmAll(), because a tap never focuses the button

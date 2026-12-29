@@ -275,8 +275,8 @@ await playAll({
     const reel = await cut(host)
     console.log(tell(reel))
     check(!!reel.at(-1).who && !reel.at(-1).card && reel.at(-1).dark === 0, 'the host is in the seat too', JSON.stringify(reel.at(-1)))
-    check(reel.at(-1).buttons.join() === 'Run it back,🎲 New Seed,Main menu', 'with what a host may do', reel.at(-1).buttons.join())
-    await sizes(host, 'host', ['Watching', '›', 'Run it back', 'New Seed', 'Main menu'])
+    check(reel.at(-1).buttons.join() === 'Run it back,🎲 New map,Main menu', 'with what a host may do', reel.at(-1).buttons.join())
+    await sizes(host, 'host', ['Watching', '›', 'Run it back', 'New map', 'Main menu'])
     for (const [press, size] of [['Run it back', SCREENS[2]], ['Main menu', SCREENS[6]]]) {
       await host.setViewportSize({ width: size.width, height: size.height })
       await sleep(300)

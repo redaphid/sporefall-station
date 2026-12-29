@@ -7,7 +7,7 @@
 //   • the menu says that there is a run, how deep it is, and since when
 //   • it opens on the pause card and not a hair of it moves until Resume, by thumb, by key
 //     and by controller; a button still held from the menu does not resume it
-//   • whoever wants a new one has New Seed on the same card
+//   • whoever wants a new one has New map on the same card
 //   • a page that is reloaded in the middle of a run, or reloads itself for a new build,
 //     comes straight back to it, and says which it was
 //   • a run that is over is not offered
@@ -178,7 +178,7 @@ await playAll({
     await page.locator('[data-role=pause-new-seed]').tap()
     await sleep(500)
     await shot(page, 'new-seed-asks')
-    check((await look(page)).floor === 2, 'New Seed asks first')
+    check((await look(page)).floor === 2, 'New map asks first')
     await page.locator('[data-role=pause-new-seed]').tap()
     await sleep(1500)
     const fresh = await look(page)

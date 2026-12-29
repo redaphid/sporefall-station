@@ -14,7 +14,7 @@
 // Lite 2) park at -1 while idle — so a resting pad can't walk the cursor. Confirm
 // defaults to ANY face button (0-3) or Start (9): a player mashing to proceed
 // should always get through. The pause menu narrows that to A, gives B to back,
-// and puts its one destructive button (New Seed) behind a second press.
+// and puts its one destructive button (New map) behind a second press.
 
 import { createDoorman } from './restedHands'
 

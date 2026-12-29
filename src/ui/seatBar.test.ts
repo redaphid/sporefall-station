@@ -163,7 +163,7 @@ describe('the glass of somebody who is dead for good', () => {
     s.update(view({ watching: by(odile) }))
     expect(button('Main menu')).toBeDefined()
     expect(button('Run it back')).toBeUndefined()
-    expect(button('🎲 New Seed')).toBeUndefined()
+    expect(button('🎲 New map')).toBeUndefined()
     button('Main menu')!.click()
     expect(s.did).toEqual([])
     button('Quit to the menu? Press again')!.click()
@@ -176,7 +176,7 @@ describe('the glass of somebody who is dead for good', () => {
     s.update(v)
     for (const [press, end] of [
       ['Run it back', 'restart'],
-      ['🎲 New Seed', 'new seed'],
+      ['🎲 New map', 'new seed'],
       ['Main menu', 'main menu'],
     ]) {
       s.did.length = 0

@@ -65,7 +65,7 @@ describe('the air where the last run had a blast', () => {
     return { session, draw, bang, strongest: () => strongest }
   }
 
-  it.each([['Run it back', undefined], ['New Seed', 4242]] as const)('%s: is still', async (_, seed) => {
+  it.each([['Run it back', undefined], ['New map', 4242]] as const)('%s: is still', async (_, seed) => {
     const p = await picture()
     for (let i = 0; i < FIVE_MINUTES; i++) p.session.tick()
     p.draw()
@@ -111,7 +111,7 @@ describe('a card somebody had asked for', () => {
     return { session, frame }
   }
 
-  it.each([['Run it back', undefined], ['New Seed', 4242]] as const)('%s: is put away', (_, seed) => {
+  it.each([['Run it back', undefined], ['New map', 4242]] as const)('%s: is put away', (_, seed) => {
     const { session, frame } = asked()
     expect(frame()).not.toBe('')
     session.isPaused = true

@@ -1054,7 +1054,7 @@ describe('connection lifecycle — the host restarts or vanishes', () => {
     bob.drop()
     await flush()
 
-    host.restart(4242) // "New Seed" while Bob is off the air
+    host.restart(4242) // "New map" while Bob is off the air
     await flush()
     bob.relink()
     await flush()

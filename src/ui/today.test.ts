@@ -133,7 +133,7 @@ describe('while they are on it', () => {
     expect(r.log.epitaph(1)).toBe("29 December's station, your best: floor 2")
   })
 
-  it('New Seed leaves it, with nothing more said or kept', () => {
+  it('New map leaves it, with nothing more said or kept', () => {
     const r = lift()
     r.go(1)
     r.phone.seed = 7

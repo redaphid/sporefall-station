@@ -463,7 +463,7 @@ describe('play again from deep in a run — both monotonic guards must re-baseli
     const oldSeed = host.world.seed
 
     const newSeed = 0x1234abcd
-    host.restart(newSeed) // "New Seed" with the client still connected
+    host.restart(newSeed) // "New map" with the client still connected
     await flush()
     expect(host.world.seed).toBe(newSeed)
 

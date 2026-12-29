@@ -71,7 +71,7 @@ const press = (w: World): { id?: number; said: string } => {
   for (const ev of w.events) {
     if (ev.type === 'doorToggle') return { id: ev.entityId, said: ev.open ? 'Open' : 'Close' }
     if (ev.type === 'doorBlocked') return { id: ev.entityId, said: 'Blocked' }
-    if (ev.type === 'pickStart') return { id: ev.entityId, said: 'Unlock' }
+    if (ev.type === 'pickStart') return { id: ev.entityId, said: 'Pick lock' }
     if (ev.type === 'sealOpen') return { id: ev.entityId, said: 'Unlock' }
     if (ev.type === 'sealDenied') return { id: ev.entityId, said: { keycard: 'Needs keycard', power: 'Needs power cut', overgrown: 'Overgrown' }[ev.sealKind] }
     if (ev.type === 'powerCut') continue // the `use` right after it names the machine
@@ -100,7 +100,7 @@ const holdToItsWord = (w: World, where: string): void => {
   } else {
     expect({ id: hint.target.id, said: hint.label }, where).toEqual(did)
   }
-  expect(hint.kind, where).toBe(/^(Open|Close|Unlock|Take|Cut power)/.test(hint.label) ? 'does' : 'refuses')
+  expect(hint.kind, where).toBe(/^(Open|Close|Unlock|Pick lock|Take|Cut power)/.test(hint.label) ? 'does' : 'refuses')
 }
 
 /** The hint after the player has stood still for `ticks`. */
@@ -188,7 +188,7 @@ describe('the tag names the one thing Use acts on', () => {
         }
       }
     }
-    for (const label of ['Open', 'Unlock', 'Take 10 scrip', 'Needs keycard', 'Needs power cut', 'Overgrown', 'Cut power']) {
+    for (const label of ['Open', 'Pick lock', 'Take 10 scrip', 'Needs keycard', 'Needs power cut', 'Overgrown', 'Cut power']) {
       expect(said.get(label) ?? 0, `${label} never came up in ${JSON.stringify([...said])}`).toBeGreaterThan(0)
     }
   }, 60_000)
@@ -270,7 +270,7 @@ describe('the touch button and the tag read from one page', () => {
       const pick = createPickTracker().update(viewOf(w)).prompt
       expect([tag, pick].filter(Boolean), `${button}: one sign, never two`).toHaveLength(1)
       if (tag) expect(button).toBe(tag.text)
-      else expect([button, pick!.text]).toEqual(['Unlock', 'Pick lock · 3.5s'])
+      else expect([button, pick!.text]).toEqual(['Pick lock', 'Pick lock · 3.5s'])
     }
   })
 })

@@ -220,7 +220,7 @@ describe('on real floors, Use does what the card says', () => {
           if (w.events.some((v) => v.type === 'doorBlocked')) continue
           expect(promised !== undefined, say).toBe(did !== undefined)
           if (did?.type === 'doorToggle') expect(promised, say).toBe(did.open ? 'Open' : 'Close')
-          if (did?.type === 'pickStart') expect(promised, say).toBe('Unlock')
+          if (did?.type === 'pickStart') expect(promised, say).toBe('Pick lock')
           const cut = w.events.some((v) => v.type === 'powerCut')
           expect(promised === 'Cut power', say).toBe(cut)
           expect(/cut this wing/i.test(card.tagline!), say).toBe(cut)
@@ -230,7 +230,7 @@ describe('on real floors, Use does what the card says', () => {
         }
       }
     }
-    expect([...met].sort()).toEqual(['Close', 'Cut power', 'Open', 'Unlock', 'Use', 'refused door', 'refused generator', 'refused vending'])
+    expect([...met].sort()).toEqual(['Close', 'Cut power', 'Open', 'Pick lock', 'Use', 'refused door', 'refused generator', 'refused vending'])
   })
 
   it('a keycard names the hatch it opens, and opens it', () => {

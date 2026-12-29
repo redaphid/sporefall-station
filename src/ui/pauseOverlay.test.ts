@@ -138,7 +138,7 @@ describe('pause menu with only a controller', () => {
       r.press(RIGHT)
       seen.push(r.focused())
     }
-    expect(seen).toEqual(['Resume', '🎲 New Seed', 'Run it back', 'Main menu', '⟳ Refresh', '🔗 Share state', 'Resume'])
+    expect(seen).toEqual(['Resume', '🎲 New map', 'Run it back', 'Main menu', '⟳ Refresh', '🔗 Share state', 'Resume'])
     r.press(LEFT)
     expect(r.focused()).toBe('🔗 Share state')
     expect(r.calls).toEqual([])
@@ -234,7 +234,7 @@ describe('pause menu with only a controller', () => {
   it('X, Y and Start never press the focused action', () => {
     const r = rig()
     r.open()
-    r.press(RIGHT) // New Seed
+    r.press(RIGHT) // New map
     r.press(X)
     r.press(3)
     expect(r.calls).toEqual([])
@@ -244,7 +244,7 @@ describe('pause menu with only a controller', () => {
   })
 })
 
-describe('New Seed takes a second press', () => {
+describe('New map takes a second press', () => {
   it('the first A arms it and changes nothing; the second A rolls a new seed', () => {
     const r = rig()
     r.open()
@@ -259,7 +259,7 @@ describe('New Seed takes a second press', () => {
     expect(r.session.currentSeed).toBe(seed + 1)
   })
 
-  it('holding A on New Seed arms it once and never fires', () => {
+  it('holding A on New map arms it once and never fires', () => {
     const r = rig()
     r.open()
     r.press(RIGHT)
@@ -268,14 +268,14 @@ describe('New Seed takes a second press', () => {
     expect(r.newSeedBtn().dataset.armed).toBe('')
   })
 
-  it('walking off an armed New Seed disarms it', () => {
+  it('walking off an armed New map disarms it', () => {
     const r = rig()
     r.open()
     r.press(RIGHT)
     r.press(A) // armed
     r.press(RIGHT)
     r.press(LEFT)
-    expect(r.newSeedBtn().textContent).toBe('🎲 New Seed')
+    expect(r.newSeedBtn().textContent).toBe('🎲 New map')
     r.press(A) // arms again, does not fire
     expect(r.calls).toEqual([])
   })
@@ -288,7 +288,7 @@ describe('New Seed takes a second press', () => {
     r.press(B) // resume
     r.open()
     r.press(RIGHT)
-    expect(r.newSeedBtn().textContent).toBe('🎲 New Seed')
+    expect(r.newSeedBtn().textContent).toBe('🎲 New map')
     r.press(A)
     expect(r.calls).toEqual(['resume'])
   })
@@ -315,7 +315,7 @@ describe('New Seed takes a second press', () => {
     expect(r.focused()).toBe('Resume')
     r.press(START) // close
     r.open()
-    expect(r.newSeedBtn().textContent).toBe('🎲 New Seed')
+    expect(r.newSeedBtn().textContent).toBe('🎲 New map')
     r.newSeedBtn().click()
     expect(r.calls).toEqual([])
   })
@@ -393,13 +393,13 @@ describe('Run it back takes a second press too', () => {
     expect(r.calls).toEqual([])
   })
 
-  it('arming one of New Seed and Run it back disarms the other', () => {
+  it('arming one of New map and Run it back disarms the other', () => {
     const r = rig()
     r.open()
     r.newSeedBtn().click()
     r.runItBackBtn().click()
     expect(r.newSeedBtn().dataset.armed).toBeUndefined()
-    expect(r.newSeedBtn().textContent).toBe('🎲 New Seed')
+    expect(r.newSeedBtn().textContent).toBe('🎲 New map')
     expect(r.runItBackBtn().dataset.armed).toBe('')
     r.newSeedBtn().click()
     expect(r.runItBackBtn().dataset.armed).toBeUndefined()
@@ -445,7 +445,7 @@ describe('Main menu takes two presses', () => {
     expect(r.calls).toEqual([])
   })
 
-  it('shares one armed slot with New Seed and Run it back', () => {
+  it('shares one armed slot with New map and Run it back', () => {
     const r = rig()
     r.open()
     r.runItBackBtn().click()
@@ -541,7 +541,7 @@ describe('adversarial', () => {
     const r = rig()
     r.open()
     r.press(RIGHT)
-    r.frame([A]) // arms New Seed, and A stays down
+    r.frame([A]) // arms New map, and A stays down
     for (let i = 0; i < 5; i++) r.frame(null) // disconnected
     r.frame([A]) // back, A still down
     r.frame([A])

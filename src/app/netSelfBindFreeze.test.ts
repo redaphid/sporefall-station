@@ -34,7 +34,7 @@ import { NetClientSession } from './netClient'
  *  - the real SendQueue emits GameStart -> Snapshot -> Go whenever GameStart
  *    lands 4th in a RELIABLE_BURST (scripts/test/interleave-sweep.mts: reliable
  *    backlog 3 and 7 of 0..8 -> i.e. ~1 in 4 arbitrary queue depths);
- *  - after "New Seed" the stale id lands on a non-player that is inside the
+ *  - after "New map" the stale id lands on a non-player that is inside the
  *    first snapshot for 57/3540 = 1.6% of seed pairs
  *    (scripts/test/selfid-collision-sweep.mts), e.g. oldSeed=1 newSeed=48,
  *    where stale selfId 257 is a `door` in the new world.
@@ -114,7 +114,7 @@ describe('a client survives a snapshot that arrives between GameStart and Go', (
     expect(c.session.phase).toBe('playing')
     expect(() => c.session.renderView()).not.toThrow() // healthy baseline
 
-    // --- the party wipes; the host presses "New Seed" -----------------------
+    // --- the party wipes; the host presses "New map" -----------------------
     // GameStart re-baselines the level, the entity map and lastSnapTick — but
     // NOT selfId. Then a snapshot of the NEW world arrives before Go, and in
     // that world id 257 is a door (measured: oldSeed=1 -> newSeed=48).

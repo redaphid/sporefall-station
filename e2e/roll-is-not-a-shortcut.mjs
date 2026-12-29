@@ -126,7 +126,7 @@ async function alone() {
       check(!r.asked && r.shut, 'Ctrl on the card: the tab goes', r)
     },
     'the game`s own ways out': async () => {
-      for (const [role, press] of [['pause-refresh', 1], ['pause-main-menu', 2]]) {
+      for (const [role, press] of [['pause-refresh', 2], ['pause-main-menu', 2]]) {
         const { page } = await run()
         let asked = null
         page.on('dialog', (d) => ((asked = d.type()), d.accept()))

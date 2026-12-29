@@ -20,8 +20,11 @@ interface Night {
   waiting: boolean
   comes: () => Promise<void>
 }
-const kept = globalThis as unknown as { __night?: Night }
+const kept = globalThis as unknown as { __night?: Night; __settings?: { open: boolean } }
 export const night: Night = (kept.__night ??= { swaps: 0, waiting: false, comes: () => Promise.reject(new Error('no page yet')) })
+
+/** The settings panel: the picture draws it, so here it is only open or shut. */
+export const settings = (kept.__settings ??= { open: false })
 
 export const noWorker = () => ({
   registerPwa: () => {
@@ -54,7 +57,7 @@ export const noPicture = () => ({
       setTheme: () => Promise.resolve(),
       entityThumb: nothing, weaponThumb: nothing, overHead: nothing,
       leftHanded: () => false,
-      settingsUi: { open: nothing, close: nothing, isOpen: () => false },
+      settingsUi: { open: () => void (settings.open = true), close: () => void (settings.open = false), isOpen: () => settings.open },
       signsNow: () => [],
       turnedMine: () => ({ times: 0 }),
       worldToScreen: () => ({ x: 0, y: 0 }),
@@ -69,6 +72,7 @@ let clock = 0
 export const page = (path: string): void => {
   frames = []
   Object.assign(night, { swaps: 0, waiting: false })
+  settings.open = false
   document.body.innerHTML = '<div id="stage"><div id="app"></div><div id="ui"><div data-role="boot-progress"><div data-part="text"></div></div></div></div>'
   history.replaceState(null, '', path)
   vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => frames.push(f))

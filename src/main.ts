@@ -255,6 +255,17 @@ const boot = async (): Promise<void> => {
   // Sitting at the picker is the cheapest possible moment to swap in a new
   // build: no run exists yet. If one is already downloaded, it applies here.
   updates.reportMoment('modePicker', 0)
+  // Not while they type a friend's room code, or set their buttons from the menu.
+  let typing = false
+  const atWork = (): boolean => typing || renderer.settingsUi.isOpen()
+  const settings = {
+    ...renderer.settingsUi,
+    open: () => {
+      updates.reportMoment('menuPage', 0)
+      renderer.settingsUi.open()
+    },
+  }
+  const menuMoment = setInterval(() => updates.reportMoment(atWork() ? 'menuPage' : 'modePicker', 0), 500)
   // ── Deep links always win (src/app/deepLink.ts) ───────────────────────────
   // A link naming a scenario / shared state / world is honoured on the CURRENT
   // build: the service worker may have served the previous one, and `?mode=`
@@ -312,7 +323,7 @@ const boot = async (): Promise<void> => {
   let log: CaptainsLog | undefined
   const startMenu = async (): Promise<GameMode> => {
     const kept = await readLog(logDeps())
-    const pick = await pickMode(uiMount, requestFullscreenOnGesture, renderer.settingsUi, {
+    const pick = await pickMode(uiMount, requestFullscreenOnGesture, settings, {
       // Main menu from a test scenario lands back on its list.
       openScenarios: location.hash === TEST_SCENARIOS_HASH,
       wayBack: kept && wayBackLine(kept),
@@ -334,7 +345,10 @@ const boot = async (): Promise<void> => {
   let online: RoomCode | undefined
   let mode = (params.get('mode') as GameMode | null) ?? (exactWorld ? 'solo' : await startMenu())
   while (mode === 'online') {
+    typing = true
+    updates.reportMoment('menuPage', 0)
     const pick = await pickOnline(uiMount)
+    typing = false
     if (!pick) {
       mode = await startMenu()
       continue
@@ -345,6 +359,7 @@ const boot = async (): Promise<void> => {
   // Past the picker, nothing between here and the frame loop can honestly
   // promise a safe moment (lobby handshakes, BLE connects), so fall back to the
   // conservative one until the loop starts reporting real ones.
+  clearInterval(menuMoment)
   updates.reportMoment('inRun', 0)
 
   // Player 0 = keyboard (+ touch). Gamepads are owned by the co-op manager,
@@ -1446,12 +1461,16 @@ const runLoop = (
   const sharing = stateRing
   // Set by Refresh and never cleared: the page is on its way to the picker.
   let leaving = false
+  const saveNow = (): void => {
+    const w = hostWorld()
+    if (w) persister?.flush(w)
+  }
+  /** Refresh comes back to this run. A link's own run is kept nowhere, nor is any on a
+   * phone with no room left. */
+  const runKept = (): boolean => !!persister?.down
   const onRefresh = (show: (text: string) => void): void => {
     void runRefresh({
-      save: () => {
-        const w = hostWorld()
-        if (w) persister?.flush(w)
-      },
+      save: saveNow,
       leave: () => {
         // An updater's own reload keeps the current URL, so point it at the picker first.
         history.replaceState(null, '', import.meta.env.BASE_URL)
@@ -1480,7 +1499,7 @@ const runLoop = (
     onMainMenu,
     // A net menu has no wand strip: its swaps would ride a command the gate drops.
     ...(canPause
-      ? { onNewSeed, onRestart, onRefresh, onShare: sharing ? (note?: string) => sharing.share(note) : undefined, modSwaps: swaps?.own, crew: crewCards }
+      ? { onNewSeed, onRestart, onRefresh, runKept, onShare: sharing ? (note?: string) => sharing.share(note) : undefined, modSwaps: swaps?.own, crew: crewCards }
       : {
           title: netMenuTitle,
           // Once a client's session has ended there is no run to go back to.
@@ -1793,9 +1812,11 @@ const runLoop = (
             leaving,
             runOver: restartAffordance(view).visible,
             floorChanging: floorFrames > 0,
+            kept: !!persister?.down,
             paused,
           }),
-          networked ? Math.max(0, anchors.length - 1) : 0,
+          // Bodies do not say who is there: whoever is dead for good still looks on.
+          networked ? Math.max(1, anchors.length - 1) : 0,
         )
         const hide = playing && !own?.mouse?.arrow()
         if (hide !== cursorHidden) {

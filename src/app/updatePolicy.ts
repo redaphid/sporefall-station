@@ -26,6 +26,8 @@
 export const UPDATE_MOMENTS = [
   /** The boot Solo/Host/Join picker. No run exists yet. */
   'modePicker',
+  /** A page of it where somebody is at work: a friend's room code, their buttons. */
+  'menuPage',
   /** A co-op lobby, before the host has started the run. */
   'lobby',
   /** The floor just changed — the "FLOOR n" banner moment between levels. */
@@ -50,7 +52,9 @@ export type UpdateMoment = (typeof UPDATE_MOMENTS)[number]
  * - `modePicker` / `lobby` — no run is in progress at all.
  * - `floorTransition` — the run IS persisted (see `persistence.ts`: solo/host
  *   autosave + the "resumed" toast), so a reload here comes back into the same
- *   run on the same floor. This is the "natural break" in the truest sense.
+ *   run on the same floor. This is the "natural break" in the truest sense. A run
+ *   that is kept nowhere (a link's, or a phone with no room left) has no such moment:
+ *   see `kept` below.
  * - `leaving` — the player asked to leave (pause → Refresh), and the run was
  *   saved before this moment was reported.
  *
@@ -146,6 +150,8 @@ export interface MomentInputs {
   readonly runOver: boolean
   /** We are inside the window just after the floor changed. */
   readonly floorChanging: boolean
+  /** The run is safely down, so that whoever comes back finds it. */
+  readonly kept: boolean
   /** Paused mid-run. */
   readonly paused: boolean
 }
@@ -157,7 +163,7 @@ export interface MomentInputs {
 export const momentOf = (i: MomentInputs): UpdateMoment => {
   if (i.leaving) return 'leaving'
   if (i.runOver) return 'runOver'
-  if (i.floorChanging) return 'floorTransition'
+  if (i.floorChanging && i.kept) return 'floorTransition'
   if (i.paused) return 'paused'
   return 'inRun'
 }

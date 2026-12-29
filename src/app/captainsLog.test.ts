@@ -304,10 +304,11 @@ describe('when it is written', () => {
 
   it('the last line needs no waiting, and answers for the way back', () => {
     const d = desk()
-    expect(d.kept.flush()).toBe(true)
+    expect(d.kept.down).toBe(false)
+    expect([d.kept.flush(), d.kept.down]).toEqual([true, true])
     expect(d.lines).toEqual([d.r])
     world.gameOver = true
-    expect(d.kept.flush()).toBe(false)
+    expect([d.kept.flush(), d.kept.down]).toEqual([false, false])
   })
 
   it('the run is lost: torn out in that very frame, once, and written again when the next one begins', () => {

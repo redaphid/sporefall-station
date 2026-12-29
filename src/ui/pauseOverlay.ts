@@ -176,6 +176,8 @@ export const createPauseOverlay = (
     ownsRoom?: boolean
     /** Save, fetch the newest build, go to the picker. `show` paints its status. */
     onRefresh?: (show: (text: string) => void) => void
+    /** Whether a Refresh comes back to this run. If not, it asks first. */
+    runKept?: () => boolean
     onShare?: (note?: string) => Promise<ShareResult>
     weaponThumb?: WeaponThumb
     /** What the game is played with at this screen, for the row that says which button
@@ -327,12 +329,7 @@ export const createPauseOverlay = (
   if (mainMenuBtn) row.appendChild(mainMenuBtn)
   const onRefresh = actions.onRefresh
   if (onRefresh) {
-    const refreshBtn = btn('⟳ Refresh', false)
-    refreshBtn.dataset.role = 'pause-refresh'
-    const status = box('sf-pause__note')
-    status.dataset.role = 'refresh-status'
-    status.style.display = 'none'
-    refreshBtn.addEventListener('click', () => {
+    const refresh = (): void => {
       // One way out: nothing else on this panel may act on a run that is leaving.
       for (const b of row.querySelectorAll('button')) {
         b.disabled = true
@@ -342,7 +339,15 @@ export const createPauseOverlay = (
         status.textContent = text
         status.style.display = 'block'
       })
+    }
+    const refreshBtn = twoPress('pause-refresh', '⟳ Refresh', 'Lose this run? Press again', refresh, () => {
+      if (actions.runKept?.() === false) return false
+      refresh()
+      return true
     })
+    const status = box('sf-pause__note')
+    status.dataset.role = 'refresh-status'
+    status.style.display = 'none'
     row.appendChild(refreshBtn)
     side.appendChild(status)
   }

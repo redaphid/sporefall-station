@@ -644,6 +644,7 @@ export class EntityViews {
     if (!cut) return false
     const at = death ?? { tick, x: view.footX / TILE_PX, y: (view.footY - charFootPx(0, TILE_PX)) / TILE_PX }
     const turn = death?.dir === undefined ? undefined : (death.dir / BLOW_DIRS) * Math.PI * 2
+    const size = ARCHETYPE_SCALE[view.archetype] ?? 1
     const ice = new IceView(
       this.root,
       cut,
@@ -651,14 +652,14 @@ export class EntityViews {
         id,
         x: at.x,
         y: at.y,
-        scale: ARCHETYPE_SCALE[view.archetype] ?? 1,
+        scale: size,
         blow: { force: (death?.force ?? 0) / 100, ...(turn !== undefined && { dx: Math.cos(turn), dy: Math.sin(turn) }) },
         still: this.steady,
       },
       this.solid,
     )
     view.sprite.visible = false
-    this.ghosts.push({ sprite: view.sprite, artKey: view.archetype, start: Math.max(at.tick, tick - ICE.cracked), facing: view.facing, flip: view.flip, id, texKey: view.texKey, footX: view.footX, footY: view.footY, ice })
+    this.ghosts.push({ sprite: view.sprite, artKey: view.archetype, start: Math.max(at.tick, tick - ICE.cracked), facing: view.facing, flip: view.flip, size, id, texKey: view.texKey, footX: view.footX, footY: view.footY, ice })
     if (this.ghosts.length > MAX_GHOSTS) this.expireGhost(0)
     return true
   }

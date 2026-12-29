@@ -267,6 +267,8 @@ describe('buildInfoCard — pickups (weapons, consumables, throwables, mods, loo
       const card = buildInfoCard(pickup(id))
       expect(rowMap(card.rows).Item).toContain(THROWABLES[id].name)
       expect(card.tagline).toMatch(/where it lands/)
+      const land = THROWABLES[id].onLand
+      expect(/Opens any hatch/.test(card.tagline ?? '')).toBe(land.kind === 'explode' && land.breach !== undefined)
     })
   }
 

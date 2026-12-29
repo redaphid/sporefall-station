@@ -6,7 +6,7 @@
 //
 //   • blast, Pause, Run it back: the same patch of floor as somebody sees who has only
 //     just opened the page
-//   • New Seed: the first picture has them in the middle, and does not slide there
+//   • New map: the first picture has them in the middle, and does not slide there
 //
 //   E2E_CHROMIUM=... [BASE_URL=...] [NO_FAIL=1 to film an old build] node e2e/last-run-behind.mjs
 
@@ -136,7 +136,7 @@ const twice = async (page, role) => {
   await page.screenshot({ path: join(OUT, 'left-4-new-seed.png') })
   // The camera stops at the edge of the deck, so not the middle: where it is going to stay.
   const slid = Math.max(...seen.slice(1).map((d) => Math.abs(d - seen.at(-1))))
-  check(seen.length > 20 && slid < 0.5, 'New Seed: the first picture is where it stays', `slid ${slid.toFixed(1)} tiles, ${seen.length} frames, ${before}`)
+  check(seen.length > 20 && slid < 0.5, 'New map: the first picture is where it stays', `slid ${slid.toFixed(1)} tiles, ${seen.length} frames, ${before}`)
   await page.close()
 }
 await browser.close()

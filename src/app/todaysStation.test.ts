@@ -48,7 +48,7 @@ describe("today's station", () => {
     expect(bestOn('2026-12-29')).toBe(1)
   })
 
-  it('Run it back is the same map, New Seed another', async () => {
+  it('Run it back is the same map, New map another', async () => {
     await open()
     click("Today's station")
     await playing()

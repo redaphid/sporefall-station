@@ -519,7 +519,7 @@ describe('divergence hunt — floor changes', () => {
 })
 
 describe('divergence hunt — seed mismatch', () => {
-  it('a host "New Seed" restart re-maps every connected client', async () => {
+  it('a host "New map" restart re-maps every connected client', async () => {
     const { host, bob, selfId } = await startPair(6001)
     await step(host, [bob], 18)
     const oldSeed = host.world.seed
@@ -551,7 +551,7 @@ describe('divergence hunt — seed mismatch', () => {
     expect(host.world.byId.get(ghosts.get(1)!.entityId)?.playerCtl?.playerId).toBe(1)
 
     for (const seed of [0xc0ffee, undefined]) {
-      host.restart(seed) // "New Seed", then "Run it back", while the client is away
+      host.restart(seed) // "New map", then "Run it back", while the client is away
       await flush()
       expect([...ghosts.keys()]).toEqual([1])
       expect(host.world.byId.has(ghosts.get(1)!.entityId)).toBe(false)

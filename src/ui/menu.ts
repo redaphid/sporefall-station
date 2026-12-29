@@ -249,9 +249,10 @@ export const pickMode = (
     if (notes.length > 0) {
       const notesBox = document.createElement('div')
       notesBox.className = 'sf-start__notes'
-      for (const line of notes) {
+      // The top one says what it is: "Dare a friend to beat your floor" is no order.
+      for (const [i, line] of notes.entries()) {
         const row = document.createElement('div')
-        row.textContent = line
+        row.textContent = i === 0 ? `New: ${line}` : line
         notesBox.appendChild(row)
       }
       inner.appendChild(notesBox)

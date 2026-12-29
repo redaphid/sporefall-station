@@ -395,7 +395,7 @@ describe('another floor, or another run', () => {
     const [cam, first] = [createCouchCamera(), createCouchCamera()]
     expect(hold(cam, [spot(1, 60), spot(2, 105)], 3).zoom).toBeLessThan(1)
     cam.arrive()
-    // New Seed: other bodies, by other numbers.
+    // New map: other bodies, by other numbers.
     for (let i = 0; i < 90; i++) {
       const crew = [spot(301, 12 + i / 9), [spot(302, 14)], TV, FRAME] as const
       const look = cam.look(...crew)

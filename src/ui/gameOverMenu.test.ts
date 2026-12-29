@@ -15,7 +15,7 @@ beforeEach(() => {
 })
 
 describe('run-over screen: Main menu', () => {
-  it('a host gets it next to Run it back and New Seed; one press arms, the second quits', () => {
+  it('a host gets it next to Run it back and New map; one press arms, the second quits', () => {
     let quits = 0
     const screens = createScreens(document.body, () => {}, undefined, () => {}, undefined, () => quits++)
     screens.update(gameOverView())

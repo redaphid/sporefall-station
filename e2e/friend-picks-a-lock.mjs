@@ -1,9 +1,9 @@
 // Bram kneels at a lock on somebody else's station. The ring over the door knew. The
-// button under Bram's thumb went on saying "Unlock", as if nothing had been started.
+// button under Bram's thumb went on saying "Pick lock", as if nothing had been started.
 //
 //   • from the tap to the open door a friend's button says what the host's would, and
-//     not "Unlock" once more in the blink before the door is seen to open
-//   • somebody else is at the same door and has it open first: no "Unlock" either
+//     not "Pick lock" once more in the blink before the door is seen to open
+//   • somebody else is at the same door and has it open first: no "Pick lock" either
 //   • they walk off in the middle, come back, and may start again
 //
 // Real pages over the real relay. `node e2e/friend-picks-a-lock.mjs`; env as in crew.mjs.
@@ -59,18 +59,18 @@ await playAll({
     const r = await room()
     for (const [who, page, slot] of [['the host', r.host, 0], ['the friend', r.page, 1]]) {
       await kneel(r.host, slot)
-      check(await wait(page, 'Unlock'), `${who} stands at a lock: "Unlock"`, await word(page))
+      check(await wait(page, 'Pick lock'), `${who} stands at a lock: "Pick lock"`, await word(page))
       await button(page).tap()
       const said = looks(page, 6.5)
       await sleep(2200)
       await shoot(page, who.replace(' ', '-'))
-      check(/^(Unlock > )?Picking… > (Close|Try door)$/.test(await said), `${who} reads "Picking…" until it is open`, await said)
+      check(/^(Pick lock > )?Picking… > (Close|Try door)$/.test(await said), `${who} reads "Picking…" until it is open`, await said)
     }
   },
   'two at one door': async () => {
     const r = await room()
     const id = await kneel(r.host, 1)
-    await wait(r.page, 'Unlock')
+    await wait(r.page, 'Pick lock')
     // The host's own pick, a second and a half ahead, on the other side of the same door.
     await r.host.evaluate((id) => {
       const [host, friend] = [0, 1].map((n) => world.entities.find((e) => e.playerCtl?.playerId === n))
@@ -78,10 +78,10 @@ await playAll({
       host.health.iframes = 1e6
       sporefall.verb(`teleport ${host.id} ${2 * door.pos.x - friend.pos.x} ${2 * door.pos.y - friend.pos.y}`)
     }, id)
-    check(await wait(r.host, 'Unlock'), 'both stand at one door', `${await word(r.host)}, ${await word(r.page)}`)
+    check(await wait(r.host, 'Pick lock'), 'both stand at one door', `${await word(r.host)}, ${await word(r.page)}`)
     await button(r.host).tap()
     await sleep(1500)
-    check((await word(r.page)) === 'Unlock', 'the host picks, and the friend may still begin', await word(r.page))
+    check((await word(r.page)) === 'Pick lock', 'the host picks, and the friend may still begin', await word(r.page))
     await button(r.page).tap()
     await wait(r.page, 'Picking…')
     const said = looks(r.page, 5)
@@ -92,7 +92,7 @@ await playAll({
   'walks off in the middle': async () => {
     const r = await room()
     const id = await kneel(r.host, 1)
-    await wait(r.page, 'Unlock')
+    await wait(r.page, 'Pick lock')
     await button(r.page).tap()
     await sleep(1200)
     const during = await word(r.page)
@@ -117,6 +117,6 @@ await playAll({
     await push(-1, 500)
     check(during === 'Picking…', 'the friend is at it', during)
     check(after !== 'Picking…', 'and walks off: not at it any more', after)
-    check(await wait(r.page, 'Unlock'), 'back at the door it is there to be picked', await word(r.page))
+    check(await wait(r.page, 'Pick lock'), 'back at the door it is there to be picked', await word(r.page))
   },
 })

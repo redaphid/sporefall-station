@@ -219,7 +219,7 @@ describe('buildInfoCard — doors', () => {
     const l2 = rowMap(buildInfoCard(door({ locked: true, lockLevel: 2 })).rows)
     expect(l2.Door).toBe('Locked (L2)')
     expect(l2['Pick time']).toBe('3.5s') // pickTicks(2)=105 / SIM_RATE
-    expect(l2.Interact).toBe('Unlock')
+    expect(l2.Interact).toBe('Pick lock')
     const l1 = rowMap(buildInfoCard(door({ locked: true, lockLevel: 1 })).rows)
     expect(l1['Pick time']).toBe('2.0s') // pickTicks(1)=60 / SIM_RATE
     const l3 = rowMap(buildInfoCard(door({ locked: true, lockLevel: 3 })).rows)

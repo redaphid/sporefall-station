@@ -3,7 +3,7 @@
 // for the way up.
 //
 //   • alone and down: what is green is the line that says when, and no button is
-//   • "Run it back" and "New Seed" ask first, and the safe answer is where the thumb is
+//   • "Run it back" and "New map" ask first, and the safe answer is where the thumb is
 //   • hammering ends nothing; the run is there when you get up, less what the line named
 //   • with a controller nothing is chosen, so A does nothing until somebody points
 //   • once the run is over the button is green again, and one tap runs it back
@@ -175,8 +175,8 @@ for (const [size, glass] of Object.entries(SIZES)) {
 await scene('answer', SIZES.phone, async (page, { epoch, press, look }) => {
   const run = await epoch()
   await fallen(page, 480)
-  await press('New Seed')
-  check((await look()).labels[1] === 'End the run', 'New Seed asks as well', await look())
+  await press('New map')
+  check((await look()).labels[1] === 'End the run', 'New map asks as well', await look())
   await press('End the run')
   await page.waitForFunction((run) => window.__sporefall.peekView().runEpoch !== run, run, { timeout: 20000 }).catch(() => {})
   check((await epoch()) !== run, 'whoever means it has a new run in two taps', await epoch())

@@ -1,7 +1,7 @@
 // The pause menu with a controller alone (#125), in a real page. A scripted
 // standard gamepad joins, pauses with Start, and walks the menu: the cursor
-// opens on Resume, Right walks the actions, one A only arms New Seed, Up climbs
-// to the wand strip, and B resumes. A held Enter only arms New Seed or Run it
+// opens on Resume, Right walks the actions, one A only arms New map, Up climbs
+// to the wand strip, and B resumes. A held Enter only arms New map or Run it
 // back. Main menu takes two A presses and lands on a fresh start menu, and a new
 // run from there ticks at 30 Hz. Screenshots land in e2e/output/pause-pad/.
 //
@@ -109,7 +109,7 @@ await shot('3-up-to-strip')
 await press(B)
 await sleep(400)
 r.resumed = await page.evaluate(look)
-// Keyboard: focus New Seed and HOLD Enter. Chrome autorepeats the keydown and
+// Keyboard: focus New map and HOLD Enter. Chrome autorepeats the keydown and
 // each one is a click, so a held key must not count as the second press.
 await press(START)
 await until(page, 'the pause menu again', () => {
@@ -126,7 +126,7 @@ await page.keyboard.up('Enter')
 await sleep(300)
 r.heldEnter = await page.evaluate(look)
 r.heldEnterLabel = await page.evaluate(() => document.querySelector('[data-role="pause-new-seed"]')?.textContent)
-// The same hold on Run it back: it arms (and New Seed disarms), nothing restarts.
+// The same hold on Run it back: it arms (and New map disarms), nothing restarts.
 await page.focus('[data-role="pause-run-it-back"]')
 await page.keyboard.down('Enter')
 for (let i = 0; i < 8; i++) {
@@ -179,17 +179,17 @@ const quitArmed =
   JSON.stringify(r.onMainMenu.rings) === '["Main menu"]' && r.mainMenuArmed.label === 'Quit to the menu? Press again' && r.mainMenuArmed.paused
 const checks = [
   ['Start opens the menu with one cursor, on Resume', r.opened.paused && JSON.stringify(r.opened.rings) === '["Resume"]'],
-  ['Right moves the cursor to New Seed', JSON.stringify(r.onNewSeed.rings) === '["🎲 New Seed"]'],
-  ['one A arms New Seed and keeps the run', r.armed.paused && r.armed.seed === r.opened.seed && r.armedLabel === '🎲 Wipe this run? Press again'],
+  ['Right moves the cursor to New map', JSON.stringify(r.onNewSeed.rings) === '["🎲 New map"]'],
+  ['one A arms New map and keeps the run', r.armed.paused && r.armed.seed === r.opened.seed && r.armedLabel === '🎲 Wipe this run? Press again'],
   ['Up climbs to the wand strip', r.strip.rings.length === 1 && r.strip.rings[0].startsWith('chip:')],
   ['B resumes the same run', !r.resumed.paused && r.resumed.seed === r.opened.seed && r.resumed.tick > r.strip.tick],
-  ['held Enter on New Seed only arms it', r.heldEnter.paused && r.heldEnter.seed === r.opened.seed && r.heldEnterLabel === '🎲 Wipe this run? Press again'],
+  ['held Enter on New map only arms it', r.heldEnter.paused && r.heldEnter.seed === r.opened.seed && r.heldEnterLabel === '🎲 Wipe this run? Press again'],
   [
-    'held Enter on Run it back only arms it, and disarms New Seed',
+    'held Enter on Run it back only arms it, and disarms New map',
     r.heldEnterRb.paused &&
       r.heldEnterRb.tick === r.heldEnter.tick &&
       r.heldEnterRbLabels.runItBack === 'Restart this run? Press again' &&
-      r.heldEnterRbLabels.newSeed === '🎲 New Seed',
+      r.heldEnterRbLabels.newSeed === '🎲 New map',
   ],
   ['Right reaches Main menu, and one A only arms it', quitArmed],
   // Refresh also lands on the picker, so these count only when Main menu did it.

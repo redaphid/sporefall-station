@@ -33,7 +33,7 @@ export const createTape = (host: Taped): Tape => {
   host.onTickInputs = (inputs) => {
     pending = new Map([...inputs].map(([slot, cmd]) => [slot, { ...cmd }]))
   }
-  // New Seed / play-again REPLACES the world object; the buffered history then
+  // New map / play-again REPLACES the world object; the buffered history then
   // belongs to a world that no longer exists, so start the ring over.
   let seen = host.world
   /** Every seat that has done anything in this run. */

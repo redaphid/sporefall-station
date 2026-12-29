@@ -1,9 +1,9 @@
 import { isAsleep, isOutOfFight } from '../asleep'
 import { itemClass, itemName, keycardId } from '../data/items'
 import { makeEntity, SPAWN_GRACE_TICKS, type Entity, type Loadout } from '../entity'
-import { groundAnchor, stairReservedKeys } from '../stairs'
+import { floodLinked, groundAnchor, stairReservedKeys } from '../stairs'
 import { generateLevel } from '../levelgen/generate'
-import { isFloorTile, isSolidTile, levelChecksum, themeNamed, type Building, type BuildingRole } from '../levelgen/level'
+import { isFloorTile, levelChecksum, themeNamed, type Building, type BuildingRole } from '../levelgen/level'
 import { populateWorld, spawnNpc } from '../populate'
 import type { Rng } from '../rng'
 import { applyFloorModifier } from './modifierSystem'
@@ -287,66 +287,106 @@ const isSealedDoor = (d: Entity): boolean =>
   !d.door.open &&
   (d.door.overgrown === true || (d.door.locked && (d.door.sealKind === 'keycard' || d.door.sealKind === 'power')))
 
-/** Tiles a player can walk to from the spawn with every sealed door shut,
- * following stairs. A seal's key must land in here, or it can sit behind the
- * very gate it opens (a single-door station module is all behind its gate). */
-const reachableWithSealsShut = (w: World): Uint8Array => {
-  const { w: W, h: H } = w.level
-  const shut = new Set<number>()
-  for (const e of w.entities) if (isSealedDoor(e)) shut.add(Math.floor(e.pos.y) * W + Math.floor(e.pos.x))
-  const stairTo = new Map<number, number>()
-  for (const l of w.level.stairs ?? []) stairTo.set(l.from.y * W + l.from.x, l.landing.y * W + l.landing.x)
-  const reach = new Uint8Array(W * H)
-  const start = Math.floor(w.level.spawn.y) * W + Math.floor(w.level.spawn.x)
-  reach[start] = 1
-  const stack = [start]
-  const visit = (x: number, y: number): void => {
-    const k = y * W + x
-    if (isSolidTile(w.level, x, y) || reach[k] || shut.has(k)) return
-    reach[k] = 1
-    stack.push(k)
+const tileOf = (w: World, at: { x: number; y: number }): number => Math.floor(at.y) * w.level.w + Math.floor(at.x)
+
+/** Tiles a player can walk to from the spawn with every sealed door shut. A seal's
+ * key must land in here, or it can sit behind the very gate it opens (a
+ * single-door station module is all behind its gate).
+ *
+ * `without` the goal's own room, that is, and whatever lies beyond it. Most
+ * modules are one room with a second, plain door: a walk through that one ends
+ * at the goal's feet, and a key lying there opens a gate nobody needs any more. */
+const outsideTheSeals = (w: World, without?: Uint8Array): Uint8Array => {
+  const shut = new Set(w.entities.filter(isSealedDoor).map((e) => tileOf(w, e.pos)))
+  return floodLinked(w.level, tileOf(w, w.level.spawn), (k) => shut.has(k) || without?.[k] === 1)
+}
+
+/** The room the goal is in, wall to wall with every door of the floor shut. */
+const goalsRoom = (w: World): Uint8Array | undefined => {
+  const goal = w.mission.targetEntityId === undefined ? undefined : w.byId.get(w.mission.targetEntityId)
+  if (!goal) return undefined
+  const doors = new Set(w.entities.filter((e) => e.door).map((e) => tileOf(w, e.pos)))
+  return floodLinked(w.level, tileOf(w, goal.pos), (k) => doors.has(k))
+}
+
+/** May a generator or a node stand on this tile? By the rule of all the furniture
+ * (populate.furnishInteriors): it takes no way from anybody, nor the last clear
+ * side of a thing beside it. And not right before a door, where it would be nearer
+ * to the hand than the door is. */
+const standsWell = (w: World): ((k: number) => boolean) => {
+  const W = w.level.w
+  const beside = (k: number): number[] => [k + 1, k - 1, k + W, k - W]
+  const doors = new Set<number>()
+  const things = new Set<number>()
+  for (const e of w.entities) {
+    if (e.dead) continue
+    if (e.door) doors.add(tileOf(w, e.pos))
+    else if (e.kind === 'interactable') things.add(tileOf(w, e.pos))
   }
-  while (stack.length > 0) {
-    const k = stack.pop()!
-    const x = k % W
-    const y = (k - x) / W
-    visit(x + 1, y)
-    visit(x - 1, y)
-    visit(x, y + 1)
-    visit(x, y - 1)
-    const hop = stairTo.get(k)
-    if (hop !== undefined) visit(hop % W, Math.floor(hop / W))
+  const reach = (also?: number): Uint8Array => floodLinked(w.level, tileOf(w, w.level.spawn), (k) => k === also || things.has(k))
+  const count = (mask: Uint8Array): number => mask.reduce((n, on) => n + on, 0)
+  const open = reach()
+  const all = count(open)
+  /** What is open round it hangs together without it: then nothing needs it. */
+  const spare = (k: number): boolean => {
+    const ring = [k - W, k - W + 1, k + 1, k + W + 1, k + W, k + W - 1, k - 1, k - W - 1]
+    return ring.filter((n, i) => open[n] && !open[ring[(i + 7) % 8]]).length < 2
   }
-  return reach
+  return (k) => {
+    if (!open[k] || beside(k).some((n) => doors.has(n))) return false
+    const shutsIn = beside(k).some((n) => things.has(n) && !beside(n).some((m) => m !== k && open[m]))
+    return !shutsIn && (spare(k) || count(reach(k)) === all - 1)
+  }
 }
 
 const inInterior = (r: Building['rect'], x: number, y: number): boolean =>
   x > r.x && x < r.x + r.w - 1 && y > r.y && y < r.y + r.h - 1
 
-/** A floor tile for a seal's key: reachable from the spawn with every seal
- * shut, and never the spawn, the exit, a stair approach or a doorway. Prefers
- * the objective building (on a multi-door city block that is where the key has
- * always been), then any building's interior, then any reachable floor. Null
- * only when nothing outside the seals is free. Call after the gate is sealed. */
-const keyTile = (w: World, building: Building, rng: Rng): { tx: number; ty: number } | null => {
+/** A floor tile for a seal's key: reachable from the spawn with every seal shut
+ * and without coming through the goal's room, and never the spawn, the exit, a
+ * stair approach or a doorway. Only if that room is all there is outside the
+ * seals, a tile in there. Prefers the objective building (its other rooms), then
+ * any building's interior, then any reachable floor.
+ *
+ * The rooms are furnished by now. So a card lies beside the cabinet and not in it,
+ * and a thing one cannot walk through (`solid`) stands where a cabinet might: from
+ * the tile that was drawn, on to the next one that will do. Null when nothing
+ * outside the seals is free. Call after the gate is sealed. */
+const keyTile = (w: World, building: Building, rng: Rng, solid = false): { tx: number; ty: number } | null => {
   const W = w.level.w
-  const reach = reachableWithSealsShut(w)
   const taken = new Set<number>(stairReservedKeys(w.level))
-  taken.add(Math.floor(w.level.spawn.y) * W + Math.floor(w.level.spawn.x))
+  taken.add(tileOf(w, w.level.spawn))
   taken.add(w.level.exit.y * W + w.level.exit.x)
-  for (const e of w.entities) if (e.door) taken.add(Math.floor(e.pos.y) * W + Math.floor(e.pos.x))
-  const free: number[] = []
-  for (let k = 0; k < reach.length; k++) if (reach[k] && !taken.has(k) && isFloorTile(w.level.tiles[k])) free.push(k)
+  const standing = new Set<number>()
+  for (const e of w.entities) {
+    if (e.door) taken.add(tileOf(w, e.pos))
+    else if (e.kind === 'interactable' || e.pickup) standing.add(tileOf(w, e.pos))
+  }
+  const free = (reach: Uint8Array): number[] => {
+    const out: number[] = []
+    for (let k = 0; k < reach.length; k++) if (reach[k] && !taken.has(k) && isFloorTile(w.level.tiles[k])) out.push(k)
+    return out
+  }
+  const room = goalsRoom(w)
+  // A goal out in the open has no room, and nothing to be kept out of.
+  const apart = room && !room[tileOf(w, w.level.spawn)] ? free(outsideTheSeals(w, room)) : []
+  const tiles = apart.length > 0 ? apart : free(outsideTheSeals(w))
   const preferences: ((x: number, y: number) => boolean)[] = [
     (x, y) => inInterior(building.rect, x, y),
     (x, y) => w.level.buildings.some((b) => inInterior(b.rect, x, y)),
     () => true,
   ]
-  for (const prefer of preferences) {
-    const pool = free.filter((k) => prefer(k % W, Math.floor(k / W)))
-    if (pool.length === 0) continue
-    const k = pool[rng.int(0, pool.length - 1)]
-    return { tx: k % W, ty: Math.floor(k / W) }
+  const pools = preferences.map((prefer) => tiles.filter((k) => prefer(k % W, Math.floor(k / W)))).filter((pool) => pool.length > 0)
+  if (pools.length === 0) return null
+  const drawn = rng.int(0, pools[0].length - 1)
+  const clear = (k: number): boolean => !standing.has(k)
+  const well = solid ? standsWell(w) : () => true
+  for (const good of [(k: number) => clear(k) && well(k), clear, () => true]) {
+    for (const pool of pools) {
+      const from = drawn % pool.length
+      const k = pool.slice(from).find(good) ?? pool.slice(0, from).find(good)
+      if (k !== undefined) return { tx: k % W, ty: Math.floor(k / W) }
+    }
   }
   return null
 }
@@ -363,7 +403,7 @@ const placeKeycard = (w: World, building: Building, keyId: string, rng: Rng): vo
 
 /** Spawn the wing's generator outside the gate; hacking it cuts the wing. */
 const placeGenerator = (w: World, building: Building, wing: string, rng: Rng): void => {
-  const t = keyTile(w, building, rng)
+  const t = keyTile(w, building, rng, true)
   if (!t) return
   const gen = spawnObject(w, 'generator', t.tx, t.ty)
   gen.wing = wing
@@ -371,7 +411,7 @@ const placeGenerator = (w: World, building: Building, wing: string, rng: Rng): v
 
 /** Spawn a Spore Node outside the gate (its death un-overgrows the linked gateway). */
 const placeSporeNode = (w: World, building: Building, rng: Rng): Entity | null => {
-  const t = keyTile(w, building, rng)
+  const t = keyTile(w, building, rng, true)
   if (!t) return null
   return spawnObject(w, 'sporeNode', t.tx, t.ty)
 }

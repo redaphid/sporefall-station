@@ -65,14 +65,14 @@ const doc = `<!doctype html><html><head><meta charset="utf-8"><style>
       <div class="headline">YOU DIED</div>
       <div class="stats">Made it to floor 3 · $240 collected</div>
       ${panelHtml(hero)}
-      <div class="row"><button class="primary">Run it back</button><button class="ghost">🎲 New Seed</button></div>
+      <div class="row"><button class="primary">Run it back</button><button class="ghost">🎲 New map</button></div>
     </div>
   </div>
   <div class="screen"><div class="bg"></div>
     <div class="overlay">
       <div class="pauseTitle">PAUSED</div>
       ${panelHtml(hero)}
-      <div class="row"><button class="primary">Resume</button><button class="ghost">🎲 New Seed</button><button class="ghost">Run it back</button></div>
+      <div class="row"><button class="primary">Resume</button><button class="ghost">🎲 New map</button><button class="ghost">Run it back</button></div>
     </div>
   </div>
 </body></html>`

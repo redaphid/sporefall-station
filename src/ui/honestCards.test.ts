@@ -44,15 +44,20 @@ const wait = (w: World, ticks: number, each: () => void = () => {}): void => {
     each()
   }
 }
-/** Stand where Use would reach this one and not its neighbour, and press it. */
-const useIt = (w: World, p: Entity, e: Entity): void => {
+/** Stand where Use would reach this one and not its neighbour, and press it. False
+ * if it is spent and a door around it answers wherever one stands: then no press
+ * reaches it, and nobody misses it. */
+const useIt = (w: World, p: Entity, e: Entity): boolean => {
   const beside = [[0.9, 0], [-0.9, 0], [0, 0.9], [0, -0.9]].map(([x, y]) => ({ x: e.pos.x + x, y: e.pos.y + y }))
-  const at = beside.find((pos) => nearestInteractable(w.entities, { ...p, pos }) === e)
+  const answers = beside.map((pos) => nearestInteractable(w.entities, { ...p, pos }))
+  if (e.used && answers.every((a) => a?.door)) return false
+  const at = beside[answers.indexOf(e)] as Entity['pos'] | undefined
   expect(at, `${e.archetype} ${e.id} can be reached`).toBeDefined()
   p.pos = { ...at! }
   p.prevPos = { ...at! }
   p.vel = { x: 0, y: 0 }
   tickWorld(w, new Map([[0, { ...emptyInput(), interact: true }]]))
+  return true
 }
 
 /** The four that will not simply walk up to you, and how their cards own up to it. */
@@ -175,7 +180,7 @@ describe('a furnishing card says what you get for breaking it', () => {
 })
 
 describe('on real floors, Use does what the card says', () => {
-  const FLOORS = [[1, 1], [2, 2], [2, 3], [3, 3], [4, 3], [5, 4], [7, 6], [9, 8]] as const
+  const FLOORS = [[1, 1], [2, 2], [2, 3], [3, 3], [4, 3], [5, 4], [7, 6], [9, 8], [13, 2]] as const
   const quietFloor = (seed: number, floor: number): { w: World; p: Entity } => {
     const w = createWorld(seed, floor, 'casual')
     populateWorld(w)
@@ -208,14 +213,14 @@ describe('on real floors, Use does what the card says', () => {
           const promised = rows(card).Interact
           const purse = p.playerCtl!.cash
           delete p.playerCtl!.channel
-          useIt(w, p, e)
+          if (!useIt(w, p, e)) continue
           const did = w.events.find((v) => 'entityId' in v && v.entityId === e.id && ['doorToggle', 'pickStart', 'use', 'sealOpen'].includes(v.type))
           const say = `${seed}/${floor} ${e.archetype} ${JSON.stringify(e.door ?? {})}: ${JSON.stringify(rows(card))}`
           // Someone in the doorway is the one honest reason a promised Close does not come.
           if (w.events.some((v) => v.type === 'doorBlocked')) continue
           expect(promised !== undefined, say).toBe(did !== undefined)
           if (did?.type === 'doorToggle') expect(promised, say).toBe(did.open ? 'Open' : 'Close')
-          if (did?.type === 'pickStart') expect(promised, say).toBe('Unlock')
+          if (did?.type === 'pickStart') expect(promised, say).toBe('Pick lock')
           const cut = w.events.some((v) => v.type === 'powerCut')
           expect(promised === 'Cut power', say).toBe(cut)
           expect(/cut this wing/i.test(card.tagline!), say).toBe(cut)
@@ -225,7 +230,7 @@ describe('on real floors, Use does what the card says', () => {
         }
       }
     }
-    expect([...met].sort()).toEqual(['Close', 'Cut power', 'Open', 'Unlock', 'Use', 'refused door', 'refused generator', 'refused vending'])
+    expect([...met].sort()).toEqual(['Close', 'Cut power', 'Open', 'Pick lock', 'Use', 'refused door', 'refused generator', 'refused vending'])
   })
 
   it('a keycard names the hatch it opens, and opens it', () => {

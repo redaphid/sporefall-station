@@ -190,7 +190,9 @@ defence that exists (players cannot be shattered) is not a defence of the system
 `src/ui/bossModel.ts` imports `MIRECLAW_RETREAT_FRAC` / `MIRECLAW_ENRAGE_FRAC`
 directly (`bossModel.ts:14`) and maps them to three fixed labels
 (`PHASE_LABEL`, `:54`, resolved by the HP-band ladder at `:62-63`) —
-*"SUMMONING BROOD" / "REGENERATING — BURN THE SPORES" / "ENRAGED"*.
+*"SUMMONING BROOD" / "REGENERATING — BURN THE SPORES" / "ENRAGED"*. (Since 2026-12-30
+the middle one shows only while the Alpha stands in a cloud and heals; otherwise it
+reads *"BROOD SPENT"*. On its floors there is next to never a cloud.)
 
 A second boss with different phases will show **Mireclaw's phase text over its
 own health bar**. Generalizing this — phases as data on the boss rather than

@@ -48,19 +48,40 @@ export interface BossBar {
   hpFrac: number
   hp: number
   maxHp: number
-  /** 1 = brooding, 2 = regenerating, 3 = enraged. Mirrors systems/mireclaw. */
+  /** 1 = brooding, 2 = wounded, 3 = enraged. Mirrors systems/mireclaw. */
   phase: 1 | 2 | 3
   /** Short, all-caps phase read-out that also TEACHES the counterplay. */
   phaseLabel: string
 }
 
-/** Phase copy. Phase 2 names the counter out loud: the Alpha heals in an
- * unburnt spore cloud (systems/mireclaw.inSafeCloud), so fire is the answer —
- * a mechanic that was previously invisible because phase 2 lasted ~0.9s. */
+/** Phase copy. Wounded, it calls nobody any more: no more little ones will come. */
 const PHASE_LABEL: Record<1 | 2 | 3, string> = {
   1: 'SUMMONING BROOD',
-  2: 'REGENERATING — BURN THE SPORES',
+  2: 'BROOD SPENT',
   3: 'ENRAGED',
+}
+
+/** The counter, out loud, and only while there is something to burn. */
+const HEALING_LABEL = 'REGENERATING — BURN THE SPORES'
+
+/**
+ * Is the Alpha knitting itself together right now? What systems/mireclaw.inSafeCloud
+ * asks, asked of what a phone can see: its own tile in the cloud, and neither of them
+ * on fire. By the names of things, since a friend's phone has those and no fuel.
+ *
+ * Until 29-12 the bar said so of every wounded Alpha. On its floors there is next to
+ * never a cloud, and whoever went looking for the spores had it at their back.
+ */
+const isHealing = (entities: readonly Entity[], boss: Entity): boolean => {
+  const about = (archetype: string): boolean =>
+    entities.some(
+      (e) =>
+        e.archetype === archetype &&
+        !e.dead &&
+        Math.floor(e.pos.x) === Math.floor(boss.pos.x) &&
+        Math.floor(e.pos.y) === Math.floor(boss.pos.y),
+    )
+  return !boss.fx?.burning && about('spore') && !about('fire')
 }
 
 /** HP fraction → phase, using the SAME thresholds the sim runs on. */
@@ -122,5 +143,6 @@ export const bossBar = (view: BossViewLike, bossId: number | undefined, name: st
   if (hp <= 0) return null
   const hpFrac = Math.min(1, hp / boss.health.max)
   const phase = bossPhase(hpFrac)
-  return { name, hpFrac, hp, maxHp: boss.health.max, phase, phaseLabel: PHASE_LABEL[phase] }
+  const phaseLabel = phase === 2 && isHealing(view.entities, boss) ? HEALING_LABEL : PHASE_LABEL[phase]
+  return { name, hpFrac, hp, maxHp: boss.health.max, phase, phaseLabel }
 }

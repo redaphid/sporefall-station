@@ -167,7 +167,51 @@ describe('the world on it', () => {
 })
 
 describe('lengths the browser measures on the glass', () => {
-  it('are brought onto the page', () => expect(onStage('52vh')).toBe('calc(52vh / var(--sf-scale, 1))'))
+  /** What a length comes to on a page, as the browser would work it out. */
+  const px = (el: HTMLElement, length: Parameters<typeof onStage>[0], [vw, vh]: readonly [number, number]): number => {
+    const sum = onStage(length)
+      .replace(/var\((--[\w-]+), ([^)]+)\)/g, (_, name: string, bare: string) => el.style.getPropertyValue(name) || bare)
+      .replace(/([\d.]+)(vw|vh|vmin|vmax|px)/g, (_, n: string, unit: string) => String(+n * { px: 1, vw: vw / 100, vh: vh / 100, vmin: Math.min(vw, vh) / 100, vmax: Math.max(vw, vh) / 100 }[unit]!))
+    return Function(`return ${sum.replaceAll('calc', '')}`)() as number
+  }
+
+  // Most phones are held upright with the turning locked, and then it is the game that
+  // turns. A line of 78 in 100 was 78 in 100 of the wrong side: "…canister from the
+  // security post", and what to do with it there fell off the end.
+  it('a phone held upright has the room of one on its side, for every length there is', () => {
+    for (const [w, h] of [[568, 320], [667, 375], [740, 360], [852, 393], [932, 430], [1366, 1024]] as const) {
+      const side = page(w, h, true).el
+      const upright = page(h, w, true).el
+      expect(stageSize(h, w, 90)).toEqual({ w, h })
+      for (const length of ['100vw', '78vw', '2.6vw', '52vh', '100vh', '25vmin', '254vmin', '90vmax'] as const)
+        expect([w, length, px(upright, length, [h, w])]).toEqual([w, length, px(side, length, [w, h])])
+      expect(px(upright, '100vw', [h, w])).toBeCloseTo(w, 9)
+      expect(px(upright, '100vh', [h, w])).toBeCloseTo(h, 9)
+    }
+  })
+
+  it('on a television they are brought onto the page it is laid out on', () => {
+    const { el, to } = page(1920, 1080)
+    expect(px(el, '52vh', [1920, 1080])).toBeCloseTo(0.52 * 540, 9)
+    expect(px(el, '100vw', [1920, 1080])).toBeCloseTo(960, 9)
+    expect(px(el, '10vmin', [1920, 1080])).toBeCloseTo(54, 9)
+    to(1280, 640)
+    expect(px(el, '100vh', [1280, 640])).toBeCloseTo(stageSize(1280, 640, 0, desk(1280, 640)).h, 9)
+  })
+
+  it('follow a phone that is turned in the hand', () => {
+    const { el, to } = page(393, 852, true)
+    const before = px(el, '78vw', [393, 852])
+    to(852, 393)
+    expect(px(el, '78vw', [852, 393])).toBe(before)
+    to(800, 393) // the browser's bar comes in
+    expect(px(el, '100vw', [800, 393])).toBeCloseTo(800, 9)
+  })
+
+  it('off the stage, and before there is one, they are what the browser says', () => {
+    const bare = document.createElement('div')
+    expect([px(bare, '50vw', [800, 400]), px(bare, '50vh', [800, 400]), px(bare, '50vmin', [800, 400])]).toEqual([400, 200, 200])
+  })
 
   it('no style in the game uses one bare: on a television it would run off the page', () => {
     const files = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))

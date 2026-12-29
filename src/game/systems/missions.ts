@@ -287,22 +287,18 @@ const isSealedDoor = (d: Entity): boolean =>
   !d.door.open &&
   (d.door.overgrown === true || (d.door.locked && (d.door.sealKind === 'keycard' || d.door.sealKind === 'power')))
 
-/** Tiles a player can walk to from the spawn with every sealed door shut,
- * following stairs. A seal's key must land in here, or it can sit behind the
- * very gate it opens (a single-door station module is all behind its gate). */
-const reachableWithSealsShut = (w: World): Uint8Array => {
+/** Every tile one can walk to from `start` without setting foot in `shut`. With
+ * `stairs` the walk takes them; without, it stays on its own floor. */
+const walk = (w: World, start: number, shut: (k: number) => boolean, stairs = true): Uint8Array => {
   const { w: W, h: H } = w.level
-  const shut = new Set<number>()
-  for (const e of w.entities) if (isSealedDoor(e)) shut.add(Math.floor(e.pos.y) * W + Math.floor(e.pos.x))
   const stairTo = new Map<number, number>()
-  for (const l of w.level.stairs ?? []) stairTo.set(l.from.y * W + l.from.x, l.landing.y * W + l.landing.x)
+  if (stairs) for (const l of w.level.stairs ?? []) stairTo.set(l.from.y * W + l.from.x, l.landing.y * W + l.landing.x)
   const reach = new Uint8Array(W * H)
-  const start = Math.floor(w.level.spawn.y) * W + Math.floor(w.level.spawn.x)
   reach[start] = 1
   const stack = [start]
   const visit = (x: number, y: number): void => {
     const k = y * W + x
-    if (isSolidTile(w.level, x, y) || reach[k] || shut.has(k)) return
+    if (isSolidTile(w.level, x, y) || reach[k] || shut(k)) return
     reach[k] = 1
     stack.push(k)
   }
@@ -320,32 +316,69 @@ const reachableWithSealsShut = (w: World): Uint8Array => {
   return reach
 }
 
+const tileOf = (w: World, at: { x: number; y: number }): number => Math.floor(at.y) * w.level.w + Math.floor(at.x)
+
+/** Tiles a player can walk to from the spawn with every sealed door shut. A seal's
+ * key must land in here, or it can sit behind the very gate it opens (a
+ * single-door station module is all behind its gate).
+ *
+ * `without` the goal's own room, that is, and whatever lies beyond it. Most
+ * modules are one room with a second, plain door: a walk through that one ends
+ * at the goal's feet, and a key lying there opens a gate nobody needs any more. */
+const outsideTheSeals = (w: World, without?: Uint8Array): Uint8Array => {
+  const shut = new Set(w.entities.filter(isSealedDoor).map((e) => tileOf(w, e.pos)))
+  return walk(w, tileOf(w, w.level.spawn), (k) => shut.has(k) || without?.[k] === 1)
+}
+
+/** The room the goal is in, wall to wall with every door of the floor shut. */
+const goalsRoom = (w: World): Uint8Array | undefined => {
+  const goal = w.mission.targetEntityId === undefined ? undefined : w.byId.get(w.mission.targetEntityId)
+  if (!goal) return undefined
+  const doors = new Set(w.entities.filter((e) => e.door).map((e) => tileOf(w, e.pos)))
+  return walk(w, tileOf(w, goal.pos), (k) => doors.has(k), false)
+}
+
 const inInterior = (r: Building['rect'], x: number, y: number): boolean =>
   x > r.x && x < r.x + r.w - 1 && y > r.y && y < r.y + r.h - 1
 
-/** A floor tile for a seal's key: reachable from the spawn with every seal
- * shut, and never the spawn, the exit, a stair approach or a doorway. Prefers
- * the objective building (on a multi-door city block that is where the key has
- * always been), then any building's interior, then any reachable floor. Null
- * only when nothing outside the seals is free. Call after the gate is sealed. */
+/** A floor tile for a seal's key: reachable from the spawn with every seal shut
+ * and without coming through the goal's room, and never the spawn, the exit, a
+ * stair approach or a doorway. Prefers the objective building (its other rooms),
+ * then any building's interior, then any reachable floor; and only if that room
+ * is all there is outside the seals, a tile in there. On to the next clear one
+ * where something already stands or lies. Null when nothing outside the seals is
+ * free. Call after the gate is sealed. */
 const keyTile = (w: World, building: Building, rng: Rng): { tx: number; ty: number } | null => {
   const W = w.level.w
-  const reach = reachableWithSealsShut(w)
   const taken = new Set<number>(stairReservedKeys(w.level))
-  taken.add(Math.floor(w.level.spawn.y) * W + Math.floor(w.level.spawn.x))
+  taken.add(tileOf(w, w.level.spawn))
   taken.add(w.level.exit.y * W + w.level.exit.x)
-  for (const e of w.entities) if (e.door) taken.add(Math.floor(e.pos.y) * W + Math.floor(e.pos.x))
-  const free: number[] = []
-  for (let k = 0; k < reach.length; k++) if (reach[k] && !taken.has(k) && isFloorTile(w.level.tiles[k])) free.push(k)
+  const standing = new Set<number>()
+  for (const e of w.entities) {
+    if (e.door) taken.add(tileOf(w, e.pos))
+    else if (e.kind === 'interactable' || e.pickup) standing.add(tileOf(w, e.pos))
+  }
+  const free = (reach: Uint8Array): number[] => {
+    const out: number[] = []
+    for (let k = 0; k < reach.length; k++) if (reach[k] && !taken.has(k) && isFloorTile(w.level.tiles[k])) out.push(k)
+    return out
+  }
+  const room = goalsRoom(w)
+  // A goal out in the open has no room, and nothing to be kept out of.
+  const apart = room && !room[tileOf(w, w.level.spawn)] ? free(outsideTheSeals(w, room)) : []
+  const tiles = apart.length > 0 ? apart : free(outsideTheSeals(w))
   const preferences: ((x: number, y: number) => boolean)[] = [
     (x, y) => inInterior(building.rect, x, y),
     (x, y) => w.level.buildings.some((b) => inInterior(b.rect, x, y)),
     () => true,
   ]
   for (const prefer of preferences) {
-    const pool = free.filter((k) => prefer(k % W, Math.floor(k / W)))
+    const pool = tiles.filter((k) => prefer(k % W, Math.floor(k / W)))
     if (pool.length === 0) continue
-    const k = pool[rng.int(0, pool.length - 1)]
+    const drawn = rng.int(0, pool.length - 1)
+    // The rooms are furnished by now: a generator stands beside the cabinet, not in it.
+    const clear = [...pool.slice(drawn), ...pool.slice(0, drawn)].find((k) => !standing.has(k))
+    const k = clear ?? pool[drawn]
     return { tx: k % W, ty: Math.floor(k / W) }
   }
   return null

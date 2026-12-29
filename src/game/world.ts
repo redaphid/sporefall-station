@@ -22,6 +22,7 @@ import { regenSystem } from './systems/regen'
 import { statusSystem } from './systems/status'
 import { statusFxSystem } from './systems/statusFx'
 import { stairSystem } from './systems/stairs'
+import { calmSystem, type Calm } from './systems/calm'
 import { draftSystem } from './systems/draft'
 import type { Annotation, EntityId, InputCmd, SimEvent, Vec2 } from './types'
 import type { Went } from './went'
@@ -207,6 +208,10 @@ export interface World {
    * count from its first tick, as every one saved before there was a count: half a
    * number would pass for a whole one. */
   went?: Went
+  /** Nobody has done anything in this run yet, and the enemies leave the players
+   * alone (systems/calm.ts). Gone with the first input, and serialized only
+   * while it is there. */
+  calm?: Calm
 }
 
 /**
@@ -341,6 +346,7 @@ export const isBlocked = (w: World, tx: number, ty: number): boolean =>
 
 export const tickWorld = (w: World, rawInputs: Map<number, InputCmd>): void => {
   w.events.length = 0
+  calmSystem(w, rawInputs) // floor 1, until somebody does something
   const inputs = draftSystem(w, rawInputs)
   if (w.noises.length > 0) w.noises = w.noises.filter((n) => n.expires > w.tick)
   if (w.fear.length > 0) w.fear = w.fear.filter((f) => f.expires > w.tick)

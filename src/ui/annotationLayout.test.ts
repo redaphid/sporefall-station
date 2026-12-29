@@ -4,6 +4,7 @@ import {
   cardAnchor,
   clampToViewport,
   deOverlap,
+  noteGap,
   entityLabelAnchor,
   overlaps,
   rectInViewport,
@@ -135,6 +136,87 @@ describe('overlaps / deOverlap — de-crowding stacked labels', () => {
     const out = deOverlap(cluster)
     for (let i = 0; i < out.length; i++)
       for (let j = i + 1; j < out.length; j++) expect(overlaps(out[i], out[j])).toBe(false)
+  })
+})
+
+describe('deOverlap — a note hides neither the one it is about nor you', () => {
+  type At = { x: number; y: number }
+  /** Is anything of a figure there under the note, from its hair to its feet? */
+  const hides = (r: Rect, at: At, zoom = 1) => overlaps(r, { x: at.x - 8 * zoom, y: at.y - 24 * zoom, w: 16 * zoom, h: 37 * zoom })
+  /** Where the overlay puts a note about somebody before it looks round for the others. */
+  const note = (at: At, w = 100, h = 35, zoom = 1): Rect => ({ ...entityLabelAnchor(at.x, at.y, w, h, noteGap(zoom)), w, h })
+
+  it('two about the same body: one right above it, one beyond', () => {
+    const body = { x: 100, y: 200 }
+    const [first, second] = deOverlap([note(body), note(body)], 4, 2, { about: [body, body] })
+    expect(first).toEqual(note(body))
+    expect(second.y).toBe(first.y - 4 - 35)
+    // No room up there: it goes below, past the feet, and not onto the middle of them.
+    const [, low] = deOverlap([note(body), note(body)], 4, 2, { about: [body, body], top: first.y - 10 })
+    expect(low.y).toBeGreaterThan(body.y + 13)
+  })
+
+  it('goes to the nearer side, and down if both are as near', () => {
+    const first = { x: 0, y: 100, w: 50, h: 20 }
+    expect(deOverlap([first, { ...first, y: 90 }])[1].y).toBe(76)
+    expect(deOverlap([first, { ...first, y: 110 }])[1].y).toBe(124)
+    expect(deOverlap([first, { ...first }])[1].y).toBe(124)
+  })
+
+  it('never above the picture, where it would only be pushed back', () => {
+    const [, second] = deOverlap([{ x: 0, y: 10, w: 50, h: 20 }, { x: 0, y: 5, w: 50, h: 20 }], 4, 2, { top: 6 })
+    expect(second.y).toBe(34)
+  })
+
+  it('makes way for you, and for a neighbour if it is not far', () => {
+    const mine = { x: 100, y: 300 }
+    const there = { x: 130, y: 270 } // right behind my note
+    expect(hides(note(mine), there)).toBe(true)
+    for (const crowd of [{ about: [mine], you: there }, { about: [mine, there] }]) {
+      const [moved] = deOverlap([note(mine), note(there)].slice(0, crowd.about.length), 4, 2, crowd)
+      expect(hides(moved, mine)).toBe(false)
+      expect(hides(moved, there)).toBe(false)
+    }
+  })
+
+  it('but does not leave its own for a long row of neighbours', () => {
+    const mine = { x: 100, y: 600 }
+    const row = Array.from({ length: 12 }, (_, i) => ({ x: 100, y: 560 - 40 * i }))
+    const below = Array.from({ length: 12 }, (_, i) => ({ x: 100, y: 640 + 40 * i }))
+    const [moved] = deOverlap([note(mine)], 4, 2, { about: [mine, ...row, ...below] })
+    expect(hides(moved, mine)).toBe(false)
+    expect(Math.abs(moved.y - mine.y)).toBeLessThan(140)
+  })
+
+  it.each([0.5, 1, 4 / 3, 3])('keeps clear of the whole of them, drawn %s times as large', (zoom) => {
+    const body = { x: 900, y: 900 }
+    const three = [body, body, body]
+    const out = deOverlap(three.map((b) => note(b, 100, 35, zoom)), 4, 2, { about: three, zoom, top: 900 - noteGap(zoom) - 40 })
+    expect(out[1].y).toBeGreaterThan(body.y)
+    for (const r of out) expect(hides(r, body, zoom)).toBe(false)
+  })
+
+  it('a crowd on one spot: every note apart from the others, off its own and off you', () => {
+    const about = Array.from({ length: 8 }, (_, i) => ({ x: 400 + i * 9, y: 400 + (i % 3) * 13 }))
+    const you = { x: 430, y: 380 }
+    const out = deOverlap(about.map((b) => note(b, 120)), 4, 2, { about, you })
+    out.forEach((r, i) => {
+      expect(hides(r, about[i])).toBe(false)
+      expect(hides(r, you)).toBe(false)
+      for (let j = i + 1; j < out.length; j++) expect(overlaps(r, out[j])).toBe(false)
+    })
+  })
+
+  it('leaves a note alone that already stands clear, above its body or hung below', () => {
+    for (const body of [{ x: 100, y: 100 }, { x: 100, y: 30 }]) {
+      expect(deOverlap([note(body)], 4, 2, { about: [body], top: 6 })).toEqual([note(body)])
+    }
+  })
+
+  it('and nonsense is no reason to stop drawing', () => {
+    const lost = { x: NaN, y: NaN, w: 50, h: 20 }
+    expect(deOverlap([lost, lost], 4, 2, { about: [{ x: NaN, y: NaN }], you: { x: NaN, y: 1 } })).toHaveLength(2)
+    expect(deOverlap([], 4, 2, { you: { x: 1, y: 1 } })).toEqual([])
   })
 })
 

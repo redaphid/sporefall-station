@@ -78,8 +78,10 @@ export const sightTo = (w: World, a: Entity, b: Entity): number => {
 /** True when `a` actually PERCEIVES `b`: inside its (cloak-halved) sight range
  * AND with unbroken line of sight. The one definition of "can it see it" used by
  * scoring, memory updates, and steering — so an NPC can never track a live
- * position it has no way of knowing. */
+ * position it has no way of knowing. Nobody makes out a player before the run's
+ * first input (calm.ts). */
 export const perceives = (w: World, a: Entity, b: Entity): boolean =>
+  !(w.calm && b.playerCtl) &&
   vlen(b.pos.x - a.pos.x, b.pos.y - a.pos.y) <= sightTo(w, a, b) && canSeeEntity(w, a, b)
 
 export const hateToward = (w: World, e: Entity, targetId: EntityId): number => {

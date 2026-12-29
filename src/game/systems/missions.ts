@@ -702,6 +702,7 @@ export const nextFloor = (w: World, bySlot?: number): void => {
   }
   w.alarm = 0
   w.powerCut = {} // a fresh floor is fully powered again
+  delete w.calm // the first floor's alone
   w.director = undefined // the complex director re-plans per floor
   populateWorld(w)
   setupFloor(w)

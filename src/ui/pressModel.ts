@@ -28,6 +28,8 @@
 //     long-press has sub-threshold deflection so no movement/aim was emitted,
 //     and leaving the claim alive means a thumb that rests then moves still
 //     drives the stick — inspect is purely additive and steals nothing.
+//   • A press that asked for the card and then goes on as a stick was only a thumb
+//     at rest: move() says so once, and the card it never meant to open goes away.
 //
 //   Exact boundary: elapsed >= LONG_PRESS_MS is a long-press, < is a tap —
 //   deterministic for any timestamp stream.
@@ -43,8 +45,9 @@ export type PressOutcome = 'tap' | 'longpress' | null
 export interface PressTracker {
   /** A pointer went down at (x,y). */
   down(id: number, x: number, y: number, t: number): void
-  /** Pointer moved — drifting past PRESS_SLOP_PX disqualifies that press. */
-  move(id: number, x: number, y: number): void
+  /** Pointer moved — drifting past PRESS_SLOP_PX disqualifies that press. True when
+   * that press had already asked for the card, and so takes the question back. */
+  move(id: number, x: number, y: number): boolean
   /** The wiring learned this press belongs elsewhere (pinch claimed it). */
   cancel(id: number): void
   /**
@@ -67,6 +70,8 @@ interface Press {
   dead: boolean
   /** poll() already emitted the longpress for this press. */
   fired: boolean
+  /** Claimed elsewhere, or walked off already: nothing of it is left to take back. */
+  settled?: boolean
 }
 
 export const createPressTracker = (): PressTracker => {
@@ -76,6 +81,12 @@ export const createPressTracker = (): PressTracker => {
   const clean = (): Press | undefined => {
     for (const p of touches.values()) if (!p.dead) return p
     return undefined
+  }
+
+  /** `p` asks about something. What an older press asked is off the screen with it. */
+  const asks = (p: Press, what: PressOutcome): PressOutcome => {
+    for (const other of touches.values()) if (other !== p) other.settled = true
+    return what
   }
 
   return {
@@ -92,14 +103,17 @@ export const createPressTracker = (): PressTracker => {
       touches.set(id, { x0: x, y0: y, t0: t, dead: joined, fired: false })
     },
 
-    move(id, x, y): void {
+    move(id, x, y): boolean {
       const p = touches.get(id)
-      if (p && Math.hypot(x - p.x0, y - p.y0) >= PRESS_SLOP_PX) p.dead = true
+      if (!p || Math.hypot(x - p.x0, y - p.y0) < PRESS_SLOP_PX) return false
+      const takesBack = p.fired && !p.settled
+      p.dead = p.settled = true
+      return takesBack
     },
 
     cancel(id): void {
       const p = touches.get(id)
-      if (p) p.dead = true
+      if (p) p.dead = p.settled = true
     },
 
     poll(t): PressOutcome {
@@ -107,7 +121,7 @@ export const createPressTracker = (): PressTracker => {
       if (!p || p.fired) return null
       if (t - p.t0 >= LONG_PRESS_MS) {
         p.fired = true
-        return 'longpress'
+        return asks(p, 'longpress')
       }
       return null
     },
@@ -116,7 +130,7 @@ export const createPressTracker = (): PressTracker => {
       const p = touches.get(id)
       touches.delete(id)
       if (!p || p.dead || p.fired) return null
-      return t - p.t0 >= LONG_PRESS_MS ? 'longpress' : 'tap'
+      return asks(p, t - p.t0 >= LONG_PRESS_MS ? 'longpress' : 'tap')
     },
 
     origin(): { x: number; y: number } | undefined {

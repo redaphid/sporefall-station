@@ -32,8 +32,9 @@ export interface TouchInput extends InputSource {
   /** Receive neutral tap / long-press gestures for tap-to-inspect (STAGE px —
    * ui/orientation.ts, already rotation-corrected). Only presses the claiming
    * rules ruled NEUTRAL arrive here — a press that became a stick, pinch, or
-   * button never does (pressModel.ts). */
-  setInspectHandler(cb: (mode: 'tap' | 'longpress', stageX: number, stageY: number) => void): void
+   * button never does (pressModel.ts). 'walked' takes a long-press back: the thumb
+   * that asked was only resting, and drives its stick now. */
+  setInspectHandler(cb: (mode: 'tap' | 'longpress' | 'walked', stageX: number, stageY: number) => void): void
   /** Which sticks are up under a thumb right now. */
   held(): { walk: boolean; shoot: boolean }
   /** Whose hands these are: a left-handed player walks with the right thumb, and
@@ -110,7 +111,7 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
   // a clean 400ms hold long-presses. The stick claim is never cancelled, so
   // inspect steals no input in either direction.
   let press = createPressTracker() // recreated on hide (see release)
-  let inspectCb: ((mode: 'tap' | 'longpress', stageX: number, stageY: number) => void) | undefined
+  let inspectCb: Parameters<TouchInput['setInspectHandler']>[0] | undefined
   let pressTimer: ReturnType<typeof setTimeout> | undefined
   controls.addEventListener('pointerdown', (ev) => {
     // Interactive UI chrome (data-ui-chrome — settings gear, panels, …) owns
@@ -132,7 +133,7 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
   })
   controls.addEventListener('pointermove', (ev) => {
     const p = toStage(ev.clientX, ev.clientY)
-    press.move(ev.pointerId, p.x, p.y)
+    if (press.move(ev.pointerId, p.x, p.y)) inspectCb?.('walked', p.x, p.y)
   })
   controls.addEventListener('pointerup', (ev) => {
     // A press RELEASED over chrome (finger drifted onto the gear/panel) is the

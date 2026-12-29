@@ -20,7 +20,7 @@ import { createScreens } from './screens'
 
 beforeEach(() => {
   vi.useFakeTimers()
-  setActiveThemeChain([{ names: { boss: 'Mireclaw Alpha' } }] as unknown as Parameters<typeof setActiveThemeChain>[0])
+  setActiveThemeChain([{ manifest: { names: { boss: 'Mireclaw Alpha' } } }] as unknown as Parameters<typeof setActiveThemeChain>[0])
 })
 afterEach(() => {
   setActiveThemeChain([])

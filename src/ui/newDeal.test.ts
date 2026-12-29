@@ -3,6 +3,7 @@
 
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { spawnPlayer } from '../game/player'
+import { dealOpeningHand } from '../game/systems/draft'
 import { createWorld, type World } from '../game/world'
 import { createDraftScreen, handsApart, localDraft, type DraftLayout, type DraftSeat } from './draftScreen'
 
@@ -145,6 +146,25 @@ describe('what the screen reads off the station', () => {
       { offer: B, deal: { price: 240, purse: 200 } },
     ])
     expect(seats[1].mine).toBeUndefined()
+  })
+  it('and none on the hand they land with, which nobody has ever had the scrip for', () => {
+    const w = createWorld(5, 1)
+    dealOpeningHand(w, spawnPlayer(w, 0, 3, 3))
+    const me = w.entities.find((e) => e.playerCtl)!
+    const read = () => localDraft(w.entities, new Set([0]), me, -1)
+    expect(me.playerCtl!.draft).toMatchObject({ opening: true })
+    expect([read().opening, read().seats.length, read().seats[0].deal]).toEqual([true, 1, undefined])
+    screen.update(read().offer, read().seats, 9, 'full', 'LANDFALL')
+    expect(all('.draft-deal')).toEqual([])
+    // Should somebody land with a purse one day, it is good there too.
+    for (const [cash, deal] of [[59, undefined], [60, { price: 60, purse: 60 }], [Number.NaN, undefined]] as const) {
+      me.playerCtl!.cash = cash
+      expect(read().seats[0].deal, `${cash} scrip`).toEqual(deal)
+    }
+    // At the end of the floor the price is there to be read, too light a purse or not.
+    me.playerCtl!.cash = 0
+    delete me.playerCtl!.draft!.opening
+    expect(read().seats[0].deal).toEqual({ price: 60, purse: 0 })
   })
   it('no price at all from a host who sells nothing', () => {
     const w = crew()

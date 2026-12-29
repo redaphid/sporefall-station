@@ -352,7 +352,7 @@ describe('offline co-op (loopback transport)', () => {
 })
 
 const noEdges = { attack: false, interact: false, special: false }
-const REJOIN_GRACE_TICKS = 90 * 30
+const REJOIN_GRACE_TICKS = 5 * 60 * 30
 
 describe('offline co-op — adversarial host (malformed / hostile input)', () => {
   it('survives a hostile non-JSON Hello and keeps serving other peers', async () => {
@@ -577,7 +577,7 @@ describe('offline co-op — ghost slots & rejoin', () => {
     await host.start()
     const { slot, token, entityId } = await seedGhost(hub, host)
 
-    // Fast-forward past the 90s grace window; one tick runs expireGhosts.
+    // Fast-forward past the five minutes of grace window; one tick runs expireGhosts.
     host.world.tick += REJOIN_GRACE_TICKS + 1
     host.tick()
     await flush()

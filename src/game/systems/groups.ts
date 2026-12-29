@@ -30,6 +30,7 @@
 // re-roll a single existing AI/loot die. City worlds built without populate (the
 // test fixtures) have no `w.groups` at all and never enter this module.
 
+import { isOutOfFight } from '../asleep'
 import { BODY_RADIUS, makeEntity, type Entity, type GroupRole } from '../entity'
 import { stairReservedKeys, storeyOf } from '../stairs'
 import { STOREY_SIZE } from '../levelgen/level'
@@ -192,7 +193,7 @@ export const groupRng = (w: World, label: string): Rng => mulberry32(hashLabel(w
  * so a player upstairs (storey slot ≠ 0) is off the groups' map: a raid never
  * musters in a loft and a pack never tracks through a floor slab. */
 export const livePlayers = (w: World): Entity[] =>
-  w.entities.filter((e) => e.playerCtl && !e.dead && !e.playerCtl.downed && storeyOf(e.pos.x) === 0)
+  w.entities.filter((e) => e.playerCtl && !e.dead && !isOutOfFight(e) && storeyOf(e.pos.x) === 0)
 
 const nearestOf = (list: Entity[], at: Vec2): Entity | undefined => {
   let best: Entity | undefined
@@ -575,7 +576,7 @@ const updateRaid = (w: World, g: GroupState, members: Entity[]): void => {
   const players = livePlayers(w)
   // Target upkeep: a downed/dead/missing focus hands over to the nearest live player.
   let target = g.targetId !== undefined ? w.byId.get(g.targetId) : undefined
-  if (!target || target.dead || target.playerCtl?.downed) {
+  if (!target || target.dead || isOutOfFight(target)) {
     target = nearestOf(players, centroid(members))
     g.targetId = target?.id
     if (target) g.markAt = undefined // force a fresh fix on the new focus
@@ -824,7 +825,7 @@ const updatePack = (w: World, g: GroupState, members: Entity[]): void => {
   }
 
   let target = g.targetId !== undefined ? w.byId.get(g.targetId) : undefined
-  if (target && (target.dead || target.playerCtl?.downed)) target = undefined
+  if (target && (target.dead || isOutOfFight(target))) target = undefined
   if (!target && (raging || g.tracker)) target = nearestOf(players, centroid(members))
   g.targetId = target?.id
   if (target && g.tracker && (g.markAt === undefined || w.tick - g.markAt >= TRACK_TICKS)) {

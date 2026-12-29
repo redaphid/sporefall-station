@@ -26,6 +26,7 @@ import { stairSystem } from './systems/stairs'
 import { calmSystem, type Calm } from './systems/calm'
 import { draftSystem } from './systems/draft'
 import type { Annotation, EntityId, InputCmd, SimEvent, Vec2 } from './types'
+import { sleepSystem } from './asleep'
 import { sitOut, strikeOut, type Out } from './out'
 import type { Went } from './went'
 
@@ -354,6 +355,7 @@ export const isBlocked = (w: World, tx: number, ty: number): boolean =>
 
 export const tickWorld = (w: World, rawInputs: Map<number, InputCmd>): void => {
   w.events.length = 0
+  sleepSystem(w, rawInputs) // before anybody looks for somebody to hunt
   calmSystem(w, rawInputs) // floor 1, until somebody does something
   const inputs = draftSystem(w, rawInputs)
   if (w.noises.length > 0) w.noises = w.noises.filter((n) => n.expires > w.tick)

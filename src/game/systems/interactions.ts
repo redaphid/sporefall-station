@@ -24,6 +24,7 @@
 // Determinism: the chain is a breadth-first flood over w.entities in ascending
 // id order, no randomness; it fully resolves within the call that starts it.
 
+import { isAsleep } from '../asleep'
 import { ELEMENTS } from '../data/elements'
 import { resistMult, type Entity } from '../entity'
 import type { EntityId } from '../types'
@@ -83,7 +84,7 @@ export const shock = (
   const queue: Entity[] = [origin]
   while (queue.length) {
     const e = queue.shift()!
-    if (seen.has(e) || e.dead) continue
+    if (seen.has(e) || e.dead || isAsleep(e)) continue
     seen.add(e)
     const guarded = e.playerCtl !== undefined && (controlBlocked(w, e) || isMovementLocked(e))
     addStatus(w, e, 'electrified', ticks)

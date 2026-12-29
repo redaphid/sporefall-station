@@ -148,7 +148,7 @@ const findMsg = <T>(msgs: Uint8Array[], type: number): T | undefined => {
   return hit ? decodeJson<T>(hit) : undefined
 }
 
-const REJOIN_GRACE_TICKS = 90 * 30
+const REJOIN_GRACE_TICKS = 5 * 60 * 30
 const noEdges = { attack: false, interact: false, special: false }
 type Seat = Awaited<ReturnType<typeof joinRaw>>
 const playerIds = (h: NetHostSession): number[] => h.world.entities.filter((e) => e.playerCtl).map((e) => e.playerCtl!.playerId)
@@ -342,7 +342,7 @@ describe('connection lifecycle — a peer that never finished its handshake', ()
   })
 })
 
-describe('connection lifecycle — ghost expiry at the 90s boundary', () => {
+describe('connection lifecycle — ghost expiry when the five minutes are up', () => {
   it('still accepts a rejoin on the LAST tick of the grace window', async () => {
     const hub = new MockHub()
     const host = new NetHostSession(10, 'Alice', stubInput(), hub.hostTransport)
@@ -503,7 +503,7 @@ describe('connection lifecycle — rejoin tokens (forged, stale, duplicated)', (
     expect(host.world.entities.filter((e) => e.playerCtl?.playerId === slot && !e.dead)).toHaveLength(1)
   })
 
-  it('refuses a token from a previous run once its ninety seconds are up', async () => {
+  it('refuses a token from a previous run once its five minutes are up', async () => {
     const hub = new MockHub()
     const host = new NetHostSession(22, 'Alice', stubInput(), hub.hostTransport)
     await host.start()
@@ -666,7 +666,7 @@ describe('connection lifecycle — rejoin tokens (forged, stale, duplicated)', (
 
 describe('connection lifecycle — a ghost whose avatar died while its owner was away', () => {
   // The parked avatar is stunned, NOT invulnerable, so a patrol can finish it off
-  // during the 90s window. Bob is dead then, and still one of the crew.
+  // during those five minutes. Bob is dead then, and still one of the crew.
   const patrolFound = async (seed: number) => {
     const hub = new MockHub()
     const host = new NetHostSession(seed, 'Alice', stubInput(), hub.hostTransport)
@@ -723,7 +723,7 @@ describe('connection lifecycle — a ghost whose avatar died while its owner was
       return got
     }
     expect(await joins()).not.toBe(slot)
-    for (let i = 0; i <= 90 * 30; i++) host.tick()
+    for (let i = 0; i <= REJOIN_GRACE_TICKS; i++) host.tick()
     expect(await joins()).toBe(slot)
   })
 })
@@ -929,7 +929,7 @@ describe('connection lifecycle — a legitimate reclaim keeps the player whole',
     const after = host.world.byId.get(entityId)!
     expect(JSON.stringify(after.loadout!.inventory)).toBe(inventoryBefore)
     expect(after.playerCtl!.cash).toBe(777)
-    expect(after.status!.stun).toBe(0) // playable again, not frozen for 90s
+    expect(after.status!.stun).toBe(0) // playable again, not frozen for five minutes
     expect(playerCount(host)).toBe(players)
     expect(host.lobbyPlayers()).toHaveLength(2)
   })

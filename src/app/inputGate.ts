@@ -129,7 +129,7 @@ export const foldInputRecord = (s: InputState, { cmd, edges, cards }: InputRecor
 export const takeTickInput = (s: InputState, cards?: number): InputCmd => {
   const cmd: InputCmd = { ...s.latestCmd }
   // Nobody is holding that phone: stand still, facing the same way.
-  if (++s.quietTicks > LET_GO_TICKS) Object.assign(cmd, { moveX: 0, moveY: 0, attack: false, special: false })
+  if (++s.quietTicks > LET_GO_TICKS) Object.assign(cmd, { moveX: 0, moveY: 0, attack: false, special: false, away: true })
   cmd.attack ||= (s.pendingEdges & 1) !== 0
   cmd.interact = (s.pendingEdges & 2) !== 0
   cmd.special ||= (s.pendingEdges & 4) !== 0

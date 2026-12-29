@@ -164,7 +164,11 @@ describe('the raid Bram did not see', () => {
     const { odile, run, bodyOf, pictures } = await raid()
     const brute = spawnNpc(odile.world, 'brute', 4.2, 7)
     Object.assign(brute.health!, { hp: 9000, max: 9000 })
-    Object.assign(bodyOf(1).health!, { hp: 30 })
+    // He looks away as it lifts its arm: the blow lands before the host takes him for
+    // asleep, and nothing hurts him any more.
+    Object.assign(bodyOf(1).health!, { hp: 1, iframes: 0 })
+    for (let i = 0; i < 300 && !brute.ai!.attack; i++) await run(1 / 30)
+    expect(bodyOf(1).playerCtl!.downed).toBeUndefined()
     await run(15, false)
     expect(bodyOf(1).playerCtl?.downed ?? bodyOf(1).dead).toBeTruthy()
     pictures.length = 0

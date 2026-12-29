@@ -34,6 +34,8 @@ export interface InputCmd {
    * players steer the hand with move + attack/interact instead. From `NEW_DEAL` up
    * it takes no card: it pays scrip for three others (systems/draft.ts). */
   draftPick?: number
+  /** Host only, never on the wire: this player's phone has fallen silent (asleep.ts). */
+  away?: true
 }
 
 export const emptyInput = (): InputCmd => ({

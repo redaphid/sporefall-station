@@ -123,7 +123,7 @@ Fixtures + exact-state replay live in `src/game/__fixtures__/` and `src/game/tes
 ## Reconnect after a drop
 
 A mid-game link drop (BLE radios in cars do this) is survivable: the host parks
-the avatar as a stunned "ghost" for 90 s and remembers a rejoin token; the client
+the avatar as a stunned "ghost" for five minutes and remembers a rejoin token; the client
 auto-reconnects (`transport.reconnect()` on all three client transports) and
 re-Hellos with `{slot, token}` to reclaim the same avatar mid-run. Proven
 end-to-end by `scripts/test/reconnect-smoke.ts` (simulated drop over the dev
@@ -132,6 +132,10 @@ transport). Real-radio behavior still needs on-phone testing.
 Closing the game and joining again works the same way: the phone keeps its slot
 and token in storage (`src/app/keptPlace.ts`), one tab at a time, so the same
 friend gets their own body back (`e2e/ws-come-back.mjs`).
+
+Nothing hunts or hurts the body of a friend whose phone is asleep or away, until their first
+press (`src/game/asleep.ts`). When the five minutes are up the body goes, and any keycard on
+it stays on the floor.
 
 The crew is told, once: a phone silent for four seconds "went quiet", one that quit
 "left the run", and either "is back" when it is (`src/app/crewWatch.ts`,

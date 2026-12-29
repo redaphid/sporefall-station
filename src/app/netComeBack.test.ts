@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Entity } from '../game/entity'
+import { applyDamage } from '../game/systems/combat'
 import { emptyInput } from '../game/types'
 import { decodeJson, encodeJson } from '../net/framing/codec'
 import type { HelloMsg } from '../net/protocol/messages'
@@ -179,7 +180,7 @@ describe('a friend who closed the game and joins again', () => {
   })
 
   it.each([
-    ['their place ran out', async (host: Host) => run(91_000, host)],
+    ['their place ran out', async (host: Host) => run(301_000, host)],
     ['their body was killed for good', async (host: Host) => void (host.crew()[1].dead = true)],
     ['the crew started over', async (host: Host) => host.restart()],
     ['the crew started over on another station', async (host: Host) => host.restart(44)],
@@ -388,6 +389,79 @@ describe('a no without a reason worth the name', () => {
   })
 })
 
+describe('the five minutes', () => {
+  const setOut = async () => {
+    const hub = new Hub()
+    const host = await hosting(hub)
+    host.hush()
+    const phone: Phone = {}
+    const bram = await visit(hub, phone)
+    const body = fillPockets(host, bram)
+    const lying = () => host.world.entities.filter((e) => e.pickup?.itemId === 'keycard')
+    const before = lying().length
+    return { hub, host, phone, bram, body, dropped: () => lying().slice(before) }
+  }
+
+  it('a body left behind is safe from everything, and after they are back until they press something', async () => {
+    const { hub, host, phone, bram, body } = await setOut()
+    await bram.leave()
+    await run(1_000, host)
+    for (let i = 0; i < 5; i++) {
+      expect(applyDamage(host.world, body, 500, 0, 0, 5, 0)).toBeNull()
+      await run(55_000, host)
+    }
+    const again = await visit(hub, phone)
+    await run(3_000, host, again)
+    expect(bodyOf(host, again)).toBe(body)
+    expect(body.status!.stun).toBe(0)
+    expect(applyDamage(host.world, body, 500, 0, 0, 5, 0)).toBeNull()
+    vi.spyOn(still, 'sample').mockReturnValue({ ...emptyInput(), moveX: 1 })
+    await run(500, host, again)
+    vi.restoreAllMocks()
+    expect(applyDamage(host.world, body, 5, 0, 0, 0, 0)).toBe(5)
+  })
+
+  it('at 4:55 the place is there, and the card is still on them', async () => {
+    const { hub, host, phone, bram, body, dropped } = await setOut()
+    await bram.leave()
+    await run(295_000, host)
+    expect(dropped()).toEqual([])
+    const again = await visit(hub, phone)
+    await run(300, host, again)
+    expect(bodyOf(host, again)).toBe(body)
+    expect(body.loadout!.inventory.map((s) => s.itemId)).toContain('keycard')
+  })
+
+  it('at 5:01 it is given up: the card lies where they stood, once, and whoever steps on it has it', async () => {
+    const { hub, host, phone, bram, body, dropped } = await setOut()
+    body.pos.x -= 3 // or the next one to come aboard lands on it
+    const at = { ...body.pos }
+    await bram.leave()
+    await run(301_000, host)
+    expect(host.crew()).toEqual([host.self])
+    expect(dropped().map((e) => [e.pos, e.pickup!.qty])).toEqual([[at, 1]])
+    const again = await visit(hub, phone)
+    await run(300, host, again)
+    expect(bodyOf(host, again)).not.toBe(body)
+    expect(bodyOf(host, again).loadout!.inventory.map((s) => s.itemId)).not.toContain('keycard')
+    host.self.pos = { ...at }
+    await run(1_000, host, again)
+    expect(host.self.loadout!.inventory.filter((s) => s.itemId === 'keycard')).toHaveLength(1)
+    expect(dropped()).toEqual([])
+  })
+
+  it('the captain dies meanwhile: the run waits half a minute for them, and then it is over', async () => {
+    const { host, bram } = await setOut()
+    await bram.leave()
+    host.world.revivesLeft = 0
+    host.self.dead = true
+    await run(25_000, host)
+    expect(host.world.gameOver).toBe(false)
+    await run(10_000, host)
+    expect(host.world.gameOver).toBe(true)
+  })
+})
+
 describe('a friend who is dead for good', () => {
   const buried = async () => {
     const hub = new Hub()
@@ -459,7 +533,7 @@ describe('a friend who is dead for good', () => {
     const bram = await visit(hub, phone)
     expect([ann.slot, bram.slot]).toEqual([1, 2])
     await ann.leave()
-    await run(91_000, host, bram)
+    await run(301_000, host, bram)
     bodyOf(host, bram).dead = true
     await run(1_000, host, bram)
     host.line.drop(host.peersBySlot.get(2)!.peer)
@@ -543,7 +617,7 @@ describe('an old build and a new one', () => {
     const phone: Phone = {}
     const bram = await visit(hub, phone)
     await bram.leave()
-    await run(91_000, host)
+    await run(301_000, host)
     const seen: string[] = []
     const again = await visit(hub, phone)
     again.onPhaseChange = (p) => seen.push(p)

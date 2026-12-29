@@ -192,10 +192,12 @@ export type ClientPhase =
   /** Gave up on the join handshake: the link is up but the host never answered. */
   | 'unreachable'
 
-const RECONNECT_ATTEMPTS = 45
 const RECONNECT_SPACING_MS = 2000
-/** How long to look for a lost host: as long as it keeps our place. */
+/** How long to look for a host we have lost in the lobby, or who does not come to the door. */
 export const RECONNECT_GIVE_UP_MS = 90_000
+/** And in a run: as long as it keeps our place (REJOIN_GRACE_TICKS in netHost.ts). One that
+ * has not updated keeps it for the ninety seconds, and says so to whoever comes later. */
+export const PLACE_KEPT_MS = 5 * 60_000
 /** The most one tick can add to that. Ticks stop while a phone sleeps, and time
  * asleep is not time spent looking. */
 const LOOKED_MS = 1000
@@ -504,7 +506,7 @@ export class NetClientSession implements Session {
       return
     }
     // Let in once, on a transport that can call again: keep trying quietly. The
-    // host holds our avatar for 90s, and in the lobby anyone's chair is as good.
+    // host holds our avatar for five minutes, and in the lobby anyone's chair is as good.
     const letIn = this.phase === 'playing' || this.phase === 'lobby' || this.phase === 'starting'
     // Nor has whoever knocked been turned away yet: the host's phone may be asleep, with
     // the knock unread. Hung up on ('remote') is an answer.
@@ -523,17 +525,21 @@ export class NetClientSession implements Session {
     void this.reconnectLoop(++this.search)
   }
 
+  private patience(): number {
+    return this.boarded ? PLACE_KEPT_MS : RECONNECT_GIVE_UP_MS
+  }
+
   /** One search at a time, from the break until we are in again or out of time. On a
    * line that comes and goes two would hang up on each other. */
   private async reconnectLoop(search: number): Promise<void> {
     const looking = (): boolean => this.phase === 'reconnecting' && this.search === search && !this.departure
     let last = this.now()
-    for (let attempt = 0; attempt < RECONNECT_ATTEMPTS && looking(); attempt++) {
+    for (let attempt = 0; attempt < this.patience() / RECONNECT_SPACING_MS && looking(); attempt++) {
       // A run counts the time by its ticks (watchLink), and a lobby has none.
       if (!this.boarded) {
         const t = this.now()
         this.lookedMs += Math.min(t - last, LONGEST_TRY_MS)
-        if (this.lookedMs >= RECONNECT_GIVE_UP_MS) break
+        if (this.lookedMs >= this.patience()) break
         last = t
         this.onLooking?.()
       }
@@ -593,7 +599,7 @@ export class NetClientSession implements Session {
     if (this.phase === 'reconnecting') {
       this.lookedMs += Math.min(sinceTick, LOOKED_MS)
       if (this.knockedMs !== undefined) this.knockedMs += Math.min(sinceTick, LOOKED_MS)
-      if (this.lookedMs >= RECONNECT_GIVE_UP_MS) this.giveUp()
+      if (this.lookedMs >= this.patience()) this.giveUp()
       return
     }
     if (this.transport.medium !== 'online' || this.phase !== 'playing') return

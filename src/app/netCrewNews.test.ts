@@ -129,7 +129,7 @@ describe('what the crew hears about a phone', () => {
     const [bram, odile] = crew
     await run(2, host, bram, odile)
     await bram.die()
-    await run(80, host, odile)
+    await run(290, host, odile)
     expect(reads(odile)).toEqual(["P2's phone went quiet"])
     await run(20, host, odile)
     expect(reads(odile)).toEqual(["P2's phone went quiet", 'P2 left the run'])
@@ -194,7 +194,7 @@ describe('who is gone, for whoever counts heads', () => {
     expect(host.renderView().gone, 'a page loaded again says goodbye too').toBeUndefined()
     await run(3, host, odile)
     for (const s of [host, odile]) expect(s.renderView().gone).toEqual([1])
-    await run(100, host, odile)
+    await run(310, host, odile)
     for (const s of [host, odile]) expect(s.renderView().gone).toBeUndefined()
     expect(host.world.entities.some((e) => e.playerCtl?.playerId === 1 && !e.dead)).toBe(false)
   })

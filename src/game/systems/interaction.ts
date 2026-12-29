@@ -1,3 +1,4 @@
+import { isAsleep } from '../asleep'
 import { PLAYER_START_WEAPON, SPECIAL_COOLDOWN_TICKS, starterLoadout } from '../player'
 import { CONSUMABLES, itemClass } from '../data/items'
 import { isModId } from '../data/mods'
@@ -261,11 +262,14 @@ const runChannel = (w: World, p: Entity, cmd: InputCmd | undefined): void => {
 
 const bleedAndRevive = (w: World, p: Entity): void => {
   const downed = p.playerCtl!.downed!
+  // Whoever dozes off with a friend half on their feet lets nobody drop: a line that
+  // hiccups for a second is no reason to begin again.
   const helper = w.entities.find(
     (e) =>
       e !== p &&
       e.playerCtl &&
       !e.playerCtl.downed &&
+      (!isAsleep(e) || downed.reviveProgress > 0) &&
       !e.dead &&
       vlen(e.pos.x - p.pos.x, e.pos.y - p.pos.y) < INTERACT_RANGE,
   )

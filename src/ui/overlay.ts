@@ -36,6 +36,7 @@ import {
   cardAnchor,
   clampToViewport,
   deOverlap,
+  noteGap,
   entityLabelAnchor,
   wrapLabel,
   LABEL_LINE_HEIGHT,
@@ -80,6 +81,8 @@ export interface OverlayOpts {
   mouseShoots?: boolean
 }
 
+/** Below the mission banner, which owns the very top of the middle, px. */
+const belowBanner = (scale: number): number => 24 + Math.round(26 * scale)
 const DEFAULT_COLOR = '#ffd76a'
 const SELECT_COLOR = '#5aa9ff'
 /** Sim ticks a chip stays up before auto-dismissing (≈5s at 30tps). */
@@ -469,7 +472,7 @@ export const createOverlay = (mount: HTMLElement, cameraSource?: CameraSource, o
         }
         // Bannerless text default: below the mission banner (which owns the very
         // top-center strip), pushed further down as the text itself scales up.
-        return { x: vw / 2, y: 24 + Math.round(26 * aScale), onScreen: true }
+        return { x: vw / 2, y: belowBanner(aScale), onScreen: true }
       }
 
       // ---- shapes (pin / circle / arrow), each an inert SVG-free DOM glyph.
@@ -533,7 +536,7 @@ export const createOverlay = (mount: HTMLElement, cameraSource?: CameraSource, o
           x = it.ax - w / 2
           y = it.ay
         } else if (it.mode === 'entity') {
-          const a = entityLabelAnchor(it.ax, it.ay, w, h)
+          const a = entityLabelAnchor(it.ax, it.ay, w, h, noteGap(cam?.zoom))
           x = a.x
           y = a.y
         } else {
@@ -543,7 +546,12 @@ export const createOverlay = (mount: HTMLElement, cameraSource?: CameraSource, o
         placed.push({ item: it, el: te.root, rect: { x, y, w, h } })
       }
       // Spread overlapping boxes, then clamp each fully inside the viewport.
-      const spread = deOverlap(placed.map((p) => p.rect))
+      const spread = deOverlap(placed.map((p) => p.rect), undefined, undefined, {
+        about: placed.map(({ item }) => (item.mode === 'entity' ? { x: item.ax, y: item.ay } : undefined)),
+        you: cam && view.self && projectToScreen(view.self.pos.x, view.self.pos.y, cam),
+        zoom: cam?.zoom,
+        top: belowBanner(aScale),
+      })
       placed.forEach((p, i) => {
         const c = clampToViewport(spread[i], vw, vh)
         p.el.style.transform = `translate(${Math.round(c.x)}px, ${Math.round(c.y)}px)`

@@ -36,6 +36,7 @@ import { CORNER_REACH, markUiChrome, widenTap, handBackKeys } from '../ui/chrome
 import { markHudBox } from '../ui/hudRoom'
 import { enterFullscreen, exitFullscreen } from '../ui/fullscreenModel'
 import { installGamepadMenuNav, type GamepadMenuNavOptions, type MenuNavControl } from '../ui/gamepadMenu'
+import { thumbSlider } from '../ui/thumbSlider'
 
 export interface SettingsPanel {
   settings(): GameSettings
@@ -386,6 +387,7 @@ export const createSettingsPanel = (
   const hin = panel.querySelector<HTMLInputElement>('#hin')!
   hen.checked = current.hapticsEnabled
   hin.value = String(current.hapticsIntensity)
+  thumbSlider(hin)
 
   const snd = panel.querySelector<HTMLInputElement>('#snd')!
   const showSound = (): void => void (snd.checked = !current.muted)

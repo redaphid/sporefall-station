@@ -76,7 +76,7 @@ if (!theirs) errors.push('the guest has no arrow to the objective')
 const metres = (a) => Number(a?.says.match(/(\d+)m/)?.[1])
 if (mine && theirs && Math.abs(metres(mine) - metres(theirs)) > 3) errors.push(`${mine.says} for the host, ${theirs.says} for the guest`)
 
-await guest.locator('button', { hasText: 'Floor 1' }).first().click()
+await guest.locator('[data-mission-chip]').click()
 await roll(0.2)
 const row = guest.locator('[data-mission-panel] button').first()
 if (await row.count()) await row.click()

@@ -106,8 +106,13 @@ await playAll({
     await shoot(all(r), 'two')
     for (const [width, height] of SIZES) {
       await r.host.setViewportSize({ width, height })
-      await sleep(600)
-      const over = await printsOver(r.host)
+      // The glass has just turned: the arrow takes most of a second to step aside.
+      let over = []
+      for (let look = 0; look < 6; look++) {
+        await sleep(500)
+        over = await printsOver(r.host)
+        if (look > 0 && over.length === 0) break
+      }
       check(over.length === 0, `${width}x${height}: the words stand clear`, over)
       await r.host.screenshot({ path: join(OUT, `who-glass-${width}x${height}.png`) })
     }

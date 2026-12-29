@@ -90,9 +90,12 @@ describe('sequenced casting: golden digests', () => {
   // Re-pinned when door frames let go of people (was 578f3ba1 / c444c297): the
   // fire path is unchanged, some of the crowd come round a corner they used to
   // hang on. Putting movement.ts back reproduces both.
+  // Re-pinned when loot rolled out of the furniture (was 88f99da9 / b246de3f):
+  // the fire path is unchanged, a few pieces lie a tile over. Taking rollLootOut
+  // out of setupFloor reproduces both.
   const GOLDEN: Record<number, string> = {
-    7: '88f99da9',
-    1234: 'b246de3f',
+    7: 'a423342b',
+    1234: '90291923',
   }
 
   for (const seed of [7, 1234]) {

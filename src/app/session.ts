@@ -95,6 +95,8 @@ export interface RenderView {
   /** Whose hand of cards is up while their button takes nothing yet (app/handRest.ts),
    * by slot. On a friend's phone that is themselves, as counted there. Absent = nobody. */
   restless?: readonly number[]
+  /** Guests only: cards are up, and the host is of a build that sells no others. */
+  noNewDeal?: true
   /** Who else plays on this very screen, by slot. Absent when nobody does. */
   sofa?: readonly number[]
   /** Friends who said goodbye, by slot, for as long as their body stands about. Not

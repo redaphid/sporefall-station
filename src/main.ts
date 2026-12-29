@@ -96,7 +96,7 @@ import { createMouse, type Mouse } from './input/mouse'
 import { createAimRing } from './ui/aimRing'
 import { createScriptedInput, scriptTicks, SCRIPTS } from './input/scripted'
 import { createTouch, mergeInputs, type TouchInput } from './input/touch'
-import { buttonsOf, heldWith, padUseKey, takeButton, useKey } from './input/useKey'
+import { buttonsOf, dealButton, heldWith, padUseKey, takeButton, useKey } from './input/useKey'
 import type { InputSource } from './input/input'
 import { Capacitor } from '@capacitor/core'
 import { notifyOtaReady } from './app/ota'
@@ -150,6 +150,7 @@ import { resolveLink } from './ui/missionModel'
 import { focusCameraTarget, focusPanRate, startFocus, tickFocus, type FocusState } from './ui/focusModel'
 import { projectToScreen } from './ui/locatorModel'
 import { createChoosingTag } from './ui/choosingTag'
+import { newDealPick } from './game/systems/draft'
 import { cardHands, cardHint, createAnsweredHand, createDraftScreen, createHandTitle, handSecondsLeft, localDraft } from './ui/draftScreen'
 import { withDraftPicks, type DraftPickSource } from './input/draftPick'
 
@@ -1283,15 +1284,24 @@ const runLoop = (
   // A net client hears its hand closed only on the next 2 Hz state message, so
   // after a tap the local seat is hidden until then (createAnsweredHand).
   const answered = createAnsweredHand()
+  /** The same for a new deal, by how many the hand had: a friend's cards are on their way,
+   * and a tap meant for the old ones must not take a new one unseen. */
+  const asked = createAnsweredHand()
   const handTitle = createHandTitle()
   const choosingTag = createChoosingTag(uiMount)
   const draftScreen = createDraftScreen(uiMount, (index) => {
     const view = session.peekView()
     const hand = view.self?.playerCtl?.draft
-    if (!hand || !draftPicks) return
+    if (!hand || !draftPicks || asked.until(view.runEpoch, view.tick) === (hand.deals ?? 0)) return
     answered.mark(hand.until, view.runEpoch, view.tick)
     draftPicks.pick(index)
-  }, (index) => draftPicks?.point(index))
+  }, (index) => draftPicks?.point(index), () => {
+    const view = session.peekView()
+    const hand = view.self?.playerCtl?.draft
+    if (!hand || !draftPicks || asked.until(view.runEpoch, view.tick) === (hand.deals ?? 0)) return
+    asked.mark(hand.deals ?? 0, view.runEpoch, view.tick)
+    draftPicks.pick(newDealPick(hand))
+  })
   // The OS cursor is hidden over the canvas while they can shoot, and a ring marks
   // the spot instead (ui/aimRing.ts). It is back whenever there is something to
   // click: a menu, a hand of cards, the end of the run. Overlays live on #ui (a
@@ -1810,13 +1820,16 @@ const runLoop = (
         // Floor draft: one card row shared by every LOCAL player still holding a
         // hand (the keyboard/touch player plus joined pads); remote peers pick on
         // their own screens.
-        const draft = localDraft(view.entities, localIds, view.self, answered.until(view.runEpoch, view.tick), view.restless)
+        const draft = localDraft(view.entities, localIds, view.self, answered.until(view.runEpoch, view.tick), view.restless, !view.noNewDeal)
         bare(inRun && (!draft.offer || !!draft.inPlay))
         // The menu and the run-over screen own the moment: cards over either would
         // bury the only buttons that work (a paused sim takes no pick).
         draftScreen.update(
           menuOpen() || view.gameOver ? null : draft.offer,
-          draft.seats,
+          draft.seats.map((seat) => {
+            const on = seat.mine && hands ? hands : padIds.has(seat.playerId) ? 'pad' : 'thumbs'
+            return on === 'thumbs' ? seat : { ...seat, dealKey: dealButton(on) }
+          }),
           handSecondsLeft(draft.until, view),
           draft.inPlay ? 'strip' : 'full',
           handTitle(view, localIds, draft.opening),

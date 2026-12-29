@@ -8,6 +8,7 @@
 
 import { markUiChrome } from './chrome'
 import type { SequenceModel } from './sequenceModel'
+import { swapKnown } from './swapWords'
 
 export interface SequenceStrip {
   el: HTMLElement
@@ -85,7 +86,7 @@ export const createSequenceStrip = (onSwap: (a: number, b: number) => void, opts
     // Mid-fight the gold edge and the bar have said it. In words it is for the
     // pause screen, where somebody has the time to read.
     const words = recharging ? 'recharging' : `next: ${model.entries.filter((e) => e.next).map((e) => e.icon).join('') || 'plain'}`
-    const hint = opts.chip ? '' : picked >= 0 ? 'tap another to swap' : opts.compact ? '' : words
+    const hint = opts.chip ? '' : picked >= 0 ? 'tap another to swap' : opts.compact ? '' : model.entries.length > 1 && !swapKnown() ? 'tap two to swap them' : words
     el.innerHTML = `<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap">${chips}</div>${bar}${
       hint && `<div style="font-size:10px;opacity:.75;margin-top:2px">${esc(hint)}</div>`
     }`

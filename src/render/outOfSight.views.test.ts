@@ -146,6 +146,6 @@ describe('a body out of sight', () => {
     })
     expect(spared).toBeGreaterThan(100)
     // And whoever learns a longer blow has to be drawn from farther off.
-    for (const [kind, { attack }] of Object.entries(NPCS)) if (attack) expect(blowReach(spawnNpc(w, kind, 9, 9), attack) + attack.lane, kind).toBeLessThan(4)
+    for (const [kind, { attack }] of Object.entries(NPCS)) if (attack) expect(blowReach(spawnNpc(w, kind, 9, 9), attack) + attack.lane, kind).toBeLessThan(5)
   })
 })

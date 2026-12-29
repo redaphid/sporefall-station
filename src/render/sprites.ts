@@ -260,7 +260,7 @@ const MAX_GHOSTS = 24
 /** So far past `Sight.view` (tiles), which itself ends a tile past the screen, a body is
  * drawn all the same: the largest is three tall, and neither what it holds or kicks up
  * nor the lane of a blow it winds up goes farther. */
-const NEAR_SIGHT = 3
+const NEAR_SIGHT = 4
 
 /** Flame flicker cadence, in sim ticks per frame. */
 const FIRE_TPF = 4

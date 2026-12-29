@@ -145,7 +145,9 @@ export type SimEvent =
    * Absent on a plain blast. The renderer tints the blast from it. */
   | { type: 'explosion'; x: number; y: number; radius: number; element?: string }
   | { type: 'shatter'; x: number; y: number; entityId: EntityId }
-  | ({ type: 'shock'; x: number; y: number; targetId: EntityId; amount?: number } & Blame)
+  /** `fromId`: the body it came from, where it did not come from the blow itself. Told
+   * once for every body it reaches, so that the way it took can be drawn. */
+  | ({ type: 'shock'; x: number; y: number; targetId: EntityId; fromId?: EntityId; amount?: number } & Blame)
   | { type: 'use'; entityId: EntityId; byId: EntityId }
   /** The mission's objective gateway (`door.objectiveGate`) was breached/unlocked
    * by the player — a point-of-no-return that turned the whole floor hostile

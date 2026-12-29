@@ -9,6 +9,9 @@
 // the stilt shack, at the Alpha's feet. Whoever had picked the other lock to get
 // it stood where the gate leads. It never lies in that room now, nor beyond it,
 // nor inside a cabinet.
+//
+// And a generator is furniture like any other, only louder: one in fifteen stood right
+// before a door and took every press meant for it, and one in fifty in the only way through.
 
 import { describe, expect, it } from 'vitest'
 import type { Entity } from '../entity'
@@ -342,6 +345,75 @@ describe('the key stands on a clear tile', () => {
   })
 })
 
+/** What this thing, standing where it does, takes from whoever comes along. Again asked
+ * on its own: walks from the spawn, with every door open and every thing in the way. */
+const inTheWay = (w: World, key: Entity): string[] => {
+  const W = w.level.w
+  const at = tileOf(w, key)
+  const beside = (k: number) => [k + 1, k - 1, k + W, k - W]
+  const things = new Set(w.entities.filter((e) => e.kind === 'interactable' && e !== key && !e.dead).map((e) => tileOf(w, e)))
+  const stair = new Map((w.level.stairs ?? []).map((l) => [l.from.y * W + l.from.x, l.landing.y * W + l.landing.x]))
+  const from = (shut: (k: number) => boolean): Set<number> => {
+    const seen = new Set([Math.floor(w.level.spawn.y) * W + Math.floor(w.level.spawn.x)])
+    for (const k of seen) for (const n of [...beside(k), stair.get(k) ?? k]) if (!shut(n) && !isSolidTile(w.level, n % W, Math.floor(n / W))) seen.add(n)
+    return seen
+  }
+  const without = from((k) => things.has(k))
+  const now = from((k) => things.has(k) || k === at)
+  const lost = [...without].filter((k) => k !== at && !now.has(k)).length
+  return [
+    ...(w.entities.some((d) => d.door && beside(at).includes(tileOf(w, d))) ? ['right before a door'] : []),
+    ...(lost > 0 ? [`in the only way to ${lost} tiles`] : []),
+    ...(beside(at).some((n) => things.has(n) && !beside(n).some((m) => now.has(m)) && beside(n).some((m) => without.has(m))) ? ['on the last clear side of something'] : []),
+  ]
+}
+
+describe('a generator, or a node, takes no way from anybody', () => {
+  // The only way from the lift to the hatch is six steps long and one wide.
+  const HALL = ['############', '#..######..#', '#.@........#', '#..######..#', '#########.##', '#..........#', '#..........#', '############']
+  const hatch = [{ x: 9, y: 4 }]
+  const halls = (): Building[] => [
+    { rect: { x: 0, y: 0, w: 12, h: 5 }, rooms: [{ x: 1, y: 1, w: 10, h: 3 }], doors: hatch, role: 'quarters' },
+    { rect: { x: 0, y: 4, w: 12, h: 4 }, rooms: [{ x: 1, y: 5, w: 10, h: 2 }], doors: hatch, role: 'lab', objectiveRoom: { x: 1, y: 5, w: 10, h: 2 } },
+  ]
+
+  it('not in a passage, and not right before the hatch; a card may lie in either', () => {
+    const cards = new Set<string>()
+    everyWay(HALL, halls(), (w, key, ctx) => {
+      if (key.pickup) cards.add(String(xy(key)))
+      else expect(inTheWay(w, key), `${ctx} at ${xy(key)}`).toEqual([])
+    })
+    expect([...cards].filter((at) => /^[3-8],2$/.test(at)).length, 'cards do lie in the passage').toBeGreaterThan(2)
+    expect([...cards], 'and before the hatch').toContain('9,3')
+  })
+
+  it('not on the last clear side of a locker', () => {
+    let near = 0
+    for (let seed = 1; seed <= 160; seed++) {
+      const w = worldFromState({ level: levelFromJson({ rows: SINGLE_DOOR_ROWS, buildings: SINGLE_DOOR_BUILDINGS }), seed, floor: 3 })
+      // Two lockers one above the other in the corner: the upper one opens to the right only.
+      for (const y of [1, 2]) spawnObject(w, 'locker', 8, y)
+      setupFloor(w)
+      const key = keyOf(w, gateOf(w)!)!
+      if (key.pickup) continue
+      expect(xy(key), `seed ${seed}`).not.toEqual([7, 1])
+      expect(inTheWay(w, key), `seed ${seed}`).toEqual([])
+      if (String(xy(key)) === '6,1' || String(xy(key)) === '7,3') near++
+    }
+    expect(near, 'though right beside that they do stand').toBeGreaterThan(2)
+  })
+
+  it('unless every tile there is would be in somebody\'s way: then on one of those', () => {
+    const rows = ['########', '#@.....#', '######.#', '#......#', '########']
+    const door = [{ x: 6, y: 2 }]
+    const buildings: Building[] = [
+      { rect: { x: 0, y: 0, w: 8, h: 3 }, rooms: [{ x: 1, y: 1, w: 6, h: 1 }], doors: door, role: 'quarters' },
+      { rect: { x: 0, y: 2, w: 8, h: 3 }, rooms: [{ x: 1, y: 3, w: 6, h: 1 }], doors: door, role: 'lab', objectiveRoom: { x: 1, y: 3, w: 6, h: 1 } },
+    ]
+    everyWay(rows, buildings, (_, key, ctx) => expect(xy(key)[1], ctx).toBe(1))
+  })
+})
+
 describe('generated floors 3-8 over 200 seeds', () => {
   it('every sealed gate has its key, reachable with every sealed gate shut', { timeout: 300_000 }, () => {
     let gated = 0
@@ -364,6 +436,7 @@ describe('generated floors 3-8 over 200 seeds', () => {
         else if (goalsRoom(w).has(tileOf(w, key))) failures.push(`seed ${seed} floor ${floor}: ${schemeOf(gate)} key in the goal's room`)
         else if (w.entities.some((e) => e !== key && (e.kind === 'interactable' || e.pickup) && tileOf(w, e) === tileOf(w, key)))
           failures.push(`seed ${seed} floor ${floor}: ${schemeOf(gate)} key inside something`)
+        else if (!key.pickup && inTheWay(w, key).length > 0) failures.push(`seed ${seed} floor ${floor}: ${schemeOf(gate)} ${inTheWay(w, key).join(', ')}`)
         const target = w.mission.targetEntityId === undefined ? undefined : w.byId.get(w.mission.targetEntityId)
         if (target && !reach.has(tileOf(w, target))) objectivesBehindGate++
       }

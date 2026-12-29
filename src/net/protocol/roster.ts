@@ -3,12 +3,13 @@
 // own empty. These facts change a few times a run at most, so they ride their own
 // reliable message, sent only when a line is new, and cost the snapshot nothing.
 //
-// Entity ids are handed out again on the next floor, so a list is good for one
-// page (run and floor) and is thrown away with it.
+// Only the crew go down the stairs, and the next run counts its bodies from one again,
+// so a list is good for one page (run and floor) and is thrown away with it.
 
 import { NPCS } from '../../game/data/npcs'
 import type { Entity, Loadout, WeaponMod } from '../../game/entity'
 import { weaponStack } from '../../game/systems/inventory'
+import type { EntityId } from '../../game/types'
 
 /** One body: its id, the weapon in its hands, for a player its slot, and what has
  * been fitted to that weapon since it left the armoury. Nobody else has a slot. */
@@ -42,8 +43,9 @@ export const createRosterDesk = () => {
       page = ''
     },
     /** What to send a peer that is being shown `bodies`, if anything is new. A
-     * body with its archetype's own weapon, as issued, needs no line. */
-    news: (epoch: number, floor: number, bodies: readonly Entity[]): RosterMsg | undefined => {
+     * body with its archetype's own weapon, as issued, needs no line. `badge`: what a
+     * body is called on the line (app/badges.ts). */
+    news: (epoch: number, floor: number, bodies: readonly Entity[], badge = (id: EntityId): number => id): RosterMsg | undefined => {
       const run = epoch & 0xff
       if (page !== `${run}:${floor}`) {
         page = `${run}:${floor}`
@@ -55,10 +57,12 @@ export const createRosterDesk = () => {
         const { weapon } = e.combat
         const mods = fitted(e)
         const now = weapon + mods.map((m) => `+${m.id}*${m.stacks}`).join('')
-        if ((told.get(e.id) ?? issued(e.archetype)) === now) continue
-        told.set(e.id, now)
-        const line: RosterLine = e.playerCtl ? [e.id, weapon, e.playerCtl.playerId] : [e.id, weapon]
-        lines.push(mods.length > 0 ? [e.id, weapon, line[2] ?? null, mods] : line)
+        // By badge: whoever is given a dead one's is told of, unless they carry the same.
+        const id = badge(e.id)
+        if ((told.get(id) ?? issued(e.archetype)) === now) continue
+        told.set(id, now)
+        const line: RosterLine = e.playerCtl ? [id, weapon, e.playerCtl.playerId] : [id, weapon]
+        lines.push(mods.length > 0 ? [id, weapon, line[2] ?? null, mods] : line)
       }
       return lines.length > 0 ? { epoch: run, floor, bodies: lines } : undefined
     },

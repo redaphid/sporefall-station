@@ -76,7 +76,8 @@ export const keycardFor = (w: World, building: Building, wing: string): string =
 
 /** Absolute-tick countdown a `contain` Spore Node gets before it blooms. Long
  * enough to fight to it and burn it back; short enough that dawdling floods the
- * room (a soft-fail — harder, never a loss). ~40s at 30tps. */
+ * room (a soft-fail — harder, never a loss). ~40s at 30tps, and none of them
+ * run while anybody still has reward cards up (see maybeBloom). */
 const BLOOM_TICKS = 40 * 30
 /** Bog integrity of an overgrown gateway hatch — fire erodes it (interaction). */
 const GATEWAY_GROWTH_HP = 12
@@ -625,9 +626,15 @@ export const missionSystem = (w: World): void => {
 
 /** `contain` soft-fail: if the Spore Node lives past its bloom tick, it BLOOMS —
  * a spore gout floods the core (harder to fight through), latched once. This is
- * never a loss: the objective is still to destroy the node, just now amid spores. */
+ * never a loss: the objective is still to destroy the node, just now amid spores.
+ *
+ * It is a patient thing and lets the crew finish reading: each tick somebody alive
+ * still holds a hand puts the deadline off by one, so the clock stands still and
+ * everybody's screen, a friend's too, says the same. A hand closes by itself
+ * (DRAFT_TICKS), so nobody can hold the clock for good. */
 const maybeBloom = (w: World, node: Entity): void => {
   if (w.mission.bloomed || w.mission.bloomTick === undefined) return
+  if (w.entities.some((e) => e.playerCtl?.draft && !e.dead)) w.mission.bloomTick++
   if (w.tick < w.mission.bloomTick) return
   w.mission.bloomed = true
   spawnSporeBurst(w, Math.floor(node.pos.x), Math.floor(node.pos.y))
@@ -702,6 +709,7 @@ export const nextFloor = (w: World, bySlot?: number): void => {
   }
   w.alarm = 0
   w.powerCut = {} // a fresh floor is fully powered again
+  delete w.calm // the first floor's alone
   w.director = undefined // the complex director re-plans per floor
   populateWorld(w)
   setupFloor(w)

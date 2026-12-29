@@ -69,6 +69,7 @@ import { createPlates } from './ui/plates'
 import { createQuitToMenu } from './app/quitToMenu'
 import { fullAgain } from './app/fullAgain'
 import { goesOwnWay, goOwnWay } from './app/ownWay'
+import { holdBack, type BackKey } from './app/backKey'
 import {
   canRequestFullscreen,
   enterFullscreen,
@@ -271,6 +272,8 @@ const boot = async (): Promise<void> => {
     if (isFullscreen()) lockLandscape()
   })
   const mayFill = fullAgain(requestFullscreenOnGesture)
+  const { settingsUi } = renderer
+  if (playedByHand(params)) backKey = holdBack(() => (settingsUi.isOpen() ? () => settingsUi.close() : undefined))
   // Sitting at the picker is the cheapest possible moment to swap in a new
   // build: no run exists yet. If one is already downloaded, it applies here.
   updates.reportMoment('modePicker', 0)
@@ -490,7 +493,7 @@ const boot = async (): Promise<void> => {
     seed,
     caller,
     back,
-    leavesWayBack: () => leavesWayBack(),
+    leavesWayBack: () => !backKey?.leaving && leavesWayBack(),
     room: online ? onlineRelayRoom(online) : room,
     online,
     onRoomOpen: (code) => (online = code),
@@ -836,11 +839,21 @@ const placeIn = (transport: Transport, room: string): Promise<KeptPlace> | undef
 const onlineRelayRoom = (code: RoomCode): string =>
   namespaceRoom(onlineRoom(code), betaSlugFromBase(import.meta.env.BASE_URL))
 
+/** Back, the phone's or the mouse's, on a page that somebody plays by hand. */
+let backKey: BackKey | undefined
+
+/** Go to another page of ours, and take the step that Back needed along. */
+const goAway = (go: () => void): void => {
+  const goes = (): void => goOwnWay(go)
+  if (backKey) backKey.leave(goes)
+  else goes()
+}
+
 /** Leave for the start menu: the same page without `?mode`, so the picker shows. */
 const backToStartMenu = (): void => {
   const menu = new URL(location.href)
   menu.searchParams.delete('mode')
-  goOwnWay(() => location.assign(menu))
+  goAway(() => location.assign(menu))
 }
 
 /** Where a host's log is kept. Without storage or locks there is none. */
@@ -1374,7 +1387,7 @@ const runLoop = (
     closeNet: () => session.close?.() ?? Promise.resolve(),
     // Out of a test scenario, back to the Test scenarios list.
     goToMenu: () =>
-      goOwnWay(() =>
+      goAway(() =>
         location.replace(import.meta.env.BASE_URL + (new URLSearchParams(location.search).has('play') ? TEST_SCENARIOS_HASH : '')),
       ),
     wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -1430,6 +1443,7 @@ const runLoop = (
   const setPaused = (p: boolean): void => {
     if (session instanceof HostSession) session.isPaused = p
     else menuGate.open = p
+    if (!p) backKey?.goesOn()
   }
   if (session instanceof NetClientSession) {
     const announce = session.onPhaseChange
@@ -1447,6 +1461,7 @@ const runLoop = (
   const pauseItself = (): void => {
     if (canPause && byHand && !noMenuNow()) setPaused(true)
   }
+  backKey?.inRun(() => (menuOpen() || noMenuNow() ? undefined : () => setPaused(true)))
   // They look first, and play then. The hands do not know yet that they are in it again.
   if (cameBack) pauseItself()
   if (cameBack && !menuOpen()) showResumedToast(uiMount, 'Resumed your run')
@@ -1471,7 +1486,7 @@ const runLoop = (
       save: saveNow,
       leave: () => {
         // An updater's own reload keeps the current URL, so point it at the picker first.
-        history.replaceState(null, '', import.meta.env.BASE_URL)
+        history.replaceState(history.state, '', import.meta.env.BASE_URL)
         leaving = true
       },
       freshen: (ms) => updates.freshen(ms),
@@ -1480,7 +1495,7 @@ const runLoop = (
       running: APP_VERSION,
       show,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-      goToMenu: () => goOwnWay(() => location.replace(import.meta.env.BASE_URL)),
+      goToMenu: () => goAway(() => location.replace(import.meta.env.BASE_URL)),
     })
   }
   const crewCards =

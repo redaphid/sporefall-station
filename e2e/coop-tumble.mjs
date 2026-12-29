@@ -20,7 +20,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { chromium } from 'playwright'
-import { BASE, OUT } from './lib.mjs'
+import { BASE, OUT, holdStill } from './lib.mjs'
 
 const NAME = process.env.TUMBLE_NAME ?? 'coop-tumble'
 const [LAG, LUCK] = (process.env.LINE_MS ?? '60,60').split(',').map(Number)
@@ -72,8 +72,7 @@ await host.getByRole('button', { name: 'Start game' }).click()
 await until(host, 'the host world', () => window.world?.tick > 30)
 await until(guest, 'the guest world', () => window.world?.entities?.length > 1)
 
-const now = await host.evaluate(() => Date.now())
-await context.clock.pauseAt(now + 5000)
+await holdStill(context.clock, host, 5000)
 const step = async () => {
   await context.clock.runFor(1000 / 60)
   await sleep(8)

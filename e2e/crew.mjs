@@ -213,6 +213,8 @@ export const expire = (host) => host.evaluate(() => void (world.tick += 9100))
 
 /** Play each case on a crew of its own, then say how it went. */
 export const playAll = async (cases) => {
+  // A slip in the name must not end in "all pass": nobody was on.
+  if (process.env.ONLY && !Object.keys(cases).some((name) => name.includes(process.env.ONLY))) check(false, 'no such scene', process.env.ONLY)
   for (const [name, play] of Object.entries(cases)) {
     if (process.env.ONLY && !name.includes(process.env.ONLY)) continue
     try {

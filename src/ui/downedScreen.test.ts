@@ -89,7 +89,11 @@ describe('the line under the heading', () => {
     const over = view('dead', { gameOver: true, floor: 4 })
     over.self!.playerCtl!.cash = 12
     screens.update(over)
-    expect(line()).toBe('Made it to floor 4 · 12 scrip collected')
+    expect(line()).toBe('Made it to floor 4 · 12 scrip unspent')
+    // Spent on a new deal, or gone with the fall: there is no sum to be proud of.
+    over.self!.playerCtl!.cash = 0
+    screens.update(over)
+    expect(line()).toBe('Made it to floor 4')
   })
 })
 

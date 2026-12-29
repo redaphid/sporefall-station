@@ -27,7 +27,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { chromium } from 'playwright'
-import { BASE, OUT } from './lib.mjs'
+import { BASE, OUT, holdStill } from './lib.mjs'
 
 const NAME = process.env.FLINCH_NAME ?? 'coop-flinch'
 const [LAG, LUCK] = (process.env.LINE_MS ?? '60,90').split(',').map(Number)
@@ -95,16 +95,8 @@ await until(host, 'the host world', () => window.world?.tick > 30)
 await until(guest, 'the guest world', () => window.world?.entities?.length > 1)
 
 // One clock for both pages: they share a context, and to run it for each in turn
-// is to run it twice. On a busy machine the second ahead can be gone by the time it
-// is asked for, and a clock is not stopped in the past: ask again, further on.
-for (let ahead = 1000; ; ahead *= 2) {
-  try {
-    await context.clock.pauseAt((await host.evaluate(() => Date.now())) + ahead)
-    break
-  } catch (e) {
-    if (ahead > 8000) throw e
-  }
-}
+// is to run it twice.
+await holdStill(context.clock, host)
 const step = async () => {
   await context.clock.runFor(1000 / 60)
   await sleep(8)

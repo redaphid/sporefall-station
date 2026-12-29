@@ -21,7 +21,7 @@ import { mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { chromium } from 'playwright'
-import { BASE, OUT } from './lib.mjs'
+import { BASE, OUT, holdStill } from './lib.mjs'
 
 const NAME = process.env.ARMS_NAME ?? 'coop-arms'
 const ROOM = `arms-${process.pid}`
@@ -61,7 +61,7 @@ await until(guest, 'the guest world', () => window.world?.entities?.length > 1)
 
 // One clock for both pages: they share a context, and to run it for each in turn
 // is to run it twice.
-await context.clock.pauseAt((await host.evaluate(() => Date.now())) + 1000)
+await holdStill(context.clock, host, 1000)
 const step = async () => {
   await context.clock.runFor(1000 / 60)
   await sleep(8)

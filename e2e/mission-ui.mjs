@@ -48,12 +48,20 @@ const installSnap = (page) =>
         focusRing: visible('[data-mission-marker="ring"]'),
         targetScreen: proj,
         missionComplete: w.mission.complete,
+        mission: `Floor ${w.floor} — ${w.mission.description}`,
         floor: w.floor,
       }
     }
   })
 
 const snap = (label) => (page) => page.evaluate((key) => window.__snapMission(key), label)
+
+/** The chip names the mission of this floor. Where the room between the corners is
+ * short it leaves out words from the front ("…the specimen canister"), never from the end. */
+const chipSaysIt = (s) => {
+  const words = (s?.chipText ?? '').replace(/[…▸]/g, '').trim()
+  return words.length > 12 && s.mission.endsWith(words)
+}
 
 /** Tap an element by dispatching a DOM click directly. page.click() is unusable
  * here: the game page runs a continuous rAF loop + infinite CSS animations, and
@@ -132,7 +140,7 @@ const ok1 = await record({
     // Start: collapsed chip carries the mission line; the target is off-screen
     // so the 🎯 edge indicator (and no caret/ring) shows.
     if (!s.start?.chipVisible) f.push('chip not visible at start')
-    if (!/Floor 1 — Extract the specimen canister/.test(s.start?.chipText ?? '')) f.push(`chip text wrong: "${s.start?.chipText}"`)
+    if (!chipSaysIt(s.start) || !/specimen canister/.test(s.start.chipText)) f.push(`chip text wrong: "${s.start?.chipText}"`)
     if (s.start?.panelOpen) f.push('panel should start collapsed')
     if (!s.start?.edgeIndicator) f.push('edge indicator missing while target off-screen')
     if (s.start?.focusRing) f.push('focus ring must not show before a tap')
@@ -194,7 +202,7 @@ const ok2 = await record({
     if (exit?.state !== 'active' || !exit?.linked) f.push(`exit row should be active+linked: ${JSON.stringify(exit)}`)
     if (!s.exitTapped?.focusRing) f.push('tapping the exit link should show the focus ring')
     if (floor < 2) f.push(`playthrough never reached floor 2 (floor ${floor})`)
-    if (!/Floor 2 — /.test(s.floor2?.chipText ?? '')) f.push(`no fresh floor-2 mission in chip: "${s.floor2?.chipText}"`)
+    if (s.floor2?.floor !== 2 || !chipSaysIt(s.floor2)) f.push(`no fresh floor-2 mission in chip: "${s.floor2?.chipText}"`)
     return f
   },
 })
@@ -238,7 +246,7 @@ const ok3 = await record({
   readState: () => window.__shots,
   expect: (s) => {
     const f = []
-    if (!/Floor 1 — /.test(s.generated?.chipText ?? '')) f.push(`no generated mission in chip: "${s.generated?.chipText}"`)
+    if (s.generated?.floor !== 1 || !chipSaysIt(s.generated)) f.push(`no generated mission in chip: "${s.generated?.chipText}"`)
     if (s.reach?.rows.length !== 1 || s.reach?.rows[0].key !== 'exit') f.push(`reach mission should be ONE exit row: ${JSON.stringify(s.reach?.rows)}`)
     if (s.reach?.rows[0].state !== 'active' || !s.reach?.rows[0].linked) f.push('reach exit row should be active+linked')
     if (s.over?.chipVisible) f.push('chip must hide on game over')

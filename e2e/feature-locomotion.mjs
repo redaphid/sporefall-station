@@ -68,6 +68,7 @@ const stage = () => {
 const pace = (page) =>
   page.evaluate(
     ({ LEFT, RIGHT, ROW_Y }) => {
+      const sent = new Map()
       const flip = () => {
         for (const e of window.__world.entities) {
           if (e.kind !== 'npc' || e.ai.home.y === ROW_Y || e.ai.waypoint) continue
@@ -75,7 +76,9 @@ const pace = (page) =>
           e.ai.waypoint = { x, y: e.ai.home.y }
           e.ai.mode = 'wander'
           e.ai.scanUntil = undefined
-          window.__paceFlips = (window.__paceFlips ?? 0) + 1
+          // One that gave up on the way is sent on too, but it has not crossed.
+          if (Math.abs(e.pos.x - (sent.get(e.id) ?? RIGHT)) < 0.7) window.__paceFlips = (window.__paceFlips ?? 0) + 1
+          sent.set(e.id, x)
         }
         requestAnimationFrame(flip)
       }
@@ -110,7 +113,7 @@ const ok = await recordFeature({
   ],
   readState,
   expect: (s) => [
-    s.cast !== 'civilian,civilian,warden,warden,lurker,pod,sporeling' && `cast changed: ${s.cast}`,
+    s.cast !== 'civilian,civilian,lurker,pod,sporeling,warden,warden' && `cast changed: ${s.cast}`,
     s.rowStill !== 5 && `only ${s.rowStill}/5 of the standing row stayed put`,
     s.paceFlips < 4 && `pacers turned around only ${s.paceFlips} times; they did not cross`,
     s.playerHurt !== false && `player hurt or missing (${s.playerHurt})`,

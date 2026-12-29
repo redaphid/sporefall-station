@@ -100,6 +100,10 @@ for (const z of [0.5, 1, 3]) {
   await page.waitForTimeout(300)
   const selected = JSON.parse(await page.evaluate((id) => window.__verb(`get ${id}`), player.id)).selected
   if (!selected) fail.push(`tap-to-inspect missed the player at zoom ${z}`)
+  // The same tap again lets go of them, or the next one would.
+  await page.mouse.click(p.x, p.y, { button: 'right' })
+  await page.waitForTimeout(300)
+  if (JSON.parse(await page.evaluate((id) => window.__verb(`get ${id}`), player.id)).selected) fail.push(`a second tap at zoom ${z} does not let go`)
   await page.evaluate((id) => window.__verb(`set ${id} {"selected":false}`), player.id)
 }
 
@@ -135,7 +139,7 @@ rmSync(videoDir, { recursive: true, force: true })
 const tctx = await browser.newContext({ viewport: SIZE, hasTouch: true })
 const tpage = await tctx.newPage()
 tpage.on('pageerror', (e) => errs.push(String(e)))
-await tpage.goto(`${BASE}/?e2e=1&mode=solo&seed=7`, { waitUntil: 'networkidle' })
+await tpage.goto(`${BASE}/?e2e=1&mode=solo&seed=7&draft=off`, { waitUntil: 'networkidle' })
 await tpage.waitForFunction(() => typeof window.__project === 'function', { timeout: 20000 })
 await tpage.waitForTimeout(500)
 

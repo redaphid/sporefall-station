@@ -15,7 +15,7 @@ import { mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { chromium } from 'playwright'
-import { BASE, OUT } from './lib.mjs'
+import { BASE, OUT, holdStill } from './lib.mjs'
 
 const NAME = process.env.FURNITURE_NAME ?? 'coop-furniture'
 const ROOM = `furniture-${process.pid}`
@@ -51,7 +51,7 @@ await until(host, 'the host world', () => window.world?.tick > 30)
 await until(guest, 'the guest world', () => window.world?.entities?.length > 1)
 // One clock for both pages: they share a context, and to run it for each in turn
 // is to run it twice.
-await context.clock.pauseAt((await host.evaluate(() => Date.now())) + 1000)
+await holdStill(context.clock, host, 1000)
 
 /** The crew sent home, then the free spots with the most furniture against a
  * wall within three tiles, no two of them near each other. */

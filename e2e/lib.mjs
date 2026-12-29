@@ -53,6 +53,21 @@ export const releaseBrowser = async () => {
 }
 
 /**
+ * Stop the clock of a page (and of all that share its context) `ahead` ms from now. On a
+ * busy machine that moment can be over by the time it is asked for, and no clock stops in
+ * the past: then ask again, further on.
+ */
+export const holdStill = async (clock, page, ahead = 1000) => {
+  for (; ; ahead *= 2) {
+    try {
+      return await clock.pauseAt((await page.evaluate(() => Date.now())) + ahead)
+    } catch (e) {
+      if (ahead > 8000) throw e
+    }
+  }
+}
+
+/**
  * Playwright's per-context webm → a real h264 mp4 in OUT, cleaning up after
  * itself. Split out of `record()` so the MULTI-PAGE scenarios (co-op needs two
  * or three pages in one context, which `record()`'s single-page shape cannot
@@ -91,6 +106,18 @@ export const isFault = (message, base = BASE) => {
   return !URL.canParse(from) || new URL(from).origin === new URL(base).origin
 }
 
+/** Notes in `window.__flown` the id of every card seen on a round in flight. A gun whose
+ * cards the game does not find still fires, hits and passes; this is what gives it away. */
+export const watchRounds = (page) =>
+  page.evaluate(() => {
+    window.__flown = new Set()
+    const look = () => {
+      for (const e of window.__world?.entities ?? []) for (const m of e.projectile?.mods ?? []) window.__flown.add(m.id)
+      requestAnimationFrame(look)
+    }
+    look()
+  })
+
 /**
  * Deterministic e2e recording. Drives the real pixi build with a scripted input
  * timeline (?script=…), snaps labelled stills at fixed SIM TICKS (not wall-clock),
@@ -126,6 +153,8 @@ export const record = async (spec) => {
 
   const tick = () => page.evaluate(() => window.__world?.tick ?? 0)
   await page.goto(url, { waitUntil: 'networkidle' })
+  // The network being quiet says nothing about the game being up. This does: a world, or somebody waiting to be handed one.
+  await page.waitForFunction(() => !!window.__world || typeof window.__loadWorld === 'function', null, { timeout: 60_000 }).catch(() => {})
   await spec.beforeTicks?.(page)
 
   for (const s of spec.stills) {

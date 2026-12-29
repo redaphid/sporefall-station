@@ -1,4 +1,4 @@
-import { record } from './lib.mjs'
+import { record, watchRounds } from './lib.mjs'
 
 /**
  * Reusable exact-world-state feature-video recipe (#50). A feature test declares
@@ -44,6 +44,7 @@ export const recordFeature = (spec) => {
       ? async (page) => {
           await page.waitForFunction(() => typeof window.__loadWorld === 'function', { timeout: 20000 })
           await page.evaluate((j) => window.__loadWorld(j), spec.world)
+          await watchRounds(page)
         }
       : undefined,
     readState:

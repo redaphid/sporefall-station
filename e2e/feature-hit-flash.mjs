@@ -24,9 +24,10 @@ const TOTAL = 192 // the comboFire script
 const CAST = [
   ['mutant', 35, 9],
   ['warden', 36.5, 8.9],
-  ['boss', 38, 9],
+  // The brute before the boss: behind it, no round ever reached the brute.
+  ['brute', 38, 9],
   ['gloamhound', 37.5, 6.5],
-  ['brute', 40, 9.4],
+  ['boss', 40, 9.4],
   ['gloamhound', 39, 11.5],
 ]
 const params = { mode: 'solo', e2e: '1', world: '@inline', script: 'comboFire', draft: 'off', zoom: '2' }

@@ -74,7 +74,7 @@ const phone = async () => {
 }
 const open = (page, path) => page.goto(BASE + path, { waitUntil: 'domcontentloaded' })
 const inPlay = (page) => page.waitForFunction(() => window.world?.tick > 20, null, { timeout: 120_000, polling: 100 })
-const atMenu = (page) => page.getByRole('button', { name: /Solo run/ }).waitFor({ timeout: 60_000 })
+const atMenu = (page) => page.getByRole('button', { name: /solo run/i }).waitFor({ timeout: 60_000 })
 /** Playwright cuts the page's line. The worker has its own, so the site goes too. */
 const line = async (context, on) => {
   cut = !on
@@ -139,7 +139,7 @@ const offline = async (what, go) => {
 await offline('menu into a run', async () => {
   await open(page, '/')
   await atMenu(page)
-  await page.getByRole('button', { name: /Solo run/ }).click()
+  await page.getByRole('button', { name: /solo run/i }).click()
   await inPlay(page)
 })
 for (const floor of [2, 3, 4, 5]) await offline(`floor ${floor}`, async () => (await open(page, `${RUN}&scenario=armed&floor=${floor}`), await inPlay(page)))

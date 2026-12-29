@@ -258,7 +258,8 @@ for (const { label, safe, ...ctxOpts } of SCREENS) {
   const [p, px, py] = [await markAt(0, 1), await markAt(1, 1), await markAt(0, 0)]
   if (![p, px, py].every((m) => m.there)) goal.push(`no mark over it to begin with: ${JSON.stringify([p, px, py])}`)
   await page.evaluate(() => floorSays({ type: 'missionComplete' }))
-  await page.waitForTimeout(500)
+  // It fades in, and a slow machine paints few pictures in half a second.
+  await page.waitForFunction(() => +getComputedStyle(document.querySelector('[data-role="banner"]')).opacity > 0.9, null, { timeout: 4000 }).catch(() => {})
   const said = (await page.evaluate(WORDS)).find((x) => x.name === 'big words')
   if (!said) goal.push('nothing was said')
   else {

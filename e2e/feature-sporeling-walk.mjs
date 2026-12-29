@@ -87,10 +87,14 @@ const stage = () => {
 const pace = (page) =>
   page.evaluate(
     ({ CX, CY, k }) => {
+      // Who has been out on a walk: asked at the end, all eight may just be home again.
+      const out = (window.__beenOut = new Set())
       const flip = () => {
         for (const e of window.__world.entities) {
-          if (e.kind !== 'npc' || e.archetype !== 'sporeling' || e.ai.waypoint) continue
+          if (e.kind !== 'npc' || e.archetype !== 'sporeling') continue
           const { x, y } = e.ai.home
+          if (Math.hypot(e.pos.x - x, e.pos.y - y) > 0.5) out.add(e.id)
+          if (e.ai.waypoint) continue
           const atHome = Math.hypot(e.pos.x - x, e.pos.y - y) < 0.5
           e.ai.waypoint = atHome ? { x: CX + (x - CX) * k, y: CY + (y - CY) * k } : { x, y }
           e.ai.mode = 'wander'
@@ -110,7 +114,7 @@ const readState = () => {
   return {
     tick: w.tick,
     walkers: sci.length,
-    moved: sci.filter((e) => Math.hypot(e.pos.x - e.ai.home.x, e.pos.y - e.ai.home.y) > 0.5).length,
+    moved: sci.filter((e) => window.__beenOut.has(e.id)).length,
     facings: [...new Set(sci.map((e) => Math.round((e.facing / Math.PI) * 4)))].length,
     playerHurt: pl ? pl.health.hp < pl.health.max : null,
   }

@@ -86,6 +86,8 @@ const main = async () => {
 
   // Let the acolytes act on their goals for a moment.
   await sleep(1200)
+  // It keeps its distance, aims, and only then fires: the first shot lands after some three seconds.
+  await page.waitForFunction((hp) => (window.__sporefall.renderView().self?.health?.hp ?? 0) < hp, start.self.hp, { timeout: 15000 }).catch(() => {})
   const mid = await readWorld(page)
   const healthy1 = mid.npcs.find((n) => n.id === healthy0.id)
   const wounded1 = mid.npcs.find((n) => n.id === wounded0.id)

@@ -14,7 +14,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
-import { BASE, OUT } from './lib.mjs'
+import { BASE, OUT, holdStill } from './lib.mjs'
 
 const FRAMES = 48
 /** The grenade lands on this tick. The glow's pattern is seeded by place and
@@ -38,7 +38,7 @@ for (const scene of SCENES) {
   await page.clock.install()
   await page.goto(`${BASE}/?${new URLSearchParams({ debug: '', mode: 'solo', draft: 'off', zoom: '2', world: scene.world })}`)
   await page.waitForFunction(() => window.world?.tick > 30, null, { timeout: 240_000 })
-  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 20_000)
+  await holdStill(page.clock, page, 20_000)
   await page.evaluate(({ at, you, crowd }) => {
     const verb = (v) => window.sporefall.verb(v)
     const w = window.world

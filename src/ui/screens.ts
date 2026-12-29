@@ -932,7 +932,8 @@ export const createScreens = (
         light(getsUp(view))
         const next = view.gameOver ? undefined : downedText(view, onRestart ? view.self?.playerCtl?.downed?.bleedTicks : view.fallLeft)
         const scrip = stands.reduce((sum, { body }) => sum + (body.playerCtl?.cash ?? 0), 0)
-        const line = startOver.line ?? next ?? [`Made it to floor ${view.floor}`, `${scrip} scrip collected`, depth?.epitaph(view.floor) ?? []].flat().join(' · ')
+        // The purse is what they did not spend on new deals, and a fall empties it.
+        const line = startOver.line ?? next ?? [`Made it to floor ${view.floor}`, scrip > 0 ? `${scrip} scrip unspent` : [], depth?.epitaph(view.floor) ?? []].flat().join(' · ')
         if (stats.textContent !== line) stats.textContent = line
         // The strip may wrap, so it is measured.
         const strip = modStrip.offsetHeight

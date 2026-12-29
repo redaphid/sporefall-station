@@ -8,7 +8,7 @@
 //   beforeEach(() => { vi.resetModules(); localStorage.clear() })
 //   page('/'); await import('../main'); await menu(); click('Solo run'); await playing(); draw(60)
 
-import { afterAll, vi } from 'vitest'
+import { vi } from 'vitest'
 import type { Entity } from '../game/entity'
 import type { World } from '../game/world'
 import { createWebUpdater } from './webUpdate'
@@ -22,17 +22,8 @@ interface Night {
   waiting: boolean
   comes: () => Promise<void>
 }
-const kept = globalThis as unknown as { __swept?: true; __night?: Night; __settings?: { open: boolean }; __glass?: { gone: boolean; alphas: number[]; time: number; maxFPS: number } }
+const kept = globalThis as unknown as { __night?: Night; __settings?: { open: boolean }; __glass?: { gone: boolean; alphas: number[]; time: number; maxFPS: number } }
 export const night: Night = (kept.__night ??= { broken: false, swaps: 0, waiting: false, comes: () => Promise.reject(new Error('no page yet')) })
-
-/** Whoever leaves last waits for the last tap to be over. The page counts to fifty after
- * each one (backKey.ts), and vitest does not stop that clock when it takes the page away:
- * on a busy machine it rang in an empty room, and turned a green run red. */
-if (!kept.__swept) {
-  kept.__swept = true
-  const ring = setTimeout // the real one, whatever a test makes of the clock
-  afterAll(() => new Promise<void>((done) => void ring(done, 100)))
-}
 
 /** The settings panel: the picture draws it, so here it is only open or shut. */
 export const settings = (kept.__settings ??= { open: false })

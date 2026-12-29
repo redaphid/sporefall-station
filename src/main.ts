@@ -60,7 +60,7 @@ import { backLine, keptRunWords, markMidRun, runToGoBackTo, takeMidRun } from '.
 import type { Film } from './app/lastSeconds'
 import { createReels } from './app/reels'
 import { createTape } from './app/tape'
-import { createPersister, type Persister } from './app/persistence'
+import { createPersister, type KeptRun, type Persister } from './app/persistence'
 import { shelf } from './app/shelf'
 import { loadSettings } from './app/settings'
 import { createSwapQueues, withCoopSwaps, withModSwaps, type SwapQueues } from './input/modSwapQueue'
@@ -126,6 +126,7 @@ import { createTrickLine, trickKey } from './ui/tricks'
 import { createPlatesWord, platesTold, savePlatesTold } from './ui/platesModel'
 import { createTricks, loadTold, saveTold, trickMoment } from './ui/tricksModel'
 import { createDepthLog, loadDeepest, saveDeepest } from './ui/deepest'
+import { dayOfSeed, seedOfDay, stationWords, withToday } from './ui/today'
 import { createHands, createLessons, loadDone, saveDone, type Step } from './ui/firstStepsModel'
 import { markHudBox, NEWS, standsAt } from './ui/hudRoom'
 import { createDebugLog } from './ui/debugLog'
@@ -234,7 +235,9 @@ const boot = async (): Promise<void> => {
 
   const params = new URLSearchParams(location.search)
   const link = readDeepLink(params)
-  const seed = link.seed ?? (Math.random() * 0xffffffff) >>> 0
+  let seed = link.seed ?? (Math.random() * 0xffffffff) >>> 0
+  /** The day whose station they asked for (ui/today.ts): it begins at the beginning. */
+  let today: string | undefined
   // A beta build (served from /betas/<slug>/) plays in its OWN rooms. The sim is
   // deterministic and the host is authoritative, so a beta peer and a production
   // peer sharing room 'car' do not see a version warning — they DESYNC, and it
@@ -347,6 +350,11 @@ const boot = async (): Promise<void> => {
    * and the log it stood in. From the press on, no other page can have either. */
   let back: LogEntry | undefined
   let log: CaptainsLog | undefined
+  const keptWords = (own: KeptRun): [string, string] => {
+    const [name, line] = keptRunWords(own)
+    const day = dayOfSeed(own.world.seed, Date.now())
+    return [day ? `Back to ${stationWords(day, Date.now())}` : name, line]
+  }
   const startMenu = async (): Promise<GameMode> => {
     const kept = await readLog(logDeps())
     const own = runToGoBackTo(shelf())
@@ -354,8 +362,10 @@ const boot = async (): Promise<void> => {
       // Main menu from a test scenario lands back on its list.
       openScenarios: location.hash === TEST_SCENARIOS_HASH,
       wayBack: kept && wayBackLine(kept),
-      ownRun: own && keptRunWords(own),
+      ownRun: own && keptWords(own),
+      onToday: (day) => (seed = seedOfDay((today = day))),
     })
+    if (pick === 'today') return 'solo'
     if (pick !== 'back') return pick
     log = await openLog(logDeps())
     back = log?.read()
@@ -536,6 +546,7 @@ const boot = async (): Promise<void> => {
   const scenario = link.scenario
   // Words for a run that did not begin just now. A new code has to be passed on.
   const resumed = back && `${online === back.room ? 'Back in room' : `Room ${back.room} was taken. Your code now is`} ${online}`
+  if (today) persister?.clear() // they were asked, and nothing is left to go back to
   const kept = persister && session instanceof HostSession && resumesSave(link) ? runToGoBackTo(store) : undefined
   if (kept && session instanceof HostSession) {
     session.resume(kept.world)
@@ -1406,7 +1417,7 @@ const runLoop = (
   /** Whose shoulder a player who is dead for good looks over. */
   const seat = createSeat()
   const lids = createLids(uiMount)
-  const screens = createScreens(uiMount, onRestart, cameraSource, onNewSeed, renderer.weaponThumb, onMainMenu, renderer.entityThumb, seat.next, ownRun(new URLSearchParams(location.search)) ? createDepthLog(loadDeepest(), saveDeepest) : undefined)
+  const screens = createScreens(uiMount, onRestart, cameraSource, onNewSeed, renderer.weaponThumb, onMainMenu, renderer.entityThumb, seat.next, ownRun(new URLSearchParams(location.search)) ? withToday(createDepthLog(loadDeepest(), saveDeepest), seedOf) : undefined)
   // Mission panel + objective hyperlinks: tapping a linked objective row starts a
   // VIEW-ONLY camera focus (focusModel.ts) — an animated glide to the target and
   // back. Nothing here writes sim state; determinism is untouched.

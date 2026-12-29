@@ -15,7 +15,7 @@ import { betaSlugFromBase, isBetaSlug } from './betaSlug'
 import type { KeyValueStore } from './persistence'
 
 /** What a beta cannot see at all, not even to start from. */
-const NOT_FOR_BETAS = new Set(['sporefall.savegame', 'sor.savegame', 'sporefall.place', 'sporefall.deepest', 'sporefall.midrun'])
+const NOT_FOR_BETAS = new Set(['sporefall.savegame', 'sor.savegame', 'sporefall.place', 'sporefall.deepest', 'sporefall.today', 'sporefall.midrun'])
 
 /** `sporefall.savegame.pr-415`: that beta's. The live game's names have two parts. */
 const leftByABeta = (key: string): string | undefined => {

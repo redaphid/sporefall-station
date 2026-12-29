@@ -116,7 +116,7 @@ const pull = (w: World): Fired => {
       if (q!.bounceLeft) badges.add(`Bounce ×${q!.bounceLeft}`)
       if (q!.homing) badges.add('Homing')
       if (q!.explode) badges.add(carrying(`Explosive (${q!.explode.damage})`, q!.explode.element))
-      if (q!.split) badges.add(carrying(`Split ×${q!.split.count}`, q!.split.element))
+      if (q!.split) badges.add(carrying(`Fork ×${q!.split.count}`, q!.split.element))
       if (q!.splinter) badges.add(carrying(`Splinter ×${q!.splinter.count}`, q!.splinter.element))
       if (q!.lifestealFrac) badges.add(`Lifesteal ${Math.round(q!.lifestealFrac * 100)}%`)
       if (q!.onHit) badges.add(`${q!.onHit.status} on hit`)

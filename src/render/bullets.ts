@@ -183,7 +183,7 @@ export class BulletLayer {
         this.updateFallback(view, e, wx, wy, glowR, t)
       }
 
-      // --- Splinter flecks: tiny shards orbiting the round.
+      // --- Fork flecks: tiny shards orbiting the round.
       this.updateFlecks(view, wx, wy, t, seed)
     }
 

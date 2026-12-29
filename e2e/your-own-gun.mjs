@@ -180,7 +180,7 @@ if (part('sort')) {
   await tap(page, 'bram', LEFT, A, LEFT, A)
   const c = await page.evaluate(() => look())
   const order = (seat) => c.cards.find((x) => x.seat === seat).chips
-  check(JSON.stringify(order(1)) === '["Rapid Fire","Tesla Rounds","Splinter"]', 'the card has the new order at once', order(1))
+  check(JSON.stringify(order(1)) === '["Rapid Fire","Tesla Rounds","Fork"]', 'the card has the new order at once', order(1))
   check((await page.evaluate(() => world.tick)) === tick && (await has(page, 1)).join() === 'split,rapid,shock', 'and the station has not moved', await has(page, 1))
   await shot(page, 'sorted')
   await tap(page, 'cass', A) // still on Resume, like everybody who has not gone anywhere
@@ -235,10 +235,10 @@ if (part('hand')) {
   await page.waitForTimeout(900)
   for (const f of ['odile', 'cass']) await tap(page, f, UP, A, RIGHT, RIGHT, A, A, DOWN)
   const order = async () => (await page.evaluate(() => look())).cards.find((x) => x.seat === 1).chips
-  check(JSON.stringify(await order()) === '["Splinter","Rapid Fire","Tesla Rounds"]', 'nobody else sets it down for them', await order())
+  check(JSON.stringify(await order()) === '["Fork","Rapid Fire","Tesla Rounds"]', 'nobody else sets it down for them', await order())
   await page.locator('.sf-crew__gun[data-seat="1"] button[data-i="2"]').click()
   await page.waitForTimeout(150)
-  check(JSON.stringify(await order()) === '["Tesla Rounds","Rapid Fire","Splinter"]', 'a finger can', await order())
+  check(JSON.stringify(await order()) === '["Tesla Rounds","Rapid Fire","Fork"]', 'a finger can', await order())
   await shot(page, 'hand')
   await close(page)
 }

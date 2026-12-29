@@ -3,6 +3,8 @@
 //
 //   • every kind of goal, with and without a lockdown, on six screens: the line
 //     fits its chip uncut, the room is in it, and so is "before it blooms"
+//   • on its side, any phone also says what to do there ("Extract", "Purge"), unless
+//     the goal has two things to do or a deadline to keep
 //   • with items in your pockets: each is on screen once, by the thumbs on a phone,
 //     in the corner on a desk
 //
@@ -57,7 +59,8 @@ for (const { label, safe, ...ctxOpts } of SCREENS) {
     world.entities.find((e) => e.playerCtl).loadout.inventory.push({ itemId: 'grenade', qty: 2 }, { itemId: 'keycard.wing14.essence_lab', qty: 1 })
   }, safe)
   const bad = []
-  let cut = 0
+  const mute = []
+  let [cut, told] = [0, 0]
   for (const lockdown of [false, true])
     for (const [kind, say] of GOALS)
       for (const room of ROOMS) {
@@ -76,9 +79,12 @@ for (const { label, safe, ...ctxOpts } of SCREENS) {
         else if (!now.text.includes(room)) bad.push(`"${now.text}" does not say ${room}`)
         // On deep floors the last words are a deadline: "before it blooms".
         else if (kind === 'node' && !now.text.includes(`${room} before it blooms`)) bad.push(`"${now.text}" lost its deadline`)
+        if (now.text.includes(say(room).split(' ')[0])) told++
+        else if (['steal', 'purge'].includes(kind) && ctxOpts.viewport.width >= 568) mute.push(`"${now.text}"`)
         if (room === 'security post') await page.screenshot({ path: join(OUT, `${label}-${kind}${lockdown ? '-lockdown' : ''}.png`) })
       }
   report(`48 goals: the line is whole, names the room and keeps the deadline (${cut} cut)`, bad)
+  report(`what to do there is said for ${told} of them`, mute)
 
   const lists = await page.evaluate(() => {
     const seen = [...document.querySelectorAll('#ui div')].filter((d) => /^\s*Grenade\s*2$/.test(d.textContent) && d.getClientRects().length && ![...d.children].some((c) => /^\s*Grenade\s*2$/.test(c.textContent)))

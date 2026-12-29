@@ -51,10 +51,11 @@ import { createLocks } from './locks'
 import { hearingIn } from './hearing'
 import { createWhoWas } from './whoWas'
 import { drawPickRings } from './pickRing'
-import { feltBy } from './nearness'
+import { feltBy, oursIn } from './nearness'
 import { PlayerMarkerLayer } from './playerMarkerLayer'
 import { ReviveRingLayer } from './reviveRingLayer'
-import { createSettingsPanel } from './settingsPanel'
+import { createSettingsPanel, type SoundSwitch } from './settingsPanel'
+import { createShots } from './shots'
 import { Sound } from './sound'
 import { EntityViews } from './sprites'
 import { DEATH_TUMBLE, WALL_SLAM } from './displayBody'
@@ -123,7 +124,7 @@ export interface GameRenderer {
    * panel with CONTROLLER NAVIGATION armed (a pad-only player's way in);
    * `close`/`isOpen` let the menu keep exactly one gamepad navigator live at a
    * time. The in-game gear keeps its touch-only behavior. */
-  settingsUi: { open(): void; close(): void; isOpen(): boolean }
+  settingsUi: { open(): void; close(): void; isOpen(): boolean; sound: SoundSwitch }
   /** The thumbs have changed places, as the settings have it this moment. */
   leftHanded(): boolean
 }
@@ -420,6 +421,7 @@ export const createRenderer = async (
 
   const camera = new Camera()
   const sound = new Sound()
+  const shots = createShots()
 
   // --- Screen-space post overlays (drawn on the stage, above the shaken world).
   // Cheap full-screen tints: the station's red alarm + warm/cold element wash,
@@ -530,6 +532,7 @@ export const createRenderer = async (
       const prevTheme = settings.theme
       const prevArt = flagOn(settings.flags, 'newEnemyArt')
       settings = s
+      sound.mute(s.muted === true)
       entities.setSkid(flagOn(s.flags, 'skidStop'))
       entities.setAlert(flagOn(s.flags, 'alertSnap'))
       entities.setRoomClear(flagOn(s.flags, 'skidStop'))
@@ -551,6 +554,7 @@ export const createRenderer = async (
     },
   )
   let settings = settingsPanel.settings()
+  sound.mute(settings.muted === true)
   const steadily = createSteady()
   /** The ripples are the picture moving: a steady one is drawn as it is. */
   const shaderFx = (): ShaderFxMode => urlFx ?? (camera.steady ? 'off' : settings.shaderFx)
@@ -606,6 +610,7 @@ export const createRenderer = async (
       open: () => settingsPanel.openForPad(),
       close: () => settingsPanel.close(),
       isOpen: () => settingsPanel.isOpen(),
+      sound: settingsPanel.sound,
     },
     leftHanded: () => settings.leftHanded === true,
     worldToScreen(wx: number, wy: number): { x: number; y: number } {
@@ -741,7 +746,9 @@ export const createRenderer = async (
           const r = darkWing.rect
           darkLayer.rect(r.x * TILE_PX, r.y * TILE_PX, r.w * TILE_PX, r.h * TILE_PX).fill({ color: 0x02040a, alpha: DARK_ALPHA })
         }
-        sound.handle(view.events, hearingIn(told, viewRect, onStorey))
+        const hear = hearingIn(told, viewRect, onStorey)
+        sound.handle(view.events, hear)
+        sound.shots(shots(view), hear, oursIn(told))
         padHaptics.handle(told, (a, b) => multi && storeyOf(a) !== storeyOf(b))
         // One hit, one hum: whoever has it in their hands needs no second from the phone.
         if (!padHaptics.holds(view.self?.playerCtl?.playerId)) haptics.handle(view.events, view.self, felt)

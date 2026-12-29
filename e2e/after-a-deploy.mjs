@@ -7,7 +7,14 @@
 //   • while the page is still opening: it loads itself anew, once, and nobody is told.
 //     The address stays as it was, with its ?room= or ?state=
 //   • the game's own script gone, or any one part of it: the same
-//   • gone in the new one too: anew once, then the card, and then it waits for a thumb
+//   • the deploy is still on its way round: for some 20 seconds one request meets the old
+//     version and the next the new one (so it was on 28 December). It tries again, a
+//     little later each time, and nobody sees a card
+//   • gone in the new one too: anew five times in half a minute, then the card, and then it
+//     waits for a thumb
+//   • the line is cut in the middle of that: the card at once
+//   • the offline copy is made just then, and its front page comes from the other side: the
+//     next time the game throws that copy away by itself, and has a whole one after
 //   • no storage at all: the same. No network: the card, with no try
 //   • a real fault of the game: the card at once
 //   • an hour at the menu, and then the deploy: Solo run starts all the same
@@ -45,7 +52,9 @@ const check = (what, got, want) => {
 
 /** How the site stands just now. */
 let site
-/** `deployAt`: the first request for this path finds the new version live already. */
+/** `deployAt`: the first request for this path finds the new version live already.
+ *  `flips`: for so many seconds after the first page, old and new answer by turns.
+ *  `strayPage`: the worker, which asks for /index.html, gets the other version's. */
 const stand = (more = {}) => (site = { live: OLD_DIST, deployAt: undefined, never: [], pages: 0, ...more })
 const server = createServer((req, res) => {
   const { pathname } = new URL(req.url, BASE)
@@ -53,7 +62,11 @@ const server = createServer((req, res) => {
   const page = pathname === '/'
   if (site.deployAt && pathname.includes(site.deployAt)) site.live = DIST
   if (page) site.pages++
-  const file = join(site.live, page ? 'index.html' : normalize(decodeURIComponent(pathname)))
+  if (site.flips && (page || pathname.startsWith('/assets/'))) {
+    site.since ??= Date.now()
+    site.live = Date.now() - site.since < site.flips * 1000 && site.live === DIST ? OLD_DIST : DIST
+  }
+  const file = join(site.strayPage && pathname === '/index.html' ? OLD_DIST : site.live, page ? 'index.html' : normalize(decodeURIComponent(pathname)))
   if (site.never.some((part) => name.startsWith(`${part}-`)) || !existsSync(file) || statSync(file).isDirectory()) {
     // What src/worker/router.ts says to a script nobody has, and to all the rest.
     const missing = pathname.startsWith('/assets/')
@@ -74,7 +87,7 @@ const scene = async (name, how, body) => {
   console.log(name)
   stand(how)
   // Without the worker: it keeps a version whole, so it is the first visit that suffers.
-  const ctx = await browser.newContext({ viewport: { width: 852, height: 393 }, serviceWorkers: 'block' })
+  const ctx = await browser.newContext({ viewport: { width: 852, height: 393 }, serviceWorkers: how.workers ? 'allow' : 'block' })
   await ctx.addInitScript(() => {
     // Every word the start says, as it goes by; it outlives the reload in the tab's name.
     const log = (what) => (window.name += (window.name ? '|' : '') + what)
@@ -123,6 +136,63 @@ await scene('the game itself is gone', { deployAt: `/${named(OLD_DIST, 'index')}
   check('on the seed they asked for', await page.evaluate(() => world.seed), 7)
 })
 
+await scene('the deploy is still on its way round', { live: DIST, flips: 20 }, async ({ page, shot, told }) => {
+  await page.goto(`${BASE}/?room=tram&debug`)
+  await page.waitForSelector('[data-part="retry"]:not([hidden])', { timeout: 60000 })
+  await shot('waits')
+  check('it says what it waits for, and whoever will not wait has a button', await page.evaluate(() => document.querySelector('[data-role="boot-progress"]').innerText.replace(/\s+/g, ' ').trim()), 'Updating to the latest build… Try again')
+  await menu(page)
+  check('the menu of the new version', await version(page), NEW)
+  check('by itself, in a few pages', site.pages, (n) => n > 2 && n <= 6)
+  check('and never a card', (await told()).filter((w) => /could not/.test(w)), [])
+  check('the next deploy may do it again', await page.evaluate(() => history.state?.bootAnew ?? null), null)
+})
+
+await scene('the line is cut while it waits', { live: DIST, never: ['browserAll'] }, async ({ page, ctx, told }) => {
+  await page.goto(`${BASE}/`)
+  await page.waitForSelector('[data-part="retry"]:not([hidden])', { timeout: 60000 })
+  const pages = site.pages
+  await ctx.setOffline(true)
+  await page.waitForSelector('[data-role="boot-error"]', { timeout: 1500 })
+  await page.waitForTimeout(6000)
+  check('the card at once, and no page more', site.pages, pages)
+  check('it says so', (await told()).filter((w) => /could not/.test(w)).length, 1)
+})
+
+await scene('an offline copy from both sides', { live: DIST, strayPage: true, workers: true }, async ({ page, ctx, shot, told }) => {
+  /** Has the phone a copy, and does its front page name a script that is in it? */
+  const copy = () =>
+    page.evaluate(async () => {
+      for (const key of await caches.keys()) {
+        if (!key.includes('precache')) continue
+        const files = await (await caches.open(key)).keys()
+        const front = files.find((r) => new URL(r.url).pathname === '/index.html')
+        const names = front && /assets\/index-[\w-]+\.js/.exec(await (await caches.match(front)).text())[0]
+        if (names) return files.some((r) => r.url.endsWith(names)) ? 'whole' : 'broken'
+      }
+      return 'none'
+    })
+  const has = async (want) => {
+    for (let i = 0; i < 100 && (await copy()) !== want; i++) await page.waitForTimeout(300)
+    return copy()
+  }
+  await page.goto(`${BASE}/`)
+  await menu(page)
+  check('the first visit is played off the site; the copy it leaves behind', await has('broken'), 'broken')
+  await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 30000 })
+  site.strayPage = false
+  await page.reload()
+  await menu(page)
+  check('the next one opens all the same, and nobody sees a card', (await told()).filter((w) => /could not/.test(w)), [])
+  check('and leaves', await has('whole'), 'whole')
+  await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 30000 })
+  await ctx.setOffline(true)
+  await page.reload()
+  await menu(page)
+  check('so it opens with no signal', await version(page), NEW)
+  await shot('no-signal')
+})
+
 // Somebody shares a moment, and the one who gets the link opens it just then.
 let moment
 await scene('a shared link', { live: DIST }, async ({ page, told }) => {
@@ -147,19 +217,19 @@ await scene('a shared link', { live: DIST }, async ({ page, told }) => {
 await scene('gone in the new version too', { deployAt: '/browserAll', never: ['browserAll'] }, async ({ page, shot, told }) => {
   await page.goto(`${BASE}/?mode=solo&seed=7&draft=off`)
   await card(page)
-  check('the card says so', (await told()).length, 1)
+  check('the card says so', (await told()).filter((w) => /could not/.test(w)).length, 1)
   await page.waitForTimeout(8000)
-  check('one try, and then it waits', site.pages, 2)
+  check('five tries, and then it waits', site.pages, 6)
   await shot('card')
   await page.click('[data-role="boot-retry"]')
-  await page.waitForFunction(() => window.name.split('|').filter((w) => w === 'page').length === 3, null, { timeout: 30000 })
+  await page.waitForFunction(() => window.name.split('|').filter((w) => w === 'page').length === 7, null, { timeout: 30000 })
   await card(page)
   await page.waitForTimeout(3000)
-  check('a thumb is one more, no more', site.pages, 3)
+  check('a thumb is one more, no more', site.pages, 7)
   site.never = []
   await page.click('[data-role="boot-retry"]')
   await run(page)
-  check('mended, and a thumb: it runs', site.pages, 4)
+  check('mended, and a thumb: it runs', site.pages, 8)
   check('and it may try by itself again', await page.evaluate(() => history.state?.bootAnew ?? null), null)
 })
 
@@ -171,7 +241,7 @@ for (const never of [[], ['browserAll']]) {
     await page.goto(`${BASE}/`)
     await (never.length ? card : menu)(page)
     await page.waitForTimeout(4000)
-    check('two pages', site.pages, 2)
+    check(never.length ? 'five tries and no more' : 'two pages', site.pages, never.length ? 6 : 2)
   })
 }
 

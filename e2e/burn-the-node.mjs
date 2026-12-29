@@ -50,7 +50,21 @@ for (const [seed, floor] of [[17, 8], [137, 5], [73, 7]]) {
   await page.waitForTimeout(1200)
   await page.screenshot({ path: join(OUT, `burn-${seed}.png`) })
   check(seen.goal === 'sporeNode' && !seen.in, 'the node stands by itself', seen)
-  await page.mouse.move(640 + seen.way[0] * 90, 360 + seen.way[1] * 90)
+  // At the edge of the map they are not in the middle of the picture: move the mouse
+  // until they look straight at it.
+  const [wx, wy] = seen.way
+  let [low, high] = wx ? [90, 640] : [90, 1190]
+  let off = Infinity
+  for (let i = 0; i < 12 && Math.abs(off) > 0.02; i++) {
+    const mid = (low + high) / 2
+    await page.mouse.move(wx ? 640 + wx * 540 : mid, wx ? mid : 360 + wy * 250)
+    await page.waitForTimeout(150)
+    const facing = await page.evaluate(() => world.entities.find((p) => p.playerCtl).facing)
+    off = wx ? Math.sin(facing) : Math.cos(facing)
+    if (off > 0) high = mid
+    else low = mid
+  }
+  check(Math.abs(off) < 0.06, 'eye to eye with it', off)
   await page.mouse.down()
   const done = await page.waitForFunction(() => window.goal.dead || window.goal.health.hp < window.goal.health.max, null, { timeout: 15000 }).then(() => true, () => false)
   const spared = await page.evaluate(() => !window.cup || (!window.cup.dead && window.cup.health?.hp === window.cup.health?.max))

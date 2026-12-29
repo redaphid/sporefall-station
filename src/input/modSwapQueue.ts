@@ -27,12 +27,14 @@ export interface ModSwapQueue {
 /** Bound on queued swaps, so a stuck UI cannot build an unbounded backlog. */
 const MAX_PENDING = 16
 
-export const createModSwapQueue = (): ModSwapQueue => {
+/** `asked`: called for every swap somebody asks for that is one. */
+export const createModSwapQueue = (asked: () => void = () => {}): ModSwapQueue => {
   const q: { a: number; b: number }[] = []
   return {
     push(a, b) {
       if (!Number.isInteger(a) || !Number.isInteger(b) || a === b || a < 0 || b < 0 || a > 255 || b > 255) return
       if (q.length < MAX_PENDING) q.push({ a, b })
+      asked()
     },
     pending: () => q,
     take() {
@@ -69,13 +71,13 @@ export interface SwapQueues {
   clear(): void
 }
 
-export const createSwapQueues = (own: ModSwapQueue = createModSwapQueue(), ownSlot = 0): SwapQueues => {
+export const createSwapQueues = (own: ModSwapQueue = createModSwapQueue(), ownSlot = 0, asked?: () => void): SwapQueues => {
   const others = new Map<number, ModSwapQueue>()
   return {
     own,
     of(slot) {
       if (slot === ownSlot) return own
-      const queue = others.get(slot) ?? createModSwapQueue()
+      const queue = others.get(slot) ?? createModSwapQueue(asked)
       others.set(slot, queue)
       return queue
     },

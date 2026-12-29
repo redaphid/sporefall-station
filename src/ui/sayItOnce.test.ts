@@ -12,6 +12,7 @@ import { createTouch } from '../input/touch'
 import { createHud } from './hud'
 import { buildSequence } from './sequenceModel'
 import { createSequenceStrip } from './sequenceStrip'
+import { swapDone } from './swapWords'
 
 let mount: HTMLElement
 beforeEach(() => {
@@ -118,6 +119,7 @@ describe('the strip you fight under', () => {
   })
 
   it('says it all in words on the pause screen', () => {
+    swapDone() // until then the line is about how it is done (swapWords.test.ts)
     const s = createSequenceStrip(() => {})
     const m = next()
     s.update(m)

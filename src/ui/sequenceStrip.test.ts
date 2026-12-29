@@ -2,6 +2,9 @@
 import { describe, expect, it } from 'vitest'
 import type { SequenceModel } from './sequenceModel'
 import { createSequenceStrip } from './sequenceStrip'
+import { swapDone } from './swapWords'
+
+swapDone() // somebody who has done it before; the first time is in swapWords.test.ts
 
 const model = (over: Partial<SequenceModel> = {}): SequenceModel => ({
   weaponName: 'Pistol',

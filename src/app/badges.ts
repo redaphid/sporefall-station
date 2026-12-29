@@ -24,7 +24,7 @@ const FORGET = 2000
 
 /** What in a piece of news is somebody's number. All of `EntityId` in types.ts, and what
  * wireEvents adds. */
-export const NAMES_IN_NEWS = ['entityId', 'targetId', 'byId', 'byPlayer', 'fromId', 'focusId', 'doorId', 'shell', 'seats', 'about', 'pack'] as const
+export const NAMES_IN_NEWS = ['entityId', 'targetId', 'byId', 'byPlayer', 'fromId', 'focusId', 'doorId', 'shell', 'seats', 'about', 'pack', 'by', 'a', 'b'] as const
 
 export interface Badges {
   /** The badge this body goes by. */

@@ -218,6 +218,7 @@ export const WIRE_MODS = [
   'lifesteal',
   'detonator',
   'splinterShot',
+  'tether', // a guest without it skips it (decodeSnapshot) and draws a plain round
 ] as const
 
 const wireModIndex = new Map<string, number>(WIRE_MODS.map((m, i) => [m, i]))
@@ -814,6 +815,8 @@ export interface HelloMsg {
   /** This phone can keep a book of what stands still (kept.ts). An older host does not
    * know the word, and draws every shelf anew as it always has. */
   keeps?: true
+  /** How many cards this phone has in its deck (knownCards.ts): it is dealt no others. */
+  deck?: number
 }
 export interface WelcomeMsg {
   slot: number

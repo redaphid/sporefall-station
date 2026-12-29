@@ -31,6 +31,7 @@
 // transitions emit an `aiGoal` world event — so "why did this NPC do that?" is
 // answerable from the entity's own JSON (debug verbs `ai`, `behaviors`).
 
+import { isAsleep, isOutOfFight } from '../asleep'
 import { NPCS } from '../data/npcs'
 import { sameStorey } from '../stairs'
 import type { Entity } from '../entity'
@@ -159,6 +160,7 @@ const dist2d = (ax: number, ay: number, bx: number, by: number): number => vlen(
  * and unrelated factions ignore each other — the crew, the wardens, and the rootcults
  * tear into each OTHER, not just the players. Pure lookups, ascending-id caller. */
 const isHostileTarget = (w: World, e: Entity, target: Entity): boolean => {
+  if (isAsleep(target)) return false
   const ai = e.ai!
   // #64 — the Infected and the uninfected are mutual enemies regardless of
   // faction: a body is either host or prey. Overrides faction/player rules.
@@ -557,7 +559,7 @@ const defendMyWing: Consideration = (w, e) => {
   const out: Candidate[] = []
   for (const p of w.entities) {
     if (p === e || p.dead || !p.health) continue
-    const intruder = p.playerCtl ? !p.playerCtl.downed : isHostileTarget(w, e, p)
+    const intruder = p.playerCtl ? !isOutOfFight(p) : isHostileTarget(w, e, p)
     if (!intruder) continue
     if (!rectContains(b.rect, Math.floor(p.pos.x), Math.floor(p.pos.y))) continue
     if (!perceives(w, e, p)) continue
@@ -789,7 +791,7 @@ const pounce: Consideration = (w, e) => {
   let best: Entity | undefined
   let bestD = POUNCE_RANGE
   for (const p of w.entities) {
-    if (!p.playerCtl || p.dead || p.playerCtl.downed) continue
+    if (!p.playerCtl || p.dead || isOutOfFight(p)) continue
     const d = dist2d(p.pos.x, p.pos.y, e.pos.x, e.pos.y)
     if (d > bestD) continue
     if (!perceives(w, e, p)) continue
@@ -809,7 +811,7 @@ const infest: Consideration = (w, e) => {
   let best: Entity | undefined
   let bestD = Infinity
   for (const p of w.entities) {
-    if (p.dead || !p.health || p.infected) continue
+    if (p.dead || !p.health || p.infected || isAsleep(p)) continue
     if (!p.playerCtl && !p.ai) continue // a living body to hunt
     if (!perceives(w, e, p)) continue
     const d = dist2d(p.pos.x, p.pos.y, e.pos.x, e.pos.y)
@@ -832,7 +834,7 @@ const PACK_RADIUS = 6
 const HEALTHY_FRAC = 0.6 // "healthy" = hp at/above this fraction of max
 
 const isPrey = (e: Entity, p: Entity): boolean =>
-  p !== e && !p.dead && !!p.health && (!!p.playerCtl || !!p.ai) && p.ai?.faction !== e.ai!.faction
+  p !== e && !p.dead && !!p.health && !isAsleep(p) && (!!p.playerCtl || !!p.ai) && p.ai?.faction !== e.ai!.faction
 
 /** A predator that broke off from a pack does not come back in until the pack
  * is this much farther than the range that made it break off. Without the gap
@@ -896,7 +898,7 @@ const nearestPlayer = (w: World, e: Entity): Entity | undefined => {
   let best: Entity | undefined
   let bestD = Infinity
   for (const p of w.entities) {
-    if (!p.playerCtl || p.dead || p.playerCtl.downed) continue
+    if (!p.playerCtl || p.dead || isOutOfFight(p)) continue
     const d = dist2d(p.pos.x, p.pos.y, e.pos.x, e.pos.y)
     if (d < bestD) {
       bestD = d
@@ -1160,7 +1162,7 @@ const rage: Consideration = (w, e) => {
   if (until === undefined || w.tick >= until) return []
   const g = groupOf(w, e)
   const t = g?.targetId !== undefined ? w.byId.get(g.targetId) : undefined
-  if (!t || t.dead || t.playerCtl?.downed) return []
+  if (!t || t.dead || isOutOfFight(t)) return []
   const d = dist2d(t.pos.x, t.pos.y, e.pos.x, e.pos.y)
   return [{ code: d <= ENGAGE_RANGE ? BATTLE : PURSUE, score: RAGE_SCORE, tier: TIER_PANIC, target: t.id, at: here(t) }]
 }

@@ -7,13 +7,13 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DRAFT_TICKS } from '../game/systems/draft'
-import { emptyInput } from '../game/types'
+import { emptyInput, SIM_RATE } from '../game/types'
 import { Hub } from '../net/transport/testRelay'
 import { WsTransport } from '../net/transport/wsTransport'
 import { MAX_PLAYERS } from '../net/types'
 import type { KeptPlace, Ticket } from './keptPlace'
-import { NetClientSession, RECONNECT_GIVE_UP_MS } from './netClient'
-import { NetHostSession } from './netHost'
+import { NetClientSession, PLACE_KEPT_MS } from './netClient'
+import { NetHostSession, REJOIN_GRACE_TICKS } from './netHost'
 
 let clock = 0
 const still = { sample: () => emptyInput() }
@@ -217,8 +217,52 @@ describe('a phone that blinks while somebody presses "Run it back"', () => {
   })
 })
 
+describe('the long tunnel', () => {
+  const under = async (ms: number) => {
+    const hub = new Hub()
+    const host = await hosting(hub)
+    const bram = await phone(hub, 'Bram')
+    await run(500, host, bram)
+    const body = host.crew()[1]
+    await bram.tunnel()
+    await run(ms, host, bram)
+    return { host, bram, body }
+  }
+
+  it('is as long for his phone as it is for the host', () => {
+    expect(PLACE_KEPT_MS).toBe((REJOIN_GRACE_TICKS / SIM_RATE) * 1000)
+  })
+
+  it.each([85_000, 95_000, 290_000])('%i ms of it, and he is back by himself, where he stood', async (ms) => {
+    const { host, bram, body } = await under(ms)
+    expect(bram.phase).toBe('reconnecting')
+    bram.daylight()
+    await run(4_000, host, bram)
+    expect(bram.phase).toBe('playing')
+    expect(host.crew()[1]).toBe(body)
+    expect(bram.renderView().self!.id).toBe(body.id)
+  })
+
+  it('five minutes and a bit: his seat is gone, and so is the waiting', async () => {
+    const { host, bram } = await under(PLACE_KEPT_MS + 3_000)
+    expect(bram.phase).toBe('ended')
+    expect(host.slots()).toEqual([0])
+  })
+
+  // Odile has not updated since last week.
+  it('a host that keeps it for the old ninety seconds says so, and he stops calling', async () => {
+    const { host, bram } = await under(89_000)
+    for (const g of (host as unknown as { ghosts: Map<number, { expiresAtTick: number }> }).ghosts.values()) g.expiresAtTick = host.world.tick + 30
+    await run(60_000, host, bram)
+    expect(bram.phase).toBe('reconnecting')
+    bram.daylight()
+    await run(4_000, host, bram)
+    expect([bram.phase, bram.rejectReason]).toEqual(['rejected', 'Away too long. Join again to start fresh'])
+  })
+})
+
 describe('the seat is held no longer than it was', () => {
-  it.each([5, 60])('%i s away before the new run, and what is left of the ninety after it', async (before) => {
+  it.each([5, 60, 240])('%i s away before the new run, and what is left of the five minutes after it', async (before) => {
     const hub = new Hub()
     const host = await hosting(hub)
     const bram = await phone(hub, 'Bram')
@@ -227,7 +271,7 @@ describe('the seat is held no longer than it was', () => {
     await bram.tunnel()
     await run(before * 1000, host)
     host.restart()
-    await run((90 - before) * 1000 - 500, host)
+    await run((300 - before) * 1000 - 500, host)
     const seats = () => (host as unknown as { ghosts: Map<number, unknown> }).ghosts.size
     expect(seats()).toBe(1)
     await run(1000, host)
@@ -253,7 +297,7 @@ describe('the seat is held no longer than it was', () => {
     expect(bram.renderView().self!.id).not.toBe(old)
     expect(cleo.renderView().self!.id).toBe(old)
     await bram.tunnel()
-    await run(91_000, host, cleo)
+    await run(301_000, host, cleo)
     expect(host.crew()).toEqual([host.self, hers])
   })
 
@@ -347,7 +391,7 @@ describe('the run they come back to', () => {
     expect(said).toEqual(["P2's phone went quiet", 'P2 is back'])
   })
 
-  it('a phone in the dark for good gives up when it always did', async () => {
+  it('a phone in the dark for good gives up when nobody keeps the seat any more', async () => {
     const hub = new Hub()
     const host = await hosting(hub)
     const bram = await phone(hub, 'Bram')
@@ -355,7 +399,7 @@ describe('the run they come back to', () => {
     host.lose()
     await bram.tunnel()
     host.restart()
-    await run(RECONNECT_GIVE_UP_MS + 3000, host, bram)
+    await run(PLACE_KEPT_MS + 3000, host, bram)
     expect(bram.phase).toBe('ended')
     expect(host.slots()).toEqual([0])
   })

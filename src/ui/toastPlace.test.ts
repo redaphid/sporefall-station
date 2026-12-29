@@ -255,6 +255,38 @@ describe('a message at the foot of the screen', () => {
     expect(words(), 'one move, no hop back').toEqual(beside)
   })
 
+  it('player two sits down in the middle of it, and their first cards come up under it: it makes room, once', () => {
+    const cards = box(100, 150, 468, 320)
+    found()
+    show()
+    expect(place()).toEqual(NATURAL)
+    const strip = hand(cards)
+    show()
+    show() // plates have moved by now
+    const above = words()
+    expect(meets(above, cards)).toBe(false)
+    show()
+    expect(words()).toEqual(above)
+    strip.remove()
+    show()
+    show()
+    expect(words(), 'and no hop back').toEqual(above)
+    hand(cards)
+    show()
+    show()
+    expect(meets(words(), cards), 'and so for the next one who sits down').toBe(false)
+  })
+
+  it('a message on its way out stays where it was said, whatever comes up there', () => {
+    found()
+    show()
+    toast().style.opacity = '0' // its two seconds are over (hideToast), and it fades
+    hand(box(100, 150, 468, 320))
+    show()
+    show()
+    expect(place()).toEqual(NATURAL)
+  })
+
   it('room for the words only where somebody stands: there, for they are gone in two seconds and the cards are not', () => {
     const [cards, top] = [box(100, 150, 468, 320), box(0, 0, 568, 110)]
     hand(cards)

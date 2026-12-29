@@ -362,6 +362,50 @@ describe("a friend's phone goes dark", () => {
   })
 })
 
+describe('a pack of hounds comes by while she rings', () => {
+  const pack = (world: World, at: { x: number; y: number }) => {
+    world.hostile = true
+    return [-3, 3].map((dx) => {
+      const e = spawnNpc(world, 'gloamhound', at.x + dx, at.y)
+      Object.assign(e.ai!, { mode: 'aggro', targetId: 2 })
+      return e
+    })
+  }
+
+  it('a second after the phone goes dark nothing touches the body, until the first press', async () => {
+    const { step, thumbs, world, bram } = await crew()
+    Object.assign(world.entities.find((e) => e.playerCtl?.playerId === 0)!.pos, { x: 78, y: 4 })
+    await step(LET_GO_TICKS + 4, 'bram')
+    pack(world, bram().pos)
+    await step(seconds(20), 'bram')
+    expect(bram().health!.hp).toBe(bram().health!.max)
+    // She has hung up. He looks at the screen, and it is still nobody's body.
+    await step(seconds(5))
+    expect(bram().health!.hp).toBe(bram().health!.max)
+    thumbs.moveX = 1
+    await step(4)
+    expect(bram().playerCtl!.asleep).toBeUndefined()
+    await step(seconds(8))
+    expect(bram().health!.hp).toBeLessThan(bram().health!.max)
+  })
+
+  it('who plays on is never taken for asleep, on a line that drops a letter now and then', async () => {
+    const { step, thumbs, world, bram, line } = await crew()
+    for (let i = 0; i < 40; i++) {
+      thumbs.moveX = i % 2 ? 1 : -1
+      line.does = i % 5 === 4 ? 'lose' : 'carry'
+      await step(12)
+      expect(bram().playerCtl!.asleep, `${world.tick}`).toBeUndefined()
+    }
+  })
+
+  it('nor is the captain, who never writes to herself', async () => {
+    const { step, world } = await crew()
+    await step(seconds(6), 'bram')
+    expect(world.entities.filter((e) => e.playerCtl?.asleep !== undefined).map((e) => e.playerCtl!.playerId)).toEqual([1])
+  })
+})
+
 describe('letting go', () => {
   const letter = (seq: number, cmd: Partial<InputCmd>, roll = false): InputRecord => ({
     cmd: { ...emptyInput(), seq, ...cmd },

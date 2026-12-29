@@ -34,6 +34,8 @@ export interface InputCmd {
    * players steer the hand with move + attack/interact instead. From `NEW_DEAL` up
    * it takes no card: it pays scrip for three others (systems/draft.ts). */
   draftPick?: number
+  /** Host only, never on the wire: this player's phone has fallen silent (asleep.ts). */
+  away?: true
 }
 
 export const emptyInput = (): InputCmd => ({
@@ -187,6 +189,10 @@ export type SimEvent =
   | { type: 'lockdownLifted' }
   /** A body took the stairs: it now stands on the landing of storey `z`. */
   | { type: 'storeyChange'; entityId: EntityId; z: number; x: number; y: number }
+  /** Player `by`'s round marked body `a` for `ticks`, or with `b` tied the two: what one
+   * loses the other feels (systems/tether.ts). It takes the place of `by`'s last one. It
+   * ends sooner when one falls or they part, and nobody says so. */
+  | { type: 'tether'; by: EntityId; a: EntityId; b?: EntityId; ticks: number }
   | { type: 'noise'; x: number; y: number }
   | { type: 'runOver'; floor: number }
   | { type: 'roll'; x: number; y: number; entityId: EntityId }

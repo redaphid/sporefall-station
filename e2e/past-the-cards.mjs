@@ -10,6 +10,8 @@
 //   • one said while the cards were over everything is clear of them when they shrink
 //   • it moves once then, and does not hop back when the last card is taken
 //   • with the hand gone the next one stands where it always did
+//   • what you carry is on the glass all along: under a thumb, and at the top while the
+//     cards have that place
 //   • a phone, three of you, two still choosing: every name on one line, no card lower
 //     than a finger needs, and the finger takes the card it is on
 //
@@ -67,11 +69,13 @@ const PAGE = () => {
       const tile = Math.hypot(__renderedProject(p.pos.x + 1, p.pos.y).x - a.x, __renderedProject(p.pos.x + 1, p.pos.y).y - a.y)
       return [{ l: (a.x - tile * 0.3) * scale, t: (a.y - tile * 1.2) * scale, r: (a.x + tile * 0.3) * scale, b: (a.y + tile * 0.3) * scale }]
     })
-    const print = [...document.querySelectorAll('[data-hud-loose], [data-role=plate], [data-mission-marker], [data-role=banner]')]
+    // A row that is not there has no size, whatever its buttons say.
+    const items = [...document.querySelectorAll('[data-role=touch-items] > *, #hotbar > *')].filter((e) => lit(e) && e.offsetWidth).length
+    const print = [...document.querySelectorAll('[data-role=touch-items] > *, [data-hud-loose], [data-role=plate], [data-mission-marker], [data-role=banner]')]
       .filter((e) => e !== toast && lit(e) && e.textContent.trim())
       .map((e) => ({ ...box(e.getBoundingClientRect(), e.dataset.role || e.dataset.missionMarker || e.textContent.trim().slice(0, 20)), lit: +getComputedStyle(e).opacity }))
       .filter((b) => b.r > b.l && b.b > b.t)
-    return { at: performance.now(), strip, says: toast.style.opacity === '1' ? toast.textContent : '', toast: toast.style.opacity === '1' ? box(range.getBoundingClientRect()) : undefined, feet, print }
+    return { at: performance.now(), strip, says: toast.style.opacity === '1' ? toast.textContent : '', toast: toast.style.opacity === '1' ? box(range.getBoundingClientRect()) : undefined, feet, items, print }
   }
 }
 const meets = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b
@@ -138,7 +142,8 @@ for (const [name, { width, height, touch = false }] of SCREENS) {
   const faults = (seen) => {
     const out = new Set()
     let since
-    for (const { at, strip, toast, says, feet, print } of seen) {
+    for (const { at, strip, toast, says, feet, items, print } of seen) {
+      if (!items) out.add('nobody can see what they carry')
       if (!strip) continue
       if (!print.some((p) => p.who === 'plate')) out.add('nobody can see how player two is doing')
       if (toast && meets(toast, strip)) out.add(`"${says}" lies on the cards`)
@@ -217,8 +222,21 @@ for (const [name, { width, height, touch = false }] of SCREENS) {
       quiet()
     })
     const small = []
+    let met = 0
     for (const [n, offer] of [['splinterShot', 'heavy', 'glassCannon'], ['shock', 'explosive', 'incendiary'], ['detonator', 'frost', 'rapid']].entries()) {
+      // On the glass before there are any cards: they come up under it.
+      await page.waitForFunction(() => !where().toast, null, { timeout: 8000 })
+      await page.evaluate(() => floorSays({ type: 'huntersArrive' }))
+      await page.waitForFunction(() => where().toast, null, { timeout: 8000 })
+      const upFirst = page.evaluate(() => new Promise((ok) => {
+        const seen = []
+        const f = () => (seen.push(where()), seen.filter((w) => w.strip).length < 12 && seen.length < 400 ? requestAnimationFrame(f) : ok(seen))
+        f()
+      }))
       await hold(offer)
+      const under = (await upFirst).filter((f) => f.strip).slice(3) // it looks, and then it moves
+      small.push(...faults(under))
+      met += under.some((f) => f.toast)
       await page.waitForFunction((id) => where().strip && document.querySelector('.draft-card')?.dataset.modId === id, offer[0], { timeout: 8000 })
       await page.waitForTimeout(400)
       await shot(`three-${n}`)
@@ -260,6 +278,7 @@ for (const [name, { width, height, touch = false }] of SCREENS) {
       await page.evaluate(() => (body(2).playerCtl.draft = undefined))
       await page.waitForFunction(() => !where().strip, null, { timeout: 8000 })
     }
+    check(met > 0, 'a message was up when the cards came', met)
     check(small.length === 0, 'three of you, two still choosing: names whole, cards big enough, a finger takes the one it is on', [...new Set(small)])
   }
   check(errors.length === 0, 'no errors', errors)

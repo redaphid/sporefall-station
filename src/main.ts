@@ -26,7 +26,8 @@ import { installLinkChip } from './ui/linkChip'
 import { pickOnline } from './ui/onlineMenu'
 import { CALM_FPS, createRest } from './app/atRest'
 import { whyNot, whyOver } from './app/whyOver'
-import { APP_VERSION } from './app/version'
+import { APP_VERSION, SITE_ORIGIN } from './app/version'
+import { workerOrigin } from './app/workerOrigin'
 import { createDebugApi } from './game/debug'
 import type { DebugLink } from './debug/channel'
 import type { WorldHistory } from './debug/verbs'
@@ -127,6 +128,7 @@ import { createPlatesWord, platesTold, savePlatesTold } from './ui/platesModel'
 import { createTricks, loadTold, saveTold, trickMoment } from './ui/tricksModel'
 import { createDepthLog, loadDeepest, saveDeepest } from './ui/deepest'
 import { dayOfSeed, seedOfDay, stationWords, withToday } from './ui/today'
+import { noTurnWords, passTurn, readTurn, turnCode, turnLine, withTurn } from './ui/yourTurn'
 import { createHands, createLessons, loadDone, saveDone, type Step } from './ui/firstStepsModel'
 import { markHudBox, NEWS, standsAt } from './ui/hudRoom'
 import { createDebugLog } from './ui/debugLog'
@@ -238,6 +240,8 @@ const boot = async (): Promise<void> => {
   let seed = link.seed ?? (Math.random() * 0xffffffff) >>> 0
   /** The day whose station they asked for (ui/today.ts): it begins at the beginning. */
   let today: string | undefined
+  /** What a friend sent them (ui/yourTurn.ts). */
+  const turn = params.has('turn') ? readTurn(params.get('turn')!, Date.now()) : undefined
   // A beta build (served from /betas/<slug>/) plays in its OWN rooms. The sim is
   // deterministic and the host is authoritative, so a beta peer and a production
   // peer sharing room 'car' do not see a version warning — they DESYNC, and it
@@ -363,7 +367,9 @@ const boot = async (): Promise<void> => {
       openScenarios: location.hash === TEST_SCENARIOS_HASH,
       wayBack: kept && wayBackLine(kept),
       ownRun: own && keptWords(own),
-      onToday: (day) => (seed = seedOfDay((today = day))),
+      onToday: (day) => ([today, seed] = [day, typeof turn === 'object' ? turn.seed : seedOfDay(day)]),
+      turn: typeof turn === 'object' ? turnLine(turn) : undefined,
+      notice: typeof turn === 'string' ? noTurnWords(turn) : undefined,
     })
     if (pick === 'today') return 'solo'
     if (pick !== 'back') return pick
@@ -1417,7 +1423,16 @@ const runLoop = (
   /** Whose shoulder a player who is dead for good looks over. */
   const seat = createSeat()
   const lids = createLids(uiMount)
-  const screens = createScreens(uiMount, onRestart, cameraSource, onNewSeed, renderer.weaponThumb, onMainMenu, renderer.entityThumb, seat.next, ownRun(new URLSearchParams(location.search)) ? withToday(createDepthLog(loadDeepest(), saveDeepest), seedOf) : undefined)
+  const here = new URLSearchParams(location.search)
+  const mine = ownRun(here)
+  const sent = readTurn(here.get('turn') ?? '', Date.now())
+  const day = withToday(createDepthLog(loadDeepest(), saveDeepest), seedOf)
+  const depth = typeof sent === 'object' ? withTurn(day, sent, seedOf) : day
+  const onPass = (floor: number): Promise<string | undefined> => {
+    const code = turnCode({ seed: seedOf(), floor }, Date.now())
+    return passTurn(new URL(`${import.meta.env.BASE_URL}?turn=${code}`, workerOrigin(location.origin, SITE_ORIGIN)).href, floor)
+  }
+  const screens = createScreens(uiMount, onRestart, cameraSource, onNewSeed, renderer.weaponThumb, onMainMenu, renderer.entityThumb, seat.next, mine ? depth : undefined, mine && session instanceof HostSession ? onPass : undefined)
   // Mission panel + objective hyperlinks: tapping a linked objective row starts a
   // VIEW-ONLY camera focus (focusModel.ts) — an animated glide to the target and
   // back. Nothing here writes sim state; determinism is untouched.

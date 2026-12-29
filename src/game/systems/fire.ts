@@ -9,12 +9,14 @@
 // Deterministic: spread follows object positions in ascending entity-id order,
 // no randomness.
 
+import { isOutOfFight } from '../asleep'
 import { ELEMENTS } from '../data/elements'
 import { makeEntity, resistMult, type Entity, type EntityKind } from '../entity'
 import { addEntity, type World } from '../world'
 import { blame } from './blame'
 import { hurt, kill } from './combat'
 import { applyStatus } from './statusFx'
+import { passOn } from './tether'
 import { vlen } from '../simMath'
 
 /** Ticks a freshly-lit cell burns before guttering out (~12s at 30tps). */
@@ -133,7 +135,7 @@ const MICRO_HP = 1_000_000
 export const elementSystem = (w: World): void => {
   for (const e of w.entities) {
     if (e.dead || !e.fx || !e.health) continue
-    if (e.playerCtl?.downed) continue // a downed body is out of the fight — DOT can't re-kill it (#52)
+    if (isOutOfFight(e)) continue // a downed body is out of the fight — DOT can't re-kill it (#52)
     for (const kind of Object.keys(e.fx)) {
       const def = ELEMENTS[kind]
       if (!def || def.dot <= 0) continue
@@ -154,8 +156,10 @@ export const elementSystem = (w: World): void => {
       entry.prepaidMicroHp = dmg * MICRO_HP - owed || undefined
       if (dmg <= 0) continue
       const whose = blame(w, e, dmg, kind, entry.source)
+      const had = e.health.hp
       hurt(w, e.health, dmg)
       w.events.push({ type: 'hit', x: e.pos.x, y: e.pos.y, targetId: e.id, amount: dmg, ...whose })
+      passOn(w, e, dmg, had)
       if (e.health.hp <= 0) {
         kill(w, e)
         break

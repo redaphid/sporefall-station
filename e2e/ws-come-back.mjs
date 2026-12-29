@@ -116,11 +116,17 @@ const cases = {
     await wake()
     await r.page.waitForFunction(() => window.__sporefall.phase === 'reconnecting', null, { timeout: 20000 }).catch(() => {})
     await r.page.waitForFunction(() => window.__sporefall.phase !== 'reconnecting', null, { timeout: 40000 })
-    const told = await r.page.waitForFunction(() => window.noted.some((n) => /You died while you were away/.test(n.what)), null, { timeout: 8000 }).then(() => true, () => false)
-    await sleep(500)
+    await sleep(1500)
     await r.page.screenshot({ path: join(OUT, 'dead-stairs-back.png') })
-    await inSeat(r, name, slot)
-    check(told, 'and they hear what became of them')
+    // The lift let them out (game/out.ts): a new body in the old seat.
+    const now = await r.page.evaluate(() => {
+      const { phase, slot } = window.__sporefall
+      const { self, floor } = window.__sporefall.peekView()
+      return { phase, slot, floor, dead: !!self?.dead, hp: self?.health?.hp }
+    })
+    const down = await r.host.evaluate(() => world.floor)
+    check(now.phase === 'playing' && now.slot === slot && now.floor === down && !now.dead && now.hp > 0, `${name}: on their feet in the same seat, down there`, JSON.stringify(now))
+    check((await crew(r.host)).length === 2, 'and there is one of them', JSON.stringify(await crew(r.host)))
   },
   'left by the menu, back by the code': async (name) => {
     const r = await room({ film: 'menu' })

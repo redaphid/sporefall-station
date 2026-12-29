@@ -35,7 +35,7 @@ export const strikeOut = (w: World, is: (o: Out) => boolean): void => {
 
 /** Every keycard on this body, laid down where it is. The canister is not one: whoever
  * picked it up has done with it what it is for. */
-const layDownCards = (w: World, body: Entity): void => {
+export const layDownCards = (w: World, body: Entity): void => {
   for (const { itemId } of body.loadout?.inventory ?? []) {
     if (itemClass(itemId) !== 'key' || itemId === 'canister') continue
     const card = makeEntity('pickup', `pickup.${itemId}`, body.pos.x, body.pos.y, 0.3)

@@ -81,6 +81,7 @@ const pull = (w: World): Fired => {
   const target = targetOf(w)
   if (!pristine.has(w)) pristine.set(w, structuredClone(target))
   Object.assign(target, structuredClone(pristine.get(w)!), { fx: undefined, lockout: undefined })
+  delete p.playerCtl!.tether
   w.events = []
   // A second copy with a one-hp target shows what a killing blow sets off.
   const melee = WEAPONS[p.combat!.weapon].kind === 'melee'
@@ -99,6 +100,8 @@ const pull = (w: World): Fired => {
     // Stun and sleep ride their own timers on `status`, not `fx`.
     if (target.status && target.status.stun > 0) badges.push('stun on hit')
     if (target.status && target.status.sleep > 0) badges.push('sleep on hit')
+    // A line is the player's, not the body's.
+    if (p.playerCtl!.tether) badges.push('tethered on hit')
     if (explosions(w) > 0) badges.push(carrying('On hit: blast', blastsOf(w)[0]))
     if (explosions(fragile) > explosions(w)) badges.push(carrying('On kill: blast', blastsOf(fragile).at(-1)))
     fired.badges = badges.sort()

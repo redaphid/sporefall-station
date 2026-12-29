@@ -19,7 +19,7 @@ export const SETTLE_MS = 700
 const isCard = (itemId: string): boolean => itemId === 'keycard' || itemId.startsWith('keycard.')
 
 /** How long it goes on, in ms, for what is over by itself: a spark, a thud, a shell in the
- * air. Undefined for whatever stays true. */
+ * air, a cord between two creatures. Undefined for whatever stays true. */
 const lasts = (ev: SimEvent): number | undefined => {
   switch (ev.type) {
     case 'hit':
@@ -41,6 +41,7 @@ const lasts = (ev: SimEvent): number | undefined => {
     case 'pickup':
       return isCard(ev.itemId) ? undefined : 0
     case 'lob':
+    case 'tether':
       return (ev.ticks * 1000) / SIM_RATE
     case 'sapperCharge':
       return (ev.fuse * 1000) / SIM_RATE

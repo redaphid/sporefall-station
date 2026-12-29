@@ -63,6 +63,7 @@ import { WALL_HITS } from './wallHit'
 import { StatusFxLayer } from './statusShaders'
 import { Plates, skidBlocks } from './plates'
 import { SteamLayer } from './steamPuff'
+import { TetherLayer } from './tetherLines'
 import { TilemapView } from './tilemap'
 import { hudBoxes, looseBoxes } from '../ui/hudRoom'
 import type { Box } from '../ui/locatorModel'
@@ -263,6 +264,8 @@ export const createRenderer = async (
   // Fire meeting water on a body: the puff that says the fire was spent (#147).
   const steam = new SteamLayer()
   effects.root.addChild(steam.root)
+  const tethers = new TetherLayer()
+  effects.root.addChild(tethers.root)
   // Where a hide turns a shot away, the shot is seen to go (plates.ts).
   const plates = new Plates()
   entities.shrugs = (e) => plates.shrugs(e)
@@ -792,6 +795,7 @@ export const createRenderer = async (
           for (const k of out) for (const b of skidBlocks(k, view.tick - k.tick, camera.steady)) skids.rect(b.x, b.y, b.w, b.h).fill({ color: b.color, alpha: b.alpha })
         }
         steam.update(view.eventLog ?? [{ tick: view.tick, events: view.events }], view.entities, view.tick, onStorey)
+        tethers.update(view, shown, alpha, camera.steady)
       }
       // Outside the hitstop freeze: the tracker must see every tick's events.
       groupFx.update(view, elapsed, minds, camera.steady)

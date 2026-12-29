@@ -44,7 +44,8 @@ describe('ARCHETYPES covers everything the game can spawn', () => {
   })
 
   it('registers a pickup archetype for every weapon mod', () => {
-    for (const id of Object.keys(MODS)) expectRegistered(`mod.${id}`, 'populate.ts:646')
+    // One that comes in a hand only is never a body.
+    for (const { id } of Object.values(MODS).filter((m) => !m.handsOnly)) expectRegistered(`mod.${id}`, 'populate.ts:646')
   })
 
   it('registers every world object', () => {
@@ -123,7 +124,9 @@ describe('ARCHETYPES covers everything the game can spawn', () => {
     }).toEqual({
       version: 20,
       archetypes: 105,
-      mods: 18,
+      // 19 and still version 20, on purpose: a table is dangerous when an old phone reads the
+      // wrong name, and a number past the end of its mods is left out (messages.mods.test.ts).
+      mods: 19,
       statuses: 6,
       activities: 3,
     })

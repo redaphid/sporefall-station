@@ -410,6 +410,9 @@ export interface Entity {
      * serializes byte-for-byte as before this feature. */
     regenCalm?: number
     downed?: { bleedTicks: number; reviveProgress: number }
+    /** ABSOLUTE tick at which this friend's phone fell silent. Until their first press
+     * after that nothing hunts or hurts this body (asleep.ts). Absent while they play. */
+    asleep?: number
     /** Timed action in progress (lockpicking). Deliberate movement, damage, or
      * drifting out of range cancels it. `total` is the full channel length so
      * UIs can draw progress without re-deriving lock tables. */
@@ -423,6 +426,8 @@ export interface Entity {
     /** ABSOLUTE tick from which the throw button works again. Absent once it does,
      * so a player who has not just thrown something carries no state. */
     throwReadyTick?: number
+    /** Whom this player's tethered rounds have marked or tied (systems/tether.ts). */
+    tether?: import('./systems/tether').TetherLine
     /** Present while this player is choosing a mod from the floor draft. */
     draft?: DraftHand
   }

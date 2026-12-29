@@ -7,9 +7,14 @@ import { shelf } from '../app/shelf'
 import { STOWED_VERDICT } from '../game/systems/modEffect'
 
 /** Where these hands can do it now: on the pause card, or by the icons under their
- * life, which a finger reaches in the middle of a run with friends. */
-export type SwapWay = 'pause' | 'icons'
-export const HOW: Record<SwapWay, string> = { pause: 'stowed: pause to swap it in', icons: 'stowed: tap two icons to swap' }
+ * life, which a finger reaches in the middle of a run with friends. A controller does
+ * not, and has the same row in the menu, which pauses nothing there. */
+export type SwapWay = 'pause' | 'icons' | 'menu'
+export const HOW: Record<SwapWay, string> = {
+  pause: 'stowed: pause to swap it in',
+  icons: 'stowed: tap two icons to swap',
+  menu: 'stowed: swap it in the menu',
+}
 
 const STORAGE_KEY = 'sporefall.swapped'
 let way: () => SwapWay | undefined = () => undefined

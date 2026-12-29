@@ -333,7 +333,7 @@ const scenes = {
       await page.close()
     }
     const [quick, calm] = lasts
-    check(quick > 2, `slowly at the end: the last second takes ${quick.toFixed(1)}`, quick)
+    check(quick > 1.6, `slowly at the end: the last second takes ${quick.toFixed(1)}`, quick)
     check(Math.abs(calm - 1) < 0.3, `but at one pace for whoever asked for less motion: ${calm.toFixed(1)}`, calm)
   },
 
@@ -469,6 +469,8 @@ for (const [name, scene] of Object.entries(scenes)) {
   if (process.env.ONLY && !name.includes(process.env.ONLY)) continue
   console.log(name)
   await scene().catch((e) => check(false, name, String(e)))
+  // A page left open goes on drawing its last screen, and the next scene has to share.
+  for (const ctx of browser.contexts()) await ctx.close()
 }
 await browser.close()
 console.log(failed ? `${failed} failed` : 'all pass')

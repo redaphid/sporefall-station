@@ -7,6 +7,7 @@
 // (firstStepsModel.ts). A keyboard gets the keys instead. Nothing here takes a tap.
 
 import { STEADY } from '../app/steady'
+import { keyName } from '../input/keyNames'
 import { meets, projectToScreen, type Box, type CameraState } from './locatorModel'
 import { hudBoxes, markHudBox, stageBox, underNews } from './hudRoom'
 import type { Done, Hands, Step } from './firstStepsModel'
@@ -96,10 +97,10 @@ const MOUSE =
   `<path d="M16 2.5V19H2.5V15.5A13 13 0 0 1 15.5 2.5Z" fill="${INK}"/>` +
   '<path d="M2 19.5H32M17 2V19" stroke="#fff" stroke-opacity=".4"/></svg>'
 
-const KEYS: Record<Step, string> = {
-  walk:
-    `<div style="display:flex;flex-direction:column;align-items:center;gap:4px">${keyCap('W')}<div style="display:flex;gap:4px">${keyCap('A')}${keyCap('S')}${keyCap('D')}</div></div>`,
-  shoot: `<div style="display:flex;align-items:flex-end;gap:10px;height:64px">${MOUSE}<span style="font:700 13px/30px system-ui;color:#fff;text-shadow:0 1px 2px #000,0 0 3px #000">or</span>${keyCap('SPACE', 76)}</div>`,
+const KEYS: Record<Step, () => string> = {
+  walk: () =>
+    `<div style="display:flex;flex-direction:column;align-items:center;gap:4px">${keyCap(keyName('W'))}<div style="display:flex;gap:4px">${keyCap(keyName('A'))}${keyCap(keyName('S'))}${keyCap(keyName('D'))}</div></div>`,
+  shoot: () => `<div style="display:flex;align-items:flex-end;gap:10px;height:64px">${MOUSE}<span style="font:700 13px/30px system-ui;color:#fff;text-shadow:0 1px 2px #000,0 0 3px #000">or</span>${keyCap('SPACE', 76)}</div>`,
 }
 const KEY_WORD: Record<Step, string> = { walk: 'walk', shoot: 'point and shoot' }
 
@@ -135,11 +136,22 @@ export const createFirstSteps = (mount: HTMLElement, done: Done): FirstSteps => 
     const el = document.createElement('div')
     el.dataset.firstKey = step
     el.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:6px'
-    el.innerHTML = `${KEYS[step]}<div style="font:700 13px system-ui;color:${INK};text-shadow:0 1px 2px #000,0 0 3px #000;white-space:nowrap">${KEY_WORD[step]}</div>`
+    el.innerHTML = `<div data-caps></div><div style="font:700 13px system-ui;color:${INK};text-shadow:0 1px 2px #000,0 0 3px #000;white-space:nowrap">${KEY_WORD[step]}</div>`
     keys.appendChild(el)
     caps[step] = el
   }
   safe.appendChild(keys)
+
+  /** What is printed on them is known a moment later, or with the first press. */
+  const lettered = {} as Record<Step, string>
+  const letter = (step: Step): void => {
+    const now = KEYS[step]()
+    if (lettered[step] === now) return
+    lettered[step] = now
+    caps[step].querySelector('[data-caps]')!.innerHTML = now
+  }
+  letter('walk')
+  letter('shoot')
 
   const drawn: Partial<Record<Step, string>> = {}
   const draw = (step: Step, picture: string | undefined): void => {
@@ -159,6 +171,7 @@ export const createFirstSteps = (mount: HTMLElement, done: Done): FirstSteps => 
       show(keys, typing ? 'flex' : 'none')
       const body = bodyBox(f.at.x, f.at.y, f.cam)
       if (typing) {
+        letter('walk')
         for (const step of ['walk', 'shoot'] as const) show(caps[step], wanted('keys', step) ? 'flex' : 'none')
         // Out of sight over the player or under news, and then in no arrow's way either.
         const box = stageBox(keys)

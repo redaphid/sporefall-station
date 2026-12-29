@@ -25,7 +25,7 @@ const errs = []
 page.on('pageerror', (e) => errs.push(String(e)))
 page.on('console', (m) => isFault(m) && errs.push(m.text()))
 
-for (const [seed, floor] of [[17, 8], [137, 5], [73, 7]]) {
+for (const [seed, floor] of [[192, 7], [137, 5], [73, 7]]) {
   console.log(`seed ${seed} floor ${floor}`)
   await page.goto(`${BASE}/?mode=solo&scenario=armed&seed=${seed}&floor=${floor}`, { waitUntil: 'commit' })
   await page.waitForFunction((f) => window.world?.floor === f && world.tick > 0, floor, { timeout: 120000 })

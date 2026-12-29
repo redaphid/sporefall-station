@@ -3,6 +3,7 @@
 // Bram's phone is the oldest of the four. He taps "Solo run", nothing happens, he taps
 // it again. e2e/it-heard-you.mjs does it on a real page, and looks at the glass.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createDraftScreen, type DraftScreen } from './draftScreen'
 import { answerPress, listenForPresses } from './heard'
 import { createLobbyUi, pickMode } from './menu'
 
@@ -106,6 +107,28 @@ describe('a press that takes a while', () => {
     expect([did, frames.length, lit()]).toEqual([['built'], 0, []])
   })
 
+  it('without a button behind it, it lights none: not that of the click before', async () => {
+    tap(button('Resume', () => {}))
+    await new Promise((r) => setTimeout(r, 5))
+    answerPress(() => did.push('built'))
+    expect(lit()).toEqual([])
+    await settle()
+    expect(did).toEqual(['built'])
+  })
+
+  it('on a page that goes with it is lit to the last, however long that takes, and nothing there is pressed any more', async () => {
+    const start = button('Start game', () => answerPress(() => did.push('asked for the log'), true))
+    const leave = button('Back to menu', () => did.push('left'))
+    tap(start)
+    await settle()
+    await settle()
+    expect(lit()).toEqual(['Start game'])
+    tap(leave)
+    leave.click()
+    tap(start)
+    expect(did).toEqual(['asked for the log'])
+  })
+
   it('that goes wrong leaves no menu in the dark, and can be pressed again', async () => {
     let broken = true
     const wrong: string[] = []
@@ -154,16 +177,6 @@ describe('the tap that waited behind the work', () => {
     expect(did).toEqual([])
   })
 
-  it('and the game behind it never hears of that finger', async () => {
-    const { card, seen } = await dealt()
-    const heard = vi.fn()
-    row.addEventListener('pointerdown', heard)
-    down(card, seen - 900)
-    expect(heard).not.toHaveBeenCalled()
-    down(card)
-    expect(heard).toHaveBeenCalledTimes(1)
-  })
-
   it('but one that begins when the cards are there counts at once', async () => {
     const { card } = await dealt()
     tap(card)
@@ -175,6 +188,64 @@ describe('the tap that waited behind the work', () => {
     tap(card, seen - 900)
     tap(card)
     expect(did).toEqual(['Splinter Shot'])
+  })
+})
+
+describe('the cards', () => {
+  const OFFER = ['splinterShot', 'homing', 'choke']
+  const deal = (offer = OFFER): { screen: DraftScreen; card: () => Element; took: number[]; again: () => void } => {
+    const took: number[] = []
+    const screen = createDraftScreen(row, (i) => took.push(i))
+    const seat = { playerId: 0, cursor: 0, mine: true, alone: true } as unknown as Parameters<DraftScreen['update']>[1][number]
+    const again = (): void => screen.update(offer, [seat], 20)
+    again()
+    return { screen, card: () => row.querySelector('.draft-card')!, took, again }
+  }
+
+  it('come up on a phone where nobody pressed anything, under a thumb that was only bored', async () => {
+    down(document.body)
+    const { card, took } = deal()
+    await picture()
+    click(card())
+    expect(took).toEqual([])
+    tap(card())
+    expect(took).toEqual([0])
+  })
+
+  it('told of in the very frame they are made in, a tap is too early; after its picture it is not', async () => {
+    const { card, took } = deal()
+    tap(card())
+    expect(took).toEqual([])
+    await picture()
+    tap(card())
+    expect(took).toEqual([0])
+  })
+
+  it('a thumb on its way is no less meant because a number on them has changed', async () => {
+    const { card, took, screen } = deal()
+    await picture()
+    down(card())
+    const seat = { playerId: 0, cursor: 1, mine: true, alone: true, gun: undefined } as unknown as Parameters<DraftScreen['update']>[1][number]
+    screen.update(OFFER, [seat], 19)
+    click(card())
+    expect(took).toEqual([0])
+  })
+
+  it('dealt again, they are new ones', async () => {
+    const { card, took, screen } = deal()
+    await picture()
+    down(card())
+    screen.update(null, [], 0)
+    screen.update(OFFER, [{ playerId: 0, cursor: 0, mine: true, alone: true } as never], 20)
+    await picture()
+    click(card())
+    expect(took).toEqual([])
+  })
+
+  it('a key and a controller are judged elsewhere (app/handRest.ts), and not twice', () => {
+    const { card, took } = deal()
+    ;(card() as HTMLElement).click()
+    expect(took).toEqual([0])
   })
 })
 

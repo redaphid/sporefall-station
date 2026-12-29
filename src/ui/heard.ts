@@ -6,6 +6,9 @@
 // So the button answers first. It lights up, the others go dim, and only when that is on
 // the glass does the work begin. A finger that came down before there was something new
 // to see was still knocking at the old door, and takes nothing.
+//
+// The cards look for themselves who came too early (comesUp). They come up on phones
+// where nobody pressed anything: a friend's, with a thumb that was only bored.
 
 const STYLE_ID = 'sf-heard'
 /** On what holds the buttons, and on the one that was pressed. */
@@ -30,24 +33,22 @@ const painted = (then: () => void): void => {
 
 /** When there was something new on the glass: `Infinity` while there is not. */
 let shown = -Infinity
-/** The last finger to come down was for the door that is gone. */
-let knocking = false
-/** The button of the last click there was. */
+/** When the last finger came down. Its click may be told of long after. */
+let cameDown = -Infinity
+/** The button of the click that is being told of. */
 let pressed: HTMLElement | null = null
 
-const early = (e: Event): boolean => e.timeStamp < shown
-const spend = (e: Event): void => {
-  e.preventDefault()
-  e.stopImmediatePropagation()
-}
-const onDown = (e: Event): void => {
-  knocking = early(e)
-  if (knocking) spend(e)
-}
+const onDown = (e: Event): void => void (cameDown = e.timeStamp)
 const onClick = (e: MouseEvent): void => {
+  const on = e.target instanceof Element ? e.target : null
   // A controller's click and a key's have no finger behind them (`detail` 0).
-  if (early(e) || (knocking && e.detail > 0)) return spend(e)
-  pressed = e.target instanceof Element ? e.target.closest('button') : null
+  if ((e.detail > 0 ? cameDown : e.timeStamp) < shown || on?.closest(`[${ROW}]`)) {
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    return
+  }
+  pressed = on?.closest('button') ?? null
+  setTimeout(() => (pressed = null))
 }
 
 /** Before the first menu stands. */
@@ -62,8 +63,9 @@ export const listenForPresses = (): void => {
 }
 
 /** Something was pressed for good, and it takes a while: say so, and then do it. One at
- * a time: what is pressed meanwhile was a second knock. */
-export const answerPress = (act: () => void): void => {
+ * a time: what is pressed meanwhile was a second knock. `goes`: the page it stands on
+ * goes with it, and is lit to the last. */
+export const answerPress = (act: () => void, goes = false): void => {
   if (shown === Infinity) return
   const b = pressed
   const row = b?.parentElement
@@ -73,9 +75,18 @@ export const answerPress = (act: () => void): void => {
   painted(() => {
     painted(() => {
       shown = performance.now()
+      if (goes) return
       row?.removeAttribute(ROW)
       b?.removeAttribute(LIT)
     })
     act()
   })
+}
+
+/** Something to press comes up with this frame, and by itself. Tells whose click is meant
+ * for it: not that of a finger that came down before it was on the glass. */
+export const comesUp = (): ((e: MouseEvent) => boolean) => {
+  let seen = Infinity
+  setTimeout(() => (seen = performance.now()))
+  return (e) => e.detail === 0 || cameDown >= seen
 }

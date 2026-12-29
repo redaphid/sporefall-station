@@ -517,6 +517,10 @@ const boot = async (): Promise<void> => {
     room: online ? onlineRelayRoom(online) : room,
     online,
     onRoomOpen: (code) => (online = code),
+    // While the lobby is still up: the station stands behind it, or nothing does.
+    beforeRun: async () => {
+      if (online) log ??= await openLog(logDeps())
+    },
     name,
     input,
     // Everybody else's come off their controllers, and so do their reorders.
@@ -889,6 +893,8 @@ interface SessionDeps {
   caller: string
   back?: LogEntry
   leavesWayBack: () => boolean
+  /** The host has pressed Start. */
+  beforeRun: () => Promise<void>
   room: string
   /** Set when the player picked "Play online": the code of the relay room. */
   online?: RoomCode
@@ -1022,6 +1028,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
     session.onRoomShut = lobby.setRoomShut
     if (!session.started) {
       await lobby.waitForStart()
+      await deps.beforeRun()
       session.beginGame()
     }
     lobby.close()

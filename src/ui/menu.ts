@@ -521,7 +521,7 @@ export const createLobbyUi = (mount: HTMLElement, isHost: boolean, onLeave?: () 
     waitForStart: () =>
       new Promise((resolve) => {
         if (!isHost) return
-        showActions([pageButton('Start game', () => answerPress(resolve), true), ...leaveButton()])
+        showActions([pageButton('Start game', () => answerPress(resolve, true), true), ...leaveButton()])
       }),
     offerRetry: (message) =>
       new Promise((resolve) => {

@@ -8,6 +8,8 @@
 //   • the taps he makes meanwhile start nothing twice and take no card
 //   • the first one after the cards are to be seen takes its card at once
 //   • "Start game", "Run it back" and "New map" the same, in the pause and when it is over
+//   • a host with a room on the relay as well, who has a log to open first: no empty glass,
+//     and the line is as thin as it gets
 //   • nothing stays lit or dim, and the sound woke up in the press as ever
 //
 //   E2E_CHROMIUM=... [BASE_URL=https://.../betas/<name>] node e2e/it-heard-you.mjs
@@ -16,6 +18,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
 import { OUT as FILMS } from './lib.mjs'
+import { startWrangler } from './ws-lib.mjs'
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:4992'
 const OUT = join(FILMS, 'it-heard-you')
@@ -47,6 +50,7 @@ const WAYS = [
   { name: "Today's station", url: '/', press: button("Today's station"), cards: true },
   { name: 'Solo run, by key', url: '/?seed=7', press: button('Solo run'), key: true, cards: true },
   { name: 'Start game', url: `/?room=heard${process.pid}`, before: [button('Host co-op')], press: button('Start game') },
+  { name: 'Start game, online', url: '/', online: true, before: [button('Play online'), '[data-role=online-host]'], press: button('Start game'), cards: true },
   { name: 'Run it back', url: '/?mode=solo&seed=7&draft=off', run: true, before: ['[data-role=pause-button]', '[data-role=pause-run-it-back]'], press: '[data-role=pause-run-it-back]' },
   { name: 'New map', url: '/?mode=solo&seed=7&draft=off', run: true, before: ['[data-role=pause-button]', '[data-role=pause-new-seed]'], press: '[data-role=pause-new-seed]' },
   { name: 'Run it back, once it is over', url: '/?mode=solo&seed=7&draft=off&debug', run: true, over: true, press: '#restart' },
@@ -54,6 +58,8 @@ const WAYS = [
 ]
 
 const only = process.env.ONLY?.split(';')
+/** A room needs a relay. */
+const relay = !proxy && (!only || only.some((n) => n.endsWith('online'))) ? await startWrangler(8787) : undefined
 for (const way of WAYS) {
   if (only && !only.includes(way.name)) continue
   console.log(way.name)
@@ -72,7 +78,7 @@ for (const way of WAYS) {
     }
   })
   const cdp = await context.newCDPSession(page)
-  await page.goto(BASE + way.url)
+  await page.goto((way.online && relay ? 'http://localhost:8787' : BASE) + way.url)
   if (way.run) await page.waitForFunction(inRun, null, { timeout: 90000 })
   if (way.over)
     await page.evaluate(() => {
@@ -81,7 +87,7 @@ for (const way of WAYS) {
       sporefall.verb(`kill ${world.entities.find((e) => e.playerCtl).id}`)
     })
   for (const sel of way.before ?? []) {
-    await page.locator(sel).first().tap()
+    await page.locator(sel).first().tap({ timeout: 60000 })
     await page.waitForTimeout(400)
   }
   const b = page.locator(way.press).first()
@@ -100,6 +106,17 @@ for (const way of WAYS) {
   })
   const before = await quiet
   if (way.run) await page.evaluate(() => (window.old = world))
+  // From here on whatever is still to come comes slowly, and is never there already.
+  await cdp.send('Network.setCacheDisabled', { cacheDisabled: true })
+  await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 150, downloadThroughput: 50_000, uploadThroughput: 50_000 })
+  await page.evaluate(() => {
+    window.bare = 0
+    const look = () => {
+      if (!document.querySelector('[data-role=start-menu], [data-role=lobby]') && !(window.world?.tick > 0) && !document.querySelector('.draft-card')) window.bare++
+      requestAnimationFrame(() => setTimeout(look))
+    }
+    look()
+  })
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
   await cdp.send('Page.startScreencast', { format: 'png', everyNthFrame: 1 })
   await page.waitForTimeout(500)
@@ -110,7 +127,7 @@ for (const way of WAYS) {
   const from = Date.now() / 1000
   if (way.key) page.keyboard.press('Enter').catch(() => {})
   else tap()
-  for (const ms of [250, 300, 450]) {
+  for (const ms of [250, 300, 450, 400, 400]) {
     await new Promise((r) => setTimeout(r, ms))
     tap()
   }
@@ -134,10 +151,11 @@ for (const way of WAYS) {
   check(next > first, 'and stays lit until there is something else to see', next === undefined ? 'for good' : `${next.toFixed(2)} s`)
   const now = await page.evaluate(() => {
     const me = world.entities.find((e) => e.playerCtl)
-    return { cards: !!me.playerCtl.draft, mods: me.loadout.inventory.flatMap((s) => s.mods ?? []).length, still: document.querySelectorAll('[data-heard], [data-answers]').length, menus: document.querySelectorAll('[data-role=start-menu], [data-role=lobby]').length }
+    return { cards: !!me.playerCtl.draft, mods: me.loadout.inventory.flatMap((s) => s.mods ?? []).length, still: document.querySelectorAll('[data-heard], [data-answers]').length, menus: document.querySelectorAll('[data-role=start-menu], [data-role=lobby]').length, bare: window.bare }
   })
-  check(now.mods === 0 && (!way.cards || now.cards), 'three more taps in the meantime took nothing', now)
+  check(now.mods === 0 && (!way.cards || now.cards), 'five more taps in the meantime took nothing', now)
   check(now.still === 0 && now.menus === 0, 'nothing is left lit, dim or standing there', now)
+  check(now.bare === 0, 'the glass was never empty', now.bare)
   if (way.cards && now.cards) {
     const card = page.locator('[data-role=draft-screen] .draft-card, .draft-card').first()
     const spot = await card.boundingBox()
@@ -152,5 +170,6 @@ for (const way of WAYS) {
   await context.close()
 }
 await browser.close()
+await relay?.stop()
 console.log(failed ? `${failed} FAILED` : 'all pass')
 process.exit(failed ? 1 : 0)

@@ -67,6 +67,7 @@ import { createPauseOverlay, menuShows } from './ui/pauseOverlay'
 import { createPlates } from './ui/plates'
 import { createQuitToMenu } from './app/quitToMenu'
 import { goesOwnWay, goOwnWay } from './app/ownWay'
+import { holdBack, leftByBack } from './app/backKey'
 import {
   canRequestFullscreen,
   enterFullscreen,
@@ -486,7 +487,7 @@ const boot = async (): Promise<void> => {
     seed,
     caller,
     back,
-    leavesWayBack: () => leavesWayBack(),
+    leavesWayBack: () => !leftByBack() && leavesWayBack(),
     room: online ? onlineRelayRoom(online) : room,
     online,
     onRoomOpen: (code) => (online = code),
@@ -1374,8 +1375,10 @@ const runLoop = (
     closeNet: () => session.close?.() ?? Promise.resolve(),
     // Out of a test scenario, back to the Test scenarios list.
     goToMenu: () =>
-      goOwnWay(() =>
-        location.replace(import.meta.env.BASE_URL + (new URLSearchParams(location.search).has('play') ? TEST_SCENARIOS_HASH : '')),
+      back.leave(() =>
+        goOwnWay(() =>
+          location.replace(import.meta.env.BASE_URL + (new URLSearchParams(location.search).has('play') ? TEST_SCENARIOS_HASH : '')),
+        ),
       ),
     wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   })
@@ -1447,6 +1450,15 @@ const runLoop = (
   const pauseItself = (): void => {
     if (canPause && byHand && !noMenuNow()) setPaused(true)
   }
+  /** Back, the phone's or the mouse's: whatever lies open closes, else the card comes up. */
+  const back = byHand
+    ? holdBack(() => {
+        if (renderer.settingsUi.isOpen()) renderer.settingsUi.close()
+        else if (menuOpen() || noMenuNow()) return false
+        else setPaused(true)
+        return true
+      })
+    : { leave: (go: () => void) => go() }
   // They look first, and play then. The hands do not know yet that they are in it again.
   if (cameBack) pauseItself()
   if (cameBack && !menuOpen()) showResumedToast(uiMount, 'Resumed your run')
@@ -1471,7 +1483,7 @@ const runLoop = (
       save: saveNow,
       leave: () => {
         // An updater's own reload keeps the current URL, so point it at the picker first.
-        history.replaceState(null, '', import.meta.env.BASE_URL)
+        history.replaceState(history.state, '', import.meta.env.BASE_URL)
         leaving = true
       },
       freshen: (ms) => updates.freshen(ms),

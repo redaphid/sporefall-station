@@ -4,10 +4,12 @@
 // controller, or both of them on one sofa. A controller's buttons are named as they
 // have been set. Thumbs need no such row: their buttons say it themselves.
 
+import { keyName } from '../input/keyNames'
 import { buttonName, getButtonMap, type PadAction } from '../input/remap'
 import type { HeldWith } from '../input/useKey'
 
-/** What there is to do in a fight, in the order it is wanted. Walking is the stick. */
+/** What there is to do in a fight, in the order it is wanted. Walking is the stick. Four
+ * letters are four keys, and one is one; the others are called the same everywhere. */
 const DOES: readonly { does: string; key: string; action?: PadAction }[] = [
   { does: 'walk', key: 'WASD' }, // input/keyboard.ts
   { does: 'shoot', key: 'SPACE', action: 'attack' },
@@ -21,7 +23,7 @@ const DOES: readonly { does: string; key: string; action?: PadAction }[] = [
 export const keyRow = (on: HeldWith): { key: string; does: string }[] => {
   const map = getButtonMap()
   return DOES.flatMap(({ does, key, action }) => {
-    if (on === 'keys') return [{ key, does }]
+    if (on === 'keys') return [{ key: key.length === 1 || !action ? [...key].map(keyName).join('') : key, does }]
     const bound = action && map[action][0]
     return bound === undefined ? [] : [{ key: buttonName(bound), does }]
   })

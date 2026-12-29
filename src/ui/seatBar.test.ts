@@ -106,6 +106,19 @@ describe('the glass of somebody who is dead for good', () => {
     expect(mount.style.getPropertyValue('--sf-run-over')).toBe('0')
   })
 
+  it('and for how long: until the next floor, unless they are asked something', () => {
+    const s = glass(true)
+    s.update(view({ out: [1], watching: by(odile, { other: 2 }) }))
+    expect(words()).toBe('Back on the next floor | Watching P1 | P3 ›')
+    button('Run it back')!.click()
+    s.update(view({ out: [1], watching: by(odile, { other: 2 }) }))
+    expect(words()).toMatch(/still up/)
+    expect(words()).not.toContain('Back on')
+    button('Keep playing')!.click()
+    s.update(view({ out: [2], watching: by(odile) }))
+    expect(words()).not.toContain('Back on')
+  })
+
   it('how the friend is doing goes with their name, and is their own', () => {
     const s = glass(false)
     const hurt = (e: Entity, hp: number): Entity => ({ ...e, health: { ...e.health!, hp } })

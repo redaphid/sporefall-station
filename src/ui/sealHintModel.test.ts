@@ -231,9 +231,22 @@ describe('the card is not where the hint used to send you', () => {
     expect(door.door!.open).toBe(true)
   })
 
-  it('it went with a player who died for good, and the blast that is left does open the hatch', () => {
+  it('they died for good with it: it lies where they fell, and opens the hatch for whoever picks it up', () => {
     const { w, p, door, mate } = beaten()
     mate.dead = true
+    expect(asked(w, p)).toBe(FIND)
+    const [card] = w.entities.filter((e) => e.pickup)
+    expect([card.pickup!.itemId, card.pos]).toEqual([LAB_CARD, mate.pos])
+    p.pos = { ...card.pos }
+    runTicks(w, new Map(), 2)
+    p.pos = { x: door.pos.x - 1, y: door.pos.y }
+    runTicks(w, new Map([[0, press]]), 1)
+    expect(door.door!.open).toBe(true)
+  })
+
+  it('it is nowhere any more, and the blast that is left does open the hatch', () => {
+    const { w, p, door, mate } = beaten()
+    mate.loadout!.inventory = []
     expect(asked(w, p)).toBe(GONE)
     expect(w.entities.some((e) => e.pickup), 'the station did not hand it back').toBe(false)
     p.health!.max = p.health!.hp = 1e6
@@ -247,7 +260,7 @@ describe('the card is not where the hint used to send you', () => {
     spawnPlayer(w, 1, 1.5, 1.5).loadout!.inventory.push({ itemId: other, qty: 1 })
     expect(asked(w, p)).toBe(FIND)
     const lost = beaten()
-    lost.mate.dead = true
+    lost.mate.loadout!.inventory = []
     leave(lost.w, other, 8.5)
     expect(asked(lost.w, lost.p)).toBe(GONE)
   })

@@ -10,7 +10,8 @@ import { kill } from '../game/systems/combat'
 import { nextFloor } from '../game/systems/missions'
 import { runTicks, walledRoom, worldFromRows } from '../game/testkit'
 import type { World } from '../game/world'
-import { downedText, fallOf, getsUp } from './downedModel'
+import { createWorld } from '../game/world'
+import { downedText, fallOf, getsUp, outOfIt, untilWhen } from './downedModel'
 
 /** An empty room and `n` people in it, far apart, with something to lose. */
 const party = (n: number, mode: World['mode'] = 'normal'): { w: World; people: Entity[] } => {
@@ -390,5 +391,42 @@ describe('the same, for a sofa: by name, in a corner', () => {
     const alone = party(1)
     down(alone.w, alone.people[0])
     expect(said(alone.w, alone.people[0])).toBe('P1 is back up in 30s')
+  })
+})
+
+describe('out for this floor, and back on the next', () => {
+  const three = () => {
+    const w = createWorld(7, 1)
+    const [me, ...others] = [0, 1, 2].map((slot) => spawnPlayer(w, slot, 10 + slot * 20, 20))
+    return { w, me, others }
+  }
+
+  it('the dead are told what brings them back, and what it costs', () => {
+    const { w, me } = three()
+    me.dead = true
+    expect(downedText({ self: me, entities: w.entities, out: [0] }, undefined)).toBe('You come back on the next floor, minus guns and scrip')
+    expect(untilWhen({ self: me, out: [0] })).toBe('Back on the next floor')
+  })
+
+  it.each([undefined, [], [1]])('a host that does not have them on its list (%j) promises them nothing', (out) => {
+    const { w, me } = three()
+    me.dead = true
+    expect(downedText({ self: me, entities: w.entities, out }, undefined)).toBe('Nobody can revive you now. Your team plays on')
+    expect(untilWhen({ self: me, out })).toBeUndefined()
+    expect(untilWhen({ self: undefined, out })).toBeUndefined()
+  })
+
+  it('the clock that ends in death says for how long', () => {
+    const { me, others: [near, far] } = three()
+    const down = { bleedTicks: 900, reviveProgress: 0 }
+    me.playerCtl!.downed = { ...down }
+    near.playerCtl!.downed = { ...down }
+    expect(downedText({ self: me, entities: [me, near, far], out: [] }, 900)).toBe("A teammate must reach you in 30s, or you're out for this floor")
+    expect(downedText({ self: me, entities: [me, near], out: [] }, 900)).toBe('Nobody is left to reach you. You die in 30s')
+  })
+
+  it('and the corner of the screen they share says it by name', () => {
+    expect(outOfIt(1, [1])).toEqual({ head: 'P2 is out', tail: 'Back on the next floor' })
+    expect(outOfIt(1, [0])).toEqual({ head: 'P2 is out for good', tail: '' })
   })
 })

@@ -10,7 +10,7 @@ import { MODS } from '../game/data/mods'
 import type { Entity } from '../game/entity'
 import { SPECIAL_NAME } from '../game/player'
 import { SIM_RATE } from '../game/types'
-import { fallOf, outForGood, type Fall } from './downedModel'
+import { fallOf, outOfIt, type Fall } from './downedModel'
 import { hotbarSlots } from './hotbarModel'
 import { createGunMemory } from './gunMemory'
 import { foundWords, type Found } from './loadoutModel'
@@ -128,7 +128,7 @@ export const createPlateReader = (): Plates => {
           const find = finds.get(slot)
           if (find && view.tick >= find.until) finds.delete(slot)
           else if (e && find) return [{ ...plateOf(view, e), found: find }]
-          return [e ? plateOf(view, e) : { slot, hp: 0, share: 0, little: true, gun: '', purse: '', mods: [], things: [], more: 0, fall: outForGood(slot) }]
+          return [e ? plateOf(view, e) : { slot, hp: 0, share: 0, little: true, gun: '', purse: '', mods: [], things: [], more: 0, fall: outOfIt(slot, view.out) }]
         })
     },
   }

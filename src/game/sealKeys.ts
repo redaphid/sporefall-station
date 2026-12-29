@@ -9,8 +9,8 @@ import type { Entity } from './entity'
 import { hasKeycard } from './systems/interaction'
 import type { EntityId } from './types'
 
-/** `held`: a player carries it. `gone`: it went into the dark with a player who
- * died for good, and only a blast is left. */
+/** `held`: a player carries it. `gone`: nobody has it and it lies nowhere, so only a blast
+ * is left. The dead leave theirs where they fell (out.ts). */
 export type KeyFate = 'held' | 'gone'
 
 /** By door id. A door whose card is where the station put it has no entry. */

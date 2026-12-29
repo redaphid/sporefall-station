@@ -16,6 +16,9 @@ export interface RenderView {
   /** The events of the newest tick only (a client: of everything drained since
    * the last frame). A frame can run several ticks: see `eventLog`. */
   events: readonly SimEvent[]
+  /** What was done to `self` while this page was out of sight (oldNoise.ts). For the log
+   * alone: nobody makes a noise about it any more. */
+  missed?: readonly SimEvent[]
   /** Every recent tick's events, oldest first (eventLog.ts). A consumer that
    * must not miss a one-tick event on a frame that ran several ticks, or while
    * hitstop froze it, reads every entry after the last tick it saw. main.ts
@@ -102,6 +105,9 @@ export interface RenderView {
   gone?: readonly number[]
   /** A friend's phone went quiet, came back or left, while it is news. */
   crewNews?: CrewLineNews
+  /** Whoever died for good on this floor and comes back on the next, by slot (game/out.ts).
+   * Empty when nobody did. Absent on clients of an older host, where the dead stay dead. */
+  out?: readonly number[]
   /** Who fell in this run, by kind, once it is over (game/went.ts). Absent before that,
    * and where nobody counted from the first tick. */
   went?: Went

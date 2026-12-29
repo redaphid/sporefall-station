@@ -14,8 +14,8 @@ import { say } from './say'
 export interface SeatBar {
   readonly next: HTMLButtonElement
   /** Every frame. `body`: theirs, for the bar. `line`: a question over the buttons
-   * (startOver.ts). */
-  update(watching: Watched | undefined, body: Entity | undefined, line: string | undefined): void
+   * (startOver.ts). `until`: how long they are to sit here, and a question goes before it. */
+  update(watching: Watched | undefined, body: Entity | undefined, line: string | undefined, until?: string): void
 }
 
 const STYLE = `${LIFE_BAR_STYLE}
@@ -68,7 +68,7 @@ export const createSeatBar = (mount: HTMLElement, buttons: HTMLElement, onNext: 
   let whose: number | undefined
   return {
     next,
-    update(watching, body, asked) {
+    update(watching, body, asked, until) {
       if (up !== !!watching) {
         up = !!watching
         bar.style.display = up ? '' : 'none'
@@ -93,8 +93,9 @@ export const createSeatBar = (mount: HTMLElement, buttons: HTMLElement, onNext: 
         next.setAttribute('aria-label', `Watch ${playerLabel(other)}`)
         next.style.color = next.style.borderColor = playerColor(other)
       }
-      say(line, asked ?? '')
-      line.style.display = asked === undefined ? 'none' : ''
+      const words = asked ?? until
+      say(line, words ?? '')
+      line.style.display = words === undefined ? 'none' : ''
     },
   }
 }

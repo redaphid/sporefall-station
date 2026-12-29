@@ -30,7 +30,15 @@ const look = () => {
   const doors = new Set(world.entities.filter((e) => e.door).map(at))
   const room = new Set([at(goal)])
   for (const k of room) for (const n of [k + 1, k - 1, k + W, k - W]) if (!solid[n] && !doors.has(n)) room.add(n)
-  const sides = (e) => [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([x, y]) => !solid[at(e) + x + y * W] && !room.has(at(e) + x + y * W))
+  // Where one can stand, the sides first where no door is as near to the hand.
+  const things = new Set(world.entities.filter((e) => e.kind === 'interactable' && !e.dead && !e.door).map(at))
+  const byDoor = (k) => [k + 1, k - 1, k + W, k - W].some((n) => doors.has(n))
+  const sides = (e) =>
+    [[1, 0], [-1, 0], [0, 1], [0, -1]]
+      .map(([x, y]) => ({ x, y, k: at(e) + x + y * W }))
+      .filter(({ k }) => !solid[k] && !room.has(k) && !things.has(k))
+      .sort((a, b) => (e.door ? 0 : byDoor(a.k) - byDoor(b.k)))
+      .map(({ x, y }) => [x, y])
   const inside = world.entities.filter((e) => e !== key && !e.dead && (e.kind === 'interactable' || e.pickup) && at(e) === at(key)).map((e) => e.archetype)
   return { hatch, key, room, sides, at, inside }
 }

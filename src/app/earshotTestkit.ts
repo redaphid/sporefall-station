@@ -9,6 +9,7 @@ import { emptyInput, SIM_DT, type InputCmd, type SimEvent } from '../game/types'
 import type { World } from '../game/world'
 import type { InputSource } from '../input/input'
 import type { LinkMedium, Transport, TransportEvent } from '../net/types'
+import { bookless } from './keptTestkit'
 import { createEventLog, type EventLog } from './eventLog'
 import { NetClientSession } from './netClient'
 import { NetHostSession } from './netHost'
@@ -132,6 +133,8 @@ export interface CoopRigOptions {
   loses?: (n: number) => boolean
   /** What the two are told carries them. Default: `local`. */
   medium?: LinkMedium
+  /** One of the two is older than the book of what stands still (net/protocol/kept.ts). */
+  bookless?: boolean
 }
 
 /** A host and one guest. Packets to the guest wait on the wire until `deliver`
@@ -172,6 +175,7 @@ export const coopRig = async (opts: CoopRigOptions = {}) => {
   })
   const quiet: InputSource = { sample: (): InputCmd => emptyInput() }
   const hostSession = new NetHostSession(1, 'Host', opts.hostInput ?? quiet, transport('host'), 'casual', undefined, opts.makeWorld)
+  if (opts.bookless) bookless(hostSession)
   const input = opts.guestInput?.(() => guestSession) ?? quiet
   const guestSession: NetClientSession = new NetClientSession('Guest', input, transport('client'))
 

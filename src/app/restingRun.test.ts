@@ -40,9 +40,9 @@ const run = async (at = '/?seed=3'): Promise<void> => {
 }
 /** Pictures drawn in the next `seconds`, by the second. */
 const pace = (seconds: number): number => {
-  const before = glass.drawn
+  const before = glass.alphas.length
   draw(seconds * FPS)
-  return (glass.drawn - before) / seconds
+  return (glass.alphas.length - before) / seconds
 }
 
 it('a run is lit and drawn at every turn; a paused one is not, and comes back whole', async () => {

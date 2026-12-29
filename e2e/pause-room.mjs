@@ -237,7 +237,7 @@ for (const { label, safe, pad, row, ...opts } of SCREENS) {
       return { at: [x, y, width, height], says: b.textContent, spills: b.scrollHeight > b.clientHeight || b.scrollWidth > b.clientWidth }
     }))
   const still = await places()
-  for (const name of ['New Seed', 'Main menu', 'Refresh', 'Run it back']) {
+  for (const name of ['New map', 'Main menu', 'Refresh', 'Run it back']) {
     await press(name)
     const asking = await places()
     const moved = asking.filter(({ at }, i) => at.some((v, k) => Math.abs(v - still[i].at[k]) >= 1))

@@ -73,7 +73,7 @@ export interface RenderView {
    * `tick` is -1 until one lands. Absent on a host, whose view is the truth. */
   snapshot?: { readonly tick: number; at(id: number): { x: number; y: number } | undefined }
   /** Which run this view belongs to. Changes each time the session starts a
-   * fresh run (restart / New Seed on a host, a non-rejoin GameStart on a
+   * fresh run (restart / New map on a host, a non-rejoin GameStart on a
    * client) and at no other time: not on a floor change, a rejoin, or a late
    * snapshot. A new run recycles entity ids, so per-run UI state such as the
    * boss latch keys on this, never on a drop in the tick. */
@@ -159,7 +159,7 @@ export interface Session {
    * (solo/host) implement it; a client leaves it undefined and waits for the
    * host's restart to arrive over the existing link.
    *
-   * `seed` (optional) starts the fresh run from a NEW seed — the "New Seed"
+   * `seed` (optional) starts the fresh run from a NEW seed — the "New map"
    * action, which yields a different level rather than replaying the same one.
    * Omitted → the run rebuilds from the current seed (plain "play again").
    */

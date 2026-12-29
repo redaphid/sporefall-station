@@ -64,7 +64,7 @@ const doorAnswer = (view: IntentView, self: Entity, d: Entity): Answer => {
   // A guest is not told which card: a floor has one, and nobody carries last floor's.
   if (door.sealKind === 'keycard') return hasKeycard(self, door.keyId) ? does('Unlock') : refuses('Needs keycard')
   if (door.sealKind === 'power') return refuses('Needs power cut')
-  return { ...does('Unlock'), picks: true }
+  return { ...does('Pick lock'), picks: true }
 }
 
 const objectAnswer = (view: IntentView, e: Entity): Answer | undefined => {

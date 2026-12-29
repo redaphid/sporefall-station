@@ -1,5 +1,5 @@
 // The pause overlay: PAUSED, the gun+mods loadout, the reorderable wand strip,
-// and the Resume / New Seed / Run it back / Refresh / Share state actions.
+// and the Resume / New map / Run it back / Refresh / Share state actions.
 // DOM only. The session owns pause itself; this paints and dispatches.
 
 import type { CardLine } from '../app/controllerOff'
@@ -136,7 +136,7 @@ const installPauseStyle = (): void => {
 }
 
 /** The pause overlay: the big PAUSED title plus the shared gun+mods loadout
- * panel and the Resume / New Seed / Run-it-back / Refresh / Share-state actions.
+ * panel and the Resume / New map / Run-it-back / Refresh / Share-state actions.
  * `onResume` unpauses, `onNewSeed`/`onRestart`/`onRefresh`/`onShare` are wired only on
  * host/solo (undefined hides the button). Reachable via Escape, the pad's
  * Start button, or the ⏸ chrome button (main.ts — the only one of the three a
@@ -323,7 +323,7 @@ export const createPauseOverlay = (
   const resumeBtn = btn('Resume', true)
   resumeBtn.addEventListener('click', actions.onResume)
   row.appendChild(resumeBtn)
-  // New Seed, Run it back and Main menu each end the run, so each takes two
+  // New map, Run it back and Main menu each end the run, so each takes two
   // presses (twoPress.ts). Closing the menu disarms them all.
   const runEnders = createTwoPressGroup()
   const twoPress = (role: string, label: string, armedLabel: string, act: () => void, instead?: () => boolean): HTMLButtonElement => {
@@ -339,7 +339,7 @@ export const createPauseOverlay = (
     b.style.font = b.style.padding = ''
   }
   let asked: string | undefined
-  if (actions.onNewSeed) row.appendChild(twoPress('pause-new-seed', '🎲 New Seed', '🎲 Wipe this run? Press again', actions.onNewSeed))
+  if (actions.onNewSeed) row.appendChild(twoPress('pause-new-seed', '🎲 New map', '🎲 Wipe this run? Press again', actions.onNewSeed))
   if (actions.onRestart) row.appendChild(twoPress('pause-run-it-back', 'Run it back', 'Restart this run? Press again', actions.onRestart))
   const quit = actions.onMainMenu
   const mainMenuBtn: HTMLButtonElement | null = quit
@@ -380,7 +380,7 @@ export const createPauseOverlay = (
   // every word on screen are in ui/shareModel.ts, unit-tested, so this block is
   // only DOM. Nothing here can paint a success that did not happen.
   //
-  // KNOWN, AND DELIBERATE: the last link SURVIVES a New Seed / Run it back, so
+  // KNOWN, AND DELIBERATE: the last link SURVIVES a New map / Run it back, so
   // reopening the menu after a restart still shows it. It is not stale — an
   // uploaded snapshot stays valid whatever the live world does next — and
   // clearing it would throw away a link he may not have finished sending. The

@@ -49,7 +49,7 @@ const press = (label: string): void => {
   b.click()
 }
 const line = (): string => mount.querySelector('#stats')!.textContent!
-const USUAL = ['Run it back', '🎲 New Seed', 'Main menu']
+const USUAL = ['Run it back', '🎲 New map', 'Main menu']
 const shown = (): boolean => mount.querySelector<HTMLElement>('#headline')!.parentElement!.style.display !== 'none'
 
 beforeEach(() => {
@@ -65,7 +65,7 @@ beforeEach(() => {
 describe('with a friend still up, starting over is a question', () => {
   it.each([
     ['Run it back', 'back'],
-    ['🎲 New Seed', 'seed'],
+    ['🎲 New map', 'seed'],
   ])('%s ends nothing on the first tap, says who is up and who it ends for, and does it on the answer', (label, act) => {
     show('down', 'up', 'up')
     expect(labels()).toEqual(USUAL)
@@ -134,7 +134,7 @@ describe('alone, and about to get up: that run is not over', () => {
 
   it.each([
     ['Run it back', 'back'],
-    ['🎲 New Seed', 'seed'],
+    ['🎲 New map', 'seed'],
   ])('%s asks, tells how long it is still, and does it on the answer', (label, act) => {
     lying(480)
     press(label)
@@ -159,7 +159,7 @@ describe('alone, and about to get up: that run is not over', () => {
 
   it('on their feet again: the question is gone, and not there at the next fall', () => {
     lying(3)
-    press('🎲 New Seed')
+    press('🎲 New map')
     lying(1)
     screens.update({ ...crew('up'), gameOver: false })
     expect(shown()).toBe(false)
@@ -303,7 +303,7 @@ describe('with nobody to end it for, it is one tap', () => {
     press('Run it back')
     expect(ran).toEqual(['back'])
     show(...states)
-    press('🎲 New Seed')
+    press('🎲 New map')
     expect(ran).toEqual(['back', 'seed'])
   })
 
@@ -348,7 +348,7 @@ describe('while the question is open', () => {
     expect(labels()).toEqual(USUAL)
     now += 300
     press('Run it back')
-    press('🎲 New Seed')
+    press('🎲 New map')
     expect(ran).toEqual([])
     expect(shown()).toBe(true)
     now += 500
@@ -408,7 +408,7 @@ describe('Main menu ends the room, so with a friend still up it asks as well', (
       ['Main menu', ['End it for both', 'Keep playing']],
       ['Run it back', ['Keep playing', 'End it for both']],
       ['Main menu', ['End it for both', 'Keep playing']],
-      ['🎲 New Seed', ['Keep playing', 'End it for both']],
+      ['🎲 New map', ['Keep playing', 'End it for both']],
     ] as const) {
       press(label)
       show('down', 'up')
@@ -501,10 +501,10 @@ describe('keys and controllers', () => {
 
   it('the safe answer has the focus, and so the next Enter', () => {
     show('down', 'up')
-    press('🎲 New Seed')
+    press('🎲 New map')
     expect(document.activeElement!.textContent).toBe('Keep playing')
     press('Keep playing')
-    expect(document.activeElement!.textContent).toBe('🎲 New Seed')
+    expect(document.activeElement!.textContent).toBe('🎲 New map')
   })
 
   it('one held Enter is one press, on every button here', () => {

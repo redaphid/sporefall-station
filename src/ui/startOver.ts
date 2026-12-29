@@ -1,4 +1,4 @@
-// "Run it back", "New Seed" and the host's "Main menu" end the run for everyone in
+// "Run it back", "New map" and the host's "Main menu" end the run for everyone in
 // it, and the phone that owns them belongs to whoever made the room. When that player
 // falls first, the buttons come up under their thumb while the others are still
 // fighting. So with a friend on their feet it is a question. So it is alone, for as long

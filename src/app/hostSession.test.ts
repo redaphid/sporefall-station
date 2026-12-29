@@ -177,7 +177,7 @@ describe('HostSession.playAuthored (a test scenario)', () => {
     expect(s.renderView().runEpoch).toBe(epoch + 1)
   })
 
-  it('New Seed leaves it for an ordinary run, and stays there', () => {
+  it('New map leaves it for an ordinary run, and stays there', () => {
     const s = new HostSession(1, stubInput)
     s.playAuthored(build)
     s.restart(9)

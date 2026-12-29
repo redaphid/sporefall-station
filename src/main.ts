@@ -1389,10 +1389,10 @@ const runLoop = (
         floorFrames = FLOOR_TRANSITION_FRAMES // a new build may come in here: nothing has happened yet
       }
     : undefined
-  // "New Seed": read the run's CURRENT seed off the authoritative session, pick a
+  // "New map": read the run's CURRENT seed off the authoritative session, pick a
   // DIFFERENT one (app-layer random — never the sim), restart into it, and clear
   // the save so a reload doesn't resume the old run. Only host/solo drive the
-  // seed; a client has no restart() so it gets no New Seed button.
+  // seed; a client has no restart() so it gets no New map button.
   const seedOf = (): number =>
     session instanceof HostSession ? session.currentSeed : session instanceof NetHostSession ? session.seed : 0
   const onNewSeed = session.restart
@@ -1465,7 +1465,7 @@ const runLoop = (
   })
   touch?.setInspectHandler((mode, x, y) => commOverlay.inspectAt(mode === 'tap' ? 'chip' : 'card', x, y))
   const overlay = createControllersOverlay(uiMount)
-  // Pause overlay carries the shared gun+mods panel and the Resume / New Seed /
+  // Pause overlay carries the shared gun+mods panel and the Resume / New map /
   // Run-it-back / Main menu / Share-state actions. Solo can toggle pause with
   // Escape (app-layer flip of session.isPaused — never touches the sim); the
   // pad's Start also pauses (hostSession.ts, or sharedPads.ts in a net session),
@@ -1576,7 +1576,7 @@ const runLoop = (
   //
   // Pause had exactly two triggers, Escape and the pad's Start, and a phone has
   // neither: on touch the pause menu was unreachable, so everything living on it
-  // (loadout, New Seed, Run it back, and now Share state) was desktop/controller
+  // (loadout, New map, Run it back, and now Share state) was desktop/controller
   // only. Share state is specifically for the person holding a phone, so this
   // gap had to close for the button to mean anything.
   //

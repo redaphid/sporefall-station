@@ -51,7 +51,7 @@ const run = async (seedA: number, seedB: number) => {
   const staleSelfId = (c.session as any).selfId
   c.session.renderView() // fine so far
 
-  // The party wipes; the host presses "New Seed" (restart with a different seed).
+  // The party wipes; the host presses "New map" (restart with a different seed).
   hub.hold = []                     // capture host->client bytes so we control order
   host.restart(seedB)
   for (let i = 0; i < 6; i++) { host.tick(); await flush() }

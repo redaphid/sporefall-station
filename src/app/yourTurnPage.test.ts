@@ -153,7 +153,7 @@ describe('received', () => {
     expect(fall(2)).toContain('your friend got to floor 4')
   })
 
-  it('New Seed and Solo run have nothing to do with it', async () => {
+  it('New map and Solo run have nothing to do with it', async () => {
     await open(LINK)
     click('Your turn')
     await playing()

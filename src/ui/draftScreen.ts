@@ -53,6 +53,8 @@ export interface DraftSeat {
   dealKey?: string
   /** A tap or a click on this screen is theirs. */
   mine?: true
+  /** Nobody else is in this run: no mark to tell them from anybody. */
+  alone?: true
 }
 
 /** A card as this screen shows it, to everybody here who is still choosing. */
@@ -140,6 +142,7 @@ export const localDraft = (
   sells = true,
 ): LocalDraft => {
   const out: LocalDraft = { offer: null, seats: [], until: 0, inPlay: false, opening: false }
+  const alone = entities.filter((e) => e.playerCtl).length === 1
   for (const e of entities) {
     const ctl = e.playerCtl
     if (!ctl || e.dead || !localIds.has(ctl.playerId)) continue
@@ -163,6 +166,7 @@ export const localDraft = (
       offer: hand.offer,
       ...(sells && { deal: { price: newDealPrice(hand), purse: ctl.cash } }),
       ...(e === self && { mine: true }),
+      ...(alone && { alone }),
     })
   }
   return out
@@ -653,11 +657,12 @@ export const createDraftScreen = (
         // On a short stage the title is close above, and its letters have tails.
         card.style.transform = ready ? `translateY(${compact ? -2 : -6}px)` : 'none'
         const chips = chipRows[i]
-        const want = here.map((s) => playerLabel(s.playerId)).join(',')
+        const marked = here.filter((s) => !s.alone)
+        const want = marked.map((s) => playerLabel(s.playerId)).join(',')
         if (chips.dataset.seats === want) return
         chips.dataset.seats = want
         chips.replaceChildren(
-          ...here.map((s) => {
+          ...marked.map((s) => {
             const chip = document.createElement('span')
             chip.textContent = playerLabel(s.playerId)
             chip.style.cssText =

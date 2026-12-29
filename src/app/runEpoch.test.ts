@@ -138,7 +138,7 @@ describe('a net client changes runEpoch only on a fresh run', () => {
 })
 
 describe('a host changes runEpoch only on a fresh run', () => {
-  it('changes it on "Run it back" and on "New Seed", and not while the run plays', () => {
+  it('changes it on "Run it back" and on "New map", and not while the run plays', () => {
     const host = new HostSession(1, { sample: () => emptyInput() })
     const first = host.renderView().runEpoch
     for (let i = 0; i < 30; i++) host.tick()
@@ -152,7 +152,7 @@ describe('a host changes runEpoch only on a fresh run', () => {
     expect(host.renderView().runEpoch).not.toBe(replay)
   })
 
-  it('a NET host changes it on "Run it back" and on "New Seed", and not while the run plays', () => {
+  it('a NET host changes it on "Run it back" and on "New map", and not while the run plays', () => {
     const transport: Transport = {
       role: 'host',
       medium: 'local',

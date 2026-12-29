@@ -221,7 +221,7 @@ export class NetHostSession implements Session {
   debugInventorySends = 0
 
   constructor(
-    /** Mutable so "New Seed" (restart(seed)) can re-seed the run in place; the
+    /** Mutable so "New map" (restart(seed)) can re-seed the run in place; the
      * next GameStart broadcasts the new seed to every still-connected peer. */
     public seed: number,
     private hostName: string,

@@ -66,6 +66,8 @@ const table = async (deeper = false) => {
   await page.goto(`${BASE}/`)
   await page.evaluate(() => navigator.serviceWorker.ready)
   await page.reload() // now the worker has the page
+  await page.getByRole('button', { name: /Solo run/ }).waitFor()
+  if (await page.getByText('Sporefall Station dev').count()) throw new Error(`${DIST} was built outside git and calls itself "dev": such a build takes no update`)
   await page.getByRole('button', { name: /Solo run/ }).tap()
   await page.waitForFunction(() => window.world?.tick > 5, null, { timeout: 60_000 })
   const quiet = () =>

@@ -10,6 +10,7 @@ import { revealInForce } from '../game/systems/mireclaw'
 import { createWorld, stationAlerted, takeAway, tickWorld, type RunMode, type World } from '../game/world'
 import type { Entity } from '../game/entity'
 import { sealKeys } from '../game/sealKeys'
+import { outSlots } from '../game/out'
 import { farewell } from '../game/went'
 import type { EntityId, InputCmd, Vec2 } from '../game/types'
 import type { InputSource } from '../input/input'
@@ -451,6 +452,9 @@ export class NetHostSession implements Session {
     this.hands.calm(this.world, this.inputs)
     this.onTickInputs?.(this.inputs)
     tickWorld(this.world, this.inputs)
+    // Whoever sat out the last floor is back in a new body with the old number.
+    this.self = this.world.byId.get(this.self.id) ?? this.self
+    for (const ghost of this.ghosts.values()) this.layStill(ghost)
     this.expireGhosts()
     this.crewWatch.look(this.world.tick, this.crewLines())
 
@@ -663,12 +667,14 @@ export class NetHostSession implements Session {
   /** A player choosing a card by stick watches the highlight, and half a second
    * is too long to wonder whether the push took. Nor should anybody who has just
    * fallen, or been let go of, look for their seconds. Tell that peer at once. That
-   * help has come they can see: it stands over them. */
+   * help has come they can see: it stands over them. And whoever has just died for good is
+   * told at once that it is for this floor. */
   private tellAtOnce(): void {
     for (const p of this.peers.values()) {
       const ctl = p.entityId === undefined ? undefined : this.world.byId.get(p.entityId)?.playerCtl
       const hand = ctl?.draft
-      const now = hand ? `${hand.until}:${hand.cursor}` : ''
+      const sitsOut = !ctl && this.world.satOut?.some((o) => o.id === p.entityId)
+      const now = hand ? `${hand.until}:${hand.cursor}` : sitsOut ? 'out' : ''
       const ends = fallEnds(ctl, this.world.tick)
       if (now === p.lastHand && (ends === undefined || ends === p.lastFall)) continue
       p.lastHand = now
@@ -723,11 +729,19 @@ export class NetHostSession implements Session {
       mode: this.world.mode,
       revivesLeft: this.world.revivesLeft,
       ...(this.world.modifier ? { modifier: { ...this.world.modifier } } : {}),
+      ...this.sitOut(),
       ...farewell(this.world),
       ...(this.crewWatch.news ? { crew: this.crewWatch.news } : {}),
       ...this.gone(),
       huds,
     }
+  }
+
+  /** Who is out for this floor, for a message: worth a word as soon as somebody lies on
+   * the floor, for that is what may become of them. */
+  private sitOut(): { out?: number[] } {
+    const out = outSlots(this.world)
+    return out.length || this.world.entities.some((e) => e.playerCtl?.downed) ? { out } : {}
   }
 
   peekView(): RenderView {
@@ -793,14 +807,22 @@ export class NetHostSession implements Session {
         takeAway(this.world, entityId)
         return
       }
+      // Dead, and they said goodbye to that. If they knock again it is as somebody new.
+      if (left && !this.world.byId.has(entityId)) takeAway(this.world, entityId)
       this.keepSeat({ slot, name, token, entityId, left }, this.world.tick - p.quietTicks, p.hasInput || this.transport.medium !== 'online' ? undefined : p.peer)
     }
   }
 
   private keepSeat(seat: Seat, heardAtTick: number, unmoved?: PeerId): void {
-    this.ghosts.set(seat.slot, { ...seat, heardAtTick, expiresAtTick: this.world.tick + REJOIN_GRACE_TICKS, unmoved })
-    const avatar = this.world.byId.get(seat.entityId)
-    if (avatar?.status) avatar.status.stun = REJOIN_GRACE_TICKS
+    const ghost = { ...seat, heardAtTick, expiresAtTick: this.world.tick + REJOIN_GRACE_TICKS, unmoved }
+    this.ghosts.set(seat.slot, ghost)
+    this.layStill(ghost)
+  }
+
+  /** Nobody is in this body for as long as its place is kept. */
+  private layStill({ entityId, expiresAtTick }: Ghost): void {
+    const avatar = this.world.byId.get(entityId)
+    if (avatar?.status) avatar.status.stun = expiresAtTick - this.world.tick
   }
 
   /** Bleed out ghosts whose grace window expired. */
@@ -832,7 +854,10 @@ export class NetHostSession implements Session {
     // closed in between has nothing to say it with, and starts as somebody new.
     const parked = this.world.byId.get(ghost.entityId)
     const newRun = ghost.entityId === NO_BODY
-    if (orNew && !newRun && (!parked || parked.dead)) return 'You died while away. Join again to start fresh'
+    if (orNew && !newRun && (!parked || parked.dead)) {
+      takeAway(this.world, ghost.entityId) // they begin anew, and two of them would step out on the next floor
+      return 'You died while away. Join again to start fresh'
+    }
     p.slot = slot
     p.name = ghost.name
     p.token = token

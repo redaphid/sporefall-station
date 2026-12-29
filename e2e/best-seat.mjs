@@ -432,7 +432,7 @@ await playAll({
     check(floors === 2, 'Cleo has taken the stairs', floors)
     for (const [who, reel] of [['Bram', g1], ['Odile', g2]]) {
       check(reel.every((f) => !f.card), `${who}: no card between two floors`)
-      check(reel.at(-1).who === 'Watching P3' && reel.at(-1).dark === 0, `${who}: down the stairs with them`, JSON.stringify(reel.at(-1)))
+      check(!reel.at(-1).who && reel.at(-1).dark === 0 && reel.at(-1).hud, `${who}: out of the lift with them, and their own eyes`, JSON.stringify(reel.at(-1)))
     }
     await host.screenshot({ path: join(OUT, 'seat-two-host-floor2.png') })
     await cleo.screenshot({ path: join(OUT, 'seat-two-cleo-floor2.png') })

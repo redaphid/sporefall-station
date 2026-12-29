@@ -240,7 +240,7 @@ describe('the name of the floor', () => {
     frame({ events: [to(2)] })
     me.dead = true
     frame({ over: { gameOver: true } })
-    expect(mount.querySelector('#stats')!.textContent).toBe('Made it to floor 2 · 40 scrip collected · your deepest is floor 6')
+    expect(mount.querySelector('#stats')!.textContent).toBe('Made it to floor 2 · 40 scrip unspent · your deepest is floor 6')
   })
 
   it('and in the first run of all, what it always said', () => {
@@ -248,6 +248,6 @@ describe('the name of the floor', () => {
     frame({ events: [to(2)] })
     me.dead = true
     frame({ over: { gameOver: true } })
-    expect(mount.querySelector('#stats')!.textContent).toBe('Made it to floor 2 · 40 scrip collected')
+    expect(mount.querySelector('#stats')!.textContent).toBe('Made it to floor 2 · 40 scrip unspent')
   })
 })

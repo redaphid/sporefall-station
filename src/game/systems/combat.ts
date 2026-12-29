@@ -86,11 +86,21 @@ export const hurt = (w: World, health: NonNullable<Entity['health']>, amount: nu
   health.lastHurtTick = w.tick
 }
 
-/** Two of them at each other's throats, and the node the crew came to burn in between?
- * It is none of the node's business. A blow meant for the crew may still hit it: get
- * a brute to swing at you over it, and it has done your job for you. */
+/** What the crew came for or has to break to get there: the node to burn, and whatever
+ * holds the goal's hatch shut, for as long as it does. */
+const crewsBusiness = (w: World, { id, wing }: Entity): boolean => {
+  const { template, targetEntityId, objectiveDoorId } = w.mission
+  if (id === targetEntityId) return template === 'contain'
+  const hatch = objectiveDoorId === undefined ? undefined : w.byId.get(objectiveDoorId)?.door
+  if (!hatch?.locked) return false
+  return id === hatch.nodeId || (hatch.sealKind === 'power' && wing !== undefined && wing === hatch.wing)
+}
+
+/** Two of them at each other's throats, and the crew's business in between? It is none of
+ * theirs. A blow meant for the crew may still hit it: get a brute to swing at you over the
+ * node, and it has done your job for you. */
 const theirQuarrel = (w: World, target: Entity, attackerId: EntityId): boolean => {
-  if (w.mission.template !== 'contain' || target.id !== w.mission.targetEntityId) return false
+  if (!crewsBusiness(w, target)) return false
   const foe = w.byId.get(attackerId)?.ai?.targetId
   return foe !== undefined && w.byId.get(foe)?.ai !== undefined
 }

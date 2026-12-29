@@ -5,7 +5,7 @@ import { cameraRect, onViewerStorey } from '../game/stairs'
 import { routToast } from '../render/groupBeatsModel'
 import { themeDisplayName } from '../render/themeState'
 import { alarmNews } from './alarmNews'
-import { downedText, getsUp } from './downedModel'
+import { downedText, getsUp, untilWhen } from './downedModel'
 import { BOSS_CARD_MS, bossBar, bossRevealName, latchBossId, playerOutOfFight } from './bossModel'
 import { arrowAnchor, bossBody, boxAround, locatorMarkers, meets, ownBody, playerLabel, stepAside, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
 import { CORNER_REACH, markUiChrome, widenTap } from './chrome'
@@ -853,7 +853,7 @@ export const createScreens = (
       const satThere = !!seated
       seated = view.gameOver || covered ? undefined : view.watching
       if (satThere && !seated) quitGroup.disarmAll() // one press on Main menu, and then the run began again
-      seat.update(seated, seated && view.entities.find((e) => e.playerCtl?.playerId === seated!.slot), startOver.line)
+      seat.update(seated, seated && view.entities.find((e) => e.playerCtl?.playerId === seated!.slot), startOver.line, untilWhen(view))
       startOver.update(view, affordance.visible || !!seated)
       updateCrew(view, affordance.visible)
       if (affordance.visible) {

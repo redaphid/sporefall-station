@@ -21,6 +21,7 @@ import { hashLabel, mulberry32 } from './rng'
 import type { FloorModifier } from './floorModifiers'
 import type { DirectorState } from './systems/complexDirector'
 import type { GroupsState } from './systems/groups'
+import type { Out } from './out'
 import type { Annotation, SimEvent } from './types'
 import type { Calm } from './systems/calm'
 import type { Went } from './went'
@@ -103,6 +104,8 @@ interface WorldJsonFields {
   modifier?: FloorModifier
   /** Who has fallen in this run (World.went). `{}` is nobody yet; absent is not known. */
   went?: Went
+  /** Who comes back on the next floor (World.satOut). Omitted when nobody does. */
+  satOut?: Out[]
   /** Nobody has done anything yet (World.calm). Omitted once somebody has. */
   calm?: Calm
 }
@@ -154,6 +157,7 @@ export const serializeWorld = (w: World): WorldJson => ({
   ...(w.groups ? { groups: clone(w.groups) } : {}),
   ...(w.modifier ? { modifier: { ...w.modifier } } : {}),
   ...(w.went ? { went: { ...w.went } } : {}),
+  ...(w.satOut?.length ? { satOut: clone(w.satOut) } : {}),
   ...(w.calm ? { calm: clone(w.calm) } : {}),
 })
 
@@ -203,6 +207,7 @@ export const deserializeWorld = (j: WorldJson, built?: Level): World => {
   // Never the fresh world's empty count: this run may be ten floors old.
   if (j.went) w.went = { ...j.went }
   else delete w.went
+  if (j.satOut) w.satOut = clone(j.satOut)
   if (j.calm) w.calm = clone(j.calm)
   return w
 }

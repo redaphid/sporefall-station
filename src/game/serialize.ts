@@ -17,6 +17,7 @@ import type { Entity } from './entity'
 import { generateLevel } from './levelgen/generate'
 import { levelChecksum, type Level } from './levelgen/level'
 import { levelFromJson, levelToJson, type LevelJson } from './levelgen/levelText'
+import { plainCopy } from './plainCopy'
 import { hashLabel, mulberry32 } from './rng'
 import type { FloorModifier } from './floorModifiers'
 import type { DirectorState } from './systems/complexDirector'
@@ -112,8 +113,6 @@ interface WorldJsonFields {
   calm?: Calm
 }
 
-const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
-
 const levelOf = (w: World): WorldJsonLevel => {
   const sum = levelChecksum(w.level)
   return sum === w.levelChecksumFromSeed ? { levelChecksum: sum } : { level: levelToJson(w.level) }
@@ -132,7 +131,7 @@ export const serializeWorld = (w: World): WorldJson => ({
   noises: w.noises.map((n) => ({ ...n })),
   // Omit when empty so pre-feature snapshots round-trip byte-for-byte.
   ...(w.fear.length ? { fear: w.fear.map((f) => ({ ...f })) } : {}),
-  events: clone(w.events),
+  events: plainCopy(w.events),
   rng: w.rng.state(),
   baseRng: w.baseRng.state(),
   ...levelOf(w),
@@ -152,16 +151,16 @@ export const serializeWorld = (w: World): WorldJson => ({
   ...(Object.values(w.powerCut).some(Boolean) ? { powerCut: { ...w.powerCut } } : {}),
   // Omit when empty so pre-existing snapshots stay byte-for-byte unchanged (a
   // fresh world with no annotations serializes exactly as before this feature).
-  ...(w.annotations.length ? { annotations: clone(w.annotations) } : {}),
+  ...(w.annotations.length ? { annotations: plainCopy(w.annotations) } : {}),
   // Only complex floors ever carry a director; city snapshots stay unchanged.
-  ...(w.director ? { director: clone(w.director) } : {}),
+  ...(w.director ? { director: plainCopy(w.director) } : {}),
   // Only floors that muster raids/packs carry groups; every other snapshot is unchanged.
-  ...(w.groups ? { groups: clone(w.groups) } : {}),
+  ...(w.groups ? { groups: plainCopy(w.groups) } : {}),
   ...(w.modifier ? { modifier: { ...w.modifier } } : {}),
   ...(w.went ? { went: { ...w.went } } : {}),
-  ...(w.satOut?.length ? { satOut: clone(w.satOut) } : {}),
+  ...(w.satOut?.length ? { satOut: plainCopy(w.satOut) } : {}),
   ...(w.aside?.length ? { aside: w.aside.map(serializeEntity) } : {}),
-  ...(w.calm ? { calm: clone(w.calm) } : {}),
+  ...(w.calm ? { calm: plainCopy(w.calm) } : {}),
 })
 
 const initOf = (j: WorldJson, built?: Level): WorldInit => {
@@ -193,25 +192,25 @@ export const deserializeWorld = (j: WorldJson, built?: Level): World => {
   w.mission = { ...j.mission }
   w.noises = j.noises.map((n) => ({ ...n }))
   w.fear = j.fear ? j.fear.map((f) => ({ ...f })) : [] // pre-feature snapshots load with no pulses
-  w.events = clone(j.events)
+  w.events = plainCopy(j.events)
   // Resume both streams at their exact saved positions. The sim stream is the
   // `sim:<floor>` fork of the root, so recover its seed the same way `fork` did.
   w.baseRng = mulberry32(j.seed, j.baseRng)
   w.rng = mulberry32(hashLabel(j.seed >>> 0, `sim:${j.floor}`), j.rng)
   // Deep-clone the entities so the returned world fully owns its data: the input
   // JSON stays pristine, and two worlds from the same snapshot never alias.
-  w.entities = j.entities.map((e) => clone(e) as unknown as Entity)
+  w.entities = j.entities.map((e) => plainCopy(e) as unknown as Entity)
   w.byId = new Map(w.entities.map((e) => [e.id, e]))
   // Annotations are inert presentation data; default to none for older snapshots.
-  w.annotations = j.annotations ? clone(j.annotations) : []
-  if (j.director) w.director = clone(j.director)
-  if (j.groups) w.groups = clone(j.groups)
+  w.annotations = j.annotations ? plainCopy(j.annotations) : []
+  if (j.director) w.director = plainCopy(j.director)
+  if (j.groups) w.groups = plainCopy(j.groups)
   if (j.modifier) w.modifier = { ...j.modifier }
   // Never the fresh world's empty count: this run may be ten floors old.
   if (j.went) w.went = { ...j.went }
   else delete w.went
-  if (j.satOut) w.satOut = clone(j.satOut)
-  if (j.aside) w.aside = j.aside.map((e) => clone(e) as unknown as Entity)
-  if (j.calm) w.calm = clone(j.calm)
+  if (j.satOut) w.satOut = plainCopy(j.satOut)
+  if (j.aside) w.aside = j.aside.map((e) => plainCopy(e) as unknown as Entity)
+  if (j.calm) w.calm = plainCopy(j.calm)
   return w
 }

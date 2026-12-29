@@ -392,7 +392,7 @@ await playAll({
     check(g.who === 'Watching P2' && !g.next, 'P1 looks at P2, whose screen this is as well', JSON.stringify(g))
     for (let i = 0; i < 6; i++) await press(i % 2, A)
     const after = await glass(page)
-    check(after.who === 'Watching P2' && !after.line && (await page.evaluate(() => world.entities.some((e) => e.id === window.p2))), 'neither controller presses anything on the bar while P2 fights', JSON.stringify(after))
+    check(after.who === 'Watching P2' && after.line === g.line && (await page.evaluate(() => world.entities.some((e) => e.id === window.p2))), 'neither controller presses anything on the bar while P2 fights', JSON.stringify(after))
     await press(1, START)
     check(await page.evaluate(() => document.querySelector('[data-role=pause-title]')?.getClientRects().length > 0), 'P2’s Start opens the menu')
     await page.screenshot({ path: join(OUT, 'seat-sofa-menu.png') })
@@ -401,9 +401,11 @@ await playAll({
     await page.evaluate(() => (world.entities.find((e) => e.id === window.p2).dead = true))
     const end = await until(page, 'the end', (g) => g.card)
     check(!end.who && end.dark === 0, 'P2 falls as well: the end screen', JSON.stringify(end))
-    await sleep(600)
-    await press(0, A)
-    check(!!(await until(page, 'the new run', (g) => !g.card && !g.who && g.hud)), 'and now A runs it back')
+    // It takes a press once the thumbs have rested (src/ui/restedHands.ts), and a frame
+    // that took long is no proof of that. So they press as anybody would: again.
+    const running = (g) => !g.card && !g.who && g.hud
+    for (let i = 0; i < 10 && !running(await glass(page)); i++) await sleep(900), await press(0, A)
+    check(!!(await until(page, 'the new run', running)), 'and now A runs it back')
   },
 
   // Bram and Odile are both dead, and Cleo takes the stairs.

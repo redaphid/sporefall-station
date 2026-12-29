@@ -35,6 +35,16 @@ const hammer = (page, key) => {
     return done
   }
 }
+/** The longest a page has gone without a press, ms, as its own clock has it. */
+const noteRests = (page) =>
+  page.evaluate(() => {
+    let last = 0
+    window.longestRest = 0
+    window.addEventListener('keydown', (e) => {
+      if (last) window.longestRest = Math.max(window.longestRest, e.timeStamp - last)
+      last = e.timeStamp
+    }, true)
+  })
 const stairs = (host) =>
   host.evaluate(() => {
     world.mission.exitUnlocked = true
@@ -52,33 +62,43 @@ const ring = (page) =>
   })
 const cards = (page) => page.locator('.draft-card').first().waitFor({ state: 'visible', timeout: 5000 })
 
-await playAll({
-  hammered: async () => {
-    const r = await room({ scale: 1 })
-    const before = await hands(r.host)
-    const stop = [hammer(r.host, 'j'), hammer(r.page, 'e')]
-    await sleep(1000)
-    await stairs(r.host)
-    await sleep(3200)
-    let now = await hands(r.host)
-    check(now.every((p, i) => p.choosing && p.mods === before[i].mods), 'three seconds of hammering, and both are still choosing', say({ before, now }))
-    check((await r.host.locator('.draft-card').count()) >= 3 && (await r.page.locator('.draft-card').count()) >= 3, 'both see their cards')
-    let rings = await Promise.all([ring(r.host), ring(r.page)])
-    check(rings.every((x) => x?.solid > 0.1 && x.solid < 0.5 && x.card === 1), 'the ring is faint on both, and the cards are as bright as ever', say(rings))
+const hammered = async (_, again = 3) => {
+  const r = await room({ scale: 1 })
+  const before = await hands(r.host)
+  await Promise.all([noteRests(r.host), noteRests(r.page)])
+  const stop = [hammer(r.host, 'j'), hammer(r.page, 'e')]
+  await sleep(1000)
+  await stairs(r.host)
+  await sleep(3200)
+  let now = await hands(r.host)
+  const rest = Math.max(...(await Promise.all([r.host, r.page].map((p) => p.evaluate(() => window.longestRest)))))
+  if (rest > 400 && again > 0) {
+    console.log(`  this machine let go for ${Math.round(rest)} ms, which is a thumb at rest: once more`)
     await Promise.all(stop.map((s) => s()))
-    await r.host.screenshot({ path: join(OUT, 'hand-rest-host.png') })
-    await r.page.screenshot({ path: join(OUT, 'hand-rest-friend.png') })
-    await sleep(1000)
-    now = await hands(r.host)
-    check(now.every((p) => p.choosing), 'they stop to read, and that takes nothing either', say(now))
-    rings = await Promise.all([ring(r.host), ring(r.page)])
-    check(rings.every((x) => x?.solid === 1 && x.card === 1), 'and now it is lit on both', say(rings))
-    await r.host.keyboard.press('j', { delay: 80 })
-    await r.page.keyboard.press('e', { delay: 80 })
-    await sleep(700)
-    now = await hands(r.host)
-    check(now.every((p, i) => !p.choosing && p.mods === before[i].mods + 1), 'then one press, one card', say({ before, now }))
-  },
+    for (const page of [r.host, r.page]) await page.context().close()
+    return hammered(_, again - 1)
+  }
+  check(now.every((p, i) => p.choosing && p.mods === before[i].mods), 'three seconds of hammering, and both are still choosing', say({ before, now }))
+  check((await r.host.locator('.draft-card').count()) >= 3 && (await r.page.locator('.draft-card').count()) >= 3, 'both see their cards')
+  let rings = await Promise.all([ring(r.host), ring(r.page)])
+  check(rings.every((x) => x?.solid > 0.1 && x.solid < 0.5 && x.card === 1), 'the ring is faint on both, and the cards are as bright as ever', say(rings))
+  await Promise.all(stop.map((s) => s()))
+  await r.host.screenshot({ path: join(OUT, 'hand-rest-host.png') })
+  await r.page.screenshot({ path: join(OUT, 'hand-rest-friend.png') })
+  await sleep(1000)
+  now = await hands(r.host)
+  check(now.every((p) => p.choosing), 'they stop to read, and that takes nothing either', say(now))
+  rings = await Promise.all([ring(r.host), ring(r.page)])
+  check(rings.every((x) => x?.solid === 1 && x.card === 1), 'and now it is lit on both', say(rings))
+  await r.host.keyboard.press('j', { delay: 80 })
+  await r.page.keyboard.press('e', { delay: 80 })
+  await sleep(700)
+  now = await hands(r.host)
+  check(now.every((p, i) => !p.choosing && p.mods === before[i].mods + 1), 'then one press, one card', say({ before, now }))
+}
+
+await playAll({
+  hammered,
   // A lit ring is a promise: whoever presses in the very frame it lights up gets the card.
   lit: async () => {
     const r = await room()

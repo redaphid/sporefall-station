@@ -16,6 +16,7 @@ import { decodeSnapshot } from '../net/protocol/messages'
 import { Hub } from '../net/transport/testRelay'
 import { MsgType } from '../net/types'
 import { WsTransport } from '../net/transport/wsTransport'
+import { buildInfoCard, cardCtx } from '../ui/inspectModel'
 import { LAST_BADGE } from './badges'
 import type { Ticket } from './keptPlace'
 import { NetClientSession } from './netClient'
@@ -159,6 +160,59 @@ describe('the badges go round', () => {
     expectAlike(night)
   })
 
+  it('somebody falls, and the scrip on the floor has their number: it has no gun', async () => {
+    const night = await lateNight(500)
+    const { host, bram, run } = night
+    const fallen = spawnNpc(host.world, 'mutant', 12.5, 7.5)
+    delete fallen.ai
+    fallen.combat!.weapon = 'scatterFunnel'
+    await run(1)
+    expect(same(bram, fallen).combat?.weapon).toBe('scatterFunnel')
+    fallen.dead = true
+    host.world.nextId = fallen.id + LAST_BADGE
+    const scrip = makeEntity('pickup', 'pickup.cash', 12.5, 7.5, 0.3)
+    scrip.pickup = { itemId: 'cash', qty: 7 }
+    addEntity(host.world, scrip)
+    await run(1)
+    const seen = same(bram, scrip)
+    expect(seen.id).toBe(fallen.id)
+    expect(seen.combat).toBeUndefined()
+    expect(buildInfoCard(seen, cardCtx(bram.renderView())).rows).toEqual(buildInfoCard(scrip, cardCtx(host.renderView())).rows)
+    // Until somebody else gets it, who came with a gun of their own.
+    scrip.dead = true
+    host.world.nextId = scrip.id + LAST_BADGE
+    const next = spawnNpc(host.world, 'mutant', 12.5, 7.5)
+    delete next.ai
+    await run(1)
+    expect(same(bram, next).id).toBe(fallen.id)
+    expect(same(bram, next).combat?.weapon).toBe(next.combat!.weapon)
+  })
+
+  it('the hatch says who has its card, and says so of itself', async () => {
+    const night = await lateNight(LAST_BADGE + 300)
+    const { host, bram, run, bodyOf } = night
+    const hatch = addEntity(host.world, makeEntity('door', 'door', 12.5, 5.5, 0.5))
+    hatch.door = { open: false, locked: true, lockLevel: 2, sealKind: 'keycard', keyId: 'keycard.pump' }
+    const card = makeEntity('pickup', 'pickup.keycard.pump', 20.5, 5.5, 0.3)
+    card.pickup = { itemId: 'keycard.pump', qty: 1 }
+    addEntity(host.world, card)
+    const reads = () => {
+      const [mine, theirs] = [buildInfoCard(same(bram, hatch), cardCtx(bram.renderView())), buildInfoCard(hatch, cardCtx({ ...host.renderView(), self: bodyOf(1) }))]
+      expect(mine.tagline).toBe(theirs.tagline)
+      return mine.tagline
+    }
+    await run(1)
+    expect(hatch.id).toBeGreaterThan(LAST_BADGE)
+    expect(reads()).toMatch(/^Sealed\. Find /)
+    card.dead = true
+    bodyOf(2).loadout!.inventory.push({ itemId: 'keycard.pump', qty: 1 })
+    await run(1)
+    expect(reads()).toMatch(/^Sealed\. A teammate has the pump keycard/)
+    bodyOf(2).loadout!.inventory.pop()
+    await run(1)
+    expect(reads()).toMatch(/keycard is gone/)
+  })
+
   it('somebody steps out from behind it, with its number: he was never where the locker stood', async () => {
     const night = await lateNight(500)
     const { host, bram, run } = night
@@ -225,6 +279,8 @@ describe('the badges go round', () => {
     // comes late, one who goes, the next floor, and how it ended.
     const [prize] = [9, 12, 15].map((x) => spawnNpc(host.world, 'mutant', x + 0.5, 6.5))
     host.world.mission.targetEntityId = prize.id
+    const hatch = addEntity(host.world, makeEntity('door', 'door', 30.5, 0.5, 0.5))
+    hatch.door = { open: false, locked: true, lockLevel: 2, sealKind: 'keycard', keyId: 'keycard.pump' } // and no such card
     host.world.hostile = true
     host.world.alarm = 3
     host.world.mission.lockdownTick = host.world.tick

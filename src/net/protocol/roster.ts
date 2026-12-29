@@ -86,8 +86,9 @@ export const createRoster = () => {
     },
     /** Hand a mirrored body its weapon, what is fitted to it, and its slot. `self`
      * keeps the weapon its own inventory message gives it, which can be the newer
-     * of the two. */
+     * of the two. A heap of scrip with a dead one's badge does not get their knife. */
     dress: (e: Entity, epoch: number, floor: number, self: boolean): void => {
+      if (e.kind !== 'npc' && e.kind !== 'player') return
       const { line, kit } = (page === `${epoch}:${floor}` && lines.get(e.id)) || {}
       if (e.playerCtl && typeof line?.[2] === 'number') e.playerCtl.playerId = line[2]
       if (self) return

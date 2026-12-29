@@ -37,12 +37,13 @@ export const floorCard = (entities: readonly Entity[]): string | undefined => {
   return card
 }
 
-/** Undefined while every card is where the station put it, which is most of a run. */
-export const sealKeys = (entities: readonly Entity[]): SealKeys | undefined => {
+/** Undefined while every card is where the station put it, which is most of a run.
+ * `badge`: what a door is called to whoever is told (app/badges.ts). */
+export const sealKeys = (entities: readonly Entity[], badge = (id: EntityId): number => id): SealKeys | undefined => {
   let keys: Record<EntityId, KeyFate> | undefined
   for (const d of entities) {
     const fate = fateOf(d, entities)
-    if (fate) (keys ??= {})[d.id] = fate
+    if (fate) (keys ??= {})[badge(d.id)] = fate
   }
   return keys
 }

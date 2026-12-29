@@ -79,7 +79,7 @@ await playAll({
     }
   },
   'nor opens the hatch': async () => {
-    for (const [seed, floor, key] of [[391, 8, 'generator'], [55, 7, 'sporeNode'], [213, 4, 'sporeNode']]) {
+    for (const [seed, floor, key] of [[391, 8, 'generator'], [91, 8, 'sporeNode'], [213, 4, 'sporeNode']]) {
       const page = await (await phone('Odile')).ctx.newPage()
       await page.addInitScript((what) => {
         const t = setInterval(() => {

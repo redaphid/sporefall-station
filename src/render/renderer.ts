@@ -228,7 +228,9 @@ export const createRenderer = async (
     bodyHull: (f) => inner.bodyHull(f),
     fistCap: (f, b) => inner.fistCap(f, b),
   }
-  const world = new Container()
+  // What the camera moves. A group of its own, so that it moves one thing and not every
+  // tile and body on the floor, each frame, in sight or not.
+  const world = new Container({ isRenderGroup: true })
   const tilemap = new TilemapView()
   const { flags } = loadSettings()
   const entities = new EntityViews(art, {
@@ -764,6 +766,10 @@ export const createRenderer = async (
         entities.blasts.hold(view.tick)
       }
       camera.update(frozen ? 0 : dt)
+      // Before the bodies: only those are drawn that this picture shows.
+      if (bounds) camera.apply(world, app.screen.width, app.screen.height, bounds.w, bounds.h, bounds.x0, bounds.y0)
+      else camera.apply(world, app.screen.width, app.screen.height, levelW, levelH)
+      camera.viewRect(app.screen.width, app.screen.height, viewRect)
       if (!frozen) {
         entities.setSight({ view: viewRect, brownout: view.modifier?.kind === 'brownout' })
         entities.update(shown, alpha, view.tick, view.floor, view.eventLog ?? [{ tick: view.tick, events: view.events }])
@@ -788,11 +794,8 @@ export const createRenderer = async (
       const lock = locks.update(view, keyOf)
       drawPickRings(pickRingG, lock.rings)
       if (reviveRings.update(view, alpha, onStorey)) sound.revived()
-      if (bounds) camera.apply(world, app.screen.width, app.screen.height, bounds.w, bounds.h, bounds.x0, bounds.y0)
-      else camera.apply(world, app.screen.width, app.screen.height, levelW, levelH)
       // After the camera, whose edges they keep to.
       useTags.update([...lock.signs, ...useSigns], world, app.screen, hudNow)
-      camera.viewRect(app.screen.width, app.screen.height, viewRect)
       tilemap.cull(viewRect.x, viewRect.y, viewRect.w, viewRect.h, slot)
       tideLayer.alpha = easeTide(tideLayer.alpha, !!view.modifier?.flooded, dt)
       tideLayer.visible = tideLayer.alpha > 0 && slot === 0

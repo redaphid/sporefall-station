@@ -11,7 +11,7 @@ import { hashLabel, mulberry32, type Rng } from '../rng'
 import { emptyInput, SIM_RATE, type InputCmd } from '../types'
 import type { World } from '../world'
 import { applyModPickup, weaponStack } from './inventory'
-import { modVerdict, STOWED_VERDICT, type ModVerdict } from './modEffect'
+import { makesRoom, modVerdict, STOWED_VERDICT, withPick, type ModVerdict } from './modEffect'
 import { resolveWeapon } from './resolveWeapon'
 
 /** Rarity weights for the weighted draw (ROUNDS gates power by rarity tier). */
@@ -89,7 +89,8 @@ export const draftLoadout = (e: Entity | undefined): DraftLoadout | undefined =>
 const draftVerdict = (loadout: DraftLoadout, id: string): ModVerdict => {
   const held = loadout.mods.find((m) => m.id === id)
   if (held && held.stacks >= modMaxStacks(id)) return { kind: 'inert', reason: 'already maxed' }
-  return modVerdict(loadout.weapon, loadout.mods, id)
+  // A second copy of one that lies in the bag comes out of it, where a dud makes room.
+  return makesRoom(loadout.weapon, loadout.mods, id) ? { kind: 'live' } : modVerdict(loadout.weapon, loadout.mods, id)
 }
 
 /** What a mod with a blast in it takes from the one holding it, as a share of their
@@ -132,11 +133,16 @@ const firstGood = (e: Entity, offer: readonly string[]): number => {
 }
 
 /** Append a picked mod onto a weapon's stack, stacking an existing one up to its
- * cap. Mutates and returns the stack's mod list. The single write path shared by
- * the draft UI and the `addMod` debug verb's intent. */
+ * cap; on a full gun a dud makes room for one that works (`withPick`). Mutates the
+ * stack and returns its mod list. The single write path of the hand and the gems on
+ * the floor. */
 export const applyDraftPick = (stack: ItemStack, modId: string, stacks = 1): WeaponMod[] => {
   if (!MODS[modId]) throw new Error(`unknown mod: ${modId}`)
-  return stackMod((stack.mods ??= []), modId, stacks)
+  const weapon = WEAPONS[stack.itemId] as WeaponDef | undefined
+  if (!weapon) return stackMod((stack.mods ??= []), modId, stacks)
+  stack.mods ??= []
+  for (let i = 0; i < Math.min(stacks, modMaxStacks(modId)); i++) stack.mods = withPick(weapon, stack.mods, modId)
+  return stack.mods
 }
 
 /** How long a hand stays open before it takes the card under the cursor. The

@@ -102,6 +102,9 @@ export interface RenderView {
   gone?: readonly number[]
   /** A friend's phone went quiet, came back or left, while it is news. */
   crewNews?: CrewLineNews
+  /** Whoever died for good on this floor and comes back on the next, by slot (game/out.ts).
+   * Empty when nobody did. Absent on clients of an older host, where the dead stay dead. */
+  out?: readonly number[]
   /** Who fell in this run, by kind, once it is over (game/went.ts). Absent before that,
    * and where nobody counted from the first tick. */
   went?: Went

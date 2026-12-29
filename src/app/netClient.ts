@@ -1040,9 +1040,10 @@ export class NetClientSession implements Session {
     this.level = generateLevel(this.seed, floor)
     this.entities.clear()
     this.targets.clear()
-    // The dead stay dead: only a new run brings them back. Of the living, the first
-    // snapshot from down here says whether they still are.
-    if (!this.self?.dead) {
+    // Whoever sat the last floor out steps out of the lift with the rest. Under a host from
+    // before that rule the dead stay dead, and only a new run brings them back. Of the living,
+    // the first snapshot from down here says whether they still are.
+    if (!this.self?.dead || this.state.out?.includes(this.slot)) {
       this.cameDown = this.self ?? this.cameDown
       this.self = undefined
     }
@@ -1600,6 +1601,7 @@ export class NetClientSession implements Session {
       alarm: this.state.floor === this.floor ? this.state.alarm : 0,
       mode: this.state.mode,
       revivesLeft: this.state.revivesLeft,
+      out: this.state.out,
       went: this.state.went,
       simTick: hour ?? 0,
       snapshot: { tick: this.lastSnapTick, at: this.atSnap },

@@ -129,11 +129,11 @@ describe('on the floor, with somebody else hosting', () => {
     // And then Odile, and the same number is a different matter.
     kill(world, body(2))
     await step(30, all)
-    expect(card(bram.peekView())).toMatch(/^A teammate must reach you in (18|19)s, or you die for good$/)
-    expect(card(odile.peekView())).toMatch(/^A teammate must reach you in (28|29|30)s, or you die for good$/)
+    expect(card(bram.peekView())).toMatch(/^A teammate must reach you in (18|19)s, or you're out for this floor$/)
+    expect(card(odile.peekView())).toMatch(/^A teammate must reach you in (28|29|30)s, or you're out for this floor$/)
     await step(600, all)
     expect(body(1)).toBeUndefined()
-    expect(card(bram.peekView())).toBe('Nobody can revive you now. Your team plays on')
+    expect(card(bram.peekView())).toBe('You come back when your team takes the exit, minus guns and scrip')
     expect(said(card(odile.peekView()))).toBeGreaterThan(5)
   })
 

@@ -24,6 +24,7 @@ import { statusFxSystem } from './systems/statusFx'
 import { stairSystem } from './systems/stairs'
 import { draftSystem } from './systems/draft'
 import type { Annotation, EntityId, InputCmd, SimEvent, Vec2 } from './types'
+import { sitOut, strikeOut, type Out } from './out'
 import type { Went } from './went'
 
 export interface MissionState {
@@ -207,6 +208,9 @@ export interface World {
    * count from its first tick, as every one saved before there was a count: half a
    * number would pass for a whole one. */
   went?: Went
+  /** Players who died for good on this floor and come back on the next (out.ts). Absent
+   * when there are none, and serialized only then. */
+  satOut?: Out[]
 }
 
 /**
@@ -381,8 +385,10 @@ export const tickWorld = (w: World, rawInputs: Map<number, InputCmd>): void => {
 
 /** Take one body out of the world, between two ticks. Nobody has fallen: left lying there
  * as `dead` it would be counted once more, and a crew of one on the floor and one gone is
- * a crew that is lost. */
+ * a crew that is lost. Nor does it wait for whoever sits this floor out: they are off the
+ * list as well. */
 export const takeAway = (w: World, id: number): void => {
+  strikeOut(w, (o) => o.id === id)
   const body = w.byId.get(id)
   if (!body) return
   body.dead = true // for whoever still holds on to it
@@ -395,6 +401,7 @@ const sweepDead = (w: World): void => {
   let removed = false
   for (const e of w.entities) {
     if (e.dead) {
+      sitOut(w, e)
       w.byId.delete(e.id)
       removed = true
     }

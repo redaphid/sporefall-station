@@ -13,6 +13,7 @@ import { dealFloorDraft } from './draft'
 import { raiseFloorAggro } from './relationships'
 import { alarmSystem, exitSealed } from './alarm'
 import { clearFootings } from '../footing'
+import { letBackIn } from '../out'
 import { addEntity, type World } from '../world'
 import { vlen } from '../simMath'
 
@@ -664,10 +665,12 @@ const leaveFloorKeys = (ld: Loadout): void => {
   ld.activeSlot = held ? ld.inventory.indexOf(held) : -1
 }
 
-/** Regenerate the world in place for the next floor, carrying players over.
+/** Regenerate the world in place for the next floor, carrying players over. Whoever sat
+ * out the last one is back, with nothing but the starting gun (out.ts).
  * `bySlot`: whose step into the exit it was, for the others to read. */
 export const nextFloor = (w: World, bySlot?: number): void => {
-  const players = w.entities.filter((e) => e.playerCtl)
+  const crew = w.entities.filter((e) => e.playerCtl)
+  const players = crew.filter((e) => !e.dead)
   w.floor++
   // A floor transition is worldgen: the next floor of any run, authored or
   // not, is generated from the run's seed.
@@ -700,6 +703,7 @@ export const nextFloor = (w: World, bySlot?: number): void => {
     w.entities.push(p)
     w.byId.set(p.id, p)
   }
+  letBackIn(w, crew.filter((e) => e.dead))
   w.alarm = 0
   w.powerCut = {} // a fresh floor is fully powered again
   w.director = undefined // the complex director re-plans per floor

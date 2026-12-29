@@ -108,7 +108,7 @@ await host.evaluate(() => {
   f.dead = true
 })
 await roll(1)
-await expect('the friend is dead', [null, 'Nobody can revive you now'])
+await expect('the friend is dead', [null, 'You come back when your team takes the exit'])
 await guest.keyboard.down('KeyD')
 await roll(1.5)
 await guest.keyboard.up('KeyD')
@@ -126,12 +126,12 @@ await quiet()
 await sleep(700)
 await context.clock.pauseAt((await host.evaluate(() => Date.now())) + 500)
 await roll(1.5)
-await expect('a floor later', [null, 'Nobody can revive you now'])
+await expect('a floor later', [null, null])
 
-// 4. Then the host goes too, and is told the truth as well: nobody is left.
+// 4. Then both go, and are told the truth: nobody is left.
 await host.evaluate(() => {
   const w = window.world
-  w.entities.find((e) => e.playerCtl).dead = true
+  for (const e of w.entities) if (e.playerCtl) e.dead = true
 })
 await roll(1.5)
 await expect('the last of them', ['Made it to floor 2', 'Made it to floor 2'])

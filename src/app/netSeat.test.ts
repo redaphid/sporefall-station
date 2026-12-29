@@ -222,7 +222,7 @@ describe('what the dead are shown', () => {
     await run(12, () => bram.watch(0))
     expect(bram.peekView().floor).toBe(2)
     expect(sees(bram)).toContain(near.id)
-    expect(bram.peekView().self!.dead).toBe(true)
+    expect(bram.peekView().self!.dead).toBeFalsy() // and out of the same lift
   })
 
   it('no more than anybody else: the most a snapshot holds, and the friend always in it', async () => {

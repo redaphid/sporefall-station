@@ -82,6 +82,8 @@ export const shock = (
 ): void => {
   const seen = new Set<Entity>()
   const queue: Entity[] = [origin]
+  /** Through the water: who had it before them. */
+  const cameFrom = new Map<Entity, EntityId>()
   while (queue.length) {
     const e = queue.shift()!
     if (seen.has(e) || e.dead || isAsleep(e)) continue
@@ -91,7 +93,7 @@ export const shock = (
     if (e === origin && !origin.playerCtl) {
       const leap = arcJumpTarget(w, origin, seen, source)
       if (leap) {
-        w.events.push({ type: 'shock', x: leap.pos.x, y: leap.pos.y, targetId: leap.id })
+        w.events.push({ type: 'shock', x: leap.pos.x, y: leap.pos.y, targetId: leap.id, fromId: origin.id })
         queue.push(leap)
       }
     }
@@ -104,12 +106,14 @@ export const shock = (
       const whose = e.playerCtl && { amount: dmg, ...blame(w, e, dmg, 'electrified', source) }
       const had = e.health.hp
       hurt(w, e.health, dmg)
-      w.events.push({ type: 'shock', x: e.pos.x, y: e.pos.y, targetId: e.id, ...whose })
+      const fromId = cameFrom.get(e)
+      w.events.push({ type: 'shock', x: e.pos.x, y: e.pos.y, targetId: e.id, ...(fromId !== undefined && { fromId }), ...whose })
       passOn(w, e, dmg, had)
       if (e.health.hp <= 0) kill(w, e)
     }
     for (const n of w.entities) {
       if (seen.has(n) || n.dead || !isWet(n) || !near(e, n)) continue
+      if (!queue.includes(n)) cameFrom.set(n, e.id)
       queue.push(n)
     }
   }

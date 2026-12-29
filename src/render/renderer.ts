@@ -64,6 +64,7 @@ import { StatusFxLayer } from './statusShaders'
 import { Plates, skidBlocks } from './plates'
 import { SteamLayer } from './steamPuff'
 import { TetherLayer } from './tetherLines'
+import { ZapLayer } from './zapArcs'
 import { TilemapView } from './tilemap'
 import { hudBoxes, looseBoxes } from '../ui/hudRoom'
 import type { Box } from '../ui/locatorModel'
@@ -267,6 +268,8 @@ export const createRenderer = async (
   effects.root.addChild(steam.root)
   const tethers = new TetherLayer()
   effects.root.addChild(tethers.root)
+  const zaps = new ZapLayer()
+  effects.root.addChild(zaps.root)
   // Where a hide turns a shot away, the shot is seen to go (plates.ts).
   const plates = new Plates()
   entities.shrugs = (e) => plates.shrugs(e)
@@ -796,7 +799,9 @@ export const createRenderer = async (
           skids.clear()
           for (const k of out) for (const b of skidBlocks(k, view.tick - k.tick, camera.steady)) skids.rect(b.x, b.y, b.w, b.h).fill({ color: b.color, alpha: b.alpha })
         }
-        steam.update(view.eventLog ?? [{ tick: view.tick, events: view.events }], view.entities, view.tick, onStorey)
+        const log = view.eventLog ?? [{ tick: view.tick, events: view.events }]
+        steam.update(log, view.entities, view.tick, onStorey)
+        zaps.update(log, view.entities, view.tick, onStorey, camera.steady)
         tethers.update(view, shown, alpha, camera.steady)
       }
       // Outside the hitstop freeze: the tracker must see every tick's events.

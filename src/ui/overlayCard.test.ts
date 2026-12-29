@@ -40,7 +40,7 @@ const phone = (objective: boolean) => {
   const card = ui.querySelector<HTMLElement>('.inspect-card')!
   Object.defineProperties(card, { offsetWidth: { value: 200 }, offsetHeight: { value: 80 } })
   overlay.update(session.renderView())
-  return { text: card.textContent, y: Number(card.style.transform.match(/, (-?\d+)px/)?.[1]), nextFrame: () => overlay.update(session.renderView()), crate, located }
+  return { text: card.textContent, y: Number(card.style.transform.match(/, (-?\d+)px/)?.[1]), nextFrame: () => overlay.update(session.renderView()), crate, located, overlay }
 }
 
 describe('the card of something at the top of the screen', () => {
@@ -65,6 +65,20 @@ describe('the buttons on a card', () => {
     x.click()
     nextFrame()
     expect(document.querySelector<HTMLElement>('.inspect-card')!.style.display).toBe('none')
+  })
+
+  it('goes away with the thumb that was only resting there, and comes when asked again', () => {
+    const { overlay, nextFrame, crate } = phone(false)
+    const card = document.querySelector<HTMLElement>('.inspect-card')!
+    expect(crate.selected).toBe(true)
+    overlay.takeBack()
+    nextFrame()
+    expect([card.style.display, crate.selected]).toEqual(['none', undefined])
+    overlay.takeBack() // nothing is up: nothing to do
+    overlay.inspectAt('card', 370, 45)
+    nextFrame()
+    expect(card.style.display).not.toBe('none')
+    expect(card.textContent).toContain('Smash it')
   })
 
   it('finds the mission target under a thumb too', () => {

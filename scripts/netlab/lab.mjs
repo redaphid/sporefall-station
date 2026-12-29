@@ -229,6 +229,7 @@ export const startLab = async (opts = {}) => {
 
   const { chromium } = await import('playwright')
   const browser = await chromium.launch({
+    executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined,
     headless,
     args: [
       '--disable-features=WebRtcHideLocalIpsWithMdns',

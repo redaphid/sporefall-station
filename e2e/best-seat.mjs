@@ -78,7 +78,7 @@ const GLASS = () => {
     next: text('[data-role=seat-next]'),
     line: text('[data-role=seat-line]'),
     dark: up(lids) ? Number(lids.style.opacity) : 0,
-    buttons: [...document.querySelectorAll('button')].filter(up).map((b) => b.textContent.trim()).filter((t) => /back|Seed|menu|playing|End it/i.test(t)),
+    buttons: [...document.querySelectorAll('button')].filter(up).map((b) => b.textContent.trim()).filter((t) => /back|map|menu|playing|End it/i.test(t)),
     hud: up(document.querySelector('#hp')),
   }
 }
@@ -138,8 +138,9 @@ const sizes = async (page, name, want) => {
   for (const { name: size, width, height, safe } of SCREENS) {
     await page.setViewportSize({ width, height })
     await page.evaluate((safe) => {
-      const stage = document.getElementById('stage')
-      for (const k of ['left', 'right', 'bottom', 'top']) safe?.[k] ? stage.style.setProperty(`--sf-safe-${k}`, `${safe[k]}px`) : stage.style.removeProperty(`--sf-safe-${k}`)
+      // Not on the stage: that one hears of a new size late now and then, and writes its own.
+      const { style } = document.querySelector('#ui')
+      for (const k of ['left', 'right', 'bottom', 'top']) safe?.[k] ? style.setProperty(`--sf-safe-${k}`, `${safe[k]}px`) : style.removeProperty(`--sf-safe-${k}`)
     }, safe)
     await sleep(500)
     // With a line of news up, as when a squad breaks.

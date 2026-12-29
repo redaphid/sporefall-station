@@ -103,8 +103,10 @@ await playAll({
     await sleep(300)
     await shoot(r.page, 'host-left')
     const off = await r.page.evaluate(() => {
-      const mid = (e) => { const q = e.getBoundingClientRect(); return q.left + q.width / 2 }
-      return Math.abs(mid(document.querySelector('[data-role="pause-main-menu"]')) - mid(document.querySelector('[data-role="pause-title"]')))
+      // The sound button has moved in beside the title, and the two of them are the head.
+      const title = document.querySelector('[data-role="pause-title"]')
+      const [q, head, end] = [document.querySelector('[data-role="pause-main-menu"]'), title, title.nextElementSibling ?? title].map((e) => e.getBoundingClientRect())
+      return Math.abs(q.left + q.width / 2 - (head.left + end.right) / 2)
     })
     check(off < 4, 'whose one button stands under the title', off)
     await r.host.locator('[data-role="start-menu"]').waitFor({ timeout: 90000 }) // a cold page, on a busy machine

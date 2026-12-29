@@ -128,7 +128,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'statusfx-'))
 const htmlPath = join(tmp, 'proof.html')
 writeFileSync(htmlPath, page)
 
-const browser = await chromium.launch()
+const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined })
 const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2 })
 const p = await ctx.newPage()
 p.on('pageerror', (e) => console.error('PAGE ERROR:', e.message))

@@ -99,7 +99,7 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
 const inU = (n) => n.x >= U_BOX.x0 && n.x <= U_BOX.x1 + 1 && n.y >= U_BOX.y0 && n.y <= U_BOX.y1 + 1
 
 const main = async () => {
-  const browser = await chromium.launch({ headless: true })
+  const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, headless: true })
   const context = await browser.newContext({ viewport: SIZE, recordVideo: { dir: VIDEO_DIR, size: SIZE } })
   const page = await context.newPage()
   page.on('pageerror', (e) => {

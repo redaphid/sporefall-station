@@ -22,7 +22,7 @@ mkdirSync(SHOTS, { recursive: true })
 
 const fixture = (name) => JSON.parse(readFileSync(join(FIXTURES, `${name}.json`), 'utf8'))
 
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, headless: true })
 const context = await browser.newContext({ viewport: SIZE })
 const page = await context.newPage()
 const errs = []

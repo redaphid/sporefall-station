@@ -92,20 +92,21 @@ const HELPERS = () => {
     return +(spread(xs) + spread(ys)).toFixed(2)
   }
   /** Tap the goal in the list, and say how far from the middle of the glass it was drawn,
-   * in tiles, on the frame before it and those that follow. */
-  window.lookThere = async (frames = 12, at, then) => {
+   * in tiles, on the frame before it and those that follow. `then` happens as soon as the
+   * picture is on its way: `at` is the last frame before that. */
+  window.lookThere = async (frames = 12, then) => {
     if (!document.querySelector('[data-locate]')?.offsetParent) document.querySelector('[data-mission-chip]').click()
     await frame()
     const row = [...document.querySelectorAll('[data-objective]')].find((r) => r.querySelector('[data-locate]') && r.dataset.state === 'active')
     const out = []
     for (let i = -1; i < frames; i++) {
       if (i === 0) row.click()
-      if (i === at) then()
+      if (then && out[0] - out.at(-1) >= 0.2) (then(), (then = undefined), (out.thrown = i))
       await frame()
       const [p, q, c] = [__renderedProject(goal.x, goal.y), __renderedProject(goal.x + 1, goal.y), __renderedCentre()]
       out.push(+(Math.hypot(p.x - c.x, p.y - c.y) / Math.hypot(q.x - p.x, q.y - p.y)).toFixed(1))
     }
-    return out
+    return { far: out, at: out.thrown }
   }
   window.__renderedCentre = () => {
     const r = document.querySelector('canvas').getBoundingClientRect()
@@ -156,7 +157,7 @@ for (const [name, viewport, touch] of SCREENS) {
     const mark = await page.evaluate(() => wander('[data-mission-marker=target]'))
     check(still ? mark === 0 : mark > 3, `${why}: the mark over the goal ${still ? 'stands' : 'bobs'}`, mark)
     await away()
-    const seen = await page.evaluate(() => lookThere())
+    const { far: seen } = await page.evaluate(() => lookThere())
     // The exit lies at the edge of the deck, so it never comes to the very middle.
     const [before, first, last] = [seen[0], seen[1], seen.at(-1)]
     check(before - last > 1 && (still ? first === last : first - last > 1), `${why}: tap the goal, and ${still ? 'you are there' : 'you fly there'}`, seen)
@@ -211,8 +212,8 @@ for (const [name, viewport, touch] of SCREENS) {
   check(shaken.px > 2 && shaken.after.length > 3 && shaken.after.every((px) => px === 0), 'thrown in the middle of a shake: it is over', shaken)
   await page.evaluate(() => flick())
   await away()
-  const flown = await page.evaluate(() => lookThere(14, 3, flick))
-  check(flown[1] - flown[3] > 0.2 && flown[4] - flown[6] > 1 && new Set(flown.slice(6)).size === 1, 'thrown in the middle of a flight: you are there', flown)
+  const { far, at } = await page.evaluate(() => lookThere(14, flick))
+  check(far[at] - far[at + 2] > 1 && new Set(far.slice(at + 2)).size === 1, 'thrown in the middle of a flight: you are there', { far, at })
   await near()
   const red = async () => {
     const all = []

@@ -33,7 +33,7 @@ const check = (cond, m) => (cond ? console.log(`  ok — ${m}`) : fail(m))
 
 mkdirSync(OUT, { recursive: true })
 const videoDir = join(OUT, 'stairs-video')
-const browser = await chromium.launch(process.env.STAIRS_NO_GPU ? { args: ['--disable-gpu', '--disable-software-rasterizer'] } : { headless: true })
+const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, args: process.env.STAIRS_NO_GPU ? ['--disable-gpu', '--disable-software-rasterizer'] : [] })
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, recordVideo: { dir: videoDir, size: { width: 1280, height: 720 } } })
 const page = await ctx.newPage()
 const logs = []

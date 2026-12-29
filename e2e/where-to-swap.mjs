@@ -37,9 +37,11 @@ const HELPERS = () => {
 }
 /** The words, and the box they stand in, less than a second after the find. */
 const told = async (page, slot, id) => {
-  await page.evaluate(([slot, id]) => lay(slot, id), [slot, id])
   const sel = slot ? `[data-role=plate][data-slot="${slot}"]` : '[data-role=toast]'
-  await page.waitForFunction(([sel]) => document.querySelector(sel)?.textContent.includes('Got '), [sel], { timeout: 8000 })
+  // The word of the find before this one may still be up.
+  const old = await page.evaluate((sel) => document.querySelector(sel)?.textContent.match(/Got .*/)?.[0], sel)
+  await page.evaluate(([slot, id]) => lay(slot, id), [slot, id])
+  await page.waitForFunction(([sel, old]) => (document.querySelector(sel)?.textContent.match(/Got .*/)?.[0] ?? old) !== old, [sel, old], { timeout: 8000 })
   await page.waitForTimeout(250)
   return page.evaluate((sel) => {
     const el = document.querySelector(sel)
@@ -135,7 +137,6 @@ for (const [width, height] of [[852, 393], [568, 320]]) {
   const [host, pal] = [await context.newPage(), await context.newPage()]
   await enter(host, 'transport=tabs&room=drawer&mode=host&name=Odile&debug&e2e=1&draft=off')
   await enter(pal, 'transport=tabs&room=drawer&mode=join&name=Bram&debug&e2e=1&draft=off')
-  await host.bringToFront()
   await host.waitForFunction(() => document.querySelectorAll('#players > div').length >= 2, null, { timeout: 60000 })
   await host.getByRole('button', { name: /start game/i }).tap()
   await up(host)

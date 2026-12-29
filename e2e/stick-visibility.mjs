@@ -71,7 +71,7 @@ const shot = async (page, name) => {
   console.log(`shot  ${p}`)
 }
 
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, headless: true })
 
 // ---- 1. desktop: no touch capability → the touch layer must not exist ----
 {

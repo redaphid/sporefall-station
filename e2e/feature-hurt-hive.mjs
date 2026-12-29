@@ -57,7 +57,7 @@ world.entities = [me, {
 if (called) Object.assign(world.mission, { bossAggroTriggered: true, alertTick: 0, alertFocusId: me.id, alertMark: { x: 10.5, y: 6.5 } })
 world.hostile = true
 
-const browser = await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM })
+const browser = await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined })
 const context = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true })
 await context.clock.install()
 const page = await context.newPage()

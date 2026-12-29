@@ -36,7 +36,7 @@ if (urls.length === 0) {
 const LATE = 25
 
 const film = async (url) => {
-  const browser = await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM })
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined })
   try {
     const page = await (await browser.newContext({ viewport: { width: 852, height: 393 }, hasTouch: true, isMobile: true })).newPage()
     const cdp = await page.context().newCDPSession(page)

@@ -20,6 +20,9 @@ const HEARD = 500
 const growOld = (ms) => {
   const s = window.__sporefall
   const look = s.renderView.bind(s)
+  // A host peeks at its own station several times a tick, by the same door, and that
+  // costs nothing. It is the picture that is slow.
+  if ('peersBySlot' in s) s.peekView = look
   // Every word from the other side, in the moment the page gets round to it. Asking once
   // a picture is not enough: that is just after the post was read.
   const ear = 'lastHeardAt' in s ? s : [...s.peersBySlot.values()][0]

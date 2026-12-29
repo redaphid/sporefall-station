@@ -26,6 +26,9 @@ if (($#)); then films=("$@"); else
 fi
 
 [ -n "${NO_BUILD:-}" ] || pnpm exec vite build >/dev/null || exit 1
+# A film that knows this morning's rule, against last night's build, is red for nothing.
+built=$(stat -c %Y dist/index.html 2>/dev/null || stat -f %m dist/index.html 2>/dev/null || echo 0)
+if ((built < $(git log -1 --format=%ct -- src public))); then echo "dist/ is older than the last change in src/: leave out NO_BUILD" >&2; fi
 node_modules/.bin/vite preview --port "$PORT" --strictPort >"$ALL/server.log" 2>&1 &
 SERVER=$! # vite itself: a kill of pnpm would leave it sitting on the port
 trap 'kill $SERVER 2>/dev/null' EXIT

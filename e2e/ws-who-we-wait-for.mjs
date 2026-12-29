@@ -32,12 +32,13 @@ const takeExit = async (r, slot) => {
     e.pos.y = e.prevPos.y = world.level.exit.y + 0.5
   }, slot)
   await Promise.all(all(r).map((p) => p.waitForFunction(() => document.querySelector('.draft-card')?.offsetWidth, null, { timeout: 20000 })))
-  // Quiet, and every hand good for as long as the filming takes.
+  // Quiet, also from those who only come aboard later: the filming takes longer than the
+  // station's patience. And every hand is good until it is over.
   await r.host.evaluate(() => {
-    for (const e of world.entities) {
-      if (e.ai) e.dead = true
-      if (e.playerCtl?.draft) e.playerCtl.draft.until += 6000
-    }
+    const hush = () => world.entities.forEach((e) => { if (e.ai) e.dead = true })
+    hush()
+    setInterval(hush, 100)
+    for (const e of world.entities) if (e.playerCtl?.draft) e.playerCtl.draft.until += 6000
   })
   await sleep(1200)
 }
@@ -106,8 +107,13 @@ await playAll({
     await shoot(all(r), 'two')
     for (const [width, height] of SIZES) {
       await r.host.setViewportSize({ width, height })
-      await sleep(600)
-      const over = await printsOver(r.host)
+      // The glass has just turned: the arrow takes most of a second to step aside.
+      let over = []
+      for (let look = 0; look < 6; look++) {
+        await sleep(500)
+        over = await printsOver(r.host)
+        if (look > 0 && over.length === 0) break
+      }
       check(over.length === 0, `${width}x${height}: the words stand clear`, over)
       await r.host.screenshot({ path: join(OUT, `who-glass-${width}x${height}.png`) })
     }

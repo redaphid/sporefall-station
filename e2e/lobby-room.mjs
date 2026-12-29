@@ -38,7 +38,7 @@ const report = (what, bad) => {
 }
 
 /** What is wrong with the lobby as it lies on the glass. Runs in the page. */
-const lobbyFaults = ({ crew, go }) => {
+const lobbyFaults = ({ crew, go, safe: { left = 0, right = 0, bottom = 0 } = {} }) => {
   const lobby = document.querySelector('[data-role="lobby"]')
   if (!lobby) return ['no lobby']
   const words = (e) => {
@@ -65,6 +65,7 @@ const lobbyFaults = ({ crew, go }) => {
   put('the settings gear', document.querySelector('[aria-label="Settings"]'))
   for (const [name, r] of Object.entries(boxes)) {
     if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) bad.push(`${name} runs off the screen`)
+    else if (r.left < left || r.right > innerWidth - right || r.bottom > innerHeight - bottom) bad.push(`${name} lies under the notch or the home bar`)
     for (const [other, o] of Object.entries(boxes))
       if (name < other && Math.min(r.right, o.right) - Math.max(r.left, o.left) > 1 && Math.min(r.bottom, o.bottom) - Math.max(r.top, o.top) > 1) bad.push(`${name} lies on ${other}`)
   }
@@ -78,7 +79,7 @@ const lobbyFaults = ({ crew, go }) => {
   return bad
 }
 
-const browser = await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM || undefined })
+const browser = await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined })
 
 // ── the room ────────────────────────────────────────────────────────────────
 // One context: the tabs of one browser are what `transport=tabs` can reach.
@@ -94,7 +95,7 @@ const open = async (query) => {
 const lie = async (page, { width, height, safe }) => {
   await page.setViewportSize({ width, height })
   await page.evaluate((s) => {
-    for (const edge of ['left', 'right', 'top', 'bottom']) document.getElementById('stage').style.setProperty(`--sf-safe-${edge}`, `${s?.[edge] ?? 0}px`)
+    for (const edge of ['left', 'right', 'top', 'bottom']) document.querySelector('#ui').style.setProperty(`--sf-safe-${edge}`, `${s?.[edge] ?? 0}px`)
   }, safe)
   await page.waitForTimeout(250)
 }
@@ -129,7 +130,7 @@ for (const screen of SCREENS) {
         el.textContent = c
         el.style.display = c ? 'block' : 'none'
       }, code)
-      report(`the ${who}'s full lobby${code && ', with a room code'}: all of it on screen, a finger reaches the buttons`, await page.evaluate(lobbyFaults, { crew, go: who === 'host' }))
+      report(`the ${who}'s full lobby${code && ', with a room code'}: all of it on screen, a finger reaches the buttons`, await page.evaluate(lobbyFaults, { crew, go: who === 'host', safe: screen.safe }))
       await page.screenshot({ path: join(OUT, `${screen.label}-${who}${code && '-online'}.png`) })
     }
   }

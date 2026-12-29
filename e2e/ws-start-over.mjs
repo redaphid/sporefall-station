@@ -201,15 +201,18 @@ await playAll({
               const q = [...document.querySelectorAll('#btnRow button')].find((b) => b.offsetWidth && b.textContent.endsWith(label)).getBoundingClientRect()
               return { x: q.x, y: q.y, width: q.width, height: q.height }
             }, label)
-            const [x, y] = [b.x + b.width * fx, b.y + b.height * fy]
+            const [x, y] = [Math.round(b.x + b.width * fx), Math.round(b.y + b.height * fy)]
             // A finger lands on whole px, and a round corner is not the button: no spot.
-            if (!(await r.host.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('#btnRow button'), [Math.round(x), Math.round(y)]))) continue
+            if (!(await r.host.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('#btnRow button'), [x, y]))) continue
             spots++
             await r.host.touchscreen.tap(x, y)
             // The click comes a moment after the finger: on a busy machine, later than two frames.
-            await r.host.waitForFunction(() => [...document.querySelectorAll('#btnRow button')].some((b) => b.offsetWidth && b.textContent === 'Keep playing'), null, { timeout: 1500 }).catch(() => {})
-            const under = await r.host.evaluate(([x, y]) => document.elementFromPoint(x, y)?.textContent.slice(0, 20), [x, y])
-            if (under !== 'Keep playing') missed.push(`${label} ${fx},${fy}: ${under}`)
+            const asks = await r.host.waitForFunction(() => [...document.querySelectorAll('#btnRow button')].some((b) => b.offsetWidth && b.textContent === 'Keep playing'), null, { timeout: 1500 }).then(() => true, () => false)
+            const under = await r.host.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('button')?.textContent ?? 'nothing', [x, y])
+            // The last px of a round corner may fall beside the other button, on nothing: it
+            // is a second press on "End it" that must not be there.
+            const corner = fx % 0.96 < 0.03 && fy !== 0.5
+            if (!asks || (under !== 'Keep playing' && !(corner && under === 'nothing'))) missed.push(`${label} ${fx},${fy}: ${under}`)
             if (label === 'New map' && fx === 0.5 && fy === 0.5) await r.host.screenshot({ path: join(OUT, `start-over-glass-${width}x${height}.png`) })
             await r.host.evaluate(() => [...document.querySelectorAll('#btnRow button')].find((b) => b.offsetWidth && b.textContent === 'Keep playing')?.click())
           }

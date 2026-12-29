@@ -43,7 +43,7 @@ const untilTick = async (page, t) => {
 }
 const shot = (page, label) => page.screenshot({ path: join(OUT, `zoom-${label}.png`) })
 
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, headless: true })
 
 // ---------- part 1: recorded wheel/inspect session ----------
 const videoDir = join(OUT, 'video-zoom')

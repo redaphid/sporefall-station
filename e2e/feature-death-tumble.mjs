@@ -136,7 +136,7 @@ const ok = await record({
 
 // --- 2) the stepped pass ---------------------------------------------------
 mkdirSync(STEP_OUT, { recursive: true })
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, headless: true })
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
 const errs = []
 page.on('pageerror', (e) => errs.push(String(e)))

@@ -47,6 +47,7 @@ const HELPERS = () => {
       id: c.dataset.modId,
       notes: [...c.querySelectorAll('.draft-verdict')].filter((n) => box(n).height).map((n) => n.textContent),
       grey: !!c.dataset.inert,
+      lit: getComputedStyle(c).outlineStyle === 'solid',
       by: [...c.children[0].children].map((s) => s.textContent),
       out: [...(inside(box(c), glass) ? [] : ['the card, of the glass']), // The names of who is on it ride its rim on the smallest phone. They are to be on the glass.
         ...[...c.children].filter((e, i) => box(e).height && !inside(box(e), i ? box(c) : glass)).map((e) => e.textContent)],
@@ -85,11 +86,11 @@ const cards = async (page) => {
   return page.evaluate(() => window.cards())
 }
 
-// Seed 22 lands on choke, bounce, rapid. A choke does nothing for the gun everybody lands with.
-await scene('kettle', { width: 740, height: 360, query: 'seed=22' }, async (page, shot) => {
+// Seed 1523 lands on choke, bounce, rapid. A choke does nothing for the gun everybody lands with.
+await scene('kettle', { width: 740, height: 360, query: 'seed=1523' }, async (page, shot) => {
   const row = await cards(page)
   check(row[0].id === 'choke' && row[0].grey, 'the first card is a dud', row)
-  check(row[1].by.join() === 'P1' && !row[1].grey, 'the highlight is on the next, which works', row)
+  check(row[1].id === 'bounce' && row[1].lit && row.filter((c) => c.lit).length === 1 && !row[1].grey, 'the highlight is on the next, which works', row)
   await shot('landing')
   await page.waitForFunction(() => !window.slot(0).playerCtl.draft, null, { timeout: 60000 })
   check((await mods(page)).join() === row[1].id, 'and twenty seconds later that is on the gun', await mods(page))
@@ -100,7 +101,7 @@ await scene('kettle', { width: 740, height: 360, query: 'seed=22' }, async (page
 // The same hand, for somebody with ice on the gun: whatever is taken now, every other
 // shot goes without the ice.
 for (const [size, width, height] of [['least', 568, 320], ['small', 740, 360], ['laptop', 1280, 720]]) {
-  await scene(`ice-${size}`, { width, height, query: 'seed=22' }, async (page, shot) => {
+  await scene(`ice-${size}`, { width, height, query: 'seed=1523' }, async (page, shot) => {
     await cards(page)
     await page.evaluate(() => window.arm(0, 'rivetDriver', ['frost']))
     const row = await cards(page)

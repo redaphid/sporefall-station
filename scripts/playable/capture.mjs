@@ -49,7 +49,7 @@ if (!base) {
 
 mkdirSync(OUT, { recursive: true })
 mkdirSync(ZOOM_OUT, { recursive: true })
-const browser = await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM || undefined })
+const browser = await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined })
 let failed = 0
 for (const p of wanted) {
   const tick = tickOverride ?? p.shot.tick

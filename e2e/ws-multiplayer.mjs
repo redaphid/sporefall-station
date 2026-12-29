@@ -53,7 +53,7 @@ const main = async () => {
   mkdirSync(OUT, { recursive: true })
   console.log('[ws-mp] starting wrangler dev (serving built dist + relay)…')
   const wrangler = await startWrangler(PORT)
-  const browser = await chromium.launch({ headless: true })
+  const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, headless: true })
   const errs = []
   try {
     const hostCtx = await browser.newContext({ viewport: SIZE })

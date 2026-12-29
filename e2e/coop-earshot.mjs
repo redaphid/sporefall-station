@@ -66,7 +66,7 @@ const countVoices = (who) => {
 }
 
 // E2E_CHROMIUM: a browser already on the box, where playwright's own is not.
-const browser = await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM })
+const browser = await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined })
 const context = await browser.newContext({ viewport: SIZE })
 await context.clock.install()
 const errors = []

@@ -403,6 +403,70 @@ describe('quiet in a crowded room', () => {
     expect(settle(w, hint, 20).tag?.text).toBe('Close')
   })
 
+  it('nor does the button under the thumb, which only says so to whoever has stopped, tag or no tag', () => {
+    const w = room()
+    const d = door(w, 6, 4)
+    const p = spawnPlayer(w, 0, 3, 4.5)
+    const hint = createUseHint()
+    const said: string[] = []
+    let struck: Entity | undefined
+    const reads = (cmd: Partial<InputCmd> = {}, n = 1): string => {
+      for (let i = 0; i < n; i++) {
+        runTicks(w, new Map([[0, cmd]]), 1)
+        if (struck) applyDamage(w, struck, 1, p.pos.x, p.pos.y, 0, p.id)
+        const { use, useEnabled } = computeTouchLabels(viewOf(w), hint.update(viewOf(w)).intent)
+        const now = useEnabled ? use : '-'
+        if (said.at(-1) !== now) said.push(now)
+      }
+      return said.at(-1)!
+    }
+    // Up to the door, open it, and on: a word where there is a choice, and then the way.
+    while (reads({ moveX: 1 }) !== 'Open' || p.pos.x < 5.2);
+    reads(PRESS)
+    while (p.pos.x < 10) reads({ moveX: 1 })
+    expect(said).toEqual(['-', 'Open', 'USE', '-'])
+    // A press in passing does what it always did.
+    said.length = 0
+    at(p, 7.6, 4.5)
+    reads({ moveX: 0.6, ...PRESS })
+    expect(d.door!.open).toBe(false)
+    expect(said).toEqual(['Open'])
+    reads(PRESS)
+    // Who stops beside it is told, in the middle of a fight too.
+    const mutant = spawnNpc(w, 'mutant', 9.5, 6.5)
+    mutant.status = { stun: 9999, sleep: 0, hitFlashUntil: 0, cloakUntil: 0 }
+    mutant.health = { hp: 500, max: 500, iframes: 0 }
+    said.length = 0
+    struck = mutant
+    reads({}, 25)
+    struck = undefined
+    expect(hint.update(viewOf(w)).tag, 'the world keeps quiet').toBeUndefined()
+    expect(said).toEqual(['USE', 'Close'])
+    // Off again, through it and past: not another word.
+    said.length = 0
+    while (p.pos.x > 5) reads({ moveX: -1 })
+    expect(said.filter((t) => t !== '-')).toEqual(['USE'])
+    // And whoever stops right in it hears why it will not shut.
+    at(p, 6.5, 4.5)
+    expect(reads({}, 25)).toBe('Blocked')
+  })
+
+  it('a door by the same number on the next floor starts from nothing', () => {
+    const hint = createUseHint()
+    const by = (): World => {
+      const w = room()
+      door(w, 6, 4, { open: true })
+      spawnPlayer(w, 0, 7.6, 4.5)
+      return w
+    }
+    expect(settle(by(), hint, 30).intent?.passing).toBeUndefined()
+    const next = by()
+    expect(hint.update(viewOf(next)).intent?.passing).toBe(true)
+    // The clock of a new run starts over as well.
+    next.tick = 0
+    expect(hint.update(viewOf(next)).intent?.passing).toBe(true)
+  })
+
   it('jostled back and forth across the halfway line, it goes quiet instead of flickering', () => {
     const w = room()
     spawnObject(w, 'vending', 5, 4)

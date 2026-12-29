@@ -31,6 +31,9 @@ export interface UseIntent {
   kind: 'does' | 'refuses' | 'maybe' | 'inert'
   /** The press starts the slow pick, which has its own fuller prompt. */
   picks?: true
+  /** An open door, and a player on the way through it. A press does what the label
+   * says; there is only no call to say it. */
+  passing?: true
 }
 type Answer = Omit<UseIntent, 'target'>
 
@@ -161,12 +164,25 @@ export const createUseHint = (): UseHint => {
   let below = false
   let fightUntil = -Infinity
   let picking: { doorId: number; until: number } | undefined
+  let openDoor: number | undefined
+  let stopped = 0
 
   /** Ids are dealt afresh on every floor and in every run. */
   const forget = (): void => {
     sign = ''
     fightUntil = -Infinity
     picking = undefined
+    openDoor = undefined
+  }
+
+  /** Somebody walking through a door read "Close", "Blocked" and "Close" on the button
+   * in less than a second. It waits, as the tag does, until they have stopped; only a
+   * fight does not hush it, for that is when a door is worth shutting. */
+  const hush = (intent: UseIntent | undefined, standing: boolean, passed: number): UseIntent | undefined => {
+    const door = intent?.target.door?.open ? intent.target.id : undefined
+    stopped = standing && door === openDoor ? stopped + passed : 0
+    openDoor = door
+    return !intent || door === undefined || stopped >= LINGER_TICKS ? intent : { ...intent, passing: true }
   }
 
   const hear = (ev: SimEvent, view: RenderView, self: Entity | undefined): void => {
@@ -193,13 +209,14 @@ export const createUseHint = (): UseHint => {
       const events = readEvents(view)
       if (view.level !== level) forget()
       level = view.level
-      const passed = view.tick - tick
+      const passed = Math.max(0, view.tick - tick)
       tick = view.tick
       const self = view.self
       for (const ev of events) hear(ev, view, self)
       if (picking && view.tick > picking.until) picking = undefined
 
-      const intent = useIntent(view)
+      const standing = !!self && Math.hypot(self.pos.x - self.prevPos.x, self.pos.y - self.prevPos.y) < STANDING
+      const intent = hush(useIntent(view), standing, passed)
       const fallen = self ? view.entities.filter((e) => e !== self && e.playerCtl?.downed && !e.dead).map((e) => e.pos) : []
       const near = (range: number) => (at: { x: number; y: number }): boolean => !!self && Math.hypot(at.x - self.pos.x, at.y - self.pos.y) < range
       // Hands on a friend are reviving them: that has its own mark, and all the attention.
@@ -219,8 +236,8 @@ export const createUseHint = (): UseHint => {
         sign = now
         settled = 0
         below = false
-      } else if (settled >= wants || Math.hypot(self.pos.x - self.prevPos.x, self.pos.y - self.prevPos.y) < STANDING) {
-        settled += Math.max(0, passed)
+      } else if (settled >= wants || standing) {
+        settled += passed
       }
       if (settled < wants) return { intent, tag: undefined }
       // Level with the thing, or north of it, the player's own head is where the

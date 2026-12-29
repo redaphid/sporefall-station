@@ -494,17 +494,31 @@ export const edgeBits = (e: InputEdges): number =>
 export interface InputRecord {
   cmd: InputCmd
   edges: number
+  /** Which cards were in front of whoever sent it (`cardsMark`). An older phone does
+   * not say. */
+  cards?: number
 }
+
+/** No cards at all, on a phone that says such things. */
+export const NO_CARDS = 1
+
+/** One hand of cards told from the next, in the six bits a record has to spare. So a
+ * press is for the cards it was made at, and never for some that came up meanwhile. A
+ * new deal may run to the same tick as the one before, and is never taken for it. */
+export const cardsMark = (hand: { until: number; deals?: number } | undefined): number =>
+  hand ? 2 + 3 * (hand.until % 20) + ((hand.deals ?? 0) % 3) : NO_CARDS
 
 /** Records one Input message carries: the newest plus the three before it, so a
  * lost datagram costs nothing unless four in a row go. */
 export const INPUT_REDUNDANCY = 4
 
-/** ext byte: which optional trailers follow a record. */
+/** ext byte: which optional trailers follow a record. The six bits above them are the
+ * record's `cards`, which an older host does not look at. */
 const EXT_MOD_SWAP = 1
 const EXT_DRAFT_PICK = 2
+const EXT_BITS = 2
 
-const writeRecord = (w: ByteWriter, { cmd, edges }: InputRecord): void => {
+const writeRecord = (w: ByteWriter, { cmd, edges, cards = 0 }: InputRecord): void => {
   // `held & 8` says whether aim is active: the angle byte can't encode a
   // centred stick (atan2(0,0)=0 looks like "aim right").
   const aimActive = Math.hypot(cmd.aimX, cmd.aimY) > 0.01
@@ -518,7 +532,7 @@ const writeRecord = (w: ByteWriter, { cmd, edges }: InputRecord): void => {
     .u8(edges & 0xff)
     .u8(Math.round(((Math.atan2(cmd.aimY, cmd.aimX) % (Math.PI * 2)) + Math.PI * 2) * FACING_SCALE) & 0xff)
     .u8((cmd.hotbar >= 0 ? cmd.hotbar + 1 : 0) & 0xff)
-    .u8((swap ? EXT_MOD_SWAP : 0) | (pick ? EXT_DRAFT_PICK : 0))
+    .u8((swap ? EXT_MOD_SWAP : 0) | (pick ? EXT_DRAFT_PICK : 0) | (cards << EXT_BITS))
   if (swap) w.u16(cmd.modSwap!)
   if (pick) w.u8(cmd.draftPick!)
 }
@@ -543,7 +557,7 @@ const readRecord = (r: ByteReader): InputRecord => {
   const aimActive = (held & 8) !== 0
   cmd.aimX = aimActive ? Math.cos(aim) : 0
   cmd.aimY = aimActive ? Math.sin(aim) : 0
-  return { cmd, edges }
+  return ext >> EXT_BITS ? { cmd, edges, cards: ext >> EXT_BITS } : { cmd, edges }
 }
 
 const KEPT_HEARD_BYTES = 9
@@ -551,7 +565,8 @@ const KEPT_HEARD_BYTES = 9
 /**
  * Input: [type][count u8] then `count` records, oldest first. A record is
  * seq u16, moveX, moveY, held, edges, aim, hotbar, ext (all u8), then a u16 mod
- * swap if ext&1 and a u8 draft pick if ext&2. The host folds each record once by
+ * swap if ext&1 and a u8 draft pick if ext&2; ext>>2 is the mark of the cards in
+ * front of the sender. The host folds each record once by
  * its seq (`foldInputRecord`, app/inputGate.ts), so a repeated record is free and a lost packet's
  * records arrive in the next one.
  */

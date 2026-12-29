@@ -3,6 +3,7 @@
 // when no longer, is tricksModel.ts. It keeps out of the way of everything: with no
 // room to stand it says nothing, and the moment is not counted as told.
 
+import { keyName } from '../input/keyNames'
 import { buttonName, getButtonMap } from '../input/remap'
 import { bodyBox, keyCap } from './firstSteps'
 import { hudBoxes, markHudBox, NEWS, stageBox, standsAt } from './hudRoom'
@@ -17,7 +18,7 @@ const ACTION = { roll: 'roll', grenade: 'special', throw: 'throw' } as const
 
 /** The button that does it in these hands, as the player has set it. */
 export const trickKey = (trick: Trick, hands: TrickHands): string | undefined => {
-  if (hands === 'keys') return KEYS[trick]
+  if (hands === 'keys') return trick === 'grenade' ? KEYS[trick] : keyName(KEYS[trick])
   const [bound] = getButtonMap()[ACTION[trick]]
   return bound === undefined ? undefined : buttonName(bound)
 }

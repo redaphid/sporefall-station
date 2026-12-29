@@ -3,6 +3,7 @@
 // says the same words as the tag.
 
 import type { CoopDebugPad } from './gamepadCoop'
+import { keyName } from './keyNames'
 import { buttonName, getButtonMap } from './remap'
 import { sticksVisible, type StickVisibilityState, type TouchCaps } from './stickVisibility'
 
@@ -33,7 +34,7 @@ export const heldWith = (vis: StickVisibilityState, caps: TouchCaps, pads: reado
 
 export const useKey = (...hands: Parameters<typeof buttonsOf>): string | undefined => {
   const on = buttonsOf(...hands)
-  return on === 'keys' ? 'E' : on && padUseKey()
+  return on === 'keys' ? keyName('E') : on && padUseKey()
 }
 
 /** The button that pays for another three cards: the special, where the grenade is. */

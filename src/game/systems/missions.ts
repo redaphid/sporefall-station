@@ -336,10 +336,15 @@ const standsWell = (w: World): ((k: number) => boolean) => {
   const count = (mask: Uint8Array): number => mask.reduce((n, on) => n + on, 0)
   const open = reach()
   const all = count(open)
+  /** What is open round it hangs together without it: then nothing needs it. */
+  const spare = (k: number): boolean => {
+    const ring = [k - W, k - W + 1, k + 1, k + W + 1, k + W, k + W - 1, k - 1, k - W - 1]
+    return ring.filter((n, i) => open[n] && !open[ring[(i + 7) % 8]]).length < 2
+  }
   return (k) => {
     if (!open[k] || beside(k).some((n) => doors.has(n))) return false
-    const after = reach(k)
-    return count(after) === all - 1 && beside(k).every((n) => !things.has(n) || beside(n).some((m) => after[m]))
+    const shutsIn = beside(k).some((n) => things.has(n) && !beside(n).some((m) => m !== k && open[m]))
+    return !shutsIn && (spare(k) || count(reach(k)) === all - 1)
   }
 }
 

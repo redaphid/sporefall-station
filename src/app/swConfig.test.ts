@@ -2,10 +2,11 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join, matchesGlob, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
+  frontPageOf,
+  keepFrontPageAs,
   SW_CLEANUP_OUTDATED_CACHES,
   SW_GLOB_PATTERNS,
   SW_MAX_FILE_BYTES,
-  SW_NAVIGATE_FALLBACK,
   SW_NAVIGATE_FALLBACK_DENYLIST,
   SW_RUNTIME_CACHING,
   SW_TAKEOVER,
@@ -84,9 +85,52 @@ describe('the navigation fallback never swallows a real download', () => {
   })
 
   it('still falls back for ordinary deep links', () => {
-    expect(SW_NAVIGATE_FALLBACK).toBe('index.html')
     expect(denied('/')).toBe(false)
     expect(denied('/asset-showcase-not-really')).toBe(true) // prefix rule, intentional
+  })
+})
+
+describe('the offline copy is of one version, whoever answers while a deploy goes round', () => {
+  const entry = (url: string, revision: string | null = null) => ({ url, revision, size: 7 })
+  const LIST = [entry('assets/index-9f2a1c.js'), entry('index.html', 'e983'), entry('scenes.html', 'a1'), entry('themes/index.json', 'b2')]
+  const keep = (list = LIST, version = '2588') => {
+    const put: string[][] = []
+    const { manifest } = keepFrontPageAs(frontPageOf(version), (...files) => void put.push(files))(list)
+    return { manifest, put }
+  }
+
+  it('keeps the front page under a name that no other version has', () => {
+    const { manifest, put } = keep()
+    expect(manifest.map((e) => e.url)).toEqual(['assets/index-9f2a1c.js', 'assets/front-2588.html', 'scenes.html', 'themes/index.json'])
+    expect(put, 'and the build puts it there').toEqual([['index.html', 'assets/front-2588.html']])
+    expect(frontPageOf('2589')).not.toBe(frontPageOf('2588'))
+  })
+
+  it('never asks for /index.html: that is the one name both versions answer to', () => {
+    expect(keep().manifest.some((e) => e.url === 'index.html')).toBe(false)
+  })
+
+  it('still knows when the same version was built anew', () => {
+    expect(keep().manifest[1].revision).toBe('e983')
+  })
+
+  it('the other version has no such file, and says so instead of handing out its own page', () => {
+    // src/worker/router.ts: a 404 under /assets/, the front page anywhere else.
+    expect(frontPageOf('2588')).toMatch(/^assets\//)
+  })
+
+  it('makes a name of any version there is', () => {
+    for (const version of ['2588+', 'dev', '', '../../etc', 'a b']) expect(frontPageOf(version), version).toMatch(/^assets\/front-\w+\.html$/)
+  })
+
+  it('no page in the list: no build, rather than a copy that opens nothing', () => {
+    expect(() => keep([entry('assets/index-9f2a1c.js')])).toThrow(/index\.html/)
+  })
+
+  it('is what the build does, and what every deep link gets', () => {
+    const build = readFileSync('vite.config.ts', 'utf8')
+    expect(build).toMatch(/^ *navigateFallback: frontPageOf\(appVersion\),$/m)
+    expect(build).toMatch(/^ *manifestTransforms: \[keepFrontPageAs\(frontPageOf\(appVersion\), \(from, to\) => copyFileSync\(/m)
   })
 })
 

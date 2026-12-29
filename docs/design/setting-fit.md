@@ -119,7 +119,7 @@ The table maps every current mod to an object. It prefers objects that canon or 
 | Mod id | Today | Proposed name | Essence of | Why this object | Flavour line (rare and legendary) | design-C family |
 |---|---|---|---|---|---|---|
 | `heavy` | Heavy Rounds | Thruster | an attitude thruster | Canon tie #1 (thruster to knockback), roster `thruster-echo` | none (common) | Weight |
-| `split` | Splinter | Mirror | a cracked mirror | Canon tie #1 (mirror to split shot), roster `mirror-echo` | "the colonist who was two" | Mirror |
+| `split` | Fork | Mirror | a cracked mirror | Canon tie #1 (mirror to split shot), roster `mirror-echo` | "the colonist who was two" | Mirror |
 | `homing` | Homing | Hornet Nest | a hornet nest | Canon tie #1 (seeker swarm), roster `nest-echo` | "a nest in the vents" | Flight |
 | `shock` | Tesla Rounds | Battery | a battery cell | The founding example in LORE.md, roster `cell-echo` | "the last charged cell" | Storm |
 | `overload` | Overload | Wrench | a pipe wrench | Roster `grip-echo`. LORE_GROUNDING says wrench is "weight/knockback", but canon gives knockback to the thruster, so the wrench keeps weight | "a wrench still gripped" | Weight |

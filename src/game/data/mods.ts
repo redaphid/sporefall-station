@@ -196,10 +196,10 @@ export const MODS: Record<string, ModDef> = {
     behavior: { explodeRadius: 1.6, explodeDamage: 14 },
   },
   split: {
-    id: 'split', name: 'Splinter', icon: '✳️', category: 'behavior', rarity: 'rare',
+    id: 'split', name: 'Fork', icon: '✳️', category: 'behavior', rarity: 'rare',
     maxStacks: 3,
-    blurb: 'Shots burst into shards on a hit.',
-    brief: 'bursts into shards',
+    blurb: 'Each hit forks the shot into shards that fly on.',
+    brief: 'forks into shards',
     behavior: { split: 2 },
   },
   splinterShot: {

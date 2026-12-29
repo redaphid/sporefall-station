@@ -116,7 +116,7 @@ describe('the words', () => {
   it('keep the room and the clock in every shorter way to say it but the last few', () => {
     const lines = missionChipLines(goal({ bloom: { secondsLeft: 7 }, lockdown: {} }))
     for (const line of lines) expect(line).toMatch(/7s$/)
-    expect(lines).toContain('…the security post · blooms in 7s')
+    expect(lines).toContain('…security post · blooms in 7s')
     lines.slice(1).forEach((line, i) => expect(line.length).toBeLessThan(lines[i].length))
   })
 

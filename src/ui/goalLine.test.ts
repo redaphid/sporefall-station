@@ -41,17 +41,38 @@ describe('missionChipLines', () => {
       }
   })
 
-  it('gives up the floor first, then the lockdown, then the goal from its front', () => {
+  it('gives up the floor first, then the lockdown, then every "the", then the goal from its front', () => {
     expect(missionChipLines({ floor: 3, missionText: 'Purge it in the net loft', missionComplete: false, lockdown: {} })).toEqual([
       'Floor 3 — LOCKDOWN · Purge it in the net loft',
       'LOCKDOWN · Purge it in the net loft',
       'Purge it in the net loft',
-      '…it in the net loft',
-      '…in the net loft',
-      '…the net loft',
+      'Purge it in net loft',
+      '…it in net loft',
+      '…in net loft',
       '…net loft',
       '…loft',
     ])
+  })
+
+  it('as a telegram it still says what to do, to what, and where, for every goal there is', () => {
+    const said = new Set<string>()
+    for (const text of GOALS) {
+      const lines = missionChipLines(goal(text))
+      const brief = lines[lines.indexOf(text) + 1]
+      expect(brief.split(' ')).toEqual(text.split(' ').filter((word) => word !== 'the'))
+      said.add(brief.replace(/(?<= (?:in|from) ).+?(?= before|$)/, '…'))
+    }
+    expect([...said].sort()).toEqual([
+      'Breach biolock and purge Mireclaw Alpha in …',
+      'Burn back Spore Node in … before it blooms',
+      'Extract specimen canister from …',
+      'Purge Mireclaw Alpha in …',
+    ])
+  })
+
+  it('takes "the" for a word, not for four letters, and says nothing twice', () => {
+    expect(missionChipLines(goal('Bathe the lathe'))).toEqual(['Floor 12 — Bathe the lathe', 'Bathe the lathe', 'Bathe lathe', '…lathe'])
+    expect(missionChipLines(goal('Get out'))).toEqual(['Floor 12 — Get out', 'Get out', '…out'])
   })
 
   it('has one way to say that the way out is open, or sealed', () => {
@@ -101,6 +122,12 @@ describe('the goal line on the screen', () => {
         const where = text.match(/(?:in|from) the (.+?)(?: before it blooms)?$/)?.[1]
         if (where) expect(said).toContain(where)
       }
+  })
+
+  it('a long room does not cost the goal its verb', () => {
+    room = 7 * 'Extract specimen canister from company infirmary ▸'.length
+    createMissionPanel(mount, {}).update(view('Extract the specimen canister from the company infirmary'))
+    expect(chip().textContent).toBe('Extract specimen canister from company infirmary ▸')
   })
 
   it('says all of it where there is room', () => {

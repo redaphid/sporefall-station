@@ -64,7 +64,7 @@ await playAll({
       const said = looks(page, 6.5)
       await sleep(2200)
       await shoot(page, who.replace(' ', '-'))
-      check(/^(Pick lock > )?Picking… > (Close|Try door)$/.test(await said), `${who} reads "Picking…" until it is open`, await said)
+      check(/^(Pick lock > )?Picking… > USE > (Close|Try door)$/.test(await said), `${who} reads "Picking…" until it is open`, await said)
     }
   },
   'two at one door': async () => {
@@ -87,7 +87,7 @@ await playAll({
     const said = looks(r.page, 5)
     await sleep(700)
     await shoot(r.page, 'two')
-    check(/^Picking… > (Close|Try door|Blocked)$/.test(await said), 'the host has it open first: no lock to pick again in between', await said)
+    check(/^Picking… > USE > (Close|Try door|Blocked)$/.test(await said), 'the host has it open first: no lock to pick again in between', await said)
   },
   'walks off in the middle': async () => {
     const r = await room()

@@ -125,6 +125,29 @@ describe('what the guest is told, and what the host then does', () => {
     if (after || happened) expect(g.tag()?.text).toBe(after)
   })
 
+  it('on the way through an open door the button is quiet, by the guest\u2019s own feet and nobody else\u2019s', async () => {
+    let walk: Partial<InputCmd> = {}
+    const g = await duo((w) => door(w, 6, 4, { open: true }), { guestInput: () => ({ sample: () => ({ ...emptyInput(), ...walk }) }) })
+    await g.stand(6.5, 7)
+    const [said, from] = [new Set<string>(), g.body().pos.y]
+    walk = { moveY: -1 }
+    for (let i = 0; i < 90 && g.body().pos.y > 2.6; i++) {
+      await g.wait(1)
+      said.add(g.button())
+    }
+    expect(from - g.body().pos.y, 'all the way through, on the host as well').toBeGreaterThan(4)
+    expect([...said]).toEqual(['USE'])
+    // Back to it, and there they stay. The host stands still by the wall all the while.
+    walk = { moveY: 1 }
+    while (g.body().pos.y < 3.3) await g.wait(1)
+    walk = {}
+    await g.wait(8)
+    expect(g.button()).toBe('USE')
+    await g.wait(60)
+    expect(g.button()).toBe('Close')
+    expect(g.tag()?.text).toBe('Close')
+  })
+
   it('a plain lock has its own prompt, with its price, and then its own ring', async () => {
     const g = await duo((w) => door(w, 6, 4, LOCK))
     await g.stand(...NEAR)

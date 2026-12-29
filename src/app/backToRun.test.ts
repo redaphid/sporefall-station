@@ -144,7 +144,7 @@ describe('what the pause card says to them', () => {
     w.entities.find((e) => e.playerCtl)!.dead = true
     spawnPlayer(w, 2, 12, 10)
     spawnPlayer(w, 1, 13, 10)
-    expect(backLine({ world: w, savedAt: NOW }, '2550', undefined, NOW)).toEqual({ who: [0, 1], text: 'Back in your run', hint: 'Press a button in turn: P1, P2' })
+    expect(backLine({ world: w, savedAt: NOW }, '2550', undefined, NOW)).toEqual({ who: [0, 1], text: 'Back in your run', hint: 'Press in turn to play: P1, P2' })
     expect(backLine({ world: w, savedAt: NOW }, '2550', '2549', NOW).text).toBe('The game was updated')
   })
 })

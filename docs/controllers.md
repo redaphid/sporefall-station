@@ -104,6 +104,10 @@ of what it holds, so a stick that drifts holds nothing down for the others.
 A pad joins once and keeps its slot, also when a new run begins: "Run it back" lands
 everybody who holds one (`HostSession.tick`). `e2e/run-two-again.sh` films that.
 
+A saved run opened again has player one in it. Everybody else is set aside, in the save and
+out of the world (`src/game/aside.ts`), and comes in beside player one with the first press
+on another controller. `ONLY="one of two" node e2e/back-to-your-run.mjs` films it.
+
 ### Feel
 
 - Sticks use a **radial deadzone with rescale** (`readPad.ts`): output

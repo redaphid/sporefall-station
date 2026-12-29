@@ -291,6 +291,8 @@ export interface DraftHand {
   /** The run's opening hand, dealt at the landing of floor 1 (draft.ts
    * `dealOpeningDraft`) rather than on a floor exit. Absent on floor-exit hands. */
   opening?: true
+  /** New deals this player has paid for since the hand came up. Absent on the first. */
+  deals?: number
 }
 
 export interface Loadout {

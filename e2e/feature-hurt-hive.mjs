@@ -4,13 +4,17 @@
  * until it could no longer see the gun, wonder what that noise was, turn round, and
  * see the gun.
  *
+ * An acolyte did the same in a doorway, for another reason: the station was calling
+ * everybody back. So did a hound, for no reason at all.
+ *
  * The real build on a fake clock: 60 frames to the second on any machine, one
  * screenshot every other frame. The strip at the top is the film's, not the game's:
  * how far away it is, second by second.
  *
  *   BASE_URL=http://127.0.0.1:4990 node e2e/feature-hurt-hive.mjs
  *
- * HIVE_NAME names the film, and HIVE_KIND puts another creature in it.
+ * HIVE_NAME names the film, and HIVE_KIND puts another creature in it: sporeling, pod,
+ * acolyte (a wall with a gap in it, and the station on alert) or gloamhound.
  * E2E_CHROMIUM: a browser already on the box, where playwright's own is not.
  */
 import { execFileSync } from 'node:child_process'
@@ -22,7 +26,12 @@ import { BASE, OUT, holdStill } from './lib.mjs'
 
 const NAME = process.env.HIVE_NAME ?? 'hurt-hive'
 const KIND = process.env.HIVE_KIND ?? 'sporeling'
-const { hp, speed, sight } = { sporeling: { hp: 22, speed: 4.4, sight: 9 }, pod: { hp: 26, speed: 3, sight: 8 } }[KIND]
+const { hp, speed, sight, behavior = 'vermin', faction = 'rootcult', called = false } = {
+  sporeling: { hp: 22, speed: 4.4, sight: 9 },
+  pod: { hp: 26, speed: 3, sight: 8 },
+  acolyte: { hp: 35, speed: 3.6, sight: 8, behavior: 'hunter', called: true },
+  gloamhound: { hp: 32, speed: 4.2, sight: 10, behavior: 'hound', faction: 'neutral' },
+}[KIND]
 const FPS = 30
 const SECONDS = 9
 const shots = join(OUT, `frames-${NAME}`)
@@ -31,7 +40,7 @@ mkdirSync(shots, { recursive: true })
 
 const [W, H] = [60, 13]
 const rows = Array.from({ length: H }, (_, y) => Array.from({ length: W }, (_, x) =>
-  x === 0 || y === 0 || x === W - 1 || y === H - 1 ? '#' : x === 10 && y === 6 ? '@' : '.').join(''))
+  x === 0 || y === 0 || x === W - 1 || y === H - 1 || (called && x === 18 && Math.abs(y - 6) > 1) ? '#' : x === 10 && y === 6 ? '@' : '.').join(''))
 
 const world = JSON.parse(readFileSync(new URL('../src/game/__fixtures__/combat-stage.json', import.meta.url), 'utf8'))
 world.level = { rows }
@@ -43,8 +52,9 @@ me.loadout.inventory[0].qty = 9999
 world.entities = [me, {
   ...body, ...at(14.5, 6.5), archetype: KIND, speed, facing: Math.PI,
   health: { hp: 3, max: hp, iframes: 0 }, combat: { weapon: 'fists', cooldown: 0 },
-  ai: { mode: 'idle', faction: 'rootcult', home: { x: 14.5, y: 6.5 }, thinkAt: 0, sightRange: sight, behavior: 'vermin' },
+  ai: { mode: 'idle', faction, home: { x: 14.5, y: 6.5 }, thinkAt: 0, sightRange: sight, behavior },
 }]
+if (called) Object.assign(world.mission, { bossAggroTriggered: true, alertTick: 0, alertFocusId: me.id, alertMark: { x: 10.5, y: 6.5 } })
 world.hostile = true
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM })

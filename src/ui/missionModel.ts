@@ -44,11 +44,15 @@ export interface MissionViewLike {
   bloom?: { secondsLeft: number }
 }
 
+/** The way out while the seal holds and its clock runs. When, not only that it is shut:
+ * the banner has just sent them there, and "sealed" beside "get to it" is no direction. */
+const opensIn = (seconds: number): string => `LAUNCH BAY opens in ${seconds}s`
+
 /** The line that tells the player WHY the way out is shut, or undefined when no
  * lockdown is in force. */
 const lockdownText = (v: Pick<MissionViewLike, 'lockdown'>): string | undefined => {
   if (!v.lockdown) return undefined
-  if (v.lockdown.secondsLeft !== undefined) return `LAUNCH BAY SEALED · lockdown ${v.lockdown.secondsLeft}s`
+  if (v.lockdown.secondsLeft !== undefined) return opensIn(v.lockdown.secondsLeft)
   return `LOCKDOWN · the alarm will hold the Launch Bay ${LOCKDOWN_TICKS / 30}s after the objective`
 }
 
@@ -120,7 +124,7 @@ export const isLate = (v: Pick<MissionViewLike, 'missionComplete' | 'bloom'>): b
 /** Collapsed-chip text — parity with the old one-line mission readout. */
 export const missionChipText = (v: ChipView): string => {
   const secs = v.lockdown?.secondsLeft
-  if (v.missionComplete && secs !== undefined) return `Floor ${v.floor} — LAUNCH BAY SEALED · ${secs}s`
+  if (v.missionComplete && secs !== undefined) return `Floor ${v.floor} — ${opensIn(secs)}`
   if (v.missionComplete) return `Floor ${v.floor} — LAUNCH BAY is open!`
   return `Floor ${v.floor} — ${v.lockdown ? 'LOCKDOWN · ' : ''}${goalText(v)}`
 }

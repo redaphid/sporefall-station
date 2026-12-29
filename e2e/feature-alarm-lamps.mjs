@@ -112,7 +112,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         steps,
         calls,
         disagreed: window.__lamps.filter((s) => s.lit !== s.alarm).map((s) => `${s.tick}: sim ${s.alarm}, lamps ${s.lit}`),
-        sealedLines: [...new Set(window.__lamps.filter((s) => /SEALED|LOCKDOWN/.test(s.line)).map((s) => s.line.replace(/\d+s/, 'Ns')))],
+        sealedLines: [...new Set(window.__lamps.filter((s) => /opens in|LOCKDOWN/.test(s.line)).map((s) => s.line.replace(/\d+s/, 'Ns')))],
       }
     },
     expect: (s) => {
@@ -129,7 +129,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         JSON.stringify(s.steps) !== JSON.stringify(want) && `the lamps told another story: ${JSON.stringify(s.steps)}`,
         s.calls.some((n) => n !== 1) && `each lamp should call once, got ${s.calls}`,
         s.disagreed.length > 0 && `lamps and sim disagreed: ${s.disagreed.slice(0, 5)}`,
-        !s.sealedLines.some((l) => l.includes('LAUNCH BAY SEALED')) && 'the bay never sealed on the prize',
+        !s.sealedLines.some((l) => l.includes('LAUNCH BAY opens in')) && 'the bay never sealed on the prize',
       ].filter(Boolean)
     },
   })

@@ -128,10 +128,10 @@ describe('#86 lockdown: the HUD says why the Launch Bay is shut', () => {
     expect(missionObjectives(v)[1]).toMatchObject({
       key: 'exit',
       state: 'locked',
-      text: 'LAUNCH BAY SEALED · lockdown 14s',
+      text: 'LAUNCH BAY opens in 14s',
       link: { x: 40.5, y: 40.5 },
     })
-    expect(missionChipText(v)).toBe('Floor 1 — LAUNCH BAY SEALED · 14s')
+    expect(missionChipText(v)).toBe('Floor 1 — LAUNCH BAY opens in 14s')
   })
 
   it('no lockdown: exactly the pre-#86 row and chip', () => {
@@ -144,6 +144,6 @@ describe('#86 lockdown: the HUD says why the Launch Bay is shut', () => {
       base({ missionText: 'Reach the Launch Bay', missionComplete: true, missionTargetId: undefined, lockdown: { secondsLeft: 3 } }),
     )
     expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({ key: 'exit', state: 'locked', text: 'LAUNCH BAY SEALED · lockdown 3s' })
+    expect(rows[0]).toMatchObject({ key: 'exit', state: 'locked', text: 'LAUNCH BAY opens in 3s' })
   })
 })

@@ -21,6 +21,7 @@ import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
+import { holdStill } from './lib.mjs'
 
 const BASE = (process.env.BASE_URL ?? 'http://127.0.0.1:4999').replace(/\/+$/, '')
 const NAME = process.env.PADS_NAME ?? 'coop-pads'
@@ -81,7 +82,7 @@ await until(friend, 'the friend world', () => window.world?.entities?.length > 1
 
 // One clock for both pages: they share a context, and to run it for each in turn
 // is to run it twice.
-await context.clock.pauseAt((await host.evaluate(() => Date.now())) + 1000)
+await holdStill(context.clock, host, 1000)
 let film = 0
 /** Run both phones on for `s` seconds, filming. */
 const roll = async (s) => {

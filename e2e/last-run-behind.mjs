@@ -13,7 +13,7 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
-import { BASE, OUT } from './lib.mjs'
+import { BASE, OUT, holdStill } from './lib.mjs'
 
 mkdirSync(OUT, { recursive: true })
 const SIZE = { width: 852, height: 393 }
@@ -30,7 +30,7 @@ const open = async () => {
   await page.clock.install()
   await page.goto(`${BASE}/?${new URLSearchParams({ debug: '', mode: 'solo', draft: 'off', seed: '3', e2e: '1' })}`)
   await page.waitForFunction(() => window.world?.tick > 3 && window.__project, null, { timeout: 240_000 })
-  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 20_000)
+  await holdStill(page.clock, page, 20_000)
   return page
 }
 const frame = (page) => page.clock.runFor(17)

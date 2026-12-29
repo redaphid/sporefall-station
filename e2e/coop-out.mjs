@@ -15,7 +15,7 @@ import { mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { chromium } from 'playwright'
-import { BASE, OUT } from './lib.mjs'
+import { BASE, OUT, holdStill } from './lib.mjs'
 
 const NAME = process.env.OUT_NAME ?? 'coop-out'
 const ROOM = `out-${process.pid}`
@@ -83,7 +83,7 @@ const expect = async (what, wanted) => {
 }
 
 await quiet()
-await context.clock.pauseAt((await host.evaluate(() => Date.now())) + 1000)
+await holdStill(context.clock, host, 1000)
 await roll(0.5)
 
 // 1. The friend goes down, with the host too far off to help.
@@ -124,7 +124,7 @@ await host.evaluate(() => {
 await until(host, 'floor 2', () => window.world.floor === 2)
 await quiet()
 await sleep(700)
-await context.clock.pauseAt((await host.evaluate(() => Date.now())) + 500)
+await holdStill(context.clock, host, 500)
 await roll(1.5)
 await expect('a floor later', [null, null])
 

@@ -53,6 +53,21 @@ export const releaseBrowser = async () => {
 }
 
 /**
+ * Stop the clock of a page (and of all that share its context) `ahead` ms from now. On a
+ * busy machine that moment can be over by the time it is asked for, and no clock stops in
+ * the past: then ask again, further on.
+ */
+export const holdStill = async (clock, page, ahead = 1000) => {
+  for (; ; ahead *= 2) {
+    try {
+      return await clock.pauseAt((await page.evaluate(() => Date.now())) + ahead)
+    } catch (e) {
+      if (ahead > 8000) throw e
+    }
+  }
+}
+
+/**
  * Playwright's per-context webm → a real h264 mp4 in OUT, cleaning up after
  * itself. Split out of `record()` so the MULTI-PAGE scenarios (co-op needs two
  * or three pages in one context, which `record()`'s single-page shape cannot

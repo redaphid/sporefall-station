@@ -543,7 +543,7 @@ export const createOverlay = (mount: HTMLElement, cameraSource?: CameraSource, o
         placed.push({ item: it, el: te.root, rect: { x, y, w, h } })
       }
       // Spread overlapping boxes, then clamp each fully inside the viewport.
-      const spread = deOverlap(placed.map((p) => p.rect))
+      const spread = deOverlap(placed.map((p) => p.rect), undefined, undefined, placed.map(({ item }) => (item.mode === 'entity' ? { x: item.ax, y: item.ay } : undefined)))
       placed.forEach((p, i) => {
         const c = clampToViewport(spread[i], vw, vh)
         p.el.style.transform = `translate(${Math.round(c.x)}px, ${Math.round(c.y)}px)`

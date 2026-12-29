@@ -17,7 +17,7 @@ import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { chromium } from 'playwright'
-import { BASE, OUT } from './lib.mjs'
+import { BASE, OUT, holdStill } from './lib.mjs'
 
 const NAME = process.env.THROW_NAME ?? 'throw-while-firing'
 const FPS = 30
@@ -43,7 +43,7 @@ await page.goto(`${BASE}/?mode=solo&e2e=1&world=@inline`, { waitUntil: 'load' })
 await page.waitForFunction(() => typeof window.__loadWorld === 'function')
 await page.evaluate((w) => window.__loadWorld(w), world)
 for (let i = 0; i < 400 && !(await page.evaluate(() => window.world?.tick > 5)); i++) await sleep(50)
-await context.clock.pauseAt((await page.evaluate(() => Date.now())) + 500)
+await holdStill(context.clock, page, 500)
 
 const cdp = await context.newCDPSession(page)
 const button = await page.getByText(/^THROW/).boundingBox()

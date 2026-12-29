@@ -15,7 +15,7 @@ import { mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { chromium } from 'playwright'
-import { BASE, OUT } from './lib.mjs'
+import { BASE, OUT, holdStill } from './lib.mjs'
 
 const NAME = process.env.LATE_NAME ?? 'coop-late'
 const ROOM = `late-${process.pid}`
@@ -94,7 +94,7 @@ await until(host, 'the dark', () => window.world.director.dark)
 
 // The lights are out for twelve seconds: stop the clock (it is one for both
 // pages) while the friend's page loads, and step it until they are in.
-await context.clock.pauseAt((await host.evaluate(() => Date.now())) + 200)
+await holdStill(context.clock, host, 200)
 const guest = await open('GUEST', 'mode=join&name=Guest')
 const inside = () => window.world?.entities?.some((e) => e.playerCtl)
 for (let i = 0; !(await guest.evaluate(inside)); i++) {

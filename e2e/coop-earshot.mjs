@@ -18,7 +18,7 @@ import { mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { chromium } from 'playwright'
-import { BASE, OUT } from './lib.mjs'
+import { BASE, OUT, holdStill } from './lib.mjs'
 
 const NAME = process.env.EARSHOT_NAME ?? 'coop-earshot'
 const BEFORE = process.env.EARSHOT_BEFORE === '1'
@@ -102,7 +102,7 @@ await host.evaluate(({ x, y }) => {
 // From here the clock is ours, one for both pages: they share a context, and to
 // run it for each in turn is to run it twice. One step is one 60 Hz frame, with
 // time after it for the packets to cross, and the guest's mouse moving throughout.
-await context.clock.pauseAt((await host.evaluate(() => Date.now())) + 1000)
+await holdStill(context.clock, host, 1000)
 let frame = 0
 const step = async () => {
   await guest.mouse.move(460 + 50 * Math.cos(frame / 9), 240 + 50 * Math.sin(frame / 9))

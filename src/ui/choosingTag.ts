@@ -48,7 +48,8 @@ interface Spot {
 
 /** Where the words go, `w` by `h`: over the heads of the friends they are about and of
  * whoever stands among them, or under all their feet, and a little to one side where
- * something `taken` is in the way of both. With room nowhere, under their feet. */
+ * something `taken` is in the way of both. On a small glass both rows may be full: then
+ * in the free place nearest to them. With room nowhere, under their feet. */
 export const choosingSpot = (
   about: readonly Spot[],
   bystanders: readonly Spot[],
@@ -63,13 +64,25 @@ export const choosingSpot = (
     const ys = [...about, ...near.filter((p) => p.x > left - BODY && p.x < left + w + BODY)].map((p) => p.y)
     return [Math.min(...ys) - OVER - h, Math.max(...ys) + UNDER].map((top) => ({ left, top: Math.round(top) }))
   }
-  const free = ({ left, top }: { left: number; top: number }): boolean =>
-    top >= MARGIN && top + h <= screen.screenH - MARGIN && !taken({ left, top, right: left + w, bottom: top + h })
+  // A pixel less each way: the two rows are rounded.
+  const bodies = [...about, ...bystanders].map((p): Box => ({ left: p.x - BODY, right: p.x + BODY, top: p.y - OVER + 1, bottom: p.y + UNDER - 1 }))
+  const free = ({ left, top }: { left: number; top: number }): boolean => {
+    const box = { left, top, right: left + w, bottom: top + h }
+    return top >= MARGIN && box.bottom <= screen.screenH - MARGIN && !bodies.some((b) => meets(b, box)) && !taken(box)
+  }
   for (let off = 0; off <= w; off += STEP) {
     const spot = [...spots(off), ...spots(-off)].find(free)
     if (spot) return spot
   }
-  return spots(0)[1]
+  const height = about.reduce((sum, p) => sum + p.y, 0) / about.length - (OVER - UNDER) / 2
+  let best = spots(0)[1]
+  let least = Infinity
+  for (let top = MARGIN; top + h <= screen.screenH - MARGIN; top += STEP)
+    for (let left = MARGIN; left + w <= screen.screenW - MARGIN; left += STEP) {
+      const far = Math.hypot(left + w / 2 - mid, top + h / 2 - height)
+      if (far < least && free({ left, top })) [best, least] = [{ left, top }, far]
+    }
+  return best
 }
 
 export interface ChoosingTag {

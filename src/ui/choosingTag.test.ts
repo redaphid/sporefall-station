@@ -168,6 +168,55 @@ describe('choosingSpot', () => {
     expect(choosingSpot([{ x: 400, y: 200 }], [], SIZE, GLASS, () => true)).toEqual({ left: 320, top: 220 })
   })
 
+  // Cleo's first look at the station, on the smallest glass there is, stage px. Odile and
+  // Bram choose; the ring that says WALK is under their feet and the lift is to their right.
+  const SMALL = { screenW: 568, screenH: 320 }
+  const LINE = { w: 207, h: 26 }
+  const CLEO = { x: 129, y: 160 }
+  const [ODILE, BRAM] = [{ x: 161, y: 128 }, { x: 161, y: 160 }]
+  const SEEN: Box[] = (
+    [[12, 10, 174, 96], [174, 34, 394, 57], [234, 62, 333, 80], [464, 50, 558, 79], [482, 10, 558, 44], [430, 110, 548, 228], [28, 196, 138, 306], [312, 196, 422, 306], [247, 148, 365, 190]] as const
+  ).map(([left, top, right, bottom]) => ({ left, top, right, bottom }))
+  const small = (at: { left: number; top: number }): Box => ({ ...at, right: at.left + LINE.w, bottom: at.top + LINE.h })
+
+  it('with no room over their heads or under their feet, stands beside them, and not on the ring that says WALK', () => {
+    const at = small(choosingSpot([ODILE, BRAM], [CLEO, ODILE, BRAM], LINE, SMALL, (b) => SEEN.some((s) => meets(s, b))))
+    for (const s of SEEN) expect(meets(at, s), JSON.stringify([at, s])).toBe(false)
+    for (const p of [CLEO, ODILE, BRAM]) expect(covers(at, p)).toBe(false)
+    expect(at.left - ODILE.x, 'within reach of them').toBeLessThan(40)
+  })
+
+  it('keeps its place over a head that is half a pixel further down', () => {
+    for (let y = 200; y < 201; y += 0.1) expect(choosingSpot([{ x: 400, y }], [{ x: 400, y }], SIZE, GLASS, free).top).toBe(Math.round(y - 48 - 26))
+  })
+
+  it('never covers a thing or a body while there is a place where it would not', () => {
+    // A small sum in place of a die: the same thousand rooms on every machine.
+    let n = 7
+    const roll = (below: number): number => (n = (n * 48271) % 2147483647) % below
+    let tight = 0
+    for (let room = 0; room < 1000; room++) {
+      const who = Array.from({ length: 1 + roll(3) }, () => ({ x: 20 + roll(528), y: 48 + roll(250) }))
+      const things: Box[] = Array.from({ length: 4 + roll(24) }, () => {
+        const [left, top] = [roll(520), roll(300)]
+        return { left, top, right: left + 30 + roll(180), bottom: top + 16 + roll(90) }
+      })
+      const taken = (b: Box): boolean => things.some((s) => meets(s, b))
+      const clear = (b: Box): boolean => b.left >= 0 && b.top >= 0 && b.right <= 568 && b.bottom <= 320 && !taken(b) && !who.some((p) => covers(b, p))
+      const about = who.slice(0, 1 + roll(who.length))
+      if (clear(small(choosingSpot(about, who, LINE, SMALL, taken)))) continue
+      // It found nothing. So nothing there is with room to spare on every side.
+      tight++
+      for (let left = 6; left + LINE.w <= 562; left += 6)
+        for (let top = 6; top + LINE.h <= 314; top += 6) {
+          const roomy = { left: left - 12, top: top - 12, right: left + LINE.w + 12, bottom: top + LINE.h + 12 }
+          expect(clear(roomy), `room ${room}: ${left},${top} was free`).toBe(false)
+        }
+    }
+    expect(tight, 'and some rooms are full').toBeGreaterThan(50)
+    expect(tight).toBeLessThan(900)
+  })
+
   it('does not climb over a friend at the far end of the room', () => {
     expect(choosingSpot([{ x: 400, y: 300 }], [{ x: 400, y: 90 }], SIZE, GLASS, free).top).toBe(300 - 48 - 26)
   })

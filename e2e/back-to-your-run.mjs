@@ -12,6 +12,7 @@
 //     comes straight back to it, and says which it was
 //   • a run that is over is not offered
 //   • two on a sofa: both sit down again, in what they had on
+//   • and with one of them at home, she is not in it until somebody holds her controller
 //   • a link, a film and a debugger open as they did
 //   • beside a room they were hosting, the menu says which is which (needs the relay)
 //
@@ -244,9 +245,9 @@ await playAll({
       const at = await look(page)
       check(/^Back to your run Floor 2, 2 players/.test(at.menu[0]), 'two: the menu says so', at.menu[0])
       await page.locator('.sf-start__btn').first().tap()
-      const then = await waits(page, 'two', /^P1 and P2: Back in your run ?Press a button in turn: P1, P2$/)
+      const then = await waits(page, 'two', /^P1 and P2: Back in your run ?Press a button in turn: P1, P2\. The rest sit out$/)
       if (!first) await shot(page, 'sofa-card')
-      check(then.you.length === 2, 'two: both of them are there', JSON.stringify(then.you))
+      check(then.you.length === 1, 'two: nobody holds the second yet, and she is not there', JSON.stringify(then.you))
       await page.evaluate(() => plugIn(2))
       await sleep(900)
       // One presses Resume and has the first seat; the other's first press is for the second.
@@ -275,6 +276,46 @@ await playAll({
       const now = await look(page)
       check(now.you.length === 2 && now.you[1][1] === 'rapid1', 'two: nobody new has come, and P2 has the same gun', JSON.stringify(now.you))
       if (!first) await shot(page, 'sofa')
+    }
+  },
+  async 'one of two'() {
+    for (const [name, size] of [['tv', { width: 1280, height: 720 }], ['phone', { width: 740, height: 360 }], ['small', { width: 568, height: 320 }]]) {
+      const page = await tuesday(await monday(size, 2), size)
+      await page.locator('.sf-start__btn').first().tap()
+      const then = await waits(page, `one of two, ${name}`, /The rest sit out$/)
+      const line = await page.evaluate(() => {
+        const el = document.querySelector('[data-role=pause-pads]')
+        const r = el.getBoundingClientRect()
+        return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && el.scrollWidth <= el.clientWidth + 1
+      })
+      check(line, `${name}: the line is whole`)
+      await shot(page, `one-${name}-card`)
+      await page.getByRole('button', { name: 'Resume' }).tap()
+      await goesOn(page, then, name)
+      await sleep(1500)
+      const alone = await page.evaluate(() => ({ n: world.entities.filter((e) => e.playerCtl).length, aside: world.aside?.length, over: world.gameOver, plates: document.body.innerText.includes('P2') }))
+      check(alone.n === 1 && alone.aside === 1 && !alone.over && !alone.plates, `${name}: he plays alone, and nothing on the glass speaks of her`, JSON.stringify(alone))
+      await shot(page, `one-${name}-alone`)
+      await page.evaluate(() => {
+        world.mission.complete = world.mission.exitUnlocked = true
+        const e = world.entities.find((p) => p.playerCtl)
+        for (const at of [e.pos, e.prevPos]) Object.assign(at, { x: world.level.exit.x + 0.5, y: world.level.exit.y + 0.5 })
+      })
+      await page.waitForFunction(() => world.floor === 3, null, { timeout: 20000 })
+      await page.evaluate(() => world.entities.forEach((e) => (e.ai ? (e.dead = true) : e.playerCtl && delete e.playerCtl.draft)))
+      await page.evaluate(() => plugIn(2))
+      await sleep(900)
+      await push(page, 0, A)
+      await sleep(400)
+      await push(page, 1, A)
+      await sleep(900)
+      const both = await page.evaluate(() => {
+        const [a, b] = world.entities.filter((e) => e.playerCtl)
+        return { far: b && Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y), gun: b?.loadout.inventory[0]?.mods?.[0].id, aside: world.aside?.length }
+      })
+      check(both.far < 3 && both.gun === 'rapid' && !both.aside, `${name}: a floor further down she comes in beside him, with her gun`, JSON.stringify(both))
+      await shot(page, `one-${name}-both`)
+      await page.close()
     }
   },
   async 'links and films'() {

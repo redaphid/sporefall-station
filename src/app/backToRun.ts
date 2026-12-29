@@ -25,8 +25,8 @@ export const runToGoBackTo = (store: KeyValueStore | undefined): KeptRun | undef
   return undefined
 }
 
-/** Who is still in it. */
-const crewOf = ({ world }: KeptRun): Entity[] => world.entities.filter((e) => e.playerCtl && !e.dead)
+/** Who is still in it, held by somebody or not. */
+const crewOf = ({ world }: KeptRun): Entity[] => [...world.entities.filter((e) => e.playerCtl && !e.dead), ...(world.aside ?? [])]
 
 /** The button on the menu: "Back to your solo run", and "Floor 4, 5 cards, yesterday" */
 export const keptRunWords = (kept: KeptRun, now?: number): [name: string, line: string] => {
@@ -61,13 +61,14 @@ export const takeMidRun = (tab: KeyValueStore | undefined): string | undefined =
 
 /** What the pause card says to whoever has just come back. `was`: the build they left, if
  * the page went from under them. More than one on a sofa: seats go by who presses first
- * (input/padAssign.ts), so it says how each of them gets their own body back. */
+ * (input/padAssign.ts), so it says how each of them gets their own body back. Whoever does
+ * not press is left out of it (game/aside.ts). */
 export const backLine = (kept: KeptRun, build: string, was?: string, now?: number): CardLine => {
   const crew = crewOf(kept).map((_, seat) => seat)
   const then = ago(kept.savedAt, now)
   return {
     who: crew.length > 1 ? crew : [],
     text: was !== undefined && was !== build ? 'The game was updated' : 'Back in your run',
-    hint: crew.length > 1 ? `Press a button in turn: ${crew.map(playerLabel).join(', ')}` : `All as you left it${then && ` ${then}`}`,
+    hint: crew.length > 1 ? `Press a button in turn: ${crew.map(playerLabel).join(', ')}. The rest sit out` : `All as you left it${then && ` ${then}`}`,
   }
 }

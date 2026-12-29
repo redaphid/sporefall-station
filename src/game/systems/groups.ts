@@ -46,6 +46,7 @@ import { SIM_RATE, type EntityId, type Vec2 } from '../types'
 import { addEntity, emitNoise, type World } from '../world'
 import { detonate } from './combat'
 import { canSeeEntity, perceives } from './goals'
+import { isMovementLocked } from './statusFx'
 
 // ── State ──────────────────────────────────────────────────────────────────
 
@@ -606,8 +607,12 @@ const updateRaid = (w: World, g: GroupState, members: Entity[]): void => {
     return
   }
 
+  // The living count, for morale and for whoever limps back to the medic. Only the able
+  // do anything: no bell, pulse, shell, charge or call to the gun comes out of the ice.
+  const able = members.filter((m) => !isMovementLocked(m))
+
   // ── Command: the leader's bell rallies everyone in earshot ──
-  if (leader) {
+  if (leader && able.includes(leader)) {
     for (const m of members) {
       if (m === leader) continue
       if (d2(m.pos, leader.pos) <= RALLY_RADIUS) m.ai!.rallyUntil = w.tick + RALLY_LINGER
@@ -624,7 +629,7 @@ const updateRaid = (w: World, g: GroupState, members: Entity[]): void => {
     else if (m.ai!.healing && frac >= RETURN_FRAC) m.ai!.healing = undefined
   }
   if (medics.length > 0 && (w.tick - g.since) % HEAL_INTERVAL === 0) {
-    for (const medic of medics) healPulse(w, medic, members)
+    for (const medic of medics) if (able.includes(medic)) healPulse(w, medic, members)
   }
 
   // ── Phase ──
@@ -637,11 +642,11 @@ const updateRaid = (w: World, g: GroupState, members: Entity[]): void => {
     const rushed = players.some((p) => guns.some((a) => d2(a.pos, p.pos) <= SIEGE_BREAK))
     if (guns.length === 0 || rushed || w.tick - g.since >= SIEGE_MAX_TICKS) setPhase(w, g, 'attack', members)
   } else if (g.phase === 'sapping') {
-    updateSappers(w, g, members, target)
+    updateSappers(w, g, members, able, target)
   }
 
   // ── The siege gun fires in siege AND once the assault is on ──
-  if (target) for (const m of members) if (roleOf(m) === 'artillery') lob(w, g, m, members, target)
+  if (target) for (const m of able) if (roleOf(m) === 'artillery') lob(w, g, m, able, target)
 }
 
 const dissolveRouted = (w: World, g: GroupState, members: Entity[], players: Entity[]): void => {
@@ -697,7 +702,7 @@ export const nextSealedDoor = (w: World, from: Entity, to: Vec2): { door: Entity
   return undefined
 }
 
-const updateSappers = (w: World, g: GroupState, members: Entity[], target: Entity | undefined): void => {
+const updateSappers = (w: World, g: GroupState, members: Entity[], able: Entity[], target: Entity | undefined): void => {
   const sapper = members.find((m) => roleOf(m) === 'sapper')
   // A planted charge goes off whether or not its sapper lived to see it.
   if (g.chargeAt !== undefined && w.tick >= g.chargeAt) {
@@ -725,7 +730,7 @@ const updateSappers = (w: World, g: GroupState, members: Entity[], target: Entit
     setPhase(w, g, 'attack', members) // nothing sealed between us and them: go
     return
   }
-  if (d2(sapper.pos, door.pos) <= PLANT_RANGE) {
+  if (able.includes(sapper) && d2(sapper.pos, door.pos) <= PLANT_RANGE) {
     g.chargeAt = w.tick + FUSE_TICKS
     w.events.push({ type: 'sapperCharge', entityId: sapper.id, doorId: door.id, x: door.pos.x, y: door.pos.y, fuse: FUSE_TICKS })
     for (const m of members) m.ai!.thinkAt = w.tick // clear the blast NOW
@@ -733,12 +738,12 @@ const updateSappers = (w: World, g: GroupState, members: Entity[], target: Entit
 }
 
 /** The siege gun: a shell lobbed over everything at the raid's fix on the
- * target — only when some member actually SEES it (a spotter), in range, and
+ * target — only when some able member actually SEES it (a spotter), in range, and
  * off cooldown. Aim scatter is a stateless fork, not the sim stream. */
-const lob = (w: World, g: GroupState, gun: Entity, members: Entity[], target: Entity): void => {
+const lob = (w: World, g: GroupState, gun: Entity, able: Entity[], target: Entity): void => {
   if (w.tick < (gun.ai!.lobAt ?? 0)) return
   if (g.phase === 'routed') return
-  if (!members.some((m) => perceives(w, m, target))) return
+  if (!able.some((m) => perceives(w, m, target))) return
   const d = d2(gun.pos, target.pos)
   if (d < LOB_MIN || d > LOB_MAX) return
   const r = groupRng(w, `lob:${gun.id}:${w.tick}`)
@@ -916,6 +921,7 @@ const hiveSystem = (w: World): void => {
       const c = w.byId.get(id)
       return c !== undefined && !c.dead
     })
+    if (isMovementLocked(s)) continue // held fast, it buds and roots nothing
     const near = nearestOf(players, s.pos)
     const nd = near ? d2(near.pos, s.pos) : Infinity
     if (w.tick >= h.nextSpawnAt) {

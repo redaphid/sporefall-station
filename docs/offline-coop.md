@@ -117,8 +117,9 @@ Permissions → Nearby devices → Allow**, then reopen the game.
   than full pictures. It's tuned for this and feels smooth; expect a tiny bit of
   rubber-banding on other players if someone walks far from the pack.
 - **If someone drops** (walked out of range, phone slept): the game holds their
-  character for about **90 seconds** and quietly tries to reconnect. Get back in
-  range and they pop right back in where they were.
+  character for **five minutes**, and nothing hurts it until they press something
+  again. Their phone tries to reconnect for about 90 seconds; get back in range and
+  they pop right back in where they were. After that they join again by hand.
 
 ---
 

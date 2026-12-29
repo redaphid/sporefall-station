@@ -11,7 +11,7 @@ import { emptyInput } from '../game/types'
 import { BroadcastChannelTransport } from '../net/transport/broadcastChannelTransport'
 import { Hub } from '../net/transport/testRelay'
 import { DARK_S } from '../ui/noPicture'
-import { click, draw, glass, menu, page, playing, press, until, wait, world } from './bootTestkit'
+import { click, draw, glass, me, menu, page, playing, press, until, wait, world } from './bootTestkit'
 import { NetHostSession } from './netHost'
 import { SAVE_KEY } from './persistence'
 
@@ -98,6 +98,18 @@ describe('alone, by hand', () => {
     card()!.querySelector('button')!.click()
     expect(reload).toHaveBeenCalledTimes(1)
     expect((JSON.parse(localStorage.getItem(SAVE_KEY)!) as { world: { tick: number } }).world.tick).toBe(world().tick)
+  })
+
+  it('nor is there a run to keep once it is over', async () => {
+    await solo()
+    world().revivesLeft = 0
+    Object.assign(me(), { dead: true })
+    seconds(2)
+    expect(world().gameOver).toBe(true)
+    glass.gone = true
+    seconds(DARK_S + 1)
+    expect(card()!.textContent).toContain('The picture is gone')
+    expect(card()!.textContent).not.toMatch(/kept/)
   })
 
   it('nobody is told so while they look at something else', async () => {

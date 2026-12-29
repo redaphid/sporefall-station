@@ -1605,7 +1605,7 @@ const runLoop = (
     () =>
       session instanceof NetHostSession ? 'Your friends lose the room with this page.'
       : session instanceof NetClientSession ? 'Your friends play on, and you can join them again.'
-      : runKept() ? 'Your run is kept.'
+      : runKept() && !hostWorld()?.gameOver ? 'Your run is kept.'
       : '',
     () => {
       saveNow()

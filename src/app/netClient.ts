@@ -1156,6 +1156,12 @@ export class NetClientSession implements Session {
       if (this.standsAsItStood(line, snap.tick)) continue
       const we = this.blowsTold ? { ...line, flags: line.flags & ~SnapFlags.HitFlash } : line
       let e = this.entities.get(we.id)
+      if (e && e.archetype !== we.archetype) {
+        // Late in the evening a number passes from a locker to what falls out of it
+        // (badges.ts). It is somebody else, and has not come from where the locker stood.
+        this.targets.delete(we.id)
+        e = undefined
+      }
       const isNew = !e
       const tumbling = e?.playerCtl?.roll
       e = applyWireEntity(e, we, this.tickCount)

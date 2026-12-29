@@ -14,10 +14,10 @@
 
 import type { Entity } from '../game/entity'
 import { WEAPONS, type WeaponDef } from '../game/data/items'
-import { MODS, modSays, stackMod, type ModRarity } from '../game/data/mods'
+import { MODS, modSays, type ModRarity } from '../game/data/mods'
 import type { DraftLoadout } from '../game/systems/draft'
 import { weaponStack } from '../game/systems/inventory'
-import { executedCycle, executedPull, executedShot, modVerdict, turnBehind, type ExecutedPull, type ExecutedShot, type ModVerdict, type Turn } from '../game/systems/modEffect'
+import { executedCycle, executedPull, executedShot, modVerdict, turnBehind, withPick, type ExecutedPull, type ExecutedShot, type ModVerdict, type Turn } from '../game/systems/modEffect'
 import { cycleCasts, sequenceShape } from '../game/systems/modSequence'
 import { modRimColor } from '../render/modColors'
 import { SIM_RATE } from '../game/types'
@@ -272,7 +272,7 @@ const COPIES: { key: string; unit: string; of: (shot: ExecutedShot) => number; f
  */
 export const cardSums = ({ weapon, mods }: DraftLoadout, modId: string): CardSum[] => {
   if (weapon.id === 'fists') return []
-  const cycles = [mods, stackMod(mods.map((m) => ({ ...m })), modId, 1)].map((list) => executedCycle(weapon, list))
+  const cycles = [mods, withPick(weapon, mods, modId)].map((list) => executedCycle(weapon, list))
   const added = COPIES.flatMap(({ key, unit, of, fmt }): CardSum[] => {
     const [was, is] = cycles.map((cycle) => Math.max(...cycle.flatMap((p) => p.casts.map(of))))
     const [from, to] = [fmt(was), fmt(is)]

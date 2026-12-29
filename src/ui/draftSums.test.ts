@@ -51,6 +51,21 @@ describe('the sums on the cards', () => {
     expect(onCards()).toEqual(['18 → 22 dmg ▲, 1.5/s → 1.4/s ▼', '', '18 → 3×14 dmg ▲'])
   })
 
+  it('a dud on a full gun makes room: the card says which goes, is not grey, and has the sum it will have', () => {
+    const full = ['pierce', 'choke', 'bounce', 'split']
+    deal([{ playerId: 0, cursor: 0, gun: gun('rivetDriver', ...full) }], 'full', ['heavy', 'bounce', 'velocity'])
+    expect(notes()).toEqual(['', '', ''])
+    expect(advice()).toEqual([`${MODS.choke.icon} does nothing: to the bag`, '', `${MODS.choke.icon} does nothing: to the bag`])
+    expect(onCards()[0]).toBe('14 → 18 dmg ▲, 1.7/s → 1.5/s ▼')
+    // Two guns, and only on one of them does it have to go: then nobody is told it does.
+    deal([{ playerId: 0, cursor: 0, gun: gun('rivetDriver', ...full) }, { playerId: 1, cursor: 0, gun: RIVET }], 'full', ['heavy', 'bounce', 'velocity'])
+    expect(advice()).toEqual(['', '', ''])
+    // Four that work: it lies in the bag, and says so.
+    deal([{ playerId: 0, cursor: 0, gun: gun('rivetDriver', 'pierce', 'homing', 'bounce', 'split') }], 'full', ['heavy', 'bounce', 'velocity'])
+    expect(notes()).toEqual(['STOWED: SWAP IT IN', '', 'STOWED: SWAP IT IN'])
+    expect(advice()).toEqual(['', '', ''])
+  })
+
   it('two with guns alike share them, and no name is needed', () => {
     deal([{ playerId: 0, cursor: 0, gun: RIVET }, { playerId: 1, cursor: 2, gun: gun('rivetDriver') }])
     expect(onCards()[0]).toBe('14 → 18 dmg ▲, 1.7/s → 1.5/s ▼')

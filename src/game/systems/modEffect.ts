@@ -7,11 +7,11 @@
 // `fireWeapon` and fails if this verdict and the sim's behaviour disagree.
 
 import type { StatusApply, WeaponDef } from '../data/items'
-import { MODS, stackMod, type BulletBehavior, type ResolvedTrigger } from '../data/mods'
+import { MODS, modMaxStacks, stackMod, type BulletBehavior, type ResolvedTrigger } from '../data/mods'
 import type { WeaponMod } from '../entity'
 import { PLAYER_MELEE_MULT } from '../player'
 import { resolveWeapon, type CarriedElements, type ResolvedWeapon } from './resolveWeapon'
-import { isPayloadMod, liveEntries, pelletShares, planCasts, planPull, type SequenceShape } from './modSequence'
+import { isPayloadMod, liveEntries, pelletShares, planCasts, planPull, sequenceShape, type SequenceShape } from './modSequence'
 
 /** The fields of a resolved weapon that `fireWeapon` reads. Both kinds read
  * damage, cooldown, element and triggers. Only a swing reads knockback: a
@@ -191,14 +191,15 @@ export const STOWED_VERDICT = { kind: 'inert', reason: 'stowed: swap it in' } as
  */
 export const modVerdict = (weapon: WeaponDef, mods: readonly WeaponMod[], modId: string): ModVerdict => {
   if (!MODS[modId]) return { kind: 'inert', reason: 'unknown mod' }
-  const installed = mods.some((m) => m.id === modId && m.stacks > 0) ? mods : stackMod(mods.map((m) => ({ ...m })), modId, 1)
+  const installed = mods.some((m) => m.id === modId && m.stacks > 0) ? mods : withPick(weapon, mods, modId)
   const shots = castShots(weapon, installed, modId)
   if (!shots) return { ...STOWED_VERDICT }
   const [withIt, without] = shots
   if (same(withIt, without)) {
     // Nothing to its shot, and yet the gun is not the one it was: an element ends a
-    // shot, so behind one it became a shot of its own, with nothing on it.
-    const others = installed.filter((m) => m.id !== modId)
+    // shot, so behind one it became a shot of its own, with nothing on it. Its place
+    // stays empty for this: what lies in the bag does not move up when it goes.
+    const others = liveEntries(installed, sequenceShape(weapon).slots).map((i) => installed[i]).filter((m) => m.id !== modId)
     if (!same(playedCycle(weapon, installed), playedCycle(weapon, others))) return { kind: 'penalty', reason: `only adds a bare ${weapon.kind === 'melee' ? 'swing' : 'shot'}` }
     if (rechargeHidesIt(weapon, installed, modId)) return { kind: 'inert', reason: 'recharge hides it' }
     return { kind: 'inert', reason: weapon.kind === 'melee' ? 'no effect on melee' : 'no effect on this weapon' }
@@ -217,6 +218,36 @@ export const modVerdict = (weapon: WeaponDef, mods: readonly WeaponMod[], modId:
   return { kind: 'penalty', reason: worse.length === 1 ? `only lowers ${worse[0]}` : 'only makes it worse' }
 }
 
+/** What makes room when `modId` is taken: `at`, the place of a mod that does nothing on
+ * this gun, for `from`, the place the pick lies in otherwise (the bag). Only on a full
+ * gun, and only where the pick does something there. Undefined else: a place with a
+ * working mod in it is the player's to give away. */
+const roomFor = (weapon: WeaponDef, mods: readonly WeaponMod[], modId: string): { at: number; from: number; list: WeaponMod[] } | undefined => {
+  if ((mods.find((m) => m.id === modId)?.stacks ?? 0) >= modMaxStacks(modId)) return undefined
+  const landed = stackMod(mods.map((m) => ({ ...m })), modId, 1)
+  const from = landed.findIndex((m) => m.id === modId)
+  const live = liveEntries(landed, sequenceShape(weapon).slots)
+  if (live.includes(from)) return undefined
+  for (const at of live) {
+    if (modVerdict(weapon, landed, landed[at].id).kind !== 'inert') continue
+    const list = landed.map((m, i) => (i === at ? landed[from] : i === from ? landed[at] : m))
+    if (modVerdict(weapon, list, modId).kind === 'live') return { at, from, list }
+  }
+  return undefined
+}
+
+/** The dud that taking `modId` sends to the bag, if one makes room for it. */
+export const makesRoom = (weapon: WeaponDef, mods: readonly WeaponMod[], modId: string): string | undefined => {
+  const room = roomFor(weapon, mods, modId)
+  return room && room.list[room.from].id
+}
+
+/** The mod list after `modId` is taken, as a new list. The one way a taken card goes on
+ * a gun, from a hand or off the floor, and every word about it is spoken of this list:
+ * it stacks or joins the end (stackMod), and out of the bag into a dud's place. */
+export const withPick = (weapon: WeaponDef, mods: readonly WeaponMod[], modId: string): WeaponMod[] =>
+  roomFor(weapon, mods, modId)?.list ?? stackMod(mods.map((m) => ({ ...m })), modId, 1)
+
 /** What a mod gets for being taken behind an element. */
 export interface Turn {
   /** It rides one shot in this many. */
@@ -228,7 +259,7 @@ export interface Turn {
 /** An element ends a shot, and whatever is taken after it rides the next one alone.
  * Undefined where `modId` rides every shot, or none, or was in front already. */
 export const turnBehind = (weapon: WeaponDef, mods: readonly WeaponMod[], modId: string): Turn | undefined => {
-  const installed = stackMod(mods.map((m) => ({ ...m })), modId, 1)
+  const installed = withPick(weapon, mods, modId)
   const { shape, pulls } = pullCycle(weapon, installed)
   const live = liveEntries(installed, shape.slots)
   const at = live.findIndex((i) => installed[i].id === modId)

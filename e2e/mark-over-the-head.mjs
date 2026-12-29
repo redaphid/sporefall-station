@@ -136,6 +136,12 @@ for (const s of SCREENS.filter((s) => !process.env.ONLY || s.name === process.en
 
   // It looks up: the "!" has the place, and the mark is back when it has gone.
   await near(4)
+  // Whoever is in the middle of a blow does not look up, and this one's reach is long enough
+  // to go from one into the next: here it catches its breath.
+  await page.evaluate(() => {
+    delete goal().ai.attack
+    goal().combat.cooldown = 600
+  })
   // With you gone and back it may look up by itself, and then not again for five seconds.
   const looks = page.evaluate((below) => (setTimeout(startle, 700), watch(3600, below)), held)
   await page.waitForFunction(() => +getComputedStyle(document.querySelector('[data-mission-marker=target]')).opacity < 0.2, null, { timeout: 2000 }).catch(() => {})

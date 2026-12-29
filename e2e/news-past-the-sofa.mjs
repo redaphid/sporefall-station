@@ -226,7 +226,9 @@ for (const [name, { width, height, touch = false }] of SCREENS) {
     await page.evaluate((e) => floorSays(e), NEWS[0])
     await page.waitForFunction((was) => where().news?.says !== was, s.news.says, { timeout: 8000 })
     const t = await page.evaluate(() => where())
-    if (t.news && over(t.news, 0) === 0 && over(s.news, 0) === 0 && Math.abs(t.news.b - s.news.b) > 1) worst.jumps.push([i, s.news, t.news])
+    // The camera may still be gliding, and carry somebody into the old place: then it goes.
+    const stillFree = !t.feet.some((f) => meets(f, s.news))
+    if (t.news && over(t.news, 0) === 0 && over(s.news, 0) === 0 && stillFree && Math.abs(t.news.b - s.news.b) > 1) worst.jumps.push([i, s.news, t.news])
     await hush()
   }
   check(worst.more.length === 0, `four of them and a boss: ${count.join(', ')} behind the words, and nowhere would it be fewer`, worst.more)

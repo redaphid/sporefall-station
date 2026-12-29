@@ -186,6 +186,14 @@ describe('choosingSpot', () => {
     expect(at.left - ODILE.x, 'within reach of them').toBeLessThan(40)
   })
 
+  it('on a television with room nowhere, does not go looking behind the sofa', () => {
+    let asked = 0
+    const full = (): boolean => (asked++, true)
+    const at = choosingSpot([{ x: 960, y: 500 }], [], LINE, { screenW: 1920, screenH: 1080 }, full)
+    expect(at.top).toBe(520)
+    expect(asked, 'on every frame').toBeLessThan(2000)
+  })
+
   it('keeps its place over a head that is half a pixel further down', () => {
     for (let y = 200; y < 201; y += 0.1) expect(choosingSpot([{ x: 400, y }], [{ x: 400, y }], SIZE, GLASS, free).top).toBe(Math.round(y - 48 - 26))
   })
@@ -205,10 +213,12 @@ describe('choosingSpot', () => {
       const clear = (b: Box): boolean => b.left >= 0 && b.top >= 0 && b.right <= 568 && b.bottom <= 320 && !taken(b) && !who.some((p) => covers(b, p))
       const about = who.slice(0, 1 + roll(who.length))
       if (clear(small(choosingSpot(about, who, LINE, SMALL, taken)))) continue
-      // It found nothing. So nothing there is with room to spare on every side.
+      // It found nothing. So nothing in reach of them is with room to spare on every side.
       tight++
+      const [x, y] = (['x', 'y'] as const).map((k) => about.reduce((sum, p) => sum + p[k], 0) / about.length)
       for (let left = 6; left + LINE.w <= 562; left += 6)
         for (let top = 6; top + LINE.h <= 314; top += 6) {
+          if (Math.abs(left + LINE.w / 2 - x) > 280 || Math.abs(top + LINE.h / 2 - y) > 150) continue
           const roomy = { left: left - 12, top: top - 12, right: left + LINE.w + 12, bottom: top + LINE.h + 12 }
           expect(clear(roomy), `room ${room}: ${left},${top} was free`).toBe(false)
         }

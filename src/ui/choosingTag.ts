@@ -40,6 +40,10 @@ const MARGIN = 6
 
 /** The words may stand up to their own width off the middle, a step at a time. */
 const STEP = 12
+/** With both rows full, how far from the friends the middle of the words may go: across,
+ * and up or down. Further off nobody looks for them, and a television is a large place
+ * to search on every frame. */
+const REACH = { x: 300, y: 180 }
 
 interface Spot {
   x: number
@@ -49,7 +53,7 @@ interface Spot {
 /** Where the words go, `w` by `h`: over the heads of the friends they are about and of
  * whoever stands among them, or under all their feet, and a little to one side where
  * something `taken` is in the way of both. On a small glass both rows may be full: then
- * in the free place nearest to them. With room nowhere, under their feet. */
+ * in the free place nearest to them. With none in reach, under their feet. */
 export const choosingSpot = (
   about: readonly Spot[],
   bystanders: readonly Spot[],
@@ -77,8 +81,10 @@ export const choosingSpot = (
   const height = about.reduce((sum, p) => sum + p.y, 0) / about.length - (OVER - UNDER) / 2
   let best = spots(0)[1]
   let least = Infinity
-  for (let top = MARGIN; top + h <= screen.screenH - MARGIN; top += STEP)
-    for (let left = MARGIN; left + w <= screen.screenW - MARGIN; left += STEP) {
+  const from = { left: Math.max(MARGIN, Math.round(mid - w / 2 - REACH.x)), top: Math.max(MARGIN, Math.round(height - h / 2 - REACH.y)) }
+  const to = { right: Math.min(screen.screenW - MARGIN, mid + w / 2 + REACH.x), bottom: Math.min(screen.screenH - MARGIN, height + h / 2 + REACH.y) }
+  for (let top = from.top; top + h <= to.bottom; top += STEP)
+    for (let left = from.left; left + w <= to.right; left += STEP) {
       const far = Math.hypot(left + w / 2 - mid, top + h / 2 - height)
       if (far < least && free({ left, top })) [best, least] = [{ left, top }, far]
     }

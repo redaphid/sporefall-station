@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { RenderView } from '../app/session'
 import { makeEntity } from '../game/entity'
+import { CARDS, markHudBox } from '../ui/hudRoom'
 import { aimFires, createTouch } from './touch'
 
 const mount = (): HTMLElement => {
@@ -217,5 +218,68 @@ describe('touch controls — UI chrome is press-EXEMPT (the settings-gear bug cl
     zone.dispatchEvent(new PE('pointerdown', { pointerId: 9, clientX: 40, clientY: 40, bubbles: true }))
     gearish.dispatchEvent(new PE('pointerup', { pointerId: 9, clientX: 44, clientY: 42, bubbles: true }))
     expect(fired).toEqual([])
+  })
+})
+
+// Bram has taken his card and goes on with his thumbs. Odile, on the controller, still
+// reads hers: they stand at the foot of the picture, right where his grenades were.
+describe('the items at the foot, and a friend’s cards over them', () => {
+  let root: HTMLElement
+  let touch: ReturnType<typeof createTouch>
+  const self = makeEntity('player', 'player', 0, 0)
+  self.loadout = { inventory: [{ itemId: 'rivetDriver', qty: 1 }, { itemId: 'grenade', qty: 3 }], activeSlot: 1 } as typeof self.loadout
+  const see = () => touch.update({ entities: [], self } as unknown as RenderView)
+  const pills = () => root.querySelector<HTMLElement>('[data-role=touch-items]')!
+  const down = () => pills().style.display !== 'none'
+  /** The HUD at the top lists them unless it is told that a thumb has them. */
+  const up = () => root.style.getPropertyValue('--sf-hud-items') !== 'none'
+  const deal = (): HTMLElement => {
+    const strip = document.createElement('div')
+    markHudBox(strip, CARDS)
+    root.appendChild(strip)
+    return strip
+  }
+  beforeEach(() => {
+    root = mount()
+    touch = createTouch(root)
+    see()
+  })
+
+  it('they are listed in one place, never in two and never in none', () => {
+    expect(pills().textContent).toContain('3')
+    expect([down(), up()]).toEqual([true, false])
+    const strip = deal()
+    see()
+    expect([down(), up()], 'cards at the foot: at the top').toEqual([false, true])
+    strip.remove()
+    see()
+    expect([down(), up()], 'cards gone: under the thumb again').toEqual([true, false])
+  })
+
+  it('the controls go and come while the cards are there', () => {
+    const strip = deal()
+    see()
+    touch.setVisible(false)
+    see()
+    expect(up()).toBe(true)
+    touch.setVisible(true)
+    expect([down(), up()], 'on that very frame').toEqual([false, true])
+    see()
+    expect([down(), up()]).toEqual([false, true])
+    touch.setVisible(false)
+    strip.remove()
+    see()
+    expect(up(), 'no thumbs, no cards: still at the top').toBe(true)
+    touch.setVisible(true)
+    see()
+    expect([down(), up()]).toEqual([true, false])
+  })
+
+  it('cards over everything are somebody else’s business: they hide it all by themselves', () => {
+    const full = document.createElement('div')
+    full.className = 'draft-screen'
+    root.appendChild(full)
+    see()
+    expect([down(), up()]).toEqual([true, false])
   })
 })

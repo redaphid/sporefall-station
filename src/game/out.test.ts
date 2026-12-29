@@ -84,6 +84,26 @@ describe('whoever dies for good', () => {
     expect(people(w)[1].dead).toBeFalsy()
   })
 
+  it('is no reason for a calm down there, and has their hands back at once', () => {
+    const { w, crew: [ann, bram] } = room(2)
+    w.calm = {} // not that anybody dies in it, but nothing may carry it along
+    kill(w, bram)
+    runTicks(w, new Map(), 1)
+    expect(w.calm).toEqual({})
+    takeExit(w, ann)
+    expect('calm' in w).toBe(false)
+    const back = people(w)[1]
+    for (const e of people(w)) delete e.playerCtl!.draft
+    const { x, y } = back.pos
+    const far = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([moveX, moveY]) => {
+      const from = { ...back.pos }
+      runTicks(w, new Map([[1, { moveX, moveY }]]), 1)
+      return Math.hypot(back.pos.x - from.x, back.pos.y - from.y)
+    })
+    expect(Math.max(...far), `from ${x},${y}`).toBeGreaterThan(0.01)
+    expect('calm' in w).toBe(false)
+  })
+
   it('somebody who is only down is carried over with what they have', () => {
     const { w, crew: [ann, bram] } = room(2, { revives: 2 })
     kill(w, bram)

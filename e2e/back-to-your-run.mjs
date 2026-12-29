@@ -245,7 +245,7 @@ await playAll({
       const at = await look(page)
       check(/^Back to your run Floor 2, 2 players/.test(at.menu[0]), 'two: the menu says so', at.menu[0])
       await page.locator('.sf-start__btn').first().tap()
-      const then = await waits(page, 'two', /^P1 and P2: Back in your run ?Press a button in turn: P1, P2\. The rest sit out$/)
+      const then = await waits(page, 'two', /^P1 and P2: Back in your run ?Press a button in turn: P1, P2\. Whoever does not sits out$/)
       if (!first) await shot(page, 'sofa-card')
       check(then.you.length === 1, 'two: nobody holds the second yet, and she is not there', JSON.stringify(then.you))
       await page.evaluate(() => plugIn(2))
@@ -282,7 +282,7 @@ await playAll({
     for (const [name, size] of [['tv', { width: 1280, height: 720 }], ['phone', { width: 740, height: 360 }], ['small', { width: 568, height: 320 }]]) {
       const page = await tuesday(await monday(size, 2), size)
       await page.locator('.sf-start__btn').first().tap()
-      const then = await waits(page, `one of two, ${name}`, /The rest sit out$/)
+      const then = await waits(page, `one of two, ${name}`, /Whoever does not sits out$/)
       const line = await page.evaluate(() => {
         const el = document.querySelector('[data-role=pause-pads]')
         const r = el.getBoundingClientRect()
@@ -292,6 +292,7 @@ await playAll({
       await shot(page, `one-${name}-card`)
       await page.getByRole('button', { name: 'Resume' }).tap()
       await goesOn(page, then, name)
+      await page.evaluate(() => void world.entities.forEach((e) => e.ai && (e.dead = true)))
       await sleep(1500)
       const alone = await page.evaluate(() => ({ n: world.entities.filter((e) => e.playerCtl).length, aside: world.aside?.length, over: world.gameOver, plates: document.body.innerText.includes('P2') }))
       check(alone.n === 1 && alone.aside === 1 && !alone.over && !alone.plates, `${name}: he plays alone, and nothing on the glass speaks of her`, JSON.stringify(alone))

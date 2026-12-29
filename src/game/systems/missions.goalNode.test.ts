@@ -50,6 +50,19 @@ describe('the goal\'s node grows in the open', () => {
     for (const w of furnished(HEART, [5, 8], [6, 6], [7, 6], [8, 6])) expect(xy(goalOf(w))).not.toEqual([5, 7])
   })
 
+  it('two steps off, with a crate on every side of the first', () => {
+    for (const w of furnished(HEART, [5, 7], [6, 6], [4, 6], [5, 5])) {
+      expect(sharesItsTile(w, goalOf(w))).toEqual([])
+      expect(xy(goalOf(w))).toEqual([5, 8])
+    }
+  })
+
+  it('with one tile left that is in somebody\'s way, on that one, sooner than in the crate', () => {
+    const all: [number, number][] = []
+    for (let y = 4; y <= 8; y++) for (let x = 1; x <= 8; x++) if (x !== 4 || y > 5) all.push([x, y])
+    for (const w of furnished(...all)) expect(xy(goalOf(w))).toEqual([4, 5])
+  })
+
   it('and never right before the door', () => {
     const all: [number, number][] = []
     for (let y = 4; y <= 8; y++) for (let x = 1; x <= 8; x++) if (y > 5 || x > 5) all.push([x, y])

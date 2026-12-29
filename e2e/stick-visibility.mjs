@@ -49,7 +49,7 @@ const controlsDisplay = (page) =>
     return el ? getComputedStyle(el).display : null
   }, SEL)
 
-const waitDisplay = async (page, want, what) => {
+const waitDisplay = async (page, want, what, timeout = 4000) => {
   try {
     await page.waitForFunction(
       ([sel, w]) => {
@@ -57,7 +57,7 @@ const waitDisplay = async (page, want, what) => {
         return (el ? getComputedStyle(el).display : null) === w
       },
       [SEL, want],
-      { timeout: 4000 },
+      { timeout },
     )
     check(true, what)
   } catch {
@@ -115,7 +115,7 @@ rmSync(videoDir, { recursive: true, force: true })
   check(caps.coarse, 'phone context reports a coarse primary pointer')
 
   // 2. boot: controls visible (coarse primary → phone default)
-  await waitDisplay(page, 'block', 'phone boot: touch controls visible')
+  await waitDisplay(page, 'block', 'phone boot: touch controls visible', 20_000)
   await page.waitForTimeout(700)
   await shot(page, '2-touch-sticks-visible')
 

@@ -45,11 +45,17 @@ const readState = () => {
   }
 }
 
-/** What the fire has cost by now. Whoever is out of it and stands still gets better
- * again (regen.ts), so by the end of the film the bill would be paid back. */
-const readTheBill = (page) =>
+/** Keeps the lowest the player ever got: what the fire cost. Whoever is out of it and
+ * stands still gets better again (regen.ts), so by the end of the film the bill would
+ * be paid back, sooner on a slow machine than on a quick one. */
+const keepTheBill = (page) =>
   page.evaluate(() => {
-    window.__paid = window.__world.entities.find((e) => e.playerCtl)?.health?.hp
+    const look = () => {
+      const hp = window.__world.entities.find((e) => e.playerCtl)?.health?.hp
+      if (hp !== undefined) window.__paid = Math.min(window.__paid ?? hp, hp)
+      requestAnimationFrame(look)
+    }
+    look()
   })
 
 let ok = true
@@ -62,10 +68,10 @@ ok =
     script: 'stopDropRoll',
     params: { zoom: 2.4 }, // close enough that the ember pulse and steam puff read
     stills: [
-      { tick: 6, label: '01-ablaze' },
+      { tick: 6, label: '01-ablaze', act: keepTheBill },
       { tick: 28, label: '02-burning-hp-draining' },
       { tick: 36, label: '03-first-roll-steam' },
-      { tick: 78, label: '04-second-roll-doused', act: readTheBill },
+      { tick: 78, label: '04-second-roll-doused' },
       { tick: 140, label: '05-clean-no-pulse' },
       { tick: 220, label: '06-standing-healthy' },
     ],
@@ -86,7 +92,7 @@ ok =
     script: 'stopDropControl',
     params: { zoom: 2.4 },
     stills: [
-      { tick: 6, label: '01-ablaze' },
+      { tick: 6, label: '01-ablaze', act: keepTheBill },
       { tick: 120, label: '02-still-burning' },
       { tick: 235, label: '03-burned-the-full-course' },
     ],

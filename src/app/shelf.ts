@@ -15,7 +15,7 @@ import { betaSlugFromBase, isBetaSlug } from './betaSlug'
 import type { KeyValueStore } from './persistence'
 
 /** What a beta cannot see at all, not even to start from. */
-const NOT_FOR_BETAS = new Set(['sporefall.savegame', 'sor.savegame', 'sporefall.place', 'sporefall.deepest'])
+const NOT_FOR_BETAS = new Set(['sporefall.savegame', 'sor.savegame', 'sporefall.place', 'sporefall.deepest', 'sporefall.midrun'])
 
 /** `sporefall.savegame.pr-415`: that beta's. The live game's names have two parts. */
 const leftByABeta = (key: string): string | undefined => {
@@ -52,10 +52,11 @@ export const shelfFor = (store: Storage, beta: string | null): KeyValueStore => 
 }
 
 /** This page's, or nothing where there is none (private mode and locked-down webviews can
- * throw on the first look). */
-export const shelf = (): KeyValueStore | undefined => {
+ * throw on the first look). `tab`: the small one that goes when the tab is shut. */
+export const shelf = (kind: 'phone' | 'tab' = 'phone'): KeyValueStore | undefined => {
   try {
-    return typeof localStorage === 'undefined' ? undefined : shelfFor(localStorage, betaSlugFromBase(import.meta.env.BASE_URL))
+    if (typeof localStorage === 'undefined') return undefined
+    return shelfFor(kind === 'tab' ? sessionStorage : localStorage, betaSlugFromBase(import.meta.env.BASE_URL))
   } catch {
     return undefined
   }

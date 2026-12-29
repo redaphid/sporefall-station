@@ -44,6 +44,20 @@ describe('a run that goes out of sight', () => {
 })
 
 describe('coming back to the card', () => {
+  it('a run from yesterday opens on it: that is a return like any other', () => {
+    const page = Object.assign(new EventTarget(), { visibilityState: 'visible' as const })
+    const pause = vi.fn()
+    const sight = watchSight(page as unknown as Document, pause, true)
+    expect(sight.back).toBe(1)
+    expect(pause).not.toHaveBeenCalled() // whoever opens it says so themselves
+    sight.frame(true)
+    expect(sight.back).toBe(1)
+    page.dispatchEvent(new Event('visibilitychange'))
+    expect(sight.back).toBe(2)
+    sight.frame(false)
+    expect(sight.back).toBe(0)
+  })
+
   it('counts each return, so that every one is a new sight of the card', () => {
     const p = post()
     expect(p.sight.back).toBe(0)

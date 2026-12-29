@@ -5,7 +5,7 @@ import { createEventLog } from './app/eventLog'
 import { failedStarts } from './app/failedStarts'
 import { createInspect, installInspect, type Inspect } from './app/inspect'
 import { lostRunMenu } from './app/lostRunMenu'
-import { controllerLine, watchControllers } from './app/controllerOff'
+import { controllerLine, watchControllers, type CardLine } from './app/controllerOff'
 import { playedByHand, watchSight } from './app/outOfSight'
 import { openKeptPlace, type KeptPlace } from './app/keptPlace'
 import { keepLog, openLog, readLog, wayBackLine, type CaptainsLog, type LogDeps, type LogEntry } from './app/captainsLog'
@@ -55,10 +55,11 @@ import { findPlayable, PLAYABLES } from './playable/registry'
 import { buildPlayWorld } from './playable/start'
 import { deserializeWorld, serializeWorld, type WorldJson } from './game/serialize'
 import type { World } from './game/world'
+import { backLine, keptRunWords, markMidRun, runToGoBackTo, takeMidRun } from './app/backToRun'
 import type { Film } from './app/lastSeconds'
 import { createReels } from './app/reels'
 import { createTape } from './app/tape'
-import { createPersister, readSave, type Persister } from './app/persistence'
+import { createPersister, type Persister } from './app/persistence'
 import { shelf } from './app/shelf'
 import { loadSettings } from './app/settings'
 import { createSwapQueues, withCoopSwaps, withModSwaps, type SwapQueues } from './input/modSwapQueue'
@@ -297,7 +298,10 @@ const boot = async (): Promise<void> => {
   }
   // The menu and the lobbies draw their own screens. Only a link straight into a
   // run keeps the line up, until its first frame.
-  if (params.has('mode') ? params.get('mode') !== 'solo' : !params.has('state') && !params.has('world')) loading.done()
+  // So does a page that went from under a run of their own: it takes them back there.
+  const leftBuild = takeMidRun(shelf('tab'))
+  const straightBack = leftBuild !== undefined && !params.has('mode') && resumesSave(link) && !!runToGoBackTo(shelf())
+  if (params.has('mode') ? params.get('mode') !== 'solo' : !params.has('state') && !params.has('world') && !straightBack) loading.done()
   if (link.scenario !== null && !isKnownScenario(link.scenario)) {
     // Never fall back to an ordinary run (or to the save): that is what made a
     // stale build look like "it just took me to my existing game".
@@ -336,10 +340,12 @@ const boot = async (): Promise<void> => {
   let log: CaptainsLog | undefined
   const startMenu = async (): Promise<GameMode> => {
     const kept = await readLog(logDeps())
+    const own = runToGoBackTo(shelf())
     const pick = await pickMode(uiMount, requestFullscreenOnGesture, settings, {
       // Main menu from a test scenario lands back on its list.
       openScenarios: location.hash === TEST_SCENARIOS_HASH,
       wayBack: kept && wayBackLine(kept),
+      ownRun: own && keptRunWords(own),
     })
     if (pick !== 'back') return pick
     log = await openLog(logDeps())
@@ -356,7 +362,7 @@ const boot = async (): Promise<void> => {
   // "Play online" settles into hosting or joining a coded room on the relay;
   // backing out of it returns to the start menu.
   let online: RoomCode | undefined
-  let mode = (params.get('mode') as GameMode | null) ?? (exactWorld ? 'solo' : await startMenu())
+  let mode = (params.get('mode') as GameMode | null) ?? (exactWorld || straightBack ? 'solo' : await startMenu())
   while (mode === 'online') {
     typing = true
     updates.reportMoment('menuPage', 0)
@@ -520,15 +526,12 @@ const boot = async (): Promise<void> => {
   }
   const scenario = link.scenario
   // Words for a run that did not begin just now. A new code has to be passed on.
-  let resumed = back && `${online === back.room ? 'Back in room' : `Room ${back.room} was taken. Your code now is`} ${online}`
-  if (persister && store && session instanceof HostSession && resumesSave(link)) {
-    const saved = readSave(store) // null on no/corrupt/version-mismatched save → fresh game
-    if (saved) {
-      session.resume(saved)
-      renderer.setLevel(saved.level)
-      resumed = 'Resumed your run'
-      console.log(`sporefall: resumed in-progress run (floor ${saved.floor}, tick ${saved.tick})`)
-    }
+  const resumed = back && `${online === back.room ? 'Back in room' : `Room ${back.room} was taken. Your code now is`} ${online}`
+  const kept = persister && session instanceof HostSession && resumesSave(link) ? runToGoBackTo(store) : undefined
+  if (kept && session instanceof HostSession) {
+    session.resume(kept.world)
+    renderer.setLevel(kept.world.level)
+    console.log(`sporefall: resumed in-progress run (floor ${kept.world.floor}, tick ${kept.world.tick})`)
   }
 
   if (scenario && session instanceof HostSession) {
@@ -807,6 +810,8 @@ const boot = async (): Promise<void> => {
     debug,
     persister,
     resumed,
+    // The press that brought them here was no wish for the full screen, or there was none.
+    kept && { line: backLine(kept, APP_VERSION, leftBuild), resume: straightBack ? requestFullscreenOnGesture : undefined },
     stateReplay,
     stateRing,
     padZoom,
@@ -1230,6 +1235,9 @@ const runLoop = (
   debug?: DebugLink,
   persister?: Persister,
   resumed?: string,
+  /** A run of their own that they were in before: what the pause card says of it, and
+   * what else is due when they first press Resume. */
+  cameBack?: { line: CardLine; resume?: () => void },
   /** Non-undefined only for a `?state=` link: drives the recorded run-up. */
   stateReplay?: StateReplay,
   /** Rewind ring + capture, fed after each live tick. Host/solo only. */
@@ -1290,6 +1298,9 @@ const runLoop = (
       const w = hostWorld()
       if (w && !abandoned) persister.flush(w)
     }
+    window.addEventListener('pagehide', () => {
+      if (byHand && session instanceof HostSession && !abandoned && !leaving && !session.world.gameOver) markMidRun(shelf('tab'), APP_VERSION)
+    })
     // pagehide + visibilitychange:hidden are the reliable "app is going away"
     // signals in BOTH desktop Chrome and the Capacitor Android WebView (Android
     // often kills the tab without ever firing beforeunload; visibility-hidden is
@@ -1333,6 +1344,7 @@ const runLoop = (
         swaps?.clear() // meant for the gun of the run before
         persister?.clear()
         rebindDebug()
+        floorFrames = FLOOR_TRANSITION_FRAMES // a new build may come in here: nothing has happened yet
       }
     : undefined
   // "New Seed": read the run's CURRENT seed off the authoritative session, pick a
@@ -1347,6 +1359,7 @@ const runLoop = (
         swaps?.clear()
         persister?.clear()
         rebindDebug()
+        floorFrames = FLOOR_TRANSITION_FRAMES // a new build may come in here: nothing has happened yet
       }
     : undefined
   // Main menu (pause menu and run-over screen): throw the run away, close the
@@ -1432,7 +1445,10 @@ const runLoop = (
   const pauseItself = (): void => {
     if (canPause && byHand && !noMenuNow()) setPaused(true)
   }
-  const sight = watchSight(document, pauseItself)
+  // They look first, and play then. The hands do not know yet that they are in it again.
+  if (cameBack) pauseItself()
+  if (cameBack && !menuOpen()) showResumedToast(uiMount, 'Resumed your run')
+  const sight = watchSight(document, pauseItself, !!cameBack)
   const batteries = watchControllers(() => [...(navigator.getGamepads?.() ?? [])].map((p) => p?.id ?? '').join('|'), pauseItself)
   let crew: ReadonlySet<number> = new Set()
   const netMenuTitle = (): string => (session instanceof NetClientSession ? session.menuTitle() : 'MENU')
@@ -1475,7 +1491,10 @@ const runLoop = (
       : undefined
   const sessionOver = (): boolean => session instanceof NetClientSession && session.over
   const pauseOverlay = createPauseOverlay(uiMount, {
-    onResume: () => setPaused(false),
+    onResume: () => {
+      cameBack?.resume?.()
+      setPaused(false)
+    },
     onMainMenu,
     // A net menu has no wand strip: its swaps would ride a command the gate drops.
     ...(canPause
@@ -1492,7 +1511,7 @@ const runLoop = (
     weaponThumb: renderer.weaponThumb,
     heldWith: (view) => heldWith(vis, caps, coop.debug(), view.self?.playerCtl?.playerId),
     back: () => sight.back + batteries.visit(),
-    line: () => (session instanceof NetClientSession && session.over ? whyOver(session.rejectReason) : controllerLine(batteries.words, crew.size < 2)),
+    line: () => (session instanceof NetClientSession && session.over ? whyOver(session.rejectReason) : (controllerLine(batteries.words, crew.size < 2) ?? cameBack?.line ?? null)),
   })
   window.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape') return
@@ -1800,6 +1819,7 @@ const runLoop = (
         overlay.update(pads)
         const paused = menuOpen()
         sight.frame(paused)
+        if (!paused) cameBack = undefined // they are in it again
         crew = new Set(view.entities.flatMap((e) => (e.playerCtl && !e.dead ? [e.playerCtl.playerId] : [])))
         if (canPause && byHand) batteries.frame(coop.dark(), crew, paused)
         pauseOverlay.update(paused, view)

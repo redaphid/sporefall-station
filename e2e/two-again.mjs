@@ -136,7 +136,7 @@ const purse = await page.evaluate(() => {
 })
 await wait(2500)
 await page.reload()
-await page.getByRole('button', { name: 'Solo run' }).click()
+await page.getByRole('button', { name: /^Back to your run/ }).click()
 await running()
 await sitDown()
 await answer()

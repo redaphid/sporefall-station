@@ -9,21 +9,24 @@
 //   • with a new build waiting: down, dead for good, and on the last screen, the page
 //     stays where it is
 //   • Run it back is the next run, on the same page
-//   • Run it back from further down is a change of floor, and brings it: a new run after it
-//   • it changes over at the stairs, and when they leave by Main menu
+//   • Run it back brings it, from any floor, and so do the stairs: they land in the run,
+//     which stands still and says why, and not on the start menu
+//   • Main menu brings it too
 //
 // A server of its own hands out one dist, and from a flag on the same again as a newer
 // one, with a real service worker in between. Needs a built dist/.
 //
 //   E2E_CHROMIUM=... [NO_FAIL=1 to film an old build] [DIST=dist] node e2e/an-update-waits.mjs
 
-import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join, normalize } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { chromium } from 'playwright'
 
 const DIST = process.env.DIST ?? 'dist'
+const OUT = process.env.E2E_OUT ?? 'e2e/output'
+mkdirSync(OUT, { recursive: true })
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.ico': 'image/x-icon', '.json': 'application/json', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2' }
 let fresh = false
 const server = createServer((req, res) => {
@@ -111,6 +114,18 @@ const fall = (page, forGood) =>
     if (forGood) me.dead = true
   }, forGood)
 
+/** The page has come back by itself: it is the run, and it waits for them. (The night
+ * delivery has the number of the build before it, so the card does not speak of an update;
+ * back-to-your-run.mjs has one where it does.) */
+const inTheRun = async (page, floor) => {
+  const says = await page.locator('.sf-pause').filter({ hasText: 'Back in your run' }).waitFor({ timeout: 60_000 }).then(() => true, () => false)
+  const run = says && (await page.evaluate(() => ({ floor: world.floor, over: !!world.gameOver, up: world.entities.some((e) => e.playerCtl && !e.dead && !e.playerCtl.downed), tick: world.tick })))
+  check(says && run.floor === floor && !run.over && run.up, `and they are in their run, on floor ${floor}`, JSON.stringify(run))
+  await page.screenshot({ path: `${OUT}/updated-floor-${floor}.png` })
+  await sleep(1000)
+  check((await page.evaluate(() => world.tick)) === run.tick, 'which stands still')
+}
+
 const cases = {
   async 'in the middle of a floor'() {
     const page = await table()
@@ -123,17 +138,21 @@ const cases = {
     const page = await table()
     await fall(page, true)
     check(await stays(page, 6000), 'the run is over: the last screen is theirs')
-    if (await stays(page, 0)) {
-      await page.locator('#restart').tap()
-      check((await stays(page, 3000)) && (await page.evaluate(() => !world.gameOver)), 'Run it back is the next run, on the same page')
-      await fall(page, true)
-      await sleep(1500)
-      const quit = page.locator('[data-role=gameover-main-menu]')
-      for (let i = 0; i < 2; i++) await quit.tap().catch(() => {}), await sleep(500)
-      // One load for the menu, and one for the new build.
-      for (let i = 0; i < 100 && page.loads < page.was + 2; i++) await sleep(200)
-      check(page.loads === page.was + 2 && (await page.getByRole('button', { name: /Solo run/ }).waitFor({ timeout: 30_000 }).then(() => true, () => false)), 'Main menu: and there the new build comes in', page.loads - page.was)
-    }
+    await page.locator('#restart').tap()
+    check(await goes(page), 'Run it back brings the new build')
+    await inTheRun(page, 1)
+    await page.context().close()
+  },
+  async 'out by the menu'() {
+    const page = await table()
+    await fall(page, true)
+    await sleep(1500)
+    const quit = page.locator('[data-role=gameover-main-menu]')
+    for (let i = 0; i < 2; i++) await quit.tap().catch(() => {}), await sleep(500)
+    // One load for the menu, and one for the new build.
+    for (let i = 0; i < 100 && page.loads < page.was + 2; i++) await sleep(200)
+    const menu = await page.getByRole('button', { name: /Solo run/ }).waitFor({ timeout: 30_000 }).then(() => true, () => false)
+    check(page.loads === page.was + 2 && menu, 'Main menu: and there the new build comes in', page.loads - page.was)
     await page.context().close()
   },
   async 'fallen further down'() {
@@ -142,16 +161,14 @@ const cases = {
     check(await stays(page, 4000), 'on floor 2 too the last screen is theirs')
     await page.locator('#restart').tap()
     check(await goes(page), 'Run it back from there brings the new build')
-    await page.getByRole('button', { name: /Solo run/ }).tap()
-    await page.waitForFunction(() => window.world?.tick > 5, null, { timeout: 60_000 })
-    const run = await page.evaluate(() => ({ floor: world.floor, over: !!world.gameOver, up: world.entities.some((e) => e.playerCtl && !e.dead && !e.playerCtl.downed) }))
-    check(run.floor === 1 && !run.over && run.up, 'and a new run is what they get', JSON.stringify(run))
+    await inTheRun(page, 1)
     await page.context().close()
   },
   async 'the stairs'() {
     const page = await table()
     await toTheStairs(page)
     check(await goes(page), 'at the stairs the new build comes in')
+    await inTheRun(page, 2)
     await page.context().close()
   },
 }

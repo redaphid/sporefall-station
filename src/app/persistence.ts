@@ -86,13 +86,21 @@ export const makeEnvelope = (world: World, now: number): SaveEnvelope => ({
  * (e.g. level-checksum drift). NEVER throws — a bad save must fall back to a
  * fresh game, not crash the boot.
  */
-export const restoreEnvelope = (raw: unknown): World | null => {
+export const restoreEnvelope = (raw: unknown): World | null => restoreKept(raw)?.world ?? null
+
+/** A run as it was kept, and when. */
+export interface KeptRun {
+  world: World
+  savedAt: number
+}
+
+const restoreKept = (raw: unknown): KeptRun | null => {
   try {
     if (typeof raw !== 'object' || raw === null) return null
     const env = raw as Partial<SaveEnvelope>
     if (env.v !== SAVE_VERSION) return null // schema drift → discard
     if (typeof env.world !== 'object' || env.world === null) return null
-    return deserializeWorld(env.world as WorldJson)
+    return { world: deserializeWorld(env.world as WorldJson), savedAt: Number(env.savedAt) }
   } catch {
     return null // corrupt snapshot / checksum drift / any deserialize failure
   }
@@ -123,7 +131,10 @@ export const writeSave = (store: KeyValueStore, world: World, now: number): bool
  * save / it is corrupt / the version mismatches. A save that fails to parse or
  * restore is DROPPED here so a broken blob can't wedge every subsequent boot.
  */
-export const readSave = (store: KeyValueStore): World | null => {
+export const readSave = (store: KeyValueStore): World | null => readKept(store)?.world ?? null
+
+/** The same, with the time it was written. */
+export const readKept = (store: KeyValueStore): KeptRun | null => {
   // Rebrand migration: adopt a pre-rename save before reading (one-time copy).
   migrateLegacyKey(store, SAVE_KEY, LEGACY_SAVE_KEY)
   let raw: string | null
@@ -140,9 +151,9 @@ export const readSave = (store: KeyValueStore): World | null => {
     clearSave(store) // garbage JSON — drop it so we don't choke on every boot
     return null
   }
-  const world = restoreEnvelope(parsed)
-  if (!world) clearSave(store) // version drift / bad snapshot — discard
-  return world
+  const kept = restoreKept(parsed)
+  if (!kept) clearSave(store) // version drift / bad snapshot — discard
+  return kept
 }
 
 /** ~1.5 s of sim time at SIM_RATE=30. Throttle cadence: JSON-serializing the

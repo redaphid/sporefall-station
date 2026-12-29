@@ -863,7 +863,7 @@ export const createScreens = (
             // The others here read it on their own plates (plateModel.ts).
             if (ev.type === 'modPickup') {
               const { what, but, does } = foundWords(view.self, ev.modId, ev.maxed, gun)
-              showToast(forWhom(view, view.self, but ? `${what} — ${but}` : does ? `${what}: ${does}` : `${what}!`), does ? (FOUND_TICKS * 1000) / SIM_RATE : undefined)
+              showToast(forWhom(view, view.self, but ? `${what} — ${but}` : does ? `${what}: ${does}` : `${what}!`), does || but ? (FOUND_TICKS * 1000) / SIM_RATE : undefined)
             }
           }
           const modToast = modifierToast(ev)

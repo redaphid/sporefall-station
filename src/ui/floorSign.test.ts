@@ -250,4 +250,91 @@ describe('the name of the floor', () => {
     frame({ over: { gameOver: true } })
     expect(mount.querySelector('#stats')!.textContent).toBe('Made it to floor 2 · 40 scrip unspent')
   })
+
+  describe('for somebody who was not on the stairs', () => {
+    // A guest's view carries the newest letter from the host (session.ts); a host's does not.
+    const letter = { tick: 900, at: () => undefined }
+    const guest = (floor: number, more = {}) => ({ snapshot: letter, floor, ...more })
+
+    const said = (say: string[]): string[] => say.filter(Boolean)
+
+    it('joining on the third floor, they read where they are, once', () => {
+      const { run, up, say } = stage(9)
+      run(1, { over: guest(3, { runEpoch: 2 }) })
+      expect(up()).toBe('FLOOR 3')
+      run(20 * S, { over: guest(3, { runEpoch: 2 }) })
+      expect(said(say)).toEqual(['FLOOR 3'])
+    })
+
+    it('joining on the first, with everybody else, they read nothing', () => {
+      const { run, say } = stage(9)
+      run(5 * S, { over: guest(1, { runEpoch: 2 }) })
+      expect(said(say)).toEqual([])
+    })
+
+    it('asleep in a pocket while the others went down two decks: the one they wake on, and not the one between', () => {
+      const { run, say } = stage(9)
+      run(S, { over: guest(1) })
+      run(20 * S, { over: guest(3) })
+      expect(said(say)).toEqual(['FLOOR 3'])
+    })
+
+    it('the letter overtakes the news of the stairs, and the news comes twice: it is said once', () => {
+      const { frame, run, say } = stage(9)
+      run(S, { over: guest(1) })
+      run(2, { over: guest(2) })
+      frame({ events: [to(2)], over: guest(2) })
+      run(6 * S, { over: guest(2) })
+      frame({ events: [to(2)], over: guest(2) })
+      run(6 * S, { over: guest(2) })
+      expect(said(say)).toEqual(['FLOOR 2'])
+    })
+
+    it('the news of the stairs overtakes the letter: once as well, and when they are there', () => {
+      const { frame, run, say, up } = stage(9)
+      run(S, { over: guest(1) })
+      frame({ events: [to(2)], over: guest(1) })
+      run(10, { over: guest(1) })
+      expect(up()).toBeUndefined()
+      run(10 * S, { over: guest(2) })
+      expect(said(say)).toEqual(['FLOOR 2'])
+    })
+
+    it('an old story about a deck they have left is not where they are', () => {
+      const { frame, run, say } = stage(9)
+      run(10 * S, { over: guest(3) })
+      frame({ events: [to(2)], over: guest(3) })
+      run(6 * S, { over: guest(3) })
+      expect(said(say)).toEqual(['FLOOR 3'])
+    })
+
+    it('waits for the menu and the cards, like every other', () => {
+      const { run, up } = stage(9)
+      run(10 * S, { over: guest(3), cards: true })
+      expect(up()).toBeUndefined()
+      run(3, { over: guest(3) })
+      expect(up()).toBe('FLOOR 3')
+    })
+
+    it('the run after it begins at the top, and its second floor is news again', () => {
+      const { frame, run, say } = stage(9)
+      run(10 * S, { over: guest(3) })
+      run(S, { over: guest(1, { runEpoch: 2 }) })
+      frame({ events: [to(2)], over: guest(2, { runEpoch: 2 }) })
+      run(6 * S, { over: guest(2, { runEpoch: 2 }) })
+      expect(said(say)).toEqual(['FLOOR 3', 'FLOOR 2'])
+    })
+
+    it('says how deep that is, for a phone that has not been there', () => {
+      const { run, up } = stage(2)
+      run(1, { over: guest(3) })
+      expect(up()).toMatch(/^FLOOR 3 .*DEEPEST/i)
+    })
+
+    it('a host who picks their run up again has read it in the menu', () => {
+      const { run, say } = stage(9)
+      run(6 * S, { over: { floor: 3, runEpoch: 2 } })
+      expect(said(say)).toEqual([])
+    })
+  })
 })

@@ -68,7 +68,7 @@ export const noPicture = () => ({
       setTheme: () => Promise.resolve(),
       entityThumb: nothing, weaponThumb: nothing, overHead: nothing,
       leftHanded: () => false,
-      settingsUi: { open: () => void (settings.open = true), close: () => void (settings.open = false), isOpen: () => settings.open },
+      settingsUi: { open: () => void (settings.open = true), close: () => void (settings.open = false), isOpen: () => settings.open, sound: { on: () => true, flip: nothing } },
       signsNow: () => [],
       turnedMine: () => ({ times: 0 }),
       worldToScreen: () => ({ x: 0, y: 0 }),

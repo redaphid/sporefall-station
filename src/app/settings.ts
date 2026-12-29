@@ -45,6 +45,8 @@ export interface GameSettings {
   /** The thumbs change places: walk with the right one, shoot with the left. Phone only,
    * and only this one. */
   leftHanded?: boolean
+  /** Not a sound. Absent: they never asked for quiet. */
+  muted?: boolean
 }
 
 const STORAGE_KEY = 'sporefall.settings'
@@ -93,6 +95,7 @@ export const clampSettings = (raw: unknown): GameSettings => {
     fullscreen: typeof r.fullscreen === 'boolean' ? r.fullscreen : base.fullscreen,
     ...(typeof r.steady === 'boolean' && { steady: r.steady }),
     ...(r.leftHanded === true && { leftHanded: true }),
+    ...(r.muted === true && { muted: true }),
   }
 }
 

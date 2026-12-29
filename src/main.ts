@@ -1537,6 +1537,7 @@ const runLoop = (
           ownsRoom: session instanceof NetHostSession,
         }),
     weaponThumb: renderer.weaponThumb,
+    sound: renderer.settingsUi.sound,
     heldWith: (view) => heldWith(vis, caps, coop.debug(), view.self?.playerCtl?.playerId),
     back: () => sight.back + batteries.visit(),
     line: () => (session instanceof NetClientSession && session.over ? whyOver(session.rejectReason) : (controllerLine(batteries.words, crew.size < 2) ?? cameBack?.line ?? null)),

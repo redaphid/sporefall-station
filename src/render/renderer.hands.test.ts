@@ -23,6 +23,8 @@ vi.mock('pixi.js', async (load) => (await import('./rendererTestkit')).fakePixi(
 vi.mock('./themeLoader', async () => (await import('./rendererTestkit')).fakeThemeLoader)
 vi.mock('./sound', () => ({
   Sound: class {
+    mute() {}
+    shots() {}
     handle(events: readonly SimEvent[], hear: (ev: SimEvent) => { vol: number }): void {
       phone.deaths.push(...events.filter((ev) => ev.type === 'death').map((ev) => hear(ev).vol))
     }

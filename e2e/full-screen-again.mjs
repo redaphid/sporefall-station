@@ -33,14 +33,16 @@ const scene = async (name, { touch = true, wants = true }, play) => {
   await page.goto(`${BASE}/?seed=3`)
   const cdp = await page.context().newCDPSession(page)
   const down = new Map()
-  const touchs = (type, id, x, y) => {
-    if (type === 'touchEnd') down.delete(id)
-    else down.set(id, { x, y, id })
-    // Every finger that is still down is named, also in the lifting of another.
-    return cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [...down.values()] })
+  const press = (id, x, y) => {
+    down.set(id, { x, y, id })
+    return cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [...down.values()] })
   }
-  const press = (id, x, y) => touchs('touchStart', id, x, y)
-  const lift = (id) => touchs('touchEnd', id)
+  // The browser wants to be told which finger goes up, not which ones stay.
+  const lift = (id) => {
+    const up = down.get(id)
+    down.delete(id)
+    return cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [up] })
+  }
   const tap = async (x = 430, y = 60) => {
     await press(9, x, y)
     await sleep(60)

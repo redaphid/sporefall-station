@@ -1,1 +1,1 @@
-export default 'Phone locked? Nothing hurts you till you press'
+export default 'Phone locked? You are safe until you press'

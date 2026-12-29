@@ -248,6 +248,62 @@ describe('on the screen', () => {
     expect(meets(standsAt(mount, 'toast')!, standsAt(mount, 'banner')!)).toBe(false)
   })
 
+  // "P3 joined the run", it said, and lay on the ring that would have said which one is P3.
+  describe('a line about a friend, who has a phone of their own', () => {
+    const alone = { sofa: undefined }
+    const tell = (text: string, crew: Entity[]): number => {
+      show(crew, [], { ...alone, crewNews: { n: tick + 1, text } })
+      expect(el('banner').textContent).toBe(text)
+      return num('banner', '--sf-news-down')
+    }
+    const [me, high] = [player(0, 100, 100), { x: 98, y: 97.5 }]
+    const friend = (slot: number, x = high.x, y = high.y, over: Partial<Entity> = {}): Entity => player(slot, x, y, over)
+
+    it('goes past them', () => {
+      const crew = [me, friend(2)]
+      expect(tell('P3 joined the run', crew)).not.toBe(0)
+      expect(hides('banner', crew)).toBe(false)
+    })
+
+    it('and past nobody it is not about', () => {
+      expect(tell('P3 joined the run', [me, friend(1), friend(2, 90, 104)])).toBe(0)
+    })
+
+    it('past both, if it names two', () => {
+      const crew = [me, friend(1, 97, 97.5), friend(2, 102, 96)]
+      expect(tell('P2 and P3 joined the run', crew)).not.toBe(0)
+      expect(hides('banner', crew)).toBe(false)
+    })
+
+    it('where the deck ends and the camera has stopped: past you and past them, who stand side by side', () => {
+      cam = { x: 100, y: 3 }
+      // The way over your head is the shorter one, and they stand in it.
+      const crew = [player(0, 100, 3), friend(2, 97.5, 1.6)]
+      expect(tell('P3 joined the run', crew)).toBeGreaterThan(0)
+      expect(hides('banner', crew)).toBe(false)
+    })
+
+    it('who has the keycard is a line about somebody too', () => {
+      const crew = [me, friend(1)]
+      show(crew, [], alone)
+      show(crew, [{ type: 'pickup', byId: 2, itemId: 'keycard.cryo', qty: 1 }], alone)
+      expect(el('banner').textContent).toMatch(/^P2 has the/)
+      expect(hides('banner', crew)).toBe(false)
+    })
+
+    it('nobody to be seen: it stands where it always did', () => {
+      expect(tell('P3 left the run', [me])).toBe(0)
+      vi.advanceTimersByTime(6000)
+      expect(tell('P3 is back', [me, friend(2, high.x, high.y, { dead: true })])).toBe(0)
+      vi.advanceTimersByTime(6000)
+      expect(tell('3 friends are back', [me, friend(2)])).toBe(0)
+    })
+
+    it('P12 is not P1, nor P2', () => {
+      expect(tell('P12 joined the run', [me, friend(1), friend(0)])).toBe(0)
+    })
+  })
+
   // Odile said it to Bram as well: "Who?" It was written across him.
   describe('the boss comes in, and his name over the picture', () => {
     const NAME_AT = 162 // 30% down, and that is its middle

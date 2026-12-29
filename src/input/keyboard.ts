@@ -1,6 +1,7 @@
 import { emptyInput, type InputCmd } from '../game/types'
 import { selectAim, type Aim } from './aim'
 import type { InputSource } from './input'
+import { readTheKeys } from './keyNames'
 
 /** Space on a button presses the button. It is not a shot as well, nor a choice of card
  * when that button was the last thing over the cards. */
@@ -31,6 +32,7 @@ export const createKeyboard = (
   trigger?: () => boolean,
   inRun: () => boolean = () => true,
 ): InputSource => {
+  readTheKeys()
   const down = new Set<string>()
   let ctrl = false
   // Taps between samples must not be lost — accumulate edges.

@@ -188,6 +188,17 @@ describe('asRecorded', () => {
     expect(asRecorded([shock, wet], [wet, wet])).toEqual([shock, wet])
   })
 
+  it('drops from whom a shock jumped only where the tape never said, whatever else it knew', () => {
+    const wet = { type: 'shock', x: 1, y: 2, targetId: 3, amount: 25, by: 'electrified' } as SimEvent
+    const jumped = { ...wet, fromId: 7 } as SimEvent
+    expect(asRecorded([wet], [jumped])).toEqual([wet])
+    expect(asRecorded([jumped], [jumped])).toEqual([jumped])
+    expect(asRecorded([jumped], [{ ...jumped, fromId: 8 } as SimEvent])).toEqual([{ ...jumped, fromId: 8 }])
+    // It knew neither, and it knew the way and not the price.
+    expect(asRecorded([{ type: 'shock', x: 1, y: 2, targetId: 3 }], [jumped])).toEqual([{ type: 'shock', x: 1, y: 2, targetId: 3 }])
+    expect(asRecorded([{ type: 'shock', x: 1, y: 2, targetId: 3, fromId: 7 }], [jumped])).toEqual([{ type: 'shock', x: 1, y: 2, targetId: 3, fromId: 7 }])
+  })
+
   it('drops who took the exit only where the tape never said', () => {
     const down: SimEvent = { type: 'floorChange', floor: 2 }
     const led: SimEvent = { ...down, bySlot: 0 }

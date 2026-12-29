@@ -43,7 +43,7 @@ const split = (stacks = 1): WeaponMod[] => [{ id: 'split', stacks }]
 // show whose shards these are. The Scatter Funnel gets its own count below.
 const oneRound = Object.values(WEAPONS).filter((d) => d.kind === 'ranged' && (d.pellets ?? 1) === 1)
 
-describe('Splinter: the shards reach the second row', () => {
+describe('Fork: the shards reach the second row', () => {
   it.each(oneRound.map((d) => d.id))('%s: nobody behind is touched without it, somebody is with it', (weapon) => {
     let plain = 0
     let shards = 0

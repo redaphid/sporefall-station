@@ -31,6 +31,7 @@ const lift = (page) =>
     e.pos = { x: world.level.exit.x + 0.5, y: world.level.exit.y + 0.5 }
   })
 /** Is `sel` on the glass, all of it, with its words not cut and nothing of ours over it? */
+// The card dims the thumb's buttons and lies on top of them, as it always has.
 const whole = (page, sel) =>
   page.evaluate((sel) => {
     const el = document.querySelector(sel)
@@ -39,6 +40,7 @@ const whole = (page, sel) =>
     if (el.scrollWidth > el.clientWidth + 1) return 'its words are cut'
     for (const other of document.querySelectorAll('[data-hud-box],button')) {
       if (other === el || other.contains(el) || el.contains(other) || !other.getClientRects().length || getComputedStyle(other).visibility === 'hidden') continue
+      if (sel === '#stats' && /^(Grenade|THROW|ROLL|USE)$/.test(other.textContent)) continue
       const o = other.getBoundingClientRect()
       if (o.width && r.left < o.right - 0.5 && o.left < r.right - 0.5 && r.top < o.bottom - 0.5 && o.top < r.bottom - 0.5) return `on ${other.dataset.role ?? other.textContent}`
     }
@@ -66,12 +68,13 @@ await playAll({
       })
     await die()
     const said = await until('the card', () => text(bram, '#stats'), (t) => /come back|revive/.test(t))
-    check(said === 'You come back when your team takes the exit, minus guns and scrip', 'the card says what brings him back', said)
-    // It stays for three seconds, so a question holds it there while it is looked at.
-    await bram.getByRole('button', { name: 'Main menu' }).tap()
-    await bram.setViewportSize({ width: 740, height: 360 })
-    await sleep(200)
-    await bram.screenshot({ path: join(OUT, 'back-card-740x360.png') })
+    check(said === 'You come back on the next floor, minus guns and scrip', 'the card says what brings him back', said)
+    // It stays for three seconds, or for as long as it has asked something.
+    const menu = bram.getByRole('button', { name: 'Main menu' })
+    await menu.focus()
+    await menu.tap()
+    await everySize(bram, 'card', '#stats')
+    await bram.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.dataset.armed !== undefined)?.dispatchEvent(new Event('blur')))
     const line = await until('the seat', () => text(bram, '[data-role=seat-line]'), (t) => t === 'Back on the next floor')
     check(!!line && /P1/.test(await text(bram, '[data-role=seat-who]')), 'then he looks over her shoulder, and reads for how long')
     await everySize(bram, 'seat', '[data-role=seat-line]')

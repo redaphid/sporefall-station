@@ -133,7 +133,7 @@ describe('on the floor, with somebody else hosting', () => {
     expect(card(odile.peekView())).toMatch(/^A teammate must reach you in (28|29|30)s, or you're out for this floor$/)
     await step(600, all)
     expect(body(1)).toBeUndefined()
-    expect(card(bram.peekView())).toBe('You come back when your team takes the exit, minus guns and scrip')
+    expect(card(bram.peekView())).toBe('You come back on the next floor, minus guns and scrip')
     expect(said(card(odile.peekView()))).toBeGreaterThan(5)
   })
 

@@ -27,7 +27,7 @@ import type { RenderView } from './session'
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r))
 }
-const OUT = 'You come back when your team takes the exit, minus guns and scrip'
+const OUT = 'You come back on the next floor, minus guns and scrip'
 
 /** What a phone's run-over screen says, if it is up. */
 const screen = (v: RenderView): string | undefined => {

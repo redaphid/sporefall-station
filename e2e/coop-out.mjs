@@ -108,7 +108,7 @@ await host.evaluate(() => {
   f.dead = true
 })
 await roll(1)
-await expect('the friend is dead', [null, 'You come back when your team takes the exit'])
+await expect('the friend is dead', [null, 'You come back on the next floor'])
 await guest.keyboard.down('KeyD')
 await roll(1.5)
 await guest.keyboard.up('KeyD')

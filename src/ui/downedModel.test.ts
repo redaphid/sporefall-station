@@ -404,7 +404,7 @@ describe('out for this floor, and back on the next', () => {
   it('the dead are told what brings them back, and what it costs', () => {
     const { w, me } = three()
     me.dead = true
-    expect(downedText({ self: me, entities: w.entities, out: [0] }, undefined)).toBe('You come back when your team takes the exit, minus guns and scrip')
+    expect(downedText({ self: me, entities: w.entities, out: [0] }, undefined)).toBe('You come back on the next floor, minus guns and scrip')
     expect(untilWhen({ self: me, out: [0] })).toBe('Back on the next floor')
   })
 

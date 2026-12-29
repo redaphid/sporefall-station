@@ -68,7 +68,7 @@ export const downedText = ({ mode, self, entities, gone, out }: DownView, left: 
 }
 
 /** Not a promise: with nobody left to take the exit, the run is over. */
-const COMES_BACK = 'You come back when your team takes the exit, minus guns and scrip'
+const COMES_BACK = 'You come back on the next floor, minus guns and scrip'
 /** The same in short, for the corner of a screen. */
 export const BACK_NEXT_FLOOR = 'Back on the next floor'
 

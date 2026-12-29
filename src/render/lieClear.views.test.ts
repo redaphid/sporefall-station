@@ -117,8 +117,8 @@ const CLEAR = 0.01
 
 describe('no opaque pixel of a lying body is over a wall', () => {
   // The four outlines that differ most: tall and thin, all legs, the pod
-  // carrier the bug was seen on, broad shoulders.
-  for (const kind of ['mutant', 'gloamhound', 'lobber', 'breacher']) {
+  // carrier the bug was seen on, broad shoulders. And two drawn larger than the rest.
+  for (const kind of ['mutant', 'gloamhound', 'lobber', 'breacher', 'boss', 'bellwether']) {
     for (const wall of WALLS) {
       it(`${kind}, ${wall}: thrown into it hard (slam), gently (slam off), and toppled beside it`, () => {
         for (const off of [0.36, 0.7, 1.1]) {

@@ -50,6 +50,8 @@ export interface BossBar {
   maxHp: number
   /** 1 = brooding, 2 = regenerating, 3 = enraged. Mirrors systems/mireclaw. */
   phase: 1 | 2 | 3
+  /** Something it needs you to read now: said louder than a phase. */
+  loud?: true
   /** Short, all-caps phase read-out that also TEACHES the counterplay. */
   phaseLabel: string
 }
@@ -89,12 +91,35 @@ export const latchBossId = (prev: number | undefined, events: readonly SimEvent[
   return id
 }
 
+/** What the Echo has last been heard to have learned (systems/echo.ts). */
+export type EchoSays = Pick<Extract<SimEvent, { type: 'echo' }>, 'dull' | 'spent'>
+
+/** The Echo's half of the latch: there once an Echo has made its entrance, gone with it. */
+export const latchEcho = (prev: EchoSays | undefined, events: readonly SimEvent[]): EchoSays | undefined => {
+  let says = prev
+  for (const ev of events) {
+    if (ev.type === 'bossReveal') says = ev.who === 'echo' ? { dull: [] } : undefined
+    else if (ev.type === 'echo') says = { dull: ev.dull, ...(ev.spent && { spent: true }) }
+    else if (ev.type === 'floorChange') says = undefined
+  }
+  return says
+}
+
+const DULL_WORDS = { physical: 'BULLETS', burning: 'FIRE', electrified: 'SHOCKS' } as const
+
+/** Why the gun has gone dull, and what to do about it, before anybody thinks it broken. */
+const echoLabel = ({ dull, spent }: EchoSays): string => {
+  if (spent) return 'SPENT. IT FORGETS: SHOOT NOW'
+  if (dull.length === 0) return 'IT LEARNS WHAT HITS IT'
+  return `USED TO ${dull.map((k) => DULL_WORDS[k]).join(', ')}: MAKE IT STRIKE`
+}
+
 /** How long the name card stands on screen. */
 export const BOSS_CARD_MS = 2600
 
 /** The entrance card text for a reveal event, or undefined if this frame has none. */
 export const bossRevealName = (events: readonly SimEvent[], name: string): string | undefined => {
-  for (const ev of events) if (ev.type === 'bossReveal') return name
+  for (const ev of events) if (ev.type === 'bossReveal') return ev.who === 'echo' ? 'The Echo' : name
   return undefined
 }
 
@@ -107,7 +132,7 @@ export const bossRevealName = (events: readonly SimEvent[], name: string): strin
  * the render/theme layer (see overlay.ts, which threads `themeDisplayName` the
  * same way).
  */
-export const bossBar = (view: BossViewLike, bossId: number | undefined, name: string): BossBar | null => {
+export const bossBar = (view: BossViewLike, bossId: number | undefined, name: string, echo?: EchoSays): BossBar | null => {
   // The player is down / dead / the run is over: the restart overlay owns the
   // screen now. The bar is not merely redundant here, it is a rendering fault —
   // the HUD carries `z-index:66` and the overlay carries none, so the bar paints
@@ -121,6 +146,7 @@ export const bossBar = (view: BossViewLike, bossId: number | undefined, name: st
   const hp = Math.max(0, boss.health.hp)
   if (hp <= 0) return null
   const hpFrac = Math.min(1, hp / boss.health.max)
+  if (echo) return { name: 'The Echo', hpFrac, hp, maxHp: boss.health.max, phase: echo.spent ? 1 : 2, phaseLabel: echoLabel(echo), ...((echo.spent || echo.dull.length > 0) && { loud: true as const }) }
   const phase = bossPhase(hpFrac)
   return { name, hpFrac, hp, maxHp: boss.health.max, phase, phaseLabel: PHASE_LABEL[phase] }
 }

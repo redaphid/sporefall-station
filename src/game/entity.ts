@@ -392,6 +392,8 @@ export interface Entity {
    * and fixture is byte-identical. Copied from the archetype (`NpcDef.resist`)
    * at spawn; this is what makes different enemies demand different tools. */
   resist?: Record<string, number>
+  /** This boss is an Echo, and this is what it has learned (systems/echo.ts). */
+  echo?: import('./systems/echo').EchoState
   ai?: AiState
   /** Slot-based equipment (weapons + items + weapon-mods) — shared by players and
    * NPCs alike (see `Loadout`). The player's hotbar and an enemy's carried, moddable

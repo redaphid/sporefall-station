@@ -68,9 +68,13 @@ const bodyAt = (w: World, x: number, y: number): boolean => {
   return false
 }
 
-const summonBrood = (w: World, boss: Entity): void => {
-  if (broodCount(w, boss) >= MAX_BROOD) return
-  for (let i = 0; i < SUMMON_COUNT; i++) {
+/** The Echo's: one at a time, for the whole fight. At its entrance one for each player and
+ * one over: the harm two players do dulls together, but it can only strike at one. */
+export const ECHO_BROOD = { every: 90, most: 4 }
+
+const summonBrood = (w: World, boss: Entity, count = SUMMON_COUNT, most = MAX_BROOD): void => {
+  if (broodCount(w, boss) >= most) return
+  for (let i = 0; i < count; i++) {
     // DETERMINISM: these two draws are unchanged in count, order and meaning —
     // still exactly `w.rng.next()` twice per add, at the same point in the tick.
     // `w.rng` is the whole sim's stream, so consuming one extra value here would
@@ -113,6 +117,7 @@ const revealOf = (boss: Entity): SimEvent => ({
   x: boss.pos.x,
   y: boss.pos.y,
   maxHp: boss.health!.max,
+  ...(boss.echo && { who: 'echo' as const }),
 })
 
 /** The entrance again, for whoever was not there: undefined before it, and once
@@ -148,7 +153,17 @@ const inSafeCloud = (w: World, boss: Entity): boolean => {
 
 export const mireclawSystem = (w: World): void => {
   for (const boss of w.entities) {
-    if (boss.dead || boss.ai?.behavior !== 'mireclaw' || !boss.health) continue
+    if (boss.dead || !boss.health) continue
+    if (boss.echo) {
+      // It makes the same entrance, calls a smaller brood for as long as it lives, and
+      // has a brain of its own.
+      if (maybeReveal(w, boss) && w.tick >= (boss.ai?.summonAt ?? 0)) {
+        summonBrood(w, boss, boss.ai?.summonAt === undefined ? 1 + w.entities.filter((e) => e.playerCtl && !e.dead).length : 1, ECHO_BROOD.most)
+        boss.ai!.summonAt = w.tick + ECHO_BROOD.every
+      }
+      continue
+    }
+    if (boss.ai?.behavior !== 'mireclaw') continue
 
     // Nothing happens until the fight is WITNESSED. Previously the summon
     // throttle ran from tick 0, so the Alpha filled its 8-brood cap ~10s into

@@ -153,7 +153,10 @@ export type SimEvent =
    * first time this floor: the UI throws its name card and pins the boss health
    * bar, and the boss's phase machinery starts running. Fires once per floor
    * (latched on `mission.bossRevealed`). */
-  | { type: 'bossReveal'; entityId: EntityId; x: number; y: number; maxHp: number }
+  | { type: 'bossReveal'; entityId: EntityId; x: number; y: number; maxHp: number; who?: 'echo' }
+  /** What an Echo shrugs off from now on (systems/echo.ts), or that it is spent and has
+   * forgotten it all. */
+  | { type: 'echo'; entityId: EntityId; dull: ('physical' | 'burning' | 'electrified')[]; spent?: true }
   /** The gateway breach unsealed the whole floor: every other door popped open.
    * One event for the whole release (not one per door) — x/y is the gate. */
   | { type: 'doorsReleased'; count: number; x: number; y: number }

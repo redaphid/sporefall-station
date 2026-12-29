@@ -6,7 +6,7 @@ import { routToast } from '../render/groupBeatsModel'
 import { themeDisplayName } from '../render/themeState'
 import { alarmNews } from './alarmNews'
 import { downedText, getsUp, untilWhen } from './downedModel'
-import { BOSS_CARD_MS, bossBar, bossRevealName, latchBossId, playerOutOfFight } from './bossModel'
+import { BOSS_CARD_MS, bossBar, bossRevealName, latchBossId, latchEcho, playerOutOfFight, type EchoSays } from './bossModel'
 import { arrowAnchor, bossBody, boxAround, locatorMarkers, meets, ownBody, playerLabel, stepAside, type Box, type CameraState, type LocatorMarker, type Teammate } from './locatorModel'
 import { CORNER_REACH, markUiChrome, widenTap } from './chrome'
 import { createSeatBar } from './seatBar'
@@ -639,18 +639,21 @@ export const createScreens = (
   const bossHpEl = bossHud.querySelector<HTMLElement>('#bossHp')!
   const bossPhaseEl = bossHud.querySelector<HTMLElement>('#bossPhase')!
   let bossId: number | undefined
+  let echoSays: EchoSays | undefined
+  const hearEcho = createEventReader()
   let lastBossKey = ''
   let bossRunEpoch: number | undefined
 
   const updateBoss = (view: RenderView): void => {
     // A new run recycles entity ids, so the latch must not outlive its run.
-    if (view.runEpoch !== bossRunEpoch) bossId = undefined
+    if (view.runEpoch !== bossRunEpoch) bossId = echoSays = undefined
     bossRunEpoch = view.runEpoch
     // Take down an entrance card that was already up when the player went down.
     if (playerOutOfFight(view) && bossCard.style.opacity !== '0') hideBossCard()
     bossId = latchBossId(bossId, view.events)
-    const bar = bossBar(view, bossId, themeDisplayName('boss'))
-    const key = bar ? `${bar.name}|${bar.hpFrac.toFixed(3)}|${bar.phase}` : ''
+    echoSays = latchEcho(echoSays, hearEcho(view))
+    const bar = bossBar(view, bossId, themeDisplayName('boss'), echoSays)
+    const key = bar ? `${bar.name}|${bar.hpFrac.toFixed(3)}|${bar.phaseLabel}` : ''
     if (key === lastBossKey) return
     lastBossKey = key
     // The mission chip and the modifier strip hang below the bar while it is up;
@@ -668,6 +671,7 @@ export const createScreens = (
     bossHpEl.style.background =
       bar.phase === 3 ? 'linear-gradient(#e8746a,#a01f14)' : 'linear-gradient(#c98ae8,#7a34b0)'
     bossPhaseEl.textContent = bar.phaseLabel
+    bossPhaseEl.style.color = bar.loud ? '#ffd76a' : '#d6b0ee'
   }
 
   let lastLocator = ''

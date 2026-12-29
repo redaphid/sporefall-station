@@ -31,6 +31,7 @@ import type { World } from '../world'
 import { blame } from './blame'
 import { hurt, kill } from './combat'
 import { addStatus, controlBlocked, isMovementLocked, isWet } from './statusFx'
+import { echoLearn, echoMult } from './echo'
 import { vlen } from '../simMath'
 
 /** hp a wet body loses per electrocution (StatusEffects.cs spillWater case). */
@@ -96,11 +97,12 @@ export const shock = (
     if (!isWet(e)) continue // dry: immobilized only, no water damage, no arc
     // #78 damage affinity, keyed by the status id like the DOT path. An immune
     // body takes nothing but still conducts the arc below.
-    const dmg = Math.round(ELEC_DAMAGE * resistMult(e, 'electrified'))
+    const dmg = Math.round(ELEC_DAMAGE * resistMult(e, 'electrified') * echoMult(e, 'electrified'))
     if (e.health && !e.playerCtl?.downed && !guarded && dmg > 0) {
       // A downed body is out of the fight — shock damage can't re-kill it (#52).
       const whose = e.playerCtl && { amount: dmg, ...blame(w, e, dmg, 'electrified', source) }
       hurt(w, e.health, dmg)
+      echoLearn(w, e, 'electrified', dmg)
       w.events.push({ type: 'shock', x: e.pos.x, y: e.pos.y, targetId: e.id, ...whose })
       if (e.health.hp <= 0) kill(w, e)
     }

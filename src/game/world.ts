@@ -5,6 +5,7 @@ import { isSolidTile, levelChecksum, type Level } from './levelgen/level'
 import { mulberry32, type Rng } from './rng'
 import { aiSystem } from './systems/ai'
 import { awakeningSystem } from './systems/dormancy'
+import { echoSystem } from './systems/echo'
 import { mireclawSystem } from './systems/mireclaw'
 import { combatSystem } from './systems/combat'
 import { complexDirectorSystem, type DirectorState } from './systems/complexDirector'
@@ -219,6 +220,9 @@ export interface World {
    * alone (systems/calm.ts). Gone with the first input, and serialized only
    * while it is there. */
   calm?: Calm
+  /** Boss floors this run has left behind (systems/bosses.ts). Absent in a run from before
+   * there was a second boss, which goes on meeting the Alpha. */
+  bosses?: number
 }
 
 /**
@@ -382,6 +386,7 @@ export const tickWorld = (w: World, rawInputs: Map<number, InputCmd>): void => {
   elementSystem(w)
   statusSystem(w)
   statusFxSystem(w)
+  echoSystem(w)
   mireclawSystem(w) // #69 boss phases: summon / regen-in-cloud / enrage (after HP + spore/fire settle)
   // Regen runs LAST among the damage-aware systems: after every source that can
   // hurt a player this tick (so "hurt this tick" is final) and after movement (so

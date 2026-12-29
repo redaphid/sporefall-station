@@ -1,6 +1,7 @@
 import type { Entity } from '../game/entity'
 import { spawnPlayer } from '../game/player'
 import { dealOpeningDraft, dealOpeningHand } from '../game/systems/draft'
+import { startBosses } from '../game/systems/bosses'
 import { startCalm } from '../game/systems/calm'
 import { playerSpawnPoint } from '../game/spawnPlacement'
 import { comeIn, setAside } from '../game/aside'
@@ -88,6 +89,7 @@ export class HostSession implements Session {
     if (this.opening && !authored) {
       dealOpeningDraft(this.world)
       startCalm(this.world)
+      startBosses(this.world)
     }
   }
 

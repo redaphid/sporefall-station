@@ -19,6 +19,7 @@ import { applyModSwap, pelletShares, planPull, recharging } from './modSequence'
 import { blame } from './blame'
 import { deathBlow, NO_BLOW, type BlowSource, type DeathBlow } from './deathBlow'
 import { meleeDamage } from './modEffect'
+import { echoLearn, echoMult } from './echo'
 import { spawnSporeBurst } from './spore'
 import { vlen } from '../simMath'
 import { cos, sin } from '../simTrig'
@@ -163,11 +164,14 @@ export const applyDamage = (
   // Impact/explosion damage is 'physical'; missing table → ×1 (unchanged).
   // A RALLIED raider (a live leader in earshot) shrugs off a quarter of it.
   amount = Math.round(amount * resistMult(target, 'physical') * groupDamageMult(target, w.tick))
+  const weight = amount // a dulled blow still shoves like the blow it was
+  if (target.echo && amount > 0) amount = Math.max(1, Math.round(amount * echoMult(target, 'physical')))
   if (resistsDamage(target, amount)) return null // e.g. a barrel shrugs off a weak hit
   const whose = blame(w, target, amount, attackerId)
   // Any landed blow, even a clamped 0-damage one, counts as a hurt. The
   // iframes/roll/downed/resist early-outs above never reach this line.
   hurt(w, target.health, amount)
+  echoLearn(w, target, 'physical', amount)
   target.health.iframes = IFRAME_TICKS
   if (target.status) {
     target.status.hitFlashUntil = w.tick + FLASH_TICKS
@@ -176,7 +180,7 @@ export const applyDamage = (
   const dx = target.pos.x - fromX
   const dy = target.pos.y - fromY
   const len = vlen(dx, dy) || 1
-  if (!shrugsOff(w, target, amount)) {
+  if (!shrugsOff(w, target, weight)) {
     target.vel.x += (dx / len) * knockback
     target.vel.y += (dy / len) * knockback
   }

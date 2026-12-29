@@ -23,7 +23,7 @@ const HANDS = {
 const scene = ({ stage, who, act, by, clock }) => async (name) => {
   const pell = await phone('Pell')
   const page = await pell.ctx.newPage()
-  await page.goto(`${BASE}/?scenario=${stage}&e2e&debug`)
+  await page.goto(`${BASE}/?mode=solo&scenario=${stage}&e2e&debug`)
   await page.waitForFunction(() => window.sporefall && window.world?.entities.some((e) => e.playerCtl), null, { timeout: 30000 })
   await page.evaluate(
     ({ who, act, by, clock }) => {
@@ -95,7 +95,7 @@ const scene = ({ stage, who, act, by, clock }) => async (name) => {
   check(held.n === 0, `${name} does nothing in the ice`, `did it ${held.n} times`)
   await page.waitForFunction((t) => window.said.some((s) => s >= t), from + FROST, { timeout: 15000 }).catch(() => {})
   const after = await page.evaluate((t) => window.said.some((s) => s >= t), from + FROST)
-  check(after, `${name} does it again, thawed`)
+  check(after, `${name} does it once it has thawed`)
   await page.screenshot({ path: join(OUT, `${tag}-thawed.png`) })
 }
 

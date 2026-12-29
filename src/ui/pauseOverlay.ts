@@ -7,6 +7,7 @@ import type { RenderView } from '../app/session'
 import type { ShareResult } from '../app/stateShare'
 import { weaponStack } from '../game/systems/inventory'
 import { previewSwaps, type ModSwapQueue, type SwapQueues } from '../input/modSwapQueue'
+import type { SoundSwitch } from '../render/settingsPanel'
 import type { HeldWith } from '../input/useKey'
 import { markUiChrome } from './chrome'
 import { createCrewGuns, CREW_CSS } from './crewGuns'
@@ -87,8 +88,9 @@ const PAUSE_CSS = `
   padding:calc(var(--sf-safe-top,0px) + var(--sf-boss-drop,0px) + 62px) max(16px,var(--sf-safe-right,0px))
     max(12px,var(--sf-safe-bottom,0px)) max(16px,var(--sf-safe-left,0px))}
 .sf-pause__gun,.sf-pause__side{display:contents}
-.sf-pause__title,.sf-pause__pads,.sf-pause__room,.sf-pause__strip,.sf-pause__row,.sf-pause__note,.sf-pause__link{flex:none}
-.sf-pause__title{order:-1;font:800 40px system-ui;color:#fff;letter-spacing:6px;text-shadow:0 2px 8px #000}
+.sf-pause__head,.sf-pause__pads,.sf-pause__room,.sf-pause__strip,.sf-pause__row,.sf-pause__note,.sf-pause__link{flex:none}
+.sf-pause__head{order:-1;display:flex;align-items:center;justify-content:center;gap:12px;max-width:100%}
+.sf-pause__title{font:800 40px system-ui;color:#fff;letter-spacing:6px;text-shadow:0 2px 8px #000}
 .sf-pause__pads{order:-1;font:700 20px system-ui;color:#fff;margin-top:-6px;text-shadow:0 1px 4px #000;text-wrap:balance}
 .sf-pause__pads small{display:block;font:500 15px system-ui;color:#cfd3e0;margin-top:3px}
 .sf-pause__room{order:-1;font:600 14px system-ui;color:#cfd3e0;margin-top:-8px;min-height:30px;align-content:center;text-wrap:balance}
@@ -100,6 +102,7 @@ const PAUSE_CSS = `
 .sf-pause__row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 .sf-pause__btn{font:600 16px system-ui;padding:10px 24px;border-radius:8px;border:1px solid #ffd76a;background:#1b1e28;
   color:#ffd76a;cursor:pointer;touch-action:manipulation}
+.sf-pause__btn--sound{flex:none;box-sizing:border-box;width:44px;height:44px;min-height:0;padding:0;font-size:20px;border-color:#4a4f60}
 .sf-pause__btn--go{border-color:#7fd17f;background:#7fd17f;color:#0b0b12}
 .sf-pause__note{font:500 13px system-ui;color:#cfd3e0;max-width:min(100%,540px)}
 .sf-pause__link{font:500 13px ui-monospace,SFMono-Regular,Menlo,monospace;padding:9px 10px;border-radius:8px;
@@ -183,6 +186,9 @@ export const createPauseOverlay = (
     /** What the game is played with at this screen, for the row that says which button
      * does what. Read each frame. */
     heldWith?: (view: RenderView) => readonly HeldWith[]
+    /** The one switch for sound (render/settingsPanel.ts), within reach of a phone that
+     * has just started talking in a quiet room. */
+    sound?: SoundSwitch
     modSwaps?: ModSwapQueue
     /** Whoever plays on this very screen (crewGuns.ts): their queues, who sits beside the
      * first player, whose controller opened the menu, and whose a controller is. */
@@ -289,7 +295,24 @@ export const createPauseOverlay = (
     if (shut) code.after(shutNote)
     else shutNote.remove()
   }
-  const side = box('sf-pause__side', heading, pads, room, row)
+  const speaker = actions.sound
+  const soundBtn = document.createElement('button')
+  soundBtn.className = 'sf-pause__btn sf-pause__btn--sound'
+  soundBtn.dataset.role = 'pause-sound'
+  /** The gear has the same switch: read each frame. */
+  const paintSound = (): void => {
+    const on = speaker?.on() ?? true
+    if (soundBtn.getAttribute('aria-pressed') === `${on}`) return
+    soundBtn.setAttribute('aria-pressed', `${on}`)
+    soundBtn.setAttribute('aria-label', on ? 'Sound is on' : 'Sound is off')
+    soundBtn.textContent = on ? '🔊' : '🔇'
+  }
+  paintSound()
+  soundBtn.addEventListener('click', () => {
+    speaker?.flip()
+    paintSound()
+  })
+  const side = box('sf-pause__side', box('sf-pause__head', heading, ...(speaker ? [soundBtn] : [])), pads, room, row)
   el.appendChild(box('sf-pause__inner', box('sf-pause__gun', panel.el, seq.el, ...(guns ? [guns.el] : [])), side))
   const btn = (label: string, primary: boolean): HTMLButtonElement => {
     const b = document.createElement('button')
@@ -444,7 +467,7 @@ export const createPauseOverlay = (
   // the press that opened the menu cannot act. With more than one player here the
   // strips are not a row of this: each controller has its own (crewGuns.ts).
   const resumable = (): boolean => resumeBtn.style.display !== 'none'
-  installGamepadMenuNav(() => [stripChips(seq), [...row.querySelectorAll('button')]], {
+  installGamepadMenuNav(() => [speaker ? [soundBtn] : [], stripChips(seq), [...row.querySelectorAll('button')]], {
     suppress: () => el.style.display === 'none',
     confirmButtons: [PAD_A],
     own: (pad, pressed) => !!guns?.press(crew?.playerOf(pad), pressed),
@@ -479,6 +502,7 @@ export const createPauseOverlay = (
         const text = title()
         if (heading.textContent !== text) heading.textContent = text
         paintPads()
+        paintSound()
         keys.update(actions.heldWith?.(view) ?? [])
         // Hidden, not disabled: Refresh's lockout owns `disabled`.
         room.style.display = (actions.room || leaving) && !over ? '' : 'none' // nobody can join a room that has closed

@@ -27,24 +27,24 @@ const glass = (innerWidth: number, innerHeight: number): void => {
 }
 
 describe('the picture on a page drawn larger', () => {
-  it('has a pixel for each one of the glass, and as many tiles as before', async () => {
+  it('has a pixel for each one of the glass, and the world as close as the words', async () => {
     const density = vi.spyOn(BackbufferPipeline.prototype, 'setDensity')
     vi.stubGlobal('devicePixelRatio', 1)
     glass(960, 540)
     const renderer = await createRenderer(document.body)
-    const now = (): number[] => [renderer.app.renderer.resolution, renderer.camera.unit, density.mock.lastCall![0]]
-    expect(now()).toEqual([1, 1, 1])
+    const now = (): number[] => [renderer.app.renderer.resolution, renderer.camera.unit, density.mock.lastCall![0], renderer.camera.zoom]
+    expect(now()).toEqual([1, 1, 1, 1])
     const again = vi.spyOn(renderer.app, 'resize')
     glass(1920, 1080)
     renderer.resize()
-    expect(now()).toEqual([2, 0.5, 2])
+    expect(now()).toEqual([2, 0.5, 2, 1])
     expect(again).toHaveBeenCalledTimes(1)
     vi.stubGlobal('devicePixelRatio', 3) // capped at two, on a sofa as in a hand
     renderer.resize()
-    expect(now()).toEqual([4, 0.5, 2])
+    expect(now()).toEqual([4, 0.5, 2, 1])
     glass(852, 393)
     renderer.resize()
-    expect(now()).toEqual([2, 1, 1])
+    expect(now()).toEqual([2, 1, 1, 1])
   })
 
   it('starts so, when the set was on from the beginning', async () => {

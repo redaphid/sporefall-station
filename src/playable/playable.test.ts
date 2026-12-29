@@ -8,9 +8,10 @@ import { hasFixture } from '../game/fixtures'
 import { isSolidTile } from '../game/levelgen/level'
 import { hasLineOfSight } from '../game/los'
 import { deserializeWorld, serializeWorld } from '../game/serialize'
+import { draftCards, draftLoadout, newDealPick } from '../game/systems/draft'
 import { LOB_RADIUS } from '../game/systems/groups'
 import { expectWorldEqual } from '../game/testkit'
-import { emptyInput, type SimEvent } from '../game/types'
+import { emptyInput, type InputCmd, type SimEvent } from '../game/types'
 import { tickWorld, type World } from '../game/world'
 import { CHAR_FOOT_OFFSET } from '../render/anim'
 import { fireLevel } from '../render/phosphorFire'
@@ -150,6 +151,23 @@ describe.each(PLAYABLES.map((p) => [p.id, p] as const))('playable %s', (_id, p) 
 })
 
 describe('each New scenario plays the beat its card promises', () => {
+  it('three-duds: nothing on the wall works, 200 scrip buys twice, and one of the new ones does', () => {
+    const p = entry('three-duds')
+    const w = buildPlayWorld(p.start)
+    const ctl = player(w).playerCtl!
+    const works = () => draftCards(ctl.draft!.offer, draftLoadout(player(w))).some((c) => c.verdict?.kind === 'live')
+    const tick = (cmd: Partial<InputCmd> = {}) => tickWorld(w, new Map([[0, { ...emptyInput(), ...cmd }]]))
+    for (let i = 0; i < p.shot.tick; i++) tick()
+    expect([ctl.cash, works()]).toEqual([200, false])
+    const found: boolean[] = []
+    for (const left of [140, 20, 20]) {
+      tick({ draftPick: newDealPick(ctl.draft!) })
+      expect(ctl.cash).toBe(left)
+      found.push(works())
+    }
+    expect(found).toContain(true)
+  })
+
   it('quickdraw: every diver that engages holds fire for its 16-tick draw', () => {
     const p = entry('quickdraw')
     const engagedAt = new Map<number, number>()

@@ -1,8 +1,18 @@
 import type { SimEvent } from '../game/types'
+import { pitchOf, reckon } from './gunVoices'
 import { AT_YOUR_EAR, evenOut, type Heard } from './hearing'
+import type { Shot } from './shots'
 
 /** What nobody would hear is not played. */
 const FAINTEST = 0.01
+
+/** As loud as all of it is made. */
+const MASTER = 0.35
+/** All the guns at once, your own and everybody else's: no louder together than this,
+ * against 1. Whoever fires beyond it is not heard, and nothing breaks up. */
+const GUNS_MAX = { own: 0.45, others: 0.35 }
+/** Two guns of a kind closer together than this sound like one. */
+const GUN_GAP_MS = 45
 
 /** A browser lets a page be heard from a press on. For a finger that is the moment it
  * lifts, not the moment it lands; Safari wants the asking done right there. */
@@ -26,6 +36,12 @@ export class Sound {
   private ctx: AudioContext | null = null
   private master: GainNode | null = null
   private lastPlayed = new Map<string, { at: number; vol: number }>()
+  private off = false
+  /** Every gun's wave, for the clock it was reckoned for. */
+  private waves = new Map<string, { buffer: AudioBuffer; loud: number }>()
+  /** The guns still sounding: until when, how loud, and whose. */
+  private guns: { until: number; loud: number; own: boolean }[] = []
+  private shot = 0
 
   /** When a press first asked in vain, and when a sound last did. */
   private pressed: number | undefined
@@ -38,8 +54,17 @@ export class Sound {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return
       this.afresh()
-      if (this.ctx) this.wake(this.ctx)
+      if (this.ctx && !this.off) this.wake(this.ctx)
     })
+  }
+
+  /** Not a sound from now on, or all of them again. While it is off nothing is made and
+   * no phone is asked for its speaker: whatever music they have on goes on. */
+  mute(off: boolean): void {
+    if (off === this.off) return
+    this.off = off
+    if (this.master) this.master.gain.value = off ? 0 : MASTER // and what has begun is cut short
+    if (!off) this.press()
   }
 
   /** It plays, or there is a new reason to believe that it will. */
@@ -49,7 +74,7 @@ export class Sound {
   }
 
   private readonly press = (): void => {
-    if (this.ctx?.state === 'running') return
+    if (this.off || this.ctx?.state === 'running') return
     const now = performance.now()
     this.pressed ??= now
     if (this.ctx && now - this.pressed > STUCK_MS && this.tries++ < TRIES) {
@@ -67,7 +92,7 @@ export class Sound {
     try {
       const ctx = new AudioContext()
       this.master = ctx.createGain()
-      this.master.gain.value = 0.35
+      this.master.gain.value = MASTER
       this.master.connect(ctx.destination)
       return (this.ctx = ctx)
     } catch {
@@ -81,6 +106,7 @@ export class Sound {
 
   /** What a sound can be put on. */
   private ensure(): AudioContext | null {
+    if (this.off) return null
     const ctx = this.open()
     if (!ctx) return null
     if (ctx.state === 'running') {
@@ -141,6 +167,9 @@ export class Sound {
           // and clearly not a reward sound.
           this.klaxon()
           break
+        case 'lob':
+          this.gun('lob', h, false)
+          break
         case 'windup':
           // A snort and a scrape: the brute is about to charge, on screen or off.
           this.noise('windup', 0.3, 0.6, h)
@@ -162,6 +191,40 @@ export class Sound {
           break
       }
     }
+  }
+
+  /** Everybody who fired this tick, the nearest first. */
+  shots(shots: readonly Shot[], hear: (shot: Shot) => Heard, ours: (id: number) => boolean): void {
+    const heard = shots.map((s) => ({ s, h: hear(s), own: ours(s.entityId) })).filter(({ h }) => h.vol > FAINTEST)
+    for (const { s, h, own } of heard.sort((a, b) => b.h.vol - a.h.vol)) this.gun(s.gun, h, own)
+  }
+
+  private gun(gun: string, h: Heard, own: boolean): void {
+    const ctx = this.ensure()
+    if (!ctx) return
+    const now = ctx.currentTime
+    // A new clock starts at nothing, and what rang on the last one never ends on it.
+    this.guns = this.guns.filter((g) => g.until > now && g.until < now + 1)
+    let wave = this.waves.get(gun)
+    if (!wave || wave.buffer.sampleRate !== ctx.sampleRate) {
+      const made = reckon(gun, ctx.sampleRate)
+      const buffer = ctx.createBuffer(1, made.wave.length, ctx.sampleRate)
+      buffer.getChannelData(0).set(made.wave)
+      this.waves.set(gun, (wave = { buffer, loud: made.loud }))
+    }
+    const room = this.guns.reduce((left, g) => (g.own === own ? left - g.loud : left), own ? GUNS_MAX.own : GUNS_MAX.others)
+    const loud = Math.min(wave.loud * h.vol, room)
+    if (loud <= FAINTEST || !this.gate(`${own ? 'own ' : ''}${gun}`, GUN_GAP_MS, h.vol)) return
+    const pitch = pitchOf(this.shot++)
+    const src = ctx.createBufferSource()
+    src.buffer = wave.buffer
+    src.playbackRate.value = pitch
+    const gain = ctx.createGain()
+    const way = this.from(ctx, { ...h, vol: loud })
+    gain.gain.value = way.loud
+    src.connect(gain).connect(way.to)
+    src.start()
+    this.guns.push({ until: now + wave.buffer.duration / pitch, loud, own })
   }
 
   /** A friend is back on their feet: soft and rising, under everything else. */

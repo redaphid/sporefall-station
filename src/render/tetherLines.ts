@@ -71,27 +71,46 @@ export const loopBlocks = (x: number, y: number, tick: number, still = false): B
   return [...edge, ...cord]
 }
 
+/** A friend's phone has the living only, and the Alpha without a count of its health until
+ * somebody has set eyes on it. */
+const alive = (e: Entity | undefined): Entity | undefined => (e && !e.health ? { ...e, health: { hp: 1, max: 1, iframes: 0 } } : e)
+
 type LineView = Pick<RenderView, 'events' | 'eventLog' | 'tick' | 'runEpoch'>
 
 /** Every line there is, by the player whose it is. */
 export const createTethers = (): ((view: LineView, bodies: readonly Entity[]) => TetherLine[]) => {
   const lines = new Map<EntityId, TetherLine>()
   const read = createEventReader()
+  /** `id` is dead: whoever was on a line with it is marked for the next. */
+  const falls = (id: EntityId): void => {
+    for (const [by, { a, b, until }] of lines) {
+      const left = a === id ? b : b === id ? a : undefined
+      if (left !== undefined) lines.set(by, { a: left, until })
+      else if (a === id) lines.delete(by)
+    }
+  }
   return (view, bodies) => {
     for (const ev of read(view)) {
       if (ev.type === 'tether') lines.set(ev.by, { a: ev.a, ...(ev.b !== undefined && { b: ev.b }), until: view.tick + ev.ticks })
+      else if (ev.type === 'death') falls(ev.entityId)
       else if (ev.type === 'floorChange') lines.clear()
     }
     // Whoever runs the sim has it from the player: a save begins in the middle of a line.
     for (const e of bodies) if (e.playerCtl?.tether) lines.set(e.id, e.playerCtl.tether)
     const byId = new Map(bodies.map((e) => [e.id, e]))
+    const up: TetherLine[] = []
     for (const [by, line] of lines) {
-      const now = tetherNow(line, view.tick, (id) => byId.get(id))
+      // A friend's phone is not told of everybody all the time. Who is out of its sight is not
+      // dead for that, and may be back in a moment: the line waits, and nothing is drawn.
+      if ([line.a, line.b].some((id) => id !== undefined && !byId.has(id))) continue
+      const now = tetherNow(line, view.tick, (id) => alive(byId.get(id)))
       // The clock went back: this line is of a time that has not come yet.
-      if (now && now.until - view.tick <= 600) lines.set(by, now)
-      else lines.delete(by)
+      if (now && now.until - view.tick <= 600) {
+        lines.set(by, now)
+        up.push(now)
+      } else lines.delete(by)
     }
-    return [...lines.values()]
+    return up
   }
 }
 

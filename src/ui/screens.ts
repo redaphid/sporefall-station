@@ -300,7 +300,7 @@ export const createScreens = (
   let seated: Watched | undefined
   /** A menu lies over this screen, and has the controller to itself. */
   let beneath = false
-  installGamepadMenuNav(() => seated?.beside ? [] : [[seeAgain], [seat.next, restartBtn, newseedBtn, passBtn, mainMenuBtn, ...startOver.answers]], {
+  installGamepadMenuNav(() => seated?.beside ? [] : [[seeAgain], [seat.next, restartBtn, newseedBtn, ...(onPass ? [passBtn] : []), mainMenuBtn, ...startOver.answers]], {
     suppress: () => beneath,
     get confirmButtons() {
       return seen && menuMayOpen(seen) ? [PAD_A] : MENU_CONFIRM_BUTTONS

@@ -30,7 +30,7 @@ for (const [seed, floor, pieces] of [
   [8, 1, [[12, 13, 55], [17, 25, 59]]],
   [9, 1, [[11, 17, 30], [18, 25, 53]]],
   [12, 1, [[14, 36, 7], [16, 38, 25]]],
-  [3, 3, [[2, 12, 40], [9, 4, 37]]],
+  [3, 3, [[2, 12, 40], [6, 17, 23]]],
 ]) {
   await page.goto(`${BASE}/?mode=solo&scenario=armed&seed=${seed}&floor=${floor}`, { waitUntil: 'commit' })
   await page.waitForFunction((f) => window.world?.floor === f && world.tick > 0, floor, { timeout: 120000 })

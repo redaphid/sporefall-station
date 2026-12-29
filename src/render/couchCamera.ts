@@ -27,6 +27,9 @@ export interface Glass {
   w: number
   h: number
   zoom: number
+  /** The size to measure how small they may get from, where it is not `zoom`: a big screen
+   * that started closer still steps back as far as it did before it was. */
+  usual?: number
 }
 
 export interface Look {
@@ -80,8 +83,8 @@ const fitting = (spots: readonly Spot[], { w, h }: Glass): number => {
 }
 
 /** The farthest back it steps for them. */
-export const farthest = ({ w, zoom }: Glass): number =>
-  Math.min(zoom, Math.max(ZOOM_MIN, zoom * SMALLEST, w / (WIDEST * TILE_PX)))
+export const farthest = ({ w, zoom, usual = zoom }: Glass): number =>
+  Math.min(zoom, Math.max(ZOOM_MIN, usual * SMALLEST, w / (WIDEST * TILE_PX)))
 
 export const createCouchCamera = (): CouchCamera => {
   let last: Spot | undefined

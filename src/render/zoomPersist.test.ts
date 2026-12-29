@@ -64,6 +64,17 @@ describe('loadZoom / saveZoom', () => {
     localStorage.setItem('sporefall.zoom', JSON.stringify({ v: 1, zoom: 'big' }))
     expect(loadZoom()).toBe(ZOOM_DEFAULT)
   })
+  it('with nothing chosen, broken or reset, it is whatever this screen starts with', () => {
+    expect(loadZoom(2)).toBe(2)
+    for (const raw of ['{not json', '{"v":1,"zoom":"big"}', '{"v":2,"zoom":3}', 'null']) {
+      localStorage.setItem('sporefall.zoom', raw)
+      expect(loadZoom(2), raw).toBe(2)
+    }
+    saveZoom(ZOOM_DEFAULT) // what a reset leaves behind
+    expect(loadZoom(2)).toBe(2)
+    saveZoom(1.01)
+    expect(loadZoom(2)).toBe(1.01)
+  })
   it('save clamps before writing (a wild value never lands on disk)', () => {
     saveZoom(999)
     expect(JSON.parse(localStorage.getItem('sporefall.zoom')!)).toEqual({ v: 1, zoom: ZOOM_MAX })
@@ -134,6 +145,14 @@ describe('persistZoomSink — the debounced save wrapper', () => {
     vi.advanceTimersByTime(ZOOM_SAVE_DEBOUNCE_MS + 10)
     expect(save).toHaveBeenCalledTimes(1)
     expect(save).toHaveBeenCalledWith(ZOOM_DEFAULT)
+  })
+
+  it('a reset on the television is not carried to the laptop as a choice', () => {
+    const save = vi.fn()
+    const inner = { ...fakeSink(), get: () => 2, reset: () => {} }
+    persistZoomSink(inner, save).reset()
+    vi.advanceTimersByTime(ZOOM_SAVE_DEBOUNCE_MS + 10)
+    expect(save).toHaveBeenCalledExactlyOnceWith(ZOOM_DEFAULT)
   })
 
   it('two separate gestures produce two saves', () => {

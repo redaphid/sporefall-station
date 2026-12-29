@@ -114,7 +114,7 @@ import type { Transport } from './net/types'
 import { beltY } from './render/anim'
 import { createCouchCamera, crowd, type Seen, type Spot } from './render/couchCamera'
 import { createRenderer, type GameRenderer } from './render/renderer'
-import type { ZoomSink } from './render/zoomModel'
+import { ZOOM_DEFAULT, type ZoomSink } from './render/zoomModel'
 import { loadZoom, persistZoomSink } from './render/zoomPersist'
 import { wireWheelZoom } from './input/wheelZoom'
 import { createPadZoom, type PadZoom } from './input/padZoom'
@@ -402,7 +402,7 @@ const boot = async (): Promise<void> => {
   // last session before any input wiring (snapZoom: no animated glide at boot)
   // — the explicit `?zoom=` param, applied further down, still wins over the
   // restore — and every change through the sink saves it back, debounced.
-  renderer.camera.snapZoom(loadZoom())
+  renderer.camera.snapZoom(loadZoom(renderer.camera.home))
   const zoomSink: ZoomSink = persistZoomSink({
     get: () => renderer.camera.zoomTarget,
     set: (z, ax, ay) => renderer.camera.setZoom(z, ax, ay),
@@ -1757,8 +1757,8 @@ const runLoop = (
         if (view.self) {
           const { lead, others, here } = crowd(view.entities, localIds, view.self, watching, standIn)
           const at = ({ id, pos, prevPos }: Seen): Spot => ({ id, x: prevPos.x + (pos.x - prevPos.x) * alpha, y: prevPos.y + (pos.y - prevPos.y) * alpha })
-          const { unit, zoomTarget } = renderer.camera
-          const glass = { w: renderer.app.screen.width / unit, h: renderer.app.screen.height / unit, zoom: zoomTarget }
+          const { unit, zoomTarget, home } = renderer.camera
+          const glass = { w: renderer.app.screen.width / unit, h: renderer.app.screen.height / unit, zoom: zoomTarget, ...(zoomTarget === home && { usual: ZOOM_DEFAULT }) }
           const { x: px, y: py, zoom } = couch.look(at(lead), others.map(at), glass, dt, renderer.camera.steady)
           renderer.camera.stepBack(zoom)
           lids.show(here ? 0 : seat.dark)

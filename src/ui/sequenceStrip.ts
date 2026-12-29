@@ -35,8 +35,14 @@ export const createSequenceStrip = (onSwap: (a: number, b: number) => void, opts
   el.style.cssText = 'pointer-events:auto;user-select:none;-webkit-user-select:none;touch-action:manipulation;margin-top:6px'
   let model: SequenceModel | null = null
   let picked = -1
+  /** What was picked up: another gun, or another run, may have something else there. */
+  let held = ''
   let lastKey = '-'
 
+  const chipAt = (i: number): string => {
+    const chip = model?.entries.find((e) => e.listIndex === i)
+    return chip ? `${model!.weaponName}:${chip.id}` : ''
+  }
   const paint = (): void => {
     const key = keyOf(model, picked)
     if (key === lastKey) return
@@ -90,7 +96,7 @@ export const createSequenceStrip = (onSwap: (a: number, b: number) => void, opts
     if (!btn) return
     ev.stopPropagation()
     const i = Number(btn.dataset.i)
-    if (picked < 0) picked = i
+    if (picked < 0) [picked, held] = [i, chipAt(i)]
     else if (picked === i) picked = -1
     else {
       onSwap(picked, i)
@@ -104,7 +110,7 @@ export const createSequenceStrip = (onSwap: (a: number, b: number) => void, opts
     el,
     update(next) {
       model = next
-      if (!model || picked >= model.entries.length) picked = -1
+      if (chipAt(picked) !== held) picked = -1
       paint()
     },
     picked: () => (picked < 0 ? undefined : picked),

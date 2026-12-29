@@ -20,6 +20,7 @@ import { frameMessage, StreamReader } from '../net/framing/chunkedStream'
 import { MAX_DATAGRAM } from '../net/transport/rtcTransport'
 import {
   encodeSnapshot,
+  cardsMark,
   readInput,
   joinEvents,
   toWireEntity,
@@ -53,7 +54,7 @@ import { createRosterDesk } from '../net/protocol/roster'
 import { createBadges, type Badges } from './badges'
 import { callName } from './callName'
 import type { HostedRun, Seat } from './captainsLog'
-import { createHandRest } from './handRest'
+import { createHandRest, handsUp } from './handRest'
 import { createNewDealPress } from './newDeal'
 import { hostKnows } from './hostKnows'
 import { bloomView, missionText } from './missionText'
@@ -451,7 +452,10 @@ export class NetHostSession implements Session {
     if (!this.started) return
     this.inputs.clear()
     this.inputs.set(0, this.newDeal(0, this.self?.playerCtl?.draft, this.localInput.sample()))
-    for (const p of this.peers.values()) this.inputs.set(p.slot, takeTickInput(p))
+    for (const p of this.peers.values()) {
+      const hand = this.world.byId.get(p.entityId ?? NO_BODY)?.playerCtl?.draft
+      this.inputs.set(p.slot, takeTickInput(p, hand && cardsMark(hand)))
+    }
     this.hands.calm(this.world, this.inputs)
     this.onTickInputs?.(this.inputs)
     tickWorld(this.world, this.inputs)
@@ -757,7 +761,7 @@ export class NetHostSession implements Session {
       runEpoch: this.runEpoch,
       crewNews: crewNewsLine(this.crewWatch.news, 0),
       ...this.gone(),
-      restless: this.hands.restless(),
+      restless: this.hands.restless(handsUp(this.world)),
       self: this.self,
     }
   }

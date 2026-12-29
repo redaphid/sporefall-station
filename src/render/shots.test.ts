@@ -271,7 +271,6 @@ describe('many at once', () => {
     for (let tick = 0; tick < 300; tick++)
       step(s, [1, 2, 3, 4].filter((id) => tick % 5 === id % 5).map((id) => shotAt(53, id, 'coilRepeater')), 1 / 30)
     const top = peak()
-    console.log(`four coil repeaters: peak ${top.toFixed(3)} (${(20 * Math.log10(top)).toFixed(1)} dB), ${air.played.length} voices in 10 s`)
     expect(top).toBeGreaterThan(0.03)
     expect(top).toBeLessThan(0.33)
   })
@@ -281,7 +280,6 @@ describe('many at once', () => {
     const mob = Array.from({ length: 40 }, (_, i) => shotAt(53, i + 1, ['scatterFunnel', 'rivetDriver', 'sparkCoil', 'phosphorHose'][i % 4]))
     for (let tick = 0; tick < 60; tick++) step(s, mob, 1 / 30)
     const top = peak()
-    console.log(`forty guns: peak ${top.toFixed(3)}, ${air.played.length} voices in 2 s`)
     expect(top).toBeLessThanOrEqual(0.35 * 0.8 + 1e-6)
   })
 

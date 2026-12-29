@@ -55,6 +55,7 @@ import { findPlayable, PLAYABLES } from './playable/registry'
 import { buildPlayWorld } from './playable/start'
 import { deserializeWorld, serializeWorld, type WorldJson } from './game/serialize'
 import type { World } from './game/world'
+import { stayer } from './app/askToStay'
 import { backLine, keptRunWords, markMidRun, runToGoBackTo, takeMidRun } from './app/backToRun'
 import type { Film } from './app/lastSeconds'
 import { createReels } from './app/reels'
@@ -1300,6 +1301,7 @@ const runLoop = (
     session instanceof HostSession || session instanceof NetHostSession ? session.world : undefined
   // Set by Main menu: the run was thrown away, so nothing may write it back.
   let abandoned = false
+  const stay = stayer()
   if (persister) {
     const flush = (): void => {
       const w = hostWorld()
@@ -1684,7 +1686,10 @@ const runLoop = (
         // ~1.5 s of advanced sim time (solo/host only; persister is undefined else).
         if (persister && !abandoned) {
           const w = hostWorld()
-          if (w) persister.maybeSave(w)
+          if (w) {
+            persister.maybeSave(w)
+            stay(persister.down, w.floor)
+          }
         }
         reels.develop(dt)
         if (reels.show(dark ? 0 : dt)) return

@@ -39,6 +39,17 @@ describe('the gun before the card', () => {
     expect(before('bounce')).toEqual(on('heavy'))
   })
 
+  it('two gems in one step on a full gun: a dud makes room for the first, and the second was found for that gun', () => {
+    const { me, put, look, before } = table()
+    put(me, on('pierce', 'choke', 'bounce', 'split'))
+    look()
+    look()
+    put(me, on('pierce', 'heavy', 'bounce', 'split', 'choke', 'velocity'))
+    look()
+    expect(before('heavy')).toEqual(on('pierce', 'choke', 'bounce', 'split'))
+    expect(before('velocity')).toEqual(on('pierce', 'heavy', 'bounce', 'split', 'choke'))
+  })
+
   it('the rules write on the gun they were given: what is remembered is a copy, from the first look on', () => {
     const { w, me, put, memory } = table()
     put(me, on('heavy'))

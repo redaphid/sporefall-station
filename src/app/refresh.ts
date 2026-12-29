@@ -15,6 +15,7 @@ export type RefreshStatus =
   | { readonly kind: 'offline' }
   | { readonly kind: 'slow' }
   | { readonly kind: 'failed' }
+  | { readonly kind: 'full' }
   | { readonly kind: 'fresh' }
 
 export const refreshText = (s: RefreshStatus): string => {
@@ -31,6 +32,8 @@ export const refreshText = (s: RefreshStatus): string => {
       return 'Update still downloading, restarting on this build'
     case 'failed':
       return 'Update failed, restarting on this build'
+    case 'full':
+      return 'No room on this phone. Free some and try again'
     case 'fresh':
       return 'Loading it anew…'
   }
@@ -66,6 +69,8 @@ export const REFRESH_CHECK_MS = 5_000
 export const REFRESH_DOWNLOAD_MS = 20_000
 /** How long the final line stays up before the page leaves. */
 export const REFRESH_READ_MS = 1_200
+/** The one line somebody can do something about. */
+export const REFRESH_READ_FULL_MS = 3_500
 /** After `updating`, the updater reloads by itself; this is only the fallback. */
 export const REFRESH_RELOAD_GRACE_MS = 8_000
 
@@ -76,6 +81,8 @@ export interface RefreshDeps {
   readonly leave: () => void
   readonly freshen: (timeoutMs: number) => Promise<CheckOutcome | 'timeout'>
   readonly latest: () => string | null
+  /** Asked when an update did not get through: is that because the phone is full? */
+  readonly full: () => Promise<boolean>
   /** The build running now (`APP_VERSION`). */
   readonly running: string
   readonly show: (text: string) => void
@@ -102,9 +109,10 @@ export const runRefresh = async (d: RefreshDeps): Promise<void> => {
     d.leave()
     d.show(refreshText({ kind: 'checking' }))
     const outcome = await Promise.race([d.freshen(REFRESH_DOWNLOAD_MS), deadline()])
-    const status = settledStatus(outcome, d.latest(), d.running)
+    let status = settledStatus(outcome, d.latest(), d.running)
+    if (status.kind === 'failed' && (await Promise.race([d.full(), d.sleep(REFRESH_CHECK_MS).then(() => false)]))) status = { kind: 'full' }
     d.show(refreshText(status))
-    await d.sleep(status.kind === 'updating' ? REFRESH_RELOAD_GRACE_MS : REFRESH_READ_MS)
+    await d.sleep(status.kind === 'updating' ? REFRESH_RELOAD_GRACE_MS : status.kind === 'full' ? REFRESH_READ_FULL_MS : REFRESH_READ_MS)
   } finally {
     d.goToMenu()
   }

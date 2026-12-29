@@ -55,6 +55,7 @@ import { findPlayable, PLAYABLES } from './playable/registry'
 import { buildPlayWorld } from './playable/start'
 import { deserializeWorld, serializeWorld, type WorldJson } from './game/serialize'
 import type { World } from './game/world'
+import { stayer } from './app/askToStay'
 import { backLine, keptRunWords, markMidRun, runToGoBackTo, takeMidRun } from './app/backToRun'
 import type { Film } from './app/lastSeconds'
 import { createReels } from './app/reels'
@@ -66,6 +67,7 @@ import { createSwapQueues, withCoopSwaps, withModSwaps, type SwapQueues } from '
 import { createPauseOverlay, menuShows } from './ui/pauseOverlay'
 import { createPlates } from './ui/plates'
 import { createQuitToMenu } from './app/quitToMenu'
+import { fullAgain } from './app/fullAgain'
 import { goesOwnWay, goOwnWay } from './app/ownWay'
 import { holdBack, leftByBack } from './app/backKey'
 import {
@@ -100,6 +102,7 @@ import { Capacitor } from '@capacitor/core'
 import { notifyOtaReady } from './app/ota'
 import { FLOOR_TRANSITION_FRAMES, momentOf } from './app/updatePolicy'
 import { runRefresh } from './app/refresh'
+import { phoneIsFull } from './app/fullPhone'
 import { startUpdates, type Updates } from './app/updates'
 import { BleClientTransport, BleHostTransport } from './net/transport/bleTransport'
 import { BroadcastChannelTransport } from './net/transport/broadcastChannelTransport'
@@ -268,6 +271,7 @@ const boot = async (): Promise<void> => {
   document.addEventListener('fullscreenchange', () => {
     if (isFullscreen()) lockLandscape()
   })
+  const mayFill = fullAgain(requestFullscreenOnGesture)
   // Sitting at the picker is the cheapest possible moment to swap in a new
   // build: no run exists yet. If one is already downloaded, it applies here.
   updates.reportMoment('modePicker', 0)
@@ -824,6 +828,7 @@ const boot = async (): Promise<void> => {
     played ? own : undefined,
     online,
     playedByHand(params),
+    mayFill,
   )
 }
 
@@ -1259,6 +1264,8 @@ const runLoop = (
   room?: RoomCode,
   /** Somebody's own run, not one a link, a script or a debugger drives. */
   byHand = false,
+  /** Every frame: nothing lies over the station, no menu and no card (fullAgain.ts). */
+  bare: (yes: boolean) => void = () => {},
 ): void => {
   const lessons = createLessons(loadDone())
   const firstSteps = createFirstSteps(uiMount, lessons.done)
@@ -1296,6 +1303,7 @@ const runLoop = (
     session instanceof HostSession || session instanceof NetHostSession ? session.world : undefined
   // Set by Main menu: the run was thrown away, so nothing may write it back.
   let abandoned = false
+  const stay = stayer()
   if (persister) {
     const flush = (): void => {
       const w = hostWorld()
@@ -1488,6 +1496,7 @@ const runLoop = (
       },
       freshen: (ms) => updates.freshen(ms),
       latest: () => updates.latest,
+      full: () => phoneIsFull(),
       running: APP_VERSION,
       show,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -1623,6 +1632,8 @@ const runLoop = (
   })
 
   let acc = 0
+  /** How far into the tick the picture is: between where all were and where they are. */
+  let alpha = 0
   let last = performance.now()
   // Alone, there is no post to wait for: the browser gives the turns, and Pixi draws in a
   // loop of its own. With friends there is one loop, for Pixi's would go on drawing in
@@ -1691,11 +1702,16 @@ const runLoop = (
         // ~1.5 s of advanced sim time (solo/host only; persister is undefined else).
         if (persister && !abandoned) {
           const w = hostWorld()
-          if (w) persister.maybeSave(w)
+          if (w) {
+            persister.maybeSave(w)
+            stay(persister.down, w.floor)
+          }
         }
         reels.develop(dt)
         if (reels.show(dark ? 0 : dt)) return
-        const alpha = acc / SIM_DT
+        // Time goes by on the pause card too, but not in the station: whoever was on the
+        // way somewhere would else be drawn walking the same step for ever.
+        if (!session.isPaused) alpha = acc / SIM_DT
         const drawn = session.renderView()
         if (!simWorld()) eventLog.frame(drawn.tick, drawn.events)
         const pads = coop.debug()
@@ -1780,6 +1796,7 @@ const runLoop = (
         // hand (the keyboard/touch player plus joined pads); remote peers pick on
         // their own screens.
         const draft = localDraft(view.entities, localIds, view.self, answered.until(view.runEpoch, view.tick), view.restless)
+        bare(inRun && (!draft.offer || !!draft.inPlay))
         // The menu and the run-over screen own the moment: cards over either would
         // bury the only buttons that work (a paused sim takes no pick).
         draftScreen.update(

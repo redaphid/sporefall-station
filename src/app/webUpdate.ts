@@ -281,6 +281,9 @@ export interface WebUpdater {
   reportMoment(moment: UpdateMoment, peers: number): void
   /** Wire to the SW `statechange`→`installed` event; safe to call repeatedly. */
   onWorkerInstalled(): Promise<CheckOutcome>
+  /** Wire to the SW `statechange`→`redundant` of a worker that never got as far as
+   * `installed`: the download did not get through, and nothing is on its way any more. */
+  onWorkerLost(): void
   /** Wire to `controllerchange`: the swap landed, so now the reload is real. */
   onControllerChange(): void
   /**
@@ -315,8 +318,11 @@ export const createWebUpdater = (deps: WebUpdaterDeps): WebUpdater => {
   // where the player actually is.
   let moment: UpdateMoment = 'inRun'
   let peers = 0
-  /** `freshen()` callers waiting for a download to land and verify. */
-  const stagedWaiters: (() => void)[] = []
+  /** `freshen()` callers waiting for a download to land and verify, or to be lost. */
+  const waiters: ((how: 'staged' | 'incomplete') => void)[] = []
+  const wake = (how: 'staged' | 'incomplete'): void => waiters.splice(0).forEach((w) => w(how))
+  /** The download of the last check is lost. It can be before anybody waits for it. */
+  let lost = false
 
   /**
    * Try to swap. Called both when the app reports a new moment and when an
@@ -351,7 +357,7 @@ export const createWebUpdater = (deps: WebUpdaterDeps): WebUpdater => {
     if (!verifyPrecacheIntegrity(entries).ok) return 'incomplete'
 
     staged = true
-    for (const wake of stagedWaiters.splice(0)) wake()
+    wake('staged')
     applyIfAllowed()
     return 'staged'
   }
@@ -371,6 +377,7 @@ export const createWebUpdater = (deps: WebUpdaterDeps): WebUpdater => {
 
     // There IS a newer build. Let the service worker do the downloading — it
     // is the thing that can do it atomically.
+    lost = false
     try {
       await deps.checkForWorker()
     } catch {
@@ -393,6 +400,10 @@ export const createWebUpdater = (deps: WebUpdaterDeps): WebUpdater => {
       applyIfAllowed()
     },
     onWorkerInstalled: stage,
+    onWorkerLost(): void {
+      lost = true
+      wake('incomplete')
+    },
     onControllerChange(): void {
       // Only reload for a swap WE asked for. A controller change we did not
       // initiate must never yank the page.
@@ -405,11 +416,12 @@ export const createWebUpdater = (deps: WebUpdaterDeps): WebUpdater => {
       // a set that failed verification all resolve at once: the caller boots
       // this build, exactly as before.
       if (first !== 'downloading') return first
+      if (lost) return 'incomplete'
       return new Promise((resolve) => {
         const timer = setTimeout(() => resolve('timeout'), timeoutMs)
-        stagedWaiters.push(() => {
+        waiters.push((how) => {
           clearTimeout(timer)
-          resolve('staged')
+          resolve(how)
         })
       })
     },

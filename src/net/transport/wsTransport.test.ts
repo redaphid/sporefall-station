@@ -578,6 +578,104 @@ describe('a line that breaks', () => {
     expect([...lost(odile), ...lost(tam)]).toEqual([])
   })
 
+  // Tam drops off on the ferry, phone in hand. A phone that wakes hears its alarms
+  // before it opens its post, and in the post lies "the host is back".
+  describe('a guest who slept through the host coming back', () => {
+    const doze = async (hub: Hub) => {
+      const post: (() => void)[] = []
+      type Post = { deliver: (to: { url: string }, data: unknown) => void }
+      const bring = (hub as unknown as Post).deliver.bind(hub)
+      const spy = vi.spyOn(hub as unknown as Post, 'deliver').mockImplementation((to, data) => void (to.url.includes('role=client') ? post.push(() => bring(to, data)) : bring(to, data)))
+      return async () => {
+        spy.mockRestore()
+        for (const letter of post.splice(0)) letter()
+        await wait(1)
+      }
+    }
+
+    // On a page that merely idles the murmurs go on, and their echoes lie in the post too:
+    // before "the host is back", or behind it.
+    it.each([1_000, 26_000, 51_000])('is not told that they left: the host was back after %i ms', async (gone) => {
+      const { hub, tam } = await ferry()
+      await wait(MURMUR_MS * 2)
+      hub.down = 'host'
+      hub.breakLines('host')
+      await wait(1)
+      const wake = await doze(hub)
+      await wait(gone)
+      hub.down = false
+      await wait(HOST_AWAY_MS + 1_000 - gone)
+      expect(hub.count('host')).toBe(1)
+      expect(lost(tam)).toEqual(['away'])
+      await wake()
+      expect(lost(tam)).toEqual(['away'])
+      expect(met(tam)).toEqual(['host', 'host'])
+      await wait(HOST_AWAY_MS * 3)
+      expect(lost(tam)).toEqual(['away'])
+    })
+
+    it('nor if the relay had gone down under all of them, and they nodded off on a line that was new', async () => {
+      const { hub, odile, tam } = await ferry()
+      hub.down = 'host'
+      hub.restart()
+      await tam.reconnect()
+      await wait(1)
+      expect(lost(tam)).toEqual(['error', 'away'])
+      const wake = await doze(hub)
+      hub.down = false
+      await wait(HOST_AWAY_MS + 1_000)
+      expect(odile.peers()).toHaveLength(1)
+      await wake()
+      expect(lost(tam)).toEqual(['error', 'away'])
+      expect(tam.peers()).toEqual(['host'])
+    })
+
+    it('hears it at once if they did leave', async () => {
+      const { hub, odile, tam } = await ferry()
+      await wait(MURMUR_MS * 2)
+      hub.down = 'host'
+      hub.breakLines('host')
+      await wait(1)
+      const wake = await doze(hub)
+      await wait(HOST_AWAY_MS + 1_000)
+      expect(lost(tam)).toEqual(['away'])
+      await wake()
+      expect(lost(tam)).toEqual(['away', 'left'])
+      await wait(HOST_AWAY_MS * 3)
+      expect(lost(tam)).toEqual(['away', 'left'])
+      void odile.stop()
+    })
+
+    it('whose own line went meanwhile knows only that, and asks again', async () => {
+      const { hub, tam } = await ferry()
+      await wait(MURMUR_MS * 2)
+      hub.breakLines('host')
+      await wait(1)
+      const wake = await doze(hub)
+      await wait(HOST_AWAY_MS + 1_000)
+      hub.breakLines('client')
+      expect(lost(tam)).toEqual(['away', 'error'])
+      await tam.reconnect()
+      await wake()
+      expect(lost(tam)).toEqual(['away', 'error'])
+      expect(tam.peers()).toEqual(['host'])
+    })
+
+    it('who hangs up while asking hears no more of it', async () => {
+      const { hub, tam } = await ferry()
+      await wait(MURMUR_MS * 2)
+      hub.down = 'host'
+      hub.breakLines('host')
+      await wait(1)
+      const wake = await doze(hub)
+      await wait(HOST_AWAY_MS + 1_000)
+      await tam.stop()
+      await wake()
+      await wait(HOST_AWAY_MS * 3)
+      expect(lost(tam)).toEqual(['away'])
+    })
+  })
+
   it('a relay too busy to murmur, but talking, is there', async () => {
     const hub = new Hub()
     let odileHears: ((data: unknown) => void) | undefined

@@ -202,10 +202,10 @@ const others = {
     check(!!watching, `she sits with a friend (${watching})`)
     const well = await look(r, 15)
     console.log(`       every line with room: ${say(well)}`)
-    udp.narrow('Bram', 50)
+    udp.narrow('Bram', 30) // fifty was thin once; the pictures have grown smaller since
     await sleep(5000)
     const late = await look(r, 30)
-    console.log(`       Bram's at 50 kbit/s: ${say(late)}`)
+    console.log(`       Bram's at 30 kbit/s: ${say(late)}`)
     const [bram, cleo, tam] = late.map((f, i) => f.perSecond / well[i].perSecond)
     check(bram < 0.7, 'Bram sees fewer pictures', say(late))
     check(tam > 0.85, 'Tam, who is up, sees as many as before', say(late))

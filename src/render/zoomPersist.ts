@@ -21,22 +21,24 @@ export const ZOOM_SAVE_DEBOUNCE_MS = 400
 
 /** Parse a persisted (or arbitrary) value into a valid zoom level. Pure.
  * Anything that is not a `{ v: 1, zoom: finite number }` envelope falls back
- * to ZOOM_DEFAULT; a finite but out-of-range zoom is clamped, not rejected —
- * it is an honest preference from a build whose bounds may have differed. */
-export const parseStoredZoom = (raw: unknown): number => {
-  if (typeof raw !== 'object' || raw === null) return ZOOM_DEFAULT
+ * to `otherwise`; a finite but out-of-range zoom is clamped, not rejected —
+ * it is an honest preference from a build whose bounds may have differed.
+ * `otherwise`: the zoom this screen starts with. ZOOM_DEFAULT is what a reset leaves,
+ * so it asks for that one too. */
+export const parseStoredZoom = (raw: unknown, otherwise = ZOOM_DEFAULT): number => {
+  if (typeof raw !== 'object' || raw === null) return otherwise
   const r = raw as Record<string, unknown>
-  if (r.v !== 1 || typeof r.zoom !== 'number' || !Number.isFinite(r.zoom)) return ZOOM_DEFAULT
+  if (r.v !== 1 || typeof r.zoom !== 'number' || !Number.isFinite(r.zoom) || r.zoom === ZOOM_DEFAULT) return otherwise
   return clampZoom(r.zoom)
 }
 
-export const loadZoom = (): number => {
+export const loadZoom = (otherwise = ZOOM_DEFAULT): number => {
   try {
     const raw = shelf()?.getItem(STORAGE_KEY)
-    if (!raw) return ZOOM_DEFAULT
-    return parseStoredZoom(JSON.parse(raw))
+    if (!raw) return otherwise
+    return parseStoredZoom(JSON.parse(raw), otherwise)
   } catch {
-    return ZOOM_DEFAULT // corrupt JSON / privacy-locked storage → default
+    return otherwise // corrupt JSON / privacy-locked storage → default
   }
 }
 
@@ -53,7 +55,8 @@ export const saveZoom = (z: number): void => {
  * debounced save of the resulting TARGET. The debounce collapses a continuous
  * gesture into one write; reading the target through the inner sink at fire
  * time (not at schedule time) means the LAST value of the gesture is what
- * lands. `save` and the timer functions are injectable for tests.
+ * lands. A reset lands as ZOOM_DEFAULT, "whatever this screen starts with": saved as
+ * the television's own zoom it would follow them onto the laptop. `save` and the timer functions are injectable for tests.
  */
 export const persistZoomSink = (
   sink: ZoomSink,
@@ -61,11 +64,11 @@ export const persistZoomSink = (
   debounceMs: number = ZOOM_SAVE_DEBOUNCE_MS,
 ): ZoomSink => {
   let timer: ReturnType<typeof setTimeout> | undefined
-  const schedule = (): void => {
+  const schedule = (z = (): number => sink.get()): void => {
     if (timer !== undefined) clearTimeout(timer)
     timer = setTimeout(() => {
       timer = undefined
-      save(sink.get())
+      save(z())
     }, debounceMs)
   }
   return {
@@ -76,7 +79,7 @@ export const persistZoomSink = (
     },
     reset: () => {
       sink.reset()
-      schedule()
+      schedule(() => ZOOM_DEFAULT)
     },
   }
 }

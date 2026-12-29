@@ -45,6 +45,28 @@ describe('one player on a screen', () => {
   })
 })
 
+describe('a big screen that starts closer', () => {
+  it.each([[1280, 720, 4 / 3], [1920, 1080, 2]])('%i x %i: two who part are held as far as before it did', (w, h, zoom) => {
+    const [before, now] = [{ w, h, zoom: 1 }, { w, h, zoom, usual: 1 }]
+    expect(farthest(now)).toBe(farthest(before))
+    const reach = (w - 144) / (TILE_PX * farthest(now)) - 1
+    const pair: [Spot, Spot] = [spot(1, 0), spot(2, reach)]
+    const cam = createCouchCamera()
+    for (let x = 5; x < reach; x += 0.1) cam.look(pair[0], [spot(2, x)], now, FRAME) // at a run
+    const look = hold(cam, pair, 1, now)
+    expect(pair.map((s) => inside(look, s, now))).toEqual([true, true])
+  })
+  it.each([[2560, 1440, 8 / 3], [3840, 2160, 4]])('%i x %i: sixty tiles across, and no more of the deck than that', (w, h, zoom) => {
+    expect(w / (TILE_PX * farthest({ w, h, zoom, usual: 1 }))).toBeCloseTo(60, 8)
+  })
+  it('side by side they are as large as one alone', () => {
+    expect(hold(createCouchCamera(), [spot(1, 10), spot(2, 14)], 3, { w: 1920, h: 1080, zoom: 2, usual: 1 }).zoom).toBeUndefined()
+  })
+  it('who chose a zoom gets no smaller than two thirds of it, as ever', () => {
+    expect(farthest({ w: 1280, h: 720, zoom: 3 })).toBe(2)
+  })
+})
+
 describe('two on one screen', () => {
   it('are both in the picture, and it looks between them', () => {
     const look = hold(createCouchCamera(), [spot(1, 10), spot(2, 20, 24)], 3)

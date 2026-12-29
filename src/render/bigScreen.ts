@@ -1,10 +1,13 @@
 // A big screen draws the page larger (ui/orientation.ts pickScale), so that words can
 // be read from a sofa. What that does to the world is a separate choice, made here.
 
-/** Should the world come closer with the words? It would show half as much of the
- * deck on a television, and what is coming would be seen later. That is for the
- * owner to say; until then a big screen shows as many tiles as it always has. */
-const WORLD_TOO = false
+import { clampZoom } from './zoomModel'
 
-/** What the camera multiplies the zoom they chose with, on a stage drawn this much larger. */
-export const worldScale = (stageScale: number, worldToo = WORLD_TOO): number => (worldToo ? 1 : 1 / stageScale)
+/** What the camera multiplies the zoom they chose with, on a stage drawn this much larger:
+ * a zoom means the same number of glass pixels on every screen. */
+export const worldScale = (stageScale: number): number => 1 / stageScale
+
+/** The zoom of somebody who never chose one. On a television the world comes closer with
+ * the words: "Which one is me?" is no question to ask from a sofa. It shows some thirty
+ * tiles across, still more than any phone does. */
+export const homeZoom = (stageScale: number): number => clampZoom(stageScale)

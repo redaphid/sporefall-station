@@ -28,6 +28,8 @@ export class Camera {
   /** How large a zoom of 1 is drawn: less than 1 where the whole page is drawn larger
    * and the world is not to come closer with it (bigScreen.ts). */
   unit = 1
+  /** The zoom of somebody who has not chosen one: closer on a big screen (bigScreen.ts). */
+  home = ZOOM_DEFAULT
   /** Never shakes, and cuts where it would have flown (app/steady.ts). */
   steady = false
   /** Screen-px anchor the current zoom change pivots around (null = screen centre). */
@@ -78,7 +80,7 @@ export class Camera {
   }
 
   resetZoom(): void {
-    this.setZoom(ZOOM_DEFAULT)
+    this.setZoom(this.home)
   }
 
   /** Ease toward a target. `rate` is the exponential time constant — the default 8
@@ -114,10 +116,15 @@ export class Camera {
     }
   }
 
-  /** See `unit`. The picture changes at once: the page it is drawn on just did. */
-  setUnit(unit: number): void {
+  /** See `unit` and `home`. The picture changes at once: the page it is drawn on just did.
+   * Who chose a zoom keeps it, and who did not gets the one of the new screen. */
+  setUnit(unit: number, home = this.home): void {
     this.zoom *= unit / this.unit
     this.unit = unit
+    const chosen = this.target !== this.home
+    const other = home !== this.home
+    this.home = home
+    if (!chosen && other) this.snapZoom(home)
   }
 
   /** Position the world container so the camera point sits at screen center. */

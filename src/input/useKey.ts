@@ -36,6 +36,13 @@ export const useKey = (...hands: Parameters<typeof buttonsOf>): string | undefin
   return on === 'keys' ? 'E' : on && padUseKey()
 }
 
+/** The button that pays for another three cards: the special, where the grenade is. */
+export const dealButton = (on: HeldWith): string | undefined => {
+  if (on === 'keys') return 'SHIFT'
+  const [bound] = getButtonMap().special
+  return bound === undefined ? undefined : buttonName(bound)
+}
+
 /** The button on a controller that takes a card: fire, or Use where fire has none. */
 export const takeButton = (): string => {
   const { attack, interact } = getButtonMap()

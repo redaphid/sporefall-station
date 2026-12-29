@@ -147,21 +147,30 @@ export const overlaps = (a: Rect, b: Rect, thr = 2): boolean => {
   return ox > thr && oy > thr
 }
 
+/** How far (px) a note keeps above or below the point it is about: just less than
+ * entityLabelAnchor's gap, so a note that stands where it wants to is left there. */
+const BODY_CLEAR = 18
+
 /**
  * Nudge boxes vertically so none overlap, preserving input order (earlier boxes
  * hold their place; later ones are pushed DOWN below whatever they collide with).
  * Deterministic and side-effect-free — returns fresh rects. Two boxes at the same
  * point come out stacked with a `gap` between them.
+ *
+ * `bodies[i]` is the point box `i` is about. On its way down a box passes that by, or the
+ * note would hide the very thing it speaks of.
  */
-export const deOverlap = (rects: readonly Rect[], gap = 4, thr = 2): Rect[] => {
+export const deOverlap = (rects: readonly Rect[], gap = 4, thr = 2, bodies: readonly ({ x: number; y: number } | undefined)[] = []): Rect[] => {
   const placed: Rect[] = []
-  for (const r of rects) {
+  for (const [i, r] of rects.entries()) {
     const cur: Rect = { ...r }
-    // Re-resolve against all placed boxes until a full pass finds no collision
+    const body = bodies[i]
+    const inTheWay = body ? [...placed, { x: body.x - 4, y: body.y - BODY_CLEAR, w: 8, h: 2 * BODY_CLEAR }] : placed
+    // Re-resolve against all of them until a full pass finds no collision
     // (bounded by the count so a pathological cluster can't spin forever).
-    for (let iter = 0; iter <= placed.length; iter++) {
+    for (let iter = 0; iter <= inTheWay.length; iter++) {
       let moved = false
-      for (const p of placed) {
+      for (const p of inTheWay) {
         if (overlaps(cur, p, thr)) {
           cur.y = p.y + p.h + gap
           moved = true

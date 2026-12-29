@@ -138,6 +138,50 @@ describe('overlaps / deOverlap — de-crowding stacked labels', () => {
   })
 })
 
+describe('deOverlap — a note never lands on the one it is about', () => {
+  const covers = (r: Rect, at: { x: number; y: number }) => at.x >= r.x && at.x <= r.x + r.w && at.y >= r.y && at.y <= r.y + r.h
+
+  it('passes below the body when the place above it is taken', () => {
+    const body = { x: 100, y: 100 }
+    const above = { x: 50, y: 45, w: 100, h: 35 } // where its own note wants to be, too
+    const [first, second] = deOverlap([above, { ...above }], 4, 2, [undefined, body])
+    expect(first).toEqual(above)
+    expect(covers(second, body)).toBe(false)
+    expect(second.y).toBeGreaterThan(body.y)
+    // Only the one it is about counts: without a body it goes right under the first.
+    expect(deOverlap([above, { ...above }])[1].y).toBe(84)
+  })
+
+  it('and past whatever lies below as well', () => {
+    const body = { x: 100, y: 100 }
+    const notes = [
+      { x: 50, y: 45, w: 100, h: 35 },
+      { x: 60, y: 120, w: 100, h: 35 },
+      { x: 50, y: 45, w: 100, h: 35 },
+    ]
+    const out = deOverlap(notes, 4, 2, [undefined, undefined, body])
+    expect(covers(out[2], body)).toBe(false)
+    for (const [i, j] of [[0, 1], [0, 2], [1, 2]]) expect(overlaps(out[i], out[j])).toBe(false)
+  })
+
+  it('a crowd on one spot: every note apart from the others, and off its own', () => {
+    const bodies = Array.from({ length: 8 }, (_, i) => ({ x: 200 + i * 9, y: 200 + (i % 3) * 13 }))
+    const notes = bodies.map(({ x, y }) => ({ x: x - 60, y: y - 55, w: 120, h: 35 }))
+    const out = deOverlap(notes, 4, 2, bodies)
+    out.forEach((r, i) => {
+      expect(covers(r, bodies[i])).toBe(false)
+      for (let j = i + 1; j < out.length; j++) expect(overlaps(r, out[j])).toBe(false)
+    })
+  })
+
+  it('leaves a note alone that already stands clear of its body', () => {
+    const { x, y } = entityLabelAnchor(100, 100, 80, 30)
+    expect(deOverlap([{ x, y, w: 80, h: 30 }], 4, 2, [{ x: 100, y: 100 }])).toEqual([{ x, y, w: 80, h: 30 }])
+    const low = entityLabelAnchor(100, 30, 80, 30) // no room above: hung below
+    expect(deOverlap([{ ...low, w: 80, h: 30 }], 4, 2, [{ x: 100, y: 30 }])).toEqual([{ ...low, w: 80, h: 30 }])
+  })
+})
+
 describe('cardAnchor — inspect card beside its entity, always fully on-screen', () => {
   const VW = 1280
   const VH = 720

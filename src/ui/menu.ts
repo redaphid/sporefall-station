@@ -8,6 +8,8 @@ import { formatReleaseNotes } from './releaseNotes'
 import { installGamepadMenuNav } from './gamepadMenu'
 import { FINGER_SCROLL, onStage } from './orientation'
 import { openTestScenarios } from './testScenarios'
+import { say } from './say'
+import { dayOf, todayLine } from './today'
 import { createTwoPressGroup } from './twoPress'
 
 export type GameMode = 'solo' | 'host' | 'join' | 'online'
@@ -93,9 +95,10 @@ export const pickMode = (
   settings?: SettingsControl,
   /** `openScenarios`: open the Test scenarios page at once (back from one).
    * `wayBack`: this phone was hosting a run that can be taken up again.
-   * `ownRun`: and this one they were in by themselves. */
-  opts: { openScenarios?: boolean; wayBack?: string; ownRun?: readonly [name: string, line: string] } = {},
-): Promise<GameMode | 'back'> =>
+   * `ownRun`: and this one they were in by themselves.
+   * `onToday`: offer the day's station (today.ts), and hear which day they took. */
+  opts: { openScenarios?: boolean; wayBack?: string; ownRun?: readonly [name: string, line: string]; onToday?: (day: string) => void } = {},
+): Promise<GameMode | 'back' | 'today'> =>
   new Promise((resolve) => {
     installStartMenuStyle()
     const overlay = document.createElement('div')
@@ -108,8 +111,10 @@ export const pickMode = (
     buttonsBox.className = 'sf-start__buttons'
     inner.appendChild(buttonsBox)
     overlay.appendChild(inner)
-    const options: [GameMode | 'back', string, string][] = [
+    type Pick = GameMode | 'back' | 'today'
+    const options: [Pick, string, string][] = [
       opts.ownRun ? ['solo', ...opts.ownRun] : ['solo', 'Solo run', 'Just you vs the spores'],
+      ...(opts.onToday ? [['today', "Today's station", ''] satisfies [Pick, string, string]] : []),
       ['host', 'Host co-op', 'Nearby players join over Bluetooth'],
       ['join', 'Join co-op', 'Find a nearby host'],
       ['online', 'Play online', 'Host or join with a room code'],
@@ -126,6 +131,32 @@ export const pickMode = (
     }
     const blurbed = (label: string, blurb: string): string =>
       `${label} <span class="sf-start__blurb">${blurb}</span>`
+    /** The day on the button is the day they get, also while the clock strikes twelve. A
+     * run that is kept would go for it, so then it asks. Returns whether a press is the
+     * one that counts. */
+    const offerToday = (b: HTMLButtonElement): (() => boolean) => {
+      const line = b.lastElementChild as HTMLElement
+      let day = ''
+      let armed = false
+      const paint = (): void => {
+        armed = false
+        day = dayOf(Date.now())
+        say(line, todayLine(day))
+      }
+      paint()
+      const clock = setInterval(paint, 5000)
+      b.addEventListener('blur', paint)
+      return () => {
+        if (opts.ownRun && !armed) {
+          armed = true
+          say(line, 'Your kept run goes. Press again')
+          return false
+        }
+        clearInterval(clock)
+        opts.onToday!(day)
+        return true
+      }
+    }
     if (opts.wayBack) options.unshift(['back', 'Back to your game', ''])
     for (const [mode, label, blurb] of options) {
       const b = menuButton(blurbed(label, blurb))
@@ -135,10 +166,12 @@ export const pickMode = (
         b.classList.add('sf-start__btn--room')
       }
       if (mode === 'back' || (mode === 'solo' && opts.ownRun)) b.classList.add('sf-start__btn--back')
+      const spent = mode === 'today' && offerToday(b)
       b.addEventListener('click', () => {
+        if (spent && !spent()) return
         stopNav()
         settings?.close() // never carry the panel (and its navigator) into the lobby
-        onPick?.(mode === 'back' ? 'host' : mode) // gesture-live: fullscreen request happens here
+        onPick?.(mode === 'back' ? 'host' : mode === 'today' ? 'solo' : mode) // gesture-live: fullscreen request happens here
         overlay.remove()
         resolve(mode)
       })

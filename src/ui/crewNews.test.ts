@@ -8,6 +8,7 @@ import { HOST_AWAY } from '../app/linkHealth'
 import type { RenderView } from '../app/session'
 import { makeEntity, type Entity } from '../game/entity'
 import type { SimEvent } from '../game/types'
+import { playerColor } from '../render/playerIdentity'
 import { createScreens } from './screens'
 
 const QUIET = { n: 1, text: "P2's phone went quiet" }
@@ -168,6 +169,18 @@ describe('news of a friend', () => {
     goDown(true)
     draw({ crewNews: BACK })
     expect([up('banner'), up('toast')]).toEqual([undefined, BACK.text])
+  })
+
+  it('each friend in the colour they wear, and the words are the words', () => {
+    const s = stage()
+    const colours = (role: string): string[] => [...document.querySelectorAll<HTMLElement>(`[data-role="${role}"] span`)].map((e) => `${e.textContent} ${e.style.color}`)
+    s.draw({ crewNews: { n: 1, text: 'P2, P3 and P12 joined the run' } })
+    expect(s.up('banner')).toBe('P2, P3 and P12 joined the run')
+    expect(colours('banner')).toEqual([1, 2, 11].map((slot) => `P${slot + 1} ${playerColor(slot)}`))
+    s.draw({ crewNews: { n: 2, text: '4 friends joined the run' } })
+    expect([s.up('banner'), colours('banner')]).toEqual(['4 friends joined the run', []])
+    s.draw({ crewNews: { n: 3, text: "P2's phone went quiet" }, gameOver: true })
+    expect([s.up('toast'), colours('toast')]).toEqual(["P2's phone went quiet", [`P2 ${playerColor(1)}`]])
   })
 
   it('a screen with no friends on it says nothing', () => {

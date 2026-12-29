@@ -950,11 +950,14 @@ export const wireEvents = (events: readonly SimEvent[], host: Partial<HostKnows>
     return { ...at, blow: true, ...(v && { shove: [toTenth(v.x), toTenth(v.y)] }) }
   })
 
-/** Who went quiet, came back or left (app/crewWatch.ts). */
+/** Who went quiet, came back, left, or came in on a run that was under way (app/crewWatch.ts). */
 export interface CrewNews {
   /** Goes up with every line told, so a screen shows each one once. */
   n: number
   word: 'quiet' | 'back' | 'left'
+  /** With 'back': for the first time. A word an older phone does not know it reads as
+   * "left the run"; this it passes over, and reads "is back". */
+  came?: true
   /** Slots, lowest first. */
   who: number[]
 }

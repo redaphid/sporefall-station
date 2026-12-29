@@ -468,7 +468,7 @@ export class NetHostSession implements Session {
     this.self = this.world.byId.get(this.self.id) ?? this.self
     for (const ghost of this.ghosts.values()) this.layStill(ghost)
     this.expireGhosts()
-    this.crewWatch.look(this.world.tick, this.crewLines())
+    this.crewWatch.look(this.world.tick, this.crewLines(), this.world.floor > 1)
 
     if (this.world.events.length > 0) {
       this.broadcastJson(MsgType.Events, { tick: this.world.tick, events: this.badges.news(wireEvents(this.world.events, hostKnows(this.world))) }, joinEvents)

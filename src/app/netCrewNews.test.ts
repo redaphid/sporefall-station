@@ -172,6 +172,32 @@ describe('what the crew hears about a phone', () => {
     expect(reads(odile)).toEqual(["P2's phone went quiet", "P2's phone went quiet", 'P2 is back'])
   })
 
+  it('a friend who comes when the others are some floors down: all read of it but them', async () => {
+    const { host, crew, run, join, reads } = await boarding(['Bram'])
+    const [bram] = crew
+    await run(2, host, bram)
+    const odile = await join('Odile') // still on the first floor
+    await run(8, host, bram, odile)
+    for (const s of [host, bram, odile]) expect(reads(s)).toEqual([])
+    const { world } = host
+    Object.assign(world.mission, { complete: true, exitUnlocked: true, lockdownTick: -1e6 })
+    for (const e of world.entities) if (e.playerCtl) for (const q of [e.pos, e.prevPos]) Object.assign(q, { x: world.level.exit.x + 0.5, y: world.level.exit.y + 0.5 })
+    await run(3, host, bram, odile)
+    expect(world.floor).toBe(2)
+    for (const s of [host, bram, odile]) expect(reads(s), 'nobody is new for having taken the stairs').toEqual([])
+    const ilse = await join('Ilse')
+    await run(20, host, bram, odile, ilse)
+    for (const s of [host, bram, odile]) expect(reads(s)).toEqual(['P4 joined the run'])
+    expect(reads(ilse)).toEqual([])
+    const again = host.peersBySlot.get(3)!.token
+    await ilse.close()
+    await run(30, host, bram, odile)
+    const back = await join('Ilse', { slot: 3, token: again })
+    await run(8, host, bram, odile, back)
+    for (const s of [host, bram, odile]) expect(reads(s)).toEqual(['P4 joined the run', 'P4 left the run', 'P4 is back'])
+    expect(reads(back)).toEqual([])
+  })
+
   it('a friend who has yet to give a name is nobody to miss', async () => {
     const { host, crew, run, reads } = await boarding(['Bram'])
     ;(host as unknown as { onPeerConnected(peer: string): void }).onPeerConnected('a hand on the airlock')

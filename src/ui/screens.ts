@@ -37,6 +37,7 @@ import { createCrewLast, createStands } from './crewLast'
 import { createWhatGotYouPanel } from './whatGotYouPanel'
 import { createWentBeforePanel } from './wentBefore'
 import { unsealedText } from './missionModel'
+import { wearColours } from './theirColours'
 import { say } from './say'
 
 /** Five seconds after the cards are down, everybody has seen where they are. */
@@ -499,6 +500,7 @@ export const createScreens = (
     crewToSay = keycardNews.update(view, quiet) ?? crewToSay
     if (crewToSay === undefined || bossCard.style.opacity === '1' || (el.style.opacity === '1' && !crewSign)) return
     ;(runOver ? showToast : showBanner)(crewToSay, 2600)
+    wearColours(el)
     crewSign = { el, words: crewToSay }
     crewToSay = undefined
   }

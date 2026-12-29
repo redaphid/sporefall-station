@@ -178,9 +178,14 @@ export const safeAreaVars = (rot: StageRotation): Record<string, string> =>
 /**
  * A CSS length in vw, vh, vmin or vmax, in stage px. The browser measures those on
  * the glass, before the stage is drawn larger, so on a big screen a bare `52vh`
- * is most of the way off the bottom.
+ * is most of the way off the bottom. And before it is turned: on a phone held upright
+ * the glass is as wide as the game is high, so there a hundredth of the stage is the
+ * stage's own word (`refresh`). The shorter side is the shorter side either way.
  */
-export const onStage = (length: `${number}v${'w' | 'h' | 'min' | 'max'}`): string => `calc(${length} / var(--sf-scale, 1))`
+export const onStage = (length: `${number}v${'w' | 'h' | 'min' | 'max'}`): string => {
+  const [, n, unit] = /^([\d.]+)(\w+)$/.exec(length)!
+  return unit === 'vw' || unit === 'vh' ? `calc(${n} * var(--sf-${unit}, 1${unit}))` : `calc(${length} / var(--sf-scale, 1))`
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Ambient stage state.
@@ -254,6 +259,8 @@ export const installStage = (el: HTMLElement, gate: { coarsePrimary: boolean }, 
       el.style.height = `${size.h}px`
       el.style.transform = stageTransform(vw, rot, scale)
       el.style.setProperty('--sf-scale', `${scale}`)
+      el.style.setProperty('--sf-vw', `${size.w / 100}px`)
+      el.style.setProperty('--sf-vh', `${size.h / 100}px`)
       // Up and down the stage, as the browser sees it. For what must scroll that way only.
       el.style.setProperty('--sf-scroll', rot === 90 ? 'pan-x' : 'pan-y')
       for (const [k, v] of Object.entries(safeAreaVars(rot))) el.style.setProperty(k, v)

@@ -1,6 +1,6 @@
 import { createEventReader } from '../app/eventLog'
 import { eyesOf, type RenderView, type Watched } from '../app/session'
-import { forWhom, seatsHere } from '../app/sofa'
+import { forWhom, seatOf, seatsHere } from '../app/sofa'
 import { STEADY } from '../app/steady'
 import { cameraRect, onViewerStorey } from '../game/stairs'
 import { routToast } from '../render/groupBeatsModel'
@@ -37,7 +37,7 @@ import { createCrewLast, createStands } from './crewLast'
 import { createWhatGotYouPanel } from './whatGotYouPanel'
 import { createWentBeforePanel } from './wentBefore'
 import { unsealedText } from './missionModel'
-import { wearColours } from './theirColours'
+import { namedIn, wearColours } from './theirColours'
 import { say } from './say'
 
 /** Five seconds after the cards are down, everybody has seen where they are. */
@@ -340,6 +340,14 @@ export const createScreens = (
     const cam = theGlass()
     return cam && seen ? seatsHere(seen).filter((e) => !e.dead).map((e) => ownBody(e.pos, cam)) : []
   }
+  /** A friend with a phone of their own is in nobody's way, unless the words are about
+   * them: whoever has read "P3 joined the run" looks for P3. */
+  const whoIsMeant = (words: string): Box[] => {
+    const [cam, slots] = [theGlass(), namedIn(words)]
+    if (!cam || !seen || slots.length === 0) return []
+    const here = seatsHere(seen)
+    return seen.entities.filter((e) => slots.includes(seatOf(e)) && !e.dead && !here.includes(e)).map((e) => ownBody(e.pos, cam))
+  }
   /** Big words stand where their style puts them, or `up` or down from there, past every
    * one of `people`. How far they went. */
   const stepPast = (el: HTMLElement, who: (typeof NEWS)[number], up: number, people: readonly Box[], since = 0): number => {
@@ -358,7 +366,7 @@ export const createScreens = (
    * message: words that run from people are harder to read than words in their way. */
   let newsDown = 0
   const placeBanner = (since = 0): void => {
-    newsDown = stepPast(banner, 'banner', 0, peopleHere(), since)
+    newsDown = stepPast(banner, 'banner', 0, [...peopleHere(), ...whoIsMeant(banner.textContent ?? '')], since)
   }
 
   const hourglass = createHourglass()

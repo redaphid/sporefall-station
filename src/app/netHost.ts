@@ -8,11 +8,10 @@ import { blackoutInForce } from '../game/systems/complexDirector'
 import { revealInForce } from '../game/systems/mireclaw'
 import { createWorld, stationAlerted, takeAway, tickWorld, type RunMode, type World } from '../game/world'
 import type { Entity } from '../game/entity'
-import { modifierView } from '../game/floorModifiers'
 import { sealKeys } from '../game/sealKeys'
 import { outSlots } from '../game/out'
 import { farewell } from '../game/went'
-import type { InputCmd, Vec2 } from '../game/types'
+import type { EntityId, InputCmd, Vec2 } from '../game/types'
 import type { InputSource } from '../input/input'
 import { SendQueue, type Join } from '../net/channel/sendQueue'
 import { decodeJson, encodeJson } from '../net/framing/codec'
@@ -35,6 +34,7 @@ import {
   type PongMsg,
   type StateMsg,
   type WatchMsg,
+  type WireEntity,
 } from '../net/protocol/messages'
 import {
   isKnownMsgType,
@@ -49,6 +49,7 @@ import {
 } from '../net/types'
 import { createKeptDesk, GONE } from '../net/protocol/kept'
 import { createRosterDesk } from '../net/protocol/roster'
+import { createBadges, type Badges } from './badges'
 import { callName } from './callName'
 import type { HostedRun, Seat } from './captainsLog'
 import { createHandRest } from './handRest'
@@ -59,6 +60,7 @@ import { createCrewWatch, crewNewsLine, QUIET_TICKS, type CrewLine } from './cre
 import { foldInputRecord, newInputState, takeTickInput, type InputState } from './inputGate'
 import { isStill, lineUp, ONLINE_WINDOW } from './lineUp'
 import { linkHealth, type LinkStatus } from './linkHealth'
+import { worldView } from './worldView'
 
 const STATE_INTERVAL_TICKS = 15 // 2Hz
 
@@ -190,10 +192,11 @@ export class NetHostSession implements Session {
   private readonly hands = createHandRest()
   started = false
   private runEpoch = 0
+  private badges = this.newBadges()
   /** Books of the furniture this host has begun (kept.ts): no two links get the same. */
   private booksBegun = 0
   /** Every body's `combat.cooldown` as of the last tick. By body, not by id:
-   * ids are handed out again on the next floor. */
+   * the next run hands those out again. */
   private readonly cooldowns = new WeakMap<Entity, number>()
   /** Bodies that struck or fired since the last snapshots were made. */
   private readonly strikers = new Set<Entity>()
@@ -312,12 +315,12 @@ export class NetHostSession implements Session {
    * before it came and still holds. Events are told once, as they happen; a
    * guest that missed `bossReveal` would fight the Alpha with no health bar. */
   private letIn(p: PeerState, entityId: number): void {
-    const go: GoMsg = { startTick: this.world.tick, entityIds: { [p.slot]: entityId } }
+    const go: GoMsg = { startTick: this.world.tick, entityIds: { [p.slot]: this.badges.of(entityId) } }
     p.queue.queueReliable(encodeJson(MsgType.GameStart, this.gameStartMsg()))
     p.queue.queueReliable(encodeJson(MsgType.Go, go))
     this.tellState(p)
     const events = [revealInForce(this.world), blackoutInForce(this.world)].filter((ev) => ev !== undefined)
-    if (events.length > 0) p.queue.queueReliable(encodeJson(MsgType.Events, { tick: this.world.tick, events }))
+    if (events.length > 0) p.queue.queueReliable(encodeJson(MsgType.Events, { tick: this.world.tick, events: this.badges.news(events) }))
   }
 
   /** A body for somebody who comes when the run is already going. The same
@@ -329,6 +332,12 @@ export class NetHostSession implements Session {
     const avatar = spawnPlayer(this.world, slot, at.x, at.y)
     if (this.opening) dealOpeningHand(this.world, avatar)
     return avatar.id
+  }
+
+  /** What friends call the bodies here. For one run: the next begins to count anew. */
+  private newBadges(): Badges {
+    const seats = (): Iterable<EntityId> => [this.self.id, ...[...this.peers.values(), ...this.ghosts.values()].map((p) => p.entityId)].filter((id) => id !== undefined)
+    return createBadges((id) => this.world.byId.has(id), seats)
   }
 
   private freshWorld(): World {
@@ -345,7 +354,7 @@ export class NetHostSession implements Session {
     }
     const hostAt = playerSpawnPoint(this.world.level, 0)
     this.self = spawnPlayer(this.world, 0, hostAt.x, hostAt.y)
-    const entityIds: Record<number, number> = { 0: this.self.id }
+    const entityIds: Record<number, number> = { 0: this.badges.of(this.self.id) }
     for (const p of this.peers.values()) {
       // A peer whose link is up but whose Hello has not landed yet still carries
       // slot -1. Spawning it would put a PHANTOM avatar (playerId -1) in the
@@ -363,7 +372,7 @@ export class NetHostSession implements Session {
       const at = playerSpawnPoint(this.world.level, p.slot)
       const e = spawnPlayer(this.world, p.slot, at.x, at.y)
       p.entityId = e.id
-      entityIds[p.slot] = e.id
+      entityIds[p.slot] = this.badges.of(e.id)
     }
     if (this.opening) dealOpeningDraft(this.world)
     const start: GameStartMsg = this.gameStartMsg()
@@ -408,6 +417,7 @@ export class NetHostSession implements Session {
     this.runEpoch++
     const { tick } = this.world
     this.world = this.freshWorld()
+    this.badges = this.newBadges()
     this.keepSeats(this.world.tick - tick)
     this.crewWatch.reset()
     // Force a fresh inventory push after respawn: the new loadout must reach every
@@ -445,7 +455,7 @@ export class NetHostSession implements Session {
     this.crewWatch.look(this.world.tick, this.crewLines())
 
     if (this.world.events.length > 0) {
-      this.broadcastJson(MsgType.Events, { tick: this.world.tick, events: wireEvents(this.world.events, hostKnows(this.world)) }, joinEvents)
+      this.broadcastJson(MsgType.Events, { tick: this.world.tick, events: this.badges.news(wireEvents(this.world.events, hostKnows(this.world))) }, joinEvents)
     }
     this.watchBlows()
     if (this.world.tick % SNAPSHOT_INTERVAL_TICKS === 0) this.sendSnapshots()
@@ -542,7 +552,7 @@ export class NetHostSession implements Session {
   private sendSnapshots(): void {
     const lines = new Map<Entity, string>()
     const lineOf = (e: Entity): string => {
-      const line = lines.get(e) ?? wireLine(toWireEntity(e, this.world.tick, this.world.byId))
+      const line = lines.get(e) ?? wireLine(this.toldAs(e))
       lines.set(e, line)
       return line
     }
@@ -566,7 +576,7 @@ export class NetHostSession implements Session {
       p.stoodAside = 0
       const { bytes, bodies } = this.picture(p, eyes, lineOf)
       p.told = new Set(bodies.map((e) => e.id))
-      const news = p.roster.news(this.runEpoch, this.world.floor, bodies)
+      const news = p.roster.news(this.runEpoch, this.world.floor, bodies, this.badges.of)
       if (news) p.queue.queueReliable(encodeJson(MsgType.Roster, news))
       // A snapshot that never left takes its news with it, unless the one that
       // replaces it says it again.
@@ -574,6 +584,13 @@ export class NetHostSession implements Session {
       p.queue.queueSnapshot(bytes)
     }
     this.strikers.clear()
+  }
+
+  /** A body as every friend is told of it. */
+  private toldAs(e: Entity): WireEntity {
+    const line = toWireEntity(e, this.world.tick, this.world.byId)
+    line.id = this.badges.of(e.id)
+    return line
   }
 
   /** The next snapshot for this friend, and the bodies in it. `lineOf`: as the wire has them. */
@@ -585,6 +602,8 @@ export class NetHostSession implements Session {
     const booked = (e: Entity): boolean => kept !== undefined && isStill(e) && !p.strikers.has(e)
     const crew: Entity[] = []
     const about: Entity[] = []
+    // The book goes by badges, as all that is on the line. Only `p.told` never leaves us.
+    const { of } = this.badges
     /** They may have it otherwise than it is: it is told, or it is struck out. */
     const amiss = new Set<number>(kept?.ids())
     for (const e of this.world.entities) {
@@ -593,8 +612,8 @@ export class NetHostSession implements Session {
         if (crew.length < cap) crew.push(e)
         continue
       }
-      const word = booked(e) ? kept!.asks(e.id, lineOf(e)) : 'may'
-      if (word !== 'must') amiss.delete(e.id)
+      const word = booked(e) ? kept!.asks(of(e.id), lineOf(e)) : 'may'
+      if (word !== 'must') amiss.delete(of(e.id))
       if (word !== 'known') about.push(e)
     }
     for (const id of amiss) if (kept!.asks(id, GONE) === 'known') amiss.delete(id)
@@ -603,7 +622,7 @@ export class NetHostSession implements Session {
       const moving = [...crew, ...near.filter((e) => !booked(e))]
       const still = near.filter(booked)
       const bodies = [...moving, ...still]
-      const told = new Set(still.map((e) => e.id))
+      const told = new Set(still.map((e) => of(e.id)))
       const gone = [...amiss].filter((id) => !told.has(id))
       if (gone.length > GONE_MOST) {
         // The whole hall has come down. It is quicker to begin a new book.
@@ -616,11 +635,11 @@ export class NetHostSession implements Session {
         floor: this.world.floor,
         alarm: this.world.alarm,
         lastInputSeq: p.lastInputSeq,
-        entities: bodies.map((e) => ({ ...toWireEntity(e, this.world.tick, this.world.byId), ...(p.strikers.has(e) ? { struck: true as const } : {}) })),
+        entities: bodies.map((e) => ({ ...this.toldAs(e), ...(p.strikers.has(e) ? { struck: true as const } : {}) })),
         ...(kept && { kept: { book: kept.book, from: moving.length, gone } }),
       })
       if (bytes.length <= letter || near.length === 0) {
-        kept?.wrote(this.world.tick, new Map([...gone.map((id) => [id, GONE] as const), ...still.map((e) => [e.id, lineOf(e)] as const)]))
+        kept?.wrote(this.world.tick, new Map([...gone.map((id) => [id, GONE] as const), ...still.map((e) => [of(e.id), lineOf(e)] as const)]))
         return { bytes, bodies }
       }
       // Everybody burning, aiming and shooting at once: the farthest stay out of it.
@@ -691,12 +710,13 @@ export class NetHostSession implements Session {
         ...(ends === undefined ? {} : { fallEnds: ends }),
       }
     }
+    const goal = this.world.mission.targetEntityId
     return {
       floor: this.world.floor,
       missionText: missionText(this.world.mission),
       sealKeys: sealKeys(this.world.entities),
       missionComplete: this.world.mission.complete,
-      missionTargetId: this.world.mission.targetEntityId,
+      missionTargetId: goal === undefined ? undefined : this.badges.of(goal),
       gameOver: this.world.gameOver,
       alarm: this.world.alarm,
       alert: stationAlerted(this.world),
@@ -726,27 +746,8 @@ export class NetHostSession implements Session {
 
   renderView(): RenderView {
     return {
-      entities: this.world.entities,
-      events: this.world.events,
-      tick: this.world.tick,
+      ...worldView(this.world),
       runEpoch: this.runEpoch,
-      level: this.world.level,
-      floor: this.world.floor,
-      hostile: this.world.hostile,
-      missionText: missionText(this.world.mission),
-      sealKeys: sealKeys(this.world.entities),
-      missionComplete: this.world.mission.complete,
-      missionTargetId: this.world.mission.targetEntityId,
-      gameOver: this.world.gameOver,
-      alert: stationAlerted(this.world),
-      lockdown: lockdownView(this.world),
-      bloom: bloomView(this.world.mission, this.world.tick),
-      alarm: this.world.alarm,
-      mode: this.world.mode,
-      revivesLeft: this.world.revivesLeft,
-      ...(this.world.modifier ? { modifier: modifierView(this.world.modifier, this.world.tick) } : {}),
-      out: outSlots(this.world),
-      ...farewell(this.world),
       crewNews: crewNewsLine(this.crewWatch.news, 0),
       ...this.gone(),
       restless: this.hands.restless(),

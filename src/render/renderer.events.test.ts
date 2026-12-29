@@ -131,9 +131,9 @@ const drawOn = async (dev: Device) => {
 }
 
 const EVERY_EAR = Object.fromEntries(EARS.map((e) => [e, ONCE_EACH]))
-/** Who has the whole station in the phone need not be told which wing is dark: it looks
- * (app/reelLight.test.ts). Every other ear is as good as in company. */
-const EVERY_EAR_ALONE = { ...EVERY_EAR, 'dark wing': expect.anything() }
+/** Who has the whole station in the phone, alone or as the host, need not be told which wing
+ * is dark: it looks (app/reelLight.test.ts). Every other ear is as good as a guest's. */
+const EVERY_EAR_AT_HOME = { ...EVERY_EAR, 'dark wing': expect.anything() }
 
 /** Holds the middle of the room and empties a phosphor hose, sweeping. */
 const gunner = (): InputSource => {
@@ -186,7 +186,7 @@ describe('one fight, two phones: every ear hears every event once', () => {
     const { rig, host, guest } = await fight()
     await rig.play({ frames: 600, lag: jitter, ...play })
     expect(rig.sent.length).toBeGreaterThan(200)
-    expect(host.tally(rig.sent)).toEqual(EVERY_EAR)
+    expect(host.tally(rig.sent)).toEqual(EVERY_EAR_AT_HOME)
     expect(guest.tally(rig.sent)).toEqual(EVERY_EAR)
   })
 
@@ -194,7 +194,7 @@ describe('one fight, two phones: every ear hears every event once', () => {
     const { rig, host, guest } = await fight()
     const boom = (): SimEvent => ({ type: 'explosion', x: 9, y: 9, radius: 2 })
     await rig.play({ frames: 240, before: (i) => i % 8 === 0 && rig.ring(boom()), hostDraws: everyTicks(2) })
-    expect(host.tally(rig.sent)).toEqual(EVERY_EAR)
+    expect(host.tally(rig.sent)).toEqual(EVERY_EAR_AT_HOME)
     expect(guest.tally(rig.sent)).toEqual(EVERY_EAR)
   })
 
@@ -212,7 +212,7 @@ describe('one fight, two phones: every ear hears every event once', () => {
     gunUp(rig.hostSession.self)
     await rig.play({ frames: 120, hostDraws: everyTicks(3) })
     expect(w().floor).toBe(1)
-    expect(host.tally(rig.sent)).toEqual(EVERY_EAR)
+    expect(host.tally(rig.sent)).toEqual(EVERY_EAR_AT_HOME)
     expect(guest.tally(rig.sent)).toEqual(EVERY_EAR)
   })
 })
@@ -263,7 +263,7 @@ describe('one phone, playing alone', () => {
       dev.frame(3 * FRAME * 2)
     }
     expect(made.length).toBeGreaterThan(40)
-    expect(ears.tally(made)).toEqual(EVERY_EAR_ALONE)
+    expect(ears.tally(made)).toEqual(EVERY_EAR_AT_HOME)
   })
 
   it('a shared moment, replayed on a slow phone, is heard in full, and so is what comes after', async () => {
@@ -286,7 +286,7 @@ describe('one phone, playing alone', () => {
     for (let i = 0; i < 60; i++) dev.frame(4 * FRAME)
     expect(ok).toBe(true)
     expect(made.length).toBeGreaterThan(20)
-    expect(ears.tally(made)).toEqual(EVERY_EAR_ALONE)
+    expect(ears.tally(made)).toEqual(EVERY_EAR_AT_HOME)
   })
 })
 

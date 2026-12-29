@@ -59,6 +59,15 @@ describe('the desk', () => {
     expect(desk.news(0, 1, [m])?.bodies).toEqual([[10, 'scatterFunnel']])
   })
 
+  it('somebody is given a dead one\'s badge, and not the gun that went with it', () => {
+    const desk = createRosterDesk()
+    const badge = (id: number): number => (id > 100 ? id - 100 : id)
+    expect(desk.news(0, 1, [npc(10, 'mutant', 'scatterFunnel')], badge)?.bodies).toEqual([[10, 'scatterFunnel']])
+    const heir = npc(110, 'mutant')
+    expect(desk.news(0, 1, [heir], badge)?.bodies).toEqual([[10, NPCS.mutant.weapon]])
+    expect(desk.news(0, 1, [heir], badge)).toBeUndefined()
+  })
+
   it('starts a clean page for each floor and each run, and when the peer may have lost one', () => {
     const desk = createRosterDesk()
     const crowd = [player(1, 0, 'rivetDriver')]

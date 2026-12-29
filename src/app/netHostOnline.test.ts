@@ -131,3 +131,19 @@ describe('an online host shares a two-player moment', () => {
     expect(out.payload.world.entities.filter((e) => e.playerCtl)).toHaveLength(2)
   })
 })
+
+describe('the host has a screen too', () => {
+  it('and it knows when a wing is dark, whoever told it so', async () => {
+    const { host, guest, step } = await startCoop()
+    const { world } = host
+    expect(host.renderView()).toHaveProperty('blackout', undefined)
+    world.level.complex = { ...world.level.complex, wings: [{ rect: { x: 1, y: 1, w: 8, h: 8 } }] } as NonNullable<typeof world.level.complex>
+    world.director = { floor: world.floor, nextVentAt: 1e9, nextLightsAt: 1e9, ambushed: [], spawned: [], dark: { wing: 0, until: world.tick + 60 } }
+    expect(host.renderView().blackout).toMatchObject({ wing: 0, until: world.tick + 60, x: 1, w: 8 })
+    // A guest goes by what is said out loud.
+    expect(guest.renderView()).not.toHaveProperty('blackout')
+    world.director = undefined
+    await step(1)
+    expect(host.renderView().blackout).toBeUndefined()
+  })
+})

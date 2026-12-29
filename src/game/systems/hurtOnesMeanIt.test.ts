@@ -186,7 +186,7 @@ const evening = (floor: number, seed: number, pick: number, alert: boolean): str
   p.prevPos = { ...p.pos }
   if (alert) alarm(w, p)
   run(w, 2)
-  const near = w.entities.filter((e) => e.ai?.targetId === p.id && !e.dead && !e.isBoss && Math.hypot(e.pos.x - p.pos.x, e.pos.y - p.pos.y) < 9)
+  const near = w.entities.filter((e) => e.ai?.targetId === p.id && !e.dead && e.archetype !== 'boss' && Math.hypot(e.pos.x - p.pos.x, e.pos.y - p.pos.y) < 9)
   const book = new Map(near.map((e) => [e, { was: e.ai!.goal, since: 0, short: 0 }]))
   for (const e of near) e.health!.hp = Math.max(1, Math.round(e.health!.max * 0.15))
   for (let t = 0; t < 10 * SIM_RATE; t++) {

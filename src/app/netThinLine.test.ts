@@ -7,6 +7,7 @@ import { CTL_FULL, RtcTransport } from '../net/transport/rtcTransport'
 import { Hub } from '../net/transport/testRelay'
 import { MsgType, type Transport } from '../net/types'
 import { WsTransport } from '../net/transport/wsTransport'
+import { bookless } from './keptTestkit'
 import { NetClientSession } from './netClient'
 import { NetHostSession } from './netHost'
 
@@ -29,7 +30,7 @@ afterEach(() => {
 const newest = (f: NetClientSession): number => (f as unknown as { lastSnapTick: number }).lastSnapTick
 
 /** Four of them on floor 4, in its liveliest room. None of the four falls. */
-const evening = async (kbit: number, { ms = 30, paced = true, friends = 3, direct = false, loss = 0 } = {}) => {
+const evening = async (kbit: number, { ms = 30, paced = true, friends = 3, direct = false, loss = 0, book = true } = {}) => {
   const hub = new Hub()
   hub.up = { ...hub.up, ms, backMs: ms }
   const net = new FakeRtcNet()
@@ -43,6 +44,7 @@ const evening = async (kbit: number, { ms = 30, paced = true, friends = 3, direc
   if (!paced) Object.assign(line, { mayShow: undefined })
   open.push(() => void line.stop())
   const host = new NetHostSession(11, 'Odile', still, line, 'normal', () => clock)
+  if (!book) bookless(host)
   const run = async (seconds: number, each?: () => void): Promise<void> => {
     for (let t = 0; t < seconds * 30; t++) {
       clock += 1000 / 30
@@ -119,9 +121,24 @@ describe('three friends, and a host whose upload is thin', () => {
   })
 
   it('it used to be ten seconds and more, and never less again', async () => {
-    const { run, watch } = await evening(100, { paced: false })
+    const { run, watch } = await evening(100, { paced: false, book: false })
     await run(20)
     for (const seen of await watch(10)) expect(seen.old).toBeGreaterThan(10)
+  })
+
+  // Nobody is told of the same chair ten times a second any more.
+  it.each([
+    [50, 2, 1.5],
+    [100, 1, 4],
+    [180, 0.5, 8],
+  ])('and with a book of the furniture %i kbit/s go a long way: %d s old, %d pictures a second', async (kbit, oldest, least) => {
+    const { run, watch } = await evening(kbit)
+    await run(20)
+    const seen = await watch(10)
+    for (const s of seen) {
+      expect(s.old).toBeLessThan(oldest)
+      expect(s.perSecond).toBeGreaterThan(least)
+    }
   })
 
   it('one friend at ten times the room they need gets ten pictures a second, as ever', async () => {
@@ -155,7 +172,8 @@ describe('the same three, each on a direct link, past the relay', () => {
     [0.1, 0],
     [0.2, 0.3],
   ])('a line with room that loses %d of what it is given: at most %d pictures a second fewer than without a rule', async (loss, fewer) => {
-    const [paced, plain] = [await evening(5000, { direct: true, loss }), await evening(5000, { direct: true, loss, paced: false })]
+    // Bookless, or an answer that comes a tick later makes other letters, and others are lost.
+    const [paced, plain] = [await evening(5000, { direct: true, loss, book: false }), await evening(5000, { direct: true, loss, paced: false, book: false })]
     const [now, before] = [await paced.watch(20), await plain.watch(20)]
     now.forEach((s, i) => expect(s.perSecond).toBeGreaterThanOrEqual(before[i].perSecond - fewer))
   })
@@ -192,7 +210,7 @@ describe('the same three, each on a direct link, past the relay', () => {
 })
 
 describe('Cleo is out for good, and watches over a friend\'s shoulder', () => {
-  const out = async (over: { direct: boolean }) => {
+  const out = async (over: { direct: boolean; book?: boolean }) => {
     const e = await evening(5000, over)
     e.host.world.byId.get(e.host.peersBySlot.get(2)!.entityId!)!.dead = true
     await e.run(1)
@@ -201,7 +219,7 @@ describe('Cleo is out for good, and watches over a friend\'s shoulder', () => {
   }
 
   it.each([50, 80])("Bram's own line is down to %i kbit/s: she has a line of her own, and sees every picture", async (kbit) => {
-    const { look, net, direct3 } = await out({ direct: true })
+    const { look, net, direct3 } = await out({ direct: true, book: false })
     net.down[0] = kbit
     await look(10)
     const [bram, cleo, tam] = await look(20)

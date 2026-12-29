@@ -20,6 +20,7 @@ import type { EntityId, InputCmd, SimEvent, Vec2 } from '../../game/types'
 import { emptyInput } from '../../game/types'
 import { ByteReader, ByteWriter, decodeJson, encodeJson } from '../framing/codec'
 import { MsgType } from '../types'
+import type { KeptHeard, KeptWord } from './kept'
 
 /**
  * Fixed archetype registry — u8 index over the wire. Append only.
@@ -288,6 +289,27 @@ export interface WireSnapshot {
   alarm: number
   lastInputSeq: number
   entities: WireEntity[]
+  /** To a friend who keeps a book of what stands still, and to nobody else (kept.ts). */
+  kept?: KeptWord
+}
+
+const statusMask = (e: WireEntity): number => (e.statuses ?? []).reduce((mask, k) => mask | (wireStatusBit.get(k) ?? 0), 0)
+
+/** A body as the wire has it, after its id: archetype, flags, x, y, facing, health. */
+const written = (e: WireEntity): [number, number, number, number, number, number] => [
+  archetypeIndex.get(normalizeArchetype(e.archetype)) ?? 0,
+  e.flags & 0xff,
+  Math.round(clampPos(e.x) * POS_SCALE),
+  Math.round(clampPos(e.y) * POS_SCALE),
+  Math.round(((e.facing % (Math.PI * 2)) + Math.PI * 2) * FACING_SCALE) & 0xff,
+  Math.round(e.hpPct * 255) & 0xff,
+]
+
+/** The same as one word of five letters: two bodies with the same word look the same to a
+ * friend. A host asks for three hundred of these ten times a second. */
+export const wireLine = (e: WireEntity): string => {
+  const [archetype, flags, x, y, facing, hp] = written(e)
+  return String.fromCharCode(archetype | (flags << 8), x, y, facing | (hp << 8), statusMask(e))
 }
 
 /** World objects spawn as kind 'interactable' (systems/objects.ts:26) and thrown
@@ -312,13 +334,8 @@ export const encodeSnapshot = (s: WireSnapshot): Uint8Array => {
   const w = new ByteWriter(16 + entities.length * 12)
   w.u8(MsgType.Snapshot).u32(s.tick).u8(s.epoch & 0xff).u16(s.lastInputSeq).u8(s.floor).u8(s.alarm).u8(entities.length)
   for (const e of entities) {
-    w.u16(e.id)
-    w.u8(archetypeIndex.get(normalizeArchetype(e.archetype)) ?? 0)
-    w.u8(e.flags)
-    w.u16(Math.round(clampPos(e.x) * POS_SCALE))
-    w.u16(Math.round(clampPos(e.y) * POS_SCALE))
-    w.u8(Math.round(((e.facing % (Math.PI * 2)) + Math.PI * 2) * FACING_SCALE) & 0xff)
-    w.u8(Math.round(e.hpPct * 255))
+    const [archetype, flags, x, y, facing, hp] = written(e)
+    w.u16(e.id).u8(archetype).u8(flags).u16(x).u16(y).u8(facing).u8(hp)
     // Variable tail, 'projectile' records only: u8 mod count, then one byte per
     // mod — 5-bit WIRE_MODS index | 3-bit (stacks-1, capped at 8). A vanilla
     // bullet costs 1 extra byte; other archetypes are unchanged.
@@ -337,8 +354,7 @@ export const encodeSnapshot = (s: WireSnapshot): Uint8Array => {
   // statused, so a quiet snapshot is byte-identical to the pre-trailer format.
   const statused: [number, number][] = []
   entities.forEach((e, i) => {
-    let mask = 0
-    for (const k of e.statuses ?? []) mask |= wireStatusBit.get(k) ?? 0
+    const mask = statusMask(e)
     if (mask) statused.push([i, mask])
   })
   // Sparse activity trailer, after the status one: u8 count, then (u8 record
@@ -356,27 +372,35 @@ export const encodeSnapshot = (s: WireSnapshot): Uint8Array => {
   entities.forEach((e, i) => {
     if (e.aiming) aimers.push(i)
   })
-  // Sparse strike trailer, last, in the same shape: each body that attacked
+  // Sparse strike trailer, in the same shape: each body that attacked
   // since the last snapshot. When it is present all counts before it are written.
   const strikers: number[] = []
   entities.forEach((e, i) => {
     if (e.struck) strikers.push(i)
   })
-  if (statused.length > 0 || seated.length > 0 || aimers.length > 0 || strikers.length > 0) {
+  // And last, for whoever keeps a book: which one, the first record to go in it, and what
+  // to strike out. It is there even with nothing to say, for that is how they know.
+  const { kept } = s
+  const last = kept ? 5 : strikers.length > 0 ? 4 : aimers.length > 0 ? 3 : seated.length > 0 ? 2 : statused.length > 0 ? 1 : 0
+  if (last >= 1) {
     w.u8(statused.length)
     for (const [i, mask] of statused) w.u8(i).u8(mask)
   }
-  if (seated.length > 0 || aimers.length > 0 || strikers.length > 0) {
+  if (last >= 2) {
     w.u8(seated.length)
     for (const [i, code] of seated) w.u8(i).u8(code)
   }
-  if (aimers.length > 0 || strikers.length > 0) {
+  if (last >= 3) {
     w.u8(aimers.length)
     for (const i of aimers) w.u8(i)
   }
-  if (strikers.length > 0) {
+  if (last >= 4) {
     w.u8(strikers.length)
     for (const i of strikers) w.u8(i)
+  }
+  if (kept) {
+    w.u8(kept.book).u8(kept.from).u8(kept.gone.length)
+    for (const id of kept.gone) w.u16(id)
   }
   return w.finish()
 }
@@ -447,7 +471,10 @@ export const decodeSnapshot = (bytes: Uint8Array): WireSnapshot => {
       if (target) target.struck = true
     }
   }
-  return { tick, epoch, floor, alarm, lastInputSeq, entities }
+  if (r.remaining < 3) return { tick, epoch, floor, alarm, lastInputSeq, entities }
+  const kept: KeptWord = { book: r.u8(), from: r.u8(), gone: [] }
+  for (let n = r.u8(); n > 0; n--) kept.gone.push(r.u16())
+  return { tick, epoch, floor, alarm, lastInputSeq, entities, kept }
 }
 
 /** Button edges as the wire's edge byte: attack 1, interact 2, special 4, and
@@ -519,6 +546,8 @@ const readRecord = (r: ByteReader): InputRecord => {
   return { cmd, edges }
 }
 
+const KEPT_HEARD_BYTES = 9
+
 /**
  * Input: [type][count u8] then `count` records, oldest first. A record is
  * seq u16, moveX, moveY, held, edges, aim, hotbar, ext (all u8), then a u16 mod
@@ -526,22 +555,27 @@ const readRecord = (r: ByteReader): InputRecord => {
  * its seq (`foldInputRecord`, app/inputGate.ts), so a repeated record is free and a lost packet's
  * records arrive in the next one.
  */
-export const encodeInputBundle = (records: readonly InputRecord[]): Uint8Array => {
+export const encodeInputBundle = (records: readonly InputRecord[], heard?: KeptHeard): Uint8Array => {
   if (records.length === 0 || records.length > 0xff) throw new RangeError(`input bundle of ${records.length} records`)
-  const w = new ByteWriter(2 + records.length * 12)
+  const w = new ByteWriter(2 + records.length * 12 + KEPT_HEARD_BYTES)
   w.u8(MsgType.Input).u8(records.length)
   for (const rec of records) writeRecord(w, rec)
+  if (heard) w.u8(heard.book).u32(heard.tick).u32(heard.sum)
   return w.finish()
 }
 
-export const decodeInputBundle = (bytes: Uint8Array): InputRecord[] => {
+/** `heard`, from a friend who keeps a book: what of it they have (kept.ts). It rides
+ * behind the last record, where an older host has stopped reading. */
+export const readInput = (bytes: Uint8Array): { records: InputRecord[]; heard?: KeptHeard } => {
   const r = new ByteReader(bytes)
   r.u8()
   const n = r.u8()
-  const out: InputRecord[] = []
-  for (let i = 0; i < n; i++) out.push(readRecord(r))
-  return out
+  const records: InputRecord[] = []
+  for (let i = 0; i < n; i++) records.push(readRecord(r))
+  return r.remaining < KEPT_HEARD_BYTES ? { records } : { records, heard: { book: r.u8(), tick: r.u32(), sum: r.u32() } }
 }
+
+export const decodeInputBundle = (bytes: Uint8Array): InputRecord[] => readInput(bytes).records
 
 export const encodeInput = (cmd: InputCmd, edges: InputEdges): Uint8Array => encodeInputBundle([{ cmd, edges: edgeBits(edges) }])
 
@@ -762,6 +796,9 @@ export interface HelloMsg {
    * An older host does not know the word and says no, and the phone asks again
    * without a claim. */
   rejoin?: { slot: number; token: string; orNew?: boolean }
+  /** This phone can keep a book of what stands still (kept.ts). An older host does not
+   * know the word, and draws every shelf anew as it always has. */
+  keeps?: true
 }
 export interface WelcomeMsg {
   slot: number

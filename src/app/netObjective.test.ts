@@ -128,7 +128,8 @@ describe('where the objective is, on a friend`s phone', () => {
   })
 
   it('ADVERSARIAL: is sent once, and first, when the room is too full to send everything', async () => {
-    const { world, friend, play, pointedAt, put, mark } = await hall()
+    const { host, world, friend, play, pointedAt, put, mark } = await hall()
+    for (const p of host.peersBySlot.values()) p.kept = undefined // a phone from before there was a book
     for (let i = 0; i < 180; i++) addEntity(world, makeEntity('interactable', 'crate', 2.5 + (i % 9), 1.5 + (i % 9), 0.4))
     await play(6)
     expect(pointedAt()!.x).toBeCloseTo(55.5, 0)

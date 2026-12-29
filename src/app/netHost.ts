@@ -19,10 +19,11 @@ import { frameMessage, StreamReader } from '../net/framing/chunkedStream'
 import { MAX_DATAGRAM } from '../net/transport/rtcTransport'
 import {
   encodeSnapshot,
-  decodeInputBundle,
+  readInput,
   joinEvents,
   toWireEntity,
   wireEvents,
+  wireLine,
   type GameStartMsg,
   type GoMsg,
   type HelloMsg,
@@ -45,6 +46,7 @@ import {
   type PeerId,
   type Transport,
 } from '../net/types'
+import { createKeptDesk, GONE } from '../net/protocol/kept'
 import { createRosterDesk } from '../net/protocol/roster'
 import { callName } from './callName'
 import type { HostedRun, Seat } from './captainsLog'
@@ -54,7 +56,7 @@ import { bloomView, missionText } from './missionText'
 import type { RenderView, Session } from './session'
 import { createCrewWatch, crewNewsLine, QUIET_TICKS, type CrewLine } from './crewWatch'
 import { foldInputRecord, newInputState, takeTickInput, type InputState } from './inputGate'
-import { lineUp } from './lineUp'
+import { isStill, lineUp, ONLINE_WINDOW } from './lineUp'
 import { linkHealth, type LinkStatus } from './linkHealth'
 
 const STATE_INTERVAL_TICKS = 15 // 2Hz
@@ -82,10 +84,13 @@ export const ONLINE_ENTITY_CAP = 96
  * has their head in it. */
 const windowOver = (medium: LinkMedium): { x: number; y: number; cap: number; letter: number } =>
   medium === 'online'
-    ? { x: 24, y: 16, cap: ONLINE_ENTITY_CAP, letter: MAX_DATAGRAM }
+    ? { ...ONLINE_WINDOW, cap: ONLINE_ENTITY_CAP, letter: MAX_DATAGRAM }
     : { x: 14, y: 14, cap: SNAPSHOT_ENTITY_CAP, letter: Infinity }
 
 const MAX_SLOT = MAX_PLAYERS - 1
+
+/** More things than this struck out in one picture, and the friend begins a new book. */
+const GONE_MOST = 200
 
 /** The tick on which this fall is over, up or out, if nobody comes. While somebody
  * does, the clock stands and there is no such tick (interaction.ts `bleedAndRevive`). */
@@ -114,6 +119,8 @@ interface PeerState extends InputState {
   told: ReadonlySet<number>
   /** What this peer knows of who is who and who holds what. */
   roster: ReturnType<typeof createRosterDesk>
+  /** And what of the furniture, if they keep a book of it (kept.ts). */
+  kept?: ReturnType<typeof createKeptDesk>
   entityId?: number
   /** Clock reading of this peer's newest byte. */
   lastHeardAt: number
@@ -182,6 +189,8 @@ export class NetHostSession implements Session {
   private readonly hands = createHandRest()
   started = false
   private runEpoch = 0
+  /** Books of the furniture this host has begun (kept.ts): no two links get the same. */
+  private booksBegun = 0
   /** Every body's `combat.cooldown` as of the last tick. By body, not by id:
    * ids are handed out again on the next floor. */
   private readonly cooldowns = new WeakMap<Entity, number>()
@@ -527,7 +536,12 @@ export class NetHostSession implements Session {
    * popping in and out) while the party stands still.
    */
   private sendSnapshots(): void {
-    const { x, y, cap, letter } = windowOver(this.transport.medium)
+    const lines = new Map<Entity, string>()
+    const lineOf = (e: Entity): string => {
+      const line = lines.get(e) ?? wireLine(toWireEntity(e, this.world.tick, this.world.byId))
+      lines.set(e, line)
+      return line
+    }
     const inRun = [...this.peers.values()].filter((p) => p.entityId !== undefined)
     const living = inRun.filter((p) => this.world.byId.has(p.entityId!))
     // Online a full line is one friend's own, or it goes round by turns (`Pace`): a watcher
@@ -546,31 +560,9 @@ export class NetHostSession implements Session {
         continue
       }
       p.stoodAside = 0
-      const shown: Entity[] = []
-      const about: Entity[] = []
-      for (const e of this.world.entities) {
-        if (e.dead) continue
-        if (e.playerCtl === undefined && e.id !== this.world.mission.targetEntityId) about.push(e)
-        else if (shown.length < cap) shown.push(e)
-      }
-      if (eyes) shown.push(...lineUp(about, eyes, { x, y }, p.told, cap - shown.length))
-      const letterOf = (things: readonly Entity[]): Uint8Array =>
-        encodeSnapshot({
-          tick: this.world.tick,
-          epoch: this.runEpoch,
-          floor: this.world.floor,
-          alarm: this.world.alarm,
-          lastInputSeq: p.lastInputSeq,
-          entities: things.map((e) => ({ ...toWireEntity(e, this.world.tick, this.world.byId), ...(p.strikers.has(e) ? { struck: true as const } : {}) })),
-        })
-      let bytes = letterOf(shown)
-      // Everybody burning, aiming and shooting at once: the farthest stay out of it.
-      while (bytes.length > letter) {
-        shown.length -= Math.ceil((bytes.length - letter) / (bytes.length / shown.length))
-        bytes = letterOf(shown)
-      }
-      p.told = new Set(shown.map((e) => e.id))
-      const news = p.roster.news(this.runEpoch, this.world.floor, shown)
+      const { bytes, bodies } = this.picture(p, eyes, lineOf)
+      p.told = new Set(bodies.map((e) => e.id))
+      const news = p.roster.news(this.runEpoch, this.world.floor, bodies)
       if (news) p.queue.queueReliable(encodeJson(MsgType.Roster, news))
       // A snapshot that never left takes its news with it, unless the one that
       // replaces it says it again.
@@ -578,6 +570,58 @@ export class NetHostSession implements Session {
       p.queue.queueSnapshot(bytes)
     }
     this.strikers.clear()
+  }
+
+  /** The next snapshot for this friend, and the bodies in it. `lineOf`: as the wire has them. */
+  private picture(p: PeerState, eyes: Vec2 | undefined, lineOf: (e: Entity) => string): { bytes: Uint8Array; bodies: Entity[] } {
+    const { x, y, cap, letter } = windowOver(this.transport.medium)
+    const kept = p.kept?.closed ? undefined : p.kept
+    kept?.open(this.runEpoch, this.world.floor)
+    /** It goes in their book. What lashes out is told as it happens. */
+    const booked = (e: Entity): boolean => kept !== undefined && isStill(e) && !p.strikers.has(e)
+    const crew: Entity[] = []
+    const about: Entity[] = []
+    /** They may have it otherwise than it is: it is told, or it is struck out. */
+    const amiss = new Set<number>(kept?.ids())
+    for (const e of this.world.entities) {
+      if (e.dead) continue
+      if (e.playerCtl !== undefined || e.id === this.world.mission.targetEntityId) {
+        if (crew.length < cap) crew.push(e)
+        continue
+      }
+      const word = booked(e) ? kept!.asks(e.id, lineOf(e)) : 'may'
+      if (word !== 'must') amiss.delete(e.id)
+      if (word !== 'known') about.push(e)
+    }
+    for (const id of amiss) if (kept!.asks(id, GONE) === 'known') amiss.delete(id)
+    const near = eyes ? lineUp(about, eyes, { x, y }, p.told, cap - crew.length) : []
+    for (;;) {
+      const moving = [...crew, ...near.filter((e) => !booked(e))]
+      const still = near.filter(booked)
+      const bodies = [...moving, ...still]
+      const told = new Set(still.map((e) => e.id))
+      const gone = [...amiss].filter((id) => !told.has(id))
+      if (gone.length > GONE_MOST) {
+        // The whole hall has come down. It is quicker to begin a new book.
+        kept!.anew()
+        return this.picture(p, eyes, lineOf)
+      }
+      const bytes = encodeSnapshot({
+        tick: this.world.tick,
+        epoch: this.runEpoch,
+        floor: this.world.floor,
+        alarm: this.world.alarm,
+        lastInputSeq: p.lastInputSeq,
+        entities: bodies.map((e) => ({ ...toWireEntity(e, this.world.tick, this.world.byId), ...(p.strikers.has(e) ? { struck: true as const } : {}) })),
+        ...(kept && { kept: { book: kept.book, from: moving.length, gone } }),
+      })
+      if (bytes.length <= letter || near.length === 0) {
+        kept?.wrote(this.world.tick, new Map([...gone.map((id) => [id, GONE] as const), ...still.map((e) => [e.id, lineOf(e)] as const)]))
+        return { bytes, bodies }
+      }
+      // Everybody burning, aiming and shooting at once: the farthest stay out of it.
+      near.length = Math.max(0, near.length - Math.ceil((bytes.length - letter) / (bytes.length / bodies.length)))
+    }
   }
 
   /** Where to send this peer the world from. The living look out of their own body
@@ -851,7 +895,9 @@ export class NetHostSession implements Session {
       return
     }
     if (type === MsgType.Input) {
-      for (const rec of decodeInputBundle(msg)) foldInputRecord(p, rec)
+      const { records, heard } = readInput(msg)
+      for (const rec of records) foldInputRecord(p, rec)
+      if (heard) p.kept?.heard(heard)
       return
     }
     if (type === MsgType.Hello) {
@@ -860,6 +906,7 @@ export class NetHostSession implements Session {
         this.refuse(p, 'version mismatch — update the game')
         return
       }
+      if (hello.keeps) p.kept ??= createKeptDesk(this.booksBegun++)
 
       // Duplicate Hello from a peer we've already admitted. Never RE-PROCESS it:
       // that would reassign the slot, leak a stale peersBySlot entry, and —

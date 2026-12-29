@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Entity } from '../game/entity'
 import { emptyInput } from '../game/types'
 import { decodeJson, encodeJson } from '../net/framing/codec'
 import type { HelloMsg } from '../net/protocol/messages'
@@ -410,7 +411,12 @@ describe('a friend who is dead for good', () => {
     expect([bram.phase, bram.slot]).toEqual(['playing', slot])
     expect(bram.renderView().self).toMatchObject({ id: body.id, dead: true })
     expect(host.crew()).toHaveLength(1)
-    const scenery = () => bram.renderView().entities.filter((e) => !e.playerCtl)
+    // The room where they fell is still in their book. Odile has long gone on to another.
+    const odile = host.world.entities.find((e) => e.playerCtl?.playerId === 0)!
+    const off = (e: Entity, from: Entity) => Math.max(Math.abs(e.pos.x - from.pos.x), Math.abs(e.pos.y - from.pos.y))
+    const [{ pos }] = host.world.entities.filter((e) => e.kind === 'interactable').sort((a, b) => off(b, body) - off(a, body))
+    odile.pos = { ...pos }
+    const scenery = () => bram.renderView().entities.filter((e) => !e.playerCtl && off(e, odile) < 9 && off(e, body) > 24)
     expect(scenery().length).toBeLessThan(2) // what they are all here for, and no more
     for (let i = 0; i < 10; i++) {
       bram.watch(0)

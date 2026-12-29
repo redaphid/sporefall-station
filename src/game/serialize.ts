@@ -106,6 +106,8 @@ interface WorldJsonFields {
   went?: Went
   /** Who comes back on the next floor (World.satOut). Omitted when nobody does. */
   satOut?: Out[]
+  /** Whom nobody holds (World.aside). Omitted when everybody is held. */
+  aside?: Record<string, unknown>[]
   /** Nobody has done anything yet (World.calm). Omitted once somebody has. */
   calm?: Calm
 }
@@ -158,6 +160,7 @@ export const serializeWorld = (w: World): WorldJson => ({
   ...(w.modifier ? { modifier: { ...w.modifier } } : {}),
   ...(w.went ? { went: { ...w.went } } : {}),
   ...(w.satOut?.length ? { satOut: clone(w.satOut) } : {}),
+  ...(w.aside?.length ? { aside: w.aside.map(serializeEntity) } : {}),
   ...(w.calm ? { calm: clone(w.calm) } : {}),
 })
 
@@ -208,6 +211,7 @@ export const deserializeWorld = (j: WorldJson, built?: Level): World => {
   if (j.went) w.went = { ...j.went }
   else delete w.went
   if (j.satOut) w.satOut = clone(j.satOut)
+  if (j.aside) w.aside = j.aside.map((e) => clone(e) as unknown as Entity)
   if (j.calm) w.calm = clone(j.calm)
   return w
 }

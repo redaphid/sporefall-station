@@ -198,8 +198,9 @@ describe('a run picked up again after the page was closed', () => {
     const { s, join, slots } = table()
     s.resume(saved)
     s.tick()
-    expect(slots()).toEqual([0, 1])
+    expect(slots()).toEqual([0])
     join(0)
+    expect(slots()).toEqual([0])
     join(1)
     expect(slots()).toEqual([0, 1])
     expect(s.world.entities.find((e) => e.playerCtl?.playerId === 1)!.playerCtl!.cash).toBe(77)
@@ -218,7 +219,7 @@ describe('a run picked up again after the page was closed', () => {
     return deserializeWorld(serializeWorld(s.world))
   }
   const crew = (s: HostSession): number[][] =>
-    s.world.entities.filter((e) => e.playerCtl).map((e) => [e.playerCtl!.playerId, e.playerCtl!.cash!]).sort(([a], [b]) => a - b)
+    [...s.world.entities, ...(s.world.aside ?? [])].filter((e) => e.playerCtl).map((e) => [e.playerCtl!.playerId, e.playerCtl!.cash!]).sort(([a], [b]) => a - b)
   const WAYS = [[1, 0], [0, 1], [-1, 0], [0, -1]]
   /** Who walks the most while `go` points every way there is: a wall may stand in some. */
   const walker = (s: HostSession, go: (x: number, y: number) => void): number => {
@@ -287,9 +288,14 @@ describe('a run picked up again after the page was closed', () => {
     const s = table().s
     const as = JSON.stringify(serializeWorld(everybody))
     s.resume(everybody)
-    expect(JSON.stringify(serializeWorld(s.world))).toBe(as)
+    // Two, three and four are out of it, whole, and in the same places in the list.
+    const { aside, ...is0 } = serializeWorld(s.world)
+    const was0 = JSON.parse(as) as typeof is0
+    const isMate = (e: Record<string, unknown>): boolean => ((e.playerCtl as { playerId: number } | undefined)?.playerId ?? 0) > 0
+    expect(aside).toEqual(was0.entities.filter(isMate))
+    expect(JSON.stringify(is0)).toBe(JSON.stringify({ ...was0, entities: was0.entities.filter((e) => !isMate(e)) }))
 
-    const one = left(0)
+    const one = left(0, 2, 3)
     const was = serializeWorld(one)
     s.resume(one)
     const is = serializeWorld(s.world)

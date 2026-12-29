@@ -17,10 +17,11 @@ import { WEAPONS, type WeaponDef } from '../game/data/items'
 import { MODS, modSays, type ModRarity } from '../game/data/mods'
 import type { DraftLoadout } from '../game/systems/draft'
 import { weaponStack } from '../game/systems/inventory'
-import { executedCycle, executedPull, executedShot, modVerdict, turnBehind, withPick, type ExecutedPull, type ExecutedShot, type ModVerdict, type Turn } from '../game/systems/modEffect'
+import { executedCycle, executedPull, executedShot, modVerdict, STOWED_VERDICT, turnBehind, withPick, type ExecutedPull, type ExecutedShot, type ModVerdict, type Turn } from '../game/systems/modEffect'
 import { cycleCasts, sequenceShape } from '../game/systems/modSequence'
 import { modRimColor } from '../render/modColors'
 import { SIM_RATE } from '../game/types'
+import { stowedWords } from './swapWords'
 
 /** A 0xRRGGBB number → a `#rrggbb` CSS string (single conversion point). */
 export const toCssHex = (n: number): string => `#${(n & 0xffffff).toString(16).padStart(6, '0')}`
@@ -152,7 +153,7 @@ export const foundWords = (finder: Entity, modId: string, maxed: boolean, gun?: 
   const name = `${mod?.icon ?? '🔧'} ${mod?.name ?? modId}`
   if (maxed) return { what: name, but: 'MAXED' }
   const verdict = selfModVerdict(finder, modId)
-  if (verdict && verdict.kind !== 'live') return { what: `Got ${name}`, but: verdict.reason }
+  if (verdict && verdict.kind !== 'live') return { what: `Got ${name}`, but: verdict.reason === STOWED_VERDICT.reason ? stowedWords() : verdict.reason }
   const does = gun && cardDoes(gun, modId)
   return { what: `Got ${name}`, ...(does && { does }) }
 }
@@ -178,7 +179,7 @@ const buildBehaviors = (casts: readonly ExecutedShot[]): LoadoutBehavior[] => {
       if (b.homing > 0) add({ key: 'homing', icon: '🧲', label: 'Homing' })
       const c = r.carries ?? {}
       if (b.explodeRadius > 0) add({ key: 'explosive', icon: '💣', label: carrying(`Explosive (${b.explodeDamage})`, c.explode) })
-      if (b.split > 0) add({ key: 'split', icon: '✳️', label: carrying(`Split ×${b.split}`, c.split) })
+      if (b.split > 0) add({ key: 'split', icon: '✳️', label: carrying(`Fork ×${b.split}`, c.split) })
       if (b.splinter > 0) add({ key: 'splinter', icon: '🔪', label: carrying(`Splinter ×${b.splinter}`, c.splinter) })
       if (b.lifestealFrac > 0) add({ key: 'lifesteal', icon: '🩸', label: `Lifesteal ${Math.round(b.lifestealFrac * 100)}%` })
     }

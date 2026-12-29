@@ -297,6 +297,28 @@ describe('a message at the foot of the screen', () => {
     expect(words().bottom).toBe(cards.top - 6)
   })
 
+  it('a hint has the only room there is: the hint can wait, and nobody\u2019s health is written over', () => {
+    // "Back: throw what you carry", a step up because player two has the corner.
+    const [health, hint, bag] = [box(388, 254, 556, 308), box(174, 214, 394, 254), box(12, 100, 104, 222)]
+    plate(health)
+    plate(bag)
+    const says = plate(hint, 'trick')
+    says.dataset.role = 'trick'
+    found()
+    toast().textContent = 'STATION UNSEALED \u2014 11 DOORS OPENED'
+    W = 566
+    window.innerWidth = 566 // laid out anew, as on a turned phone
+    show()
+    expect(paper().h).toBe(LINE)
+    expect(words().right).toBeGreaterThan(health.left) // too long to stand beside it
+    expect(meets(words(), health)).toBe(false)
+    expect(words().bottom).toBe(health.top - 6)
+    // Where the hint leaves room enough, both are read.
+    says.getBoundingClientRect = () => ({ left: 174, right: 380, top: 260, bottom: 300, x: 174, y: 260, width: 206, height: 40 }) as DOMRect
+    found()
+    expect(meets(words(), box(174, 260, 380, 300))).toBe(false)
+  })
+
   it('no room anywhere: where it always was', () => {
     hand(box(0, 0, 568, 320))
     found()

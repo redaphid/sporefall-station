@@ -320,7 +320,7 @@ describe('a controller and its own chips', () => {
     r.equip(2, ['cageRam', ['homing', 'frost']])
     r.stop()
     r.press(r.all[1], UP)
-    expect(r.words(1)).toMatch(/^P2✳️ Splinter\d/)
+    expect(r.words(1)).toMatch(/^P2✳️ Fork\d/)
     r.press(r.all[1], RIGHT)
     expect(r.words(1)).toMatch(/^P2⚡ Rapid Fire ×3\d/)
     r.press(r.all[1], LEFT, LEFT) // round the end: the fifth, and the gun has room for four

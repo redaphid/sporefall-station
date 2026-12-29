@@ -29,7 +29,7 @@ export const computeTouchLabels = (view: RenderView, use: UseIntent | undefined 
   const picking = self.playerCtl?.channel?.kind === 'lockpick'
   return {
     atk: WEAPONS[self.combat?.weapon ?? 'fists']?.name ?? 'Fists',
-    use: picking ? 'Picking…' : (use?.label ?? 'USE'),
+    use: picking ? 'Picking…' : use && !use.passing ? use.label : 'USE',
     useEnabled: picking || !!use,
     spc: cd > 0 ? `${SPECIAL_NAME} ${Math.ceil(cd / 30)}s` : SPECIAL_NAME,
     spcEnabled: cd <= 0,

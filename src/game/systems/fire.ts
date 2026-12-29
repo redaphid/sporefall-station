@@ -9,6 +9,7 @@
 // Deterministic: spread follows object positions in ascending entity-id order,
 // no randomness.
 
+import { isOutOfFight } from '../asleep'
 import { ELEMENTS } from '../data/elements'
 import { makeEntity, resistMult, type Entity, type EntityKind } from '../entity'
 import { addEntity, type World } from '../world'
@@ -133,7 +134,7 @@ const MICRO_HP = 1_000_000
 export const elementSystem = (w: World): void => {
   for (const e of w.entities) {
     if (e.dead || !e.fx || !e.health) continue
-    if (e.playerCtl?.downed) continue // a downed body is out of the fight — DOT can't re-kill it (#52)
+    if (isOutOfFight(e)) continue // a downed body is out of the fight — DOT can't re-kill it (#52)
     for (const kind of Object.keys(e.fx)) {
       const def = ELEMENTS[kind]
       if (!def || def.dot <= 0) continue

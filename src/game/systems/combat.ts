@@ -1,3 +1,4 @@
+import { isOutOfFight } from '../asleep'
 import { SPECIAL_COOLDOWN_TICKS, throwGrenade } from '../player'
 import { WEAPONS, type StatusApply } from '../data/items'
 import { MODS, normalizeMods, type ResolvedTrigger } from '../data/mods'
@@ -123,7 +124,7 @@ export const applyDamage = (
   source?: BlowSource,
 ): number | null => {
   if (!target.health || target.dead || target.health.iframes > 0) return null
-  if (target.playerCtl?.downed) return null // downed players are out of the fight, not a piñata
+  if (isOutOfFight(target)) return null // whoever is down or asleep is not a piñata
   if (isRolling(target, w.tick)) return null // dodge-roll i-frames: roll THROUGH bullets/melee
   // A frozen body SHATTERS on impact — but NOT a player. The frost breaks either
   // way; what differs is what the blow is worth.

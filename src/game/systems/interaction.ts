@@ -1,3 +1,4 @@
+import { isOutOfFight } from '../asleep'
 import { PLAYER_START_WEAPON, SPECIAL_COOLDOWN_TICKS, starterLoadout } from '../player'
 import { CONSUMABLES, itemClass } from '../data/items'
 import { isModId } from '../data/mods'
@@ -265,7 +266,7 @@ const bleedAndRevive = (w: World, p: Entity): void => {
     (e) =>
       e !== p &&
       e.playerCtl &&
-      !e.playerCtl.downed &&
+      !isOutOfFight(e) &&
       !e.dead &&
       vlen(e.pos.x - p.pos.x, e.pos.y - p.pos.y) < INTERACT_RANGE,
   )

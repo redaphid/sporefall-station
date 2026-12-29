@@ -275,4 +275,5 @@ hardware:
    moves its own character; verify the other player's avatar moves on your
    screen.
 6. Drop test: walk Phone B ~15 m away until it disconnects, then return —
-   confirm it reconnects within ~90 s and resumes the same character.
+   confirm it reconnects within a few seconds of coming back (its place is kept
+   for five minutes) and resumes the same character.

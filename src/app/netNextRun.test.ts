@@ -218,7 +218,7 @@ describe('a phone that blinks while somebody presses "Run it back"', () => {
 })
 
 describe('the seat is held no longer than it was', () => {
-  it.each([5, 60])('%i s away before the new run, and what is left of the ninety after it', async (before) => {
+  it.each([5, 60, 240])('%i s away before the new run, and what is left of the five minutes after it', async (before) => {
     const hub = new Hub()
     const host = await hosting(hub)
     const bram = await phone(hub, 'Bram')
@@ -227,7 +227,7 @@ describe('the seat is held no longer than it was', () => {
     await bram.tunnel()
     await run(before * 1000, host)
     host.restart()
-    await run((90 - before) * 1000 - 500, host)
+    await run((300 - before) * 1000 - 500, host)
     const seats = () => (host as unknown as { ghosts: Map<number, unknown> }).ghosts.size
     expect(seats()).toBe(1)
     await run(1000, host)
@@ -253,7 +253,7 @@ describe('the seat is held no longer than it was', () => {
     expect(bram.renderView().self!.id).not.toBe(old)
     expect(cleo.renderView().self!.id).toBe(old)
     await bram.tunnel()
-    await run(91_000, host, cleo)
+    await run(301_000, host, cleo)
     expect(host.crew()).toEqual([host.self, hers])
   })
 

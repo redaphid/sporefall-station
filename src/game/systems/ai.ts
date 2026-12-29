@@ -5,6 +5,7 @@
 // through steering. No archetype-specific code paths — swap the component,
 // swap the brain.
 
+import { isOutOfFight } from '../asleep'
 import { weaponDrawn } from '../aiming'
 import { WEAPONS } from '../data/items'
 import { DRAW_REARM_TICKS, NPCS, type AttackPattern } from '../data/npcs'
@@ -235,7 +236,7 @@ const strike = (w: World, e: Entity, p: AttackPattern): void => {
   const lands = (t: Entity): boolean =>
     inLane(e, t, p) &&
     !isRolling(t, w.tick) &&
-    t.playerCtl?.downed === undefined &&
+    !isOutOfFight(t) &&
     t.health!.iframes <= 0 &&
     hasLineOfSight(w.level, e.pos.x, e.pos.y, t.pos.x, t.pos.y, (tx, ty) => isBlocked(w, tx, ty))
   const weapon = WEAPONS[e.combat?.weapon ?? 'fists'] ?? WEAPONS.fists

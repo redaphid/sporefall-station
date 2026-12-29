@@ -406,6 +406,9 @@ export interface Entity {
      * serializes byte-for-byte as before this feature. */
     regenCalm?: number
     downed?: { bleedTicks: number; reviveProgress: number }
+    /** ABSOLUTE tick at which this friend's phone fell silent. Until their first press
+     * after that nothing hunts or hurts this body (asleep.ts). Absent while they play. */
+    asleep?: number
     /** Timed action in progress (lockpicking). Deliberate movement, damage, or
      * drifting out of range cancels it. `total` is the full channel length so
      * UIs can draw progress without re-deriving lock tables. */

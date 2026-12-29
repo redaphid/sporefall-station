@@ -1,3 +1,4 @@
+import { isOutOfFight } from '../asleep'
 import { itemClass, itemName, keycardId } from '../data/items'
 import { makeEntity, SPAWN_GRACE_TICKS, type Entity, type Loadout } from '../entity'
 import { groundAnchor, stairReservedKeys } from '../stairs'
@@ -520,7 +521,7 @@ const broadcastAlert = (w: World): void => {
   const focus = w.byId.get(w.mission.alertFocusId)
   // Hunt whoever is actually still standing: a downed/dead focus hands the
   // manhunt to the nearest live player, so a co-op partner can't stroll out.
-  const live = focus && !focus.dead && !focus.playerCtl?.downed ? focus : nearestLivePlayer(w)
+  const live = focus && !focus.dead && !isOutOfFight(focus) ? focus : nearestLivePlayer(w)
   if (!live) return
   w.mission.alertFocusId = live.id
   // An intruder upstairs is called out at the foot of the stairs: the hunt
@@ -530,7 +531,7 @@ const broadcastAlert = (w: World): void => {
 
 /** The nearest-to-nothing live, standing player — the manhunt's fallback focus. */
 const nearestLivePlayer = (w: World): Entity | undefined =>
-  w.entities.find((e) => e.playerCtl && !e.dead && !e.playerCtl.downed)
+  w.entities.find((e) => e.playerCtl && !e.dead && !isOutOfFight(e))
 
 /**
  * Gateway-breach escalation, stage one of the salvage finale. The moment the
@@ -616,10 +617,15 @@ export const missionSystem = (w: World): void => {
   // they bleed out to a SELF-revive (interaction.ts), so a solo down is not yet a
   // loss — only a solo *death* (the revive pool ran dry, marked dead by kill) is.
   // A co-op wipe (2+ players, all down/dead) has no possible rescuer → run over.
+  //
+  // Whoever is asleep on their feet cannot help and cannot fall, so the run does not wait
+  // for them all evening: they have `WAKE_TICKS` to press something, and then the last one
+  // awake counts as the last one.
   const players = w.entities.filter((e) => e.playerCtl)
   if (players.length === 0) return
-  if (!players.every((e) => e.playerCtl!.downed || e.dead)) return
-  if (players.length === 1 && !players[0].dead) return
+  const lost = players.filter((e) => e.playerCtl!.downed || e.dead)
+  if (!players.every((e) => lost.includes(e) || w.tick - (e.playerCtl!.asleep ?? w.tick) >= WAKE_TICKS)) return
+  if (lost.length === 1 && !lost[0].dead) return
   w.gameOver = true
   w.events.push({ type: 'runOver', floor: w.floor })
 }
@@ -656,6 +662,9 @@ const completeMission = (w: World, focus?: Entity): void => {
   if (w.mission.lockdownTick !== undefined) w.mission.lockdownTick = w.tick
   if (focus) raiseStationAlert(w, focus)
 }
+
+/** How long a run with nobody else left in it waits for a phone that is asleep. */
+export const WAKE_TICKS = 30 * 30
 
 /** Every key item (the canister, each wing keycard) belongs to the floor it
  * was found on, so the exit takes them all. The held stack stays held. */

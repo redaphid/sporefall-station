@@ -206,8 +206,8 @@ export const suspend = async (page) => {
   }
   throw new Error('no process belongs to this page')
 }
-/** The host's ninety seconds, gone by. */
-export const expire = (host) => host.evaluate(() => void (world.tick += 2800))
+/** The host's five minutes, gone by. */
+export const expire = (host) => host.evaluate(() => void (world.tick += 9100))
 
 /** Play each case on a crew of its own, then say how it went. */
 export const playAll = async (cases) => {

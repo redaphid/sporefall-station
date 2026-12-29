@@ -1,3 +1,4 @@
+import { isOutOfFight } from '../asleep'
 import type { Entity } from '../entity'
 import type { World } from '../world'
 import { vlen } from '../simMath'
@@ -49,7 +50,8 @@ export const regenSystem = (w: World): void => {
     // A downed body is bleeding out under the revive economy, not resting; a hit
     // this tick or any motion breaks the streak. Any of these → reset the clock.
     const hurtThisTick = e.health.lastHurtTick === w.tick
-    if (e.playerCtl.downed || hurtThisTick || !isStill(e)) {
+    // Nor does a phone in a pocket mend anybody: it would be the best medkit aboard.
+    if (isOutOfFight(e) || hurtThisTick || !isStill(e)) {
       // Absent (not 0) when broken → an active player serializes byte-for-byte as
       // before this feature; JSON drops the undefined key.
       if (e.playerCtl.regenCalm !== undefined) e.playerCtl.regenCalm = undefined

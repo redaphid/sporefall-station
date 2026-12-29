@@ -123,7 +123,7 @@ describe('hostile peer — the host survives hand-crafted messages', () => {
 
   it('refuses a rejoin whose token is GUESSED, so a peer cannot steal an avatar', () => {
     // A real ghost has to exist for this to mean anything: a genuine player joins,
-    // gets an avatar, then drops mid-game. Their slot is held open for 90s — and
+    // gets an avatar, then drops mid-game. Their slot is held open for five minutes — and
     // the ONLY thing protecting it is the rejoin token.
     const t = makeHostTransport()
     const host = new NetHostSession(2024, 'Host', stubInput, t.transport)

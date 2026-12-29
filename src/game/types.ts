@@ -33,6 +33,8 @@ export interface InputCmd {
    * the card). Optional and edge-triggered like `modSwap`; pad and keyboard
    * players steer the hand with move + attack/interact instead. */
   draftPick?: number
+  /** Host only, never on the wire: this player's phone has fallen silent (asleep.ts). */
+  away?: true
 }
 
 export const emptyInput = (): InputCmd => ({

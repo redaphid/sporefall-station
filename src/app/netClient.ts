@@ -499,7 +499,7 @@ export class NetClientSession implements Session {
       return
     }
     // Let in once, on a transport that can call again: keep trying quietly. The
-    // host holds our avatar for 90s, and in the lobby anyone's chair is as good.
+    // host holds our avatar for five minutes, and in the lobby anyone's chair is as good.
     const letIn = this.phase === 'playing' || this.phase === 'lobby' || this.phase === 'starting'
     // Nor has whoever knocked been turned away yet: the host's phone may be asleep, with
     // the knock unread. Hung up on ('remote') is an answer.

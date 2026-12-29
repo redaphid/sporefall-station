@@ -13,7 +13,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
-import { record } from './lib.mjs'
+import { record, watchRounds } from './lib.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const base = JSON.parse(readFileSync(join(__dirname, '../src/game/__fixtures__/combat-stage.json'), 'utf8'))
@@ -63,6 +63,7 @@ const readState = () => {
     projectiles: w.entities.filter((e) => e.kind === 'projectile').length,
     playerHp: pl?.health?.hp ?? null,
     playerDowned: !!pl?.playerCtl?.downed,
+    flown: [...window.__flown],
   }
 }
 
@@ -87,7 +88,7 @@ const combos = [
 
   // ── combos (mods stack) ─────────────────────────────────────────────────
   { name: 'combo-pierce-explosive', title: 'Pierce + Explosive — pass through & boom', weapon: 'rivetDriver', mods: [{ id: 'pierce', stacks: 2 }, { id: 'explosive', stacks: 2 }] },
-  { name: 'combo-shock-then-frost', title: 'Tesla, then Cryo — the newest element (Cryo) lands', weapon: 'rivetDriver', mods: [{ id: 'shock', stacks: 1 }, { id: 'frost', stacks: 1 }] },
+  { name: 'combo-shock-then-frost', title: 'Tesla, then Cryo — one shot each, in the order they sit on the gun', weapon: 'rivetDriver', mods: [{ id: 'shock', stacks: 1 }, { id: 'frost', stacks: 1 }] },
 ]
 
 // Optional `COMBO_FILTER=weapon-frost` to record a single clip (for iteration).
@@ -106,6 +107,7 @@ for (const c of selected) {
       // now-defined __annotate and push the on-screen title banner.
       await page.waitForFunction(() => typeof window.__loadWorld === 'function', { timeout: 20000 })
       await page.evaluate((j) => window.__loadWorld(j), world)
+      await watchRounds(page)
       await page.waitForFunction(() => typeof window.__annotate === 'function', { timeout: 20000 })
       // On-screen title banner: a persistent `text` annotation placed at explicit
       // SCREEN px (bottom-centre, clear of the top HUD and the mid-screen action).
@@ -121,6 +123,7 @@ for (const c of selected) {
       s.gameOver && 'unexpected game over',
       s.playerDowned && 'player went down (dummies should not reach us)',
       s.mutantsKilled === 0 && s.mutantsWoundedAlive === 0 && 'no dummy was hit — nothing to show',
+      c.mods.some((m) => !s.flown.includes(m.id)) && `cards that never flew: ${c.mods.map((m) => m.id).filter((id) => !s.flown.includes(id))}`,
     ].filter(Boolean),
   })
   ok = ok && pass

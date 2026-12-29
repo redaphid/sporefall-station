@@ -85,6 +85,8 @@ const main = async () => {
     const s = window.__sporefall
     return !!s && !!s.renderView && !!s.renderView().self
   }, { timeout: 20000 })
+  // The stage stands on a live floor, and whoever lives there would end the lesson.
+  await page.evaluate(() => { for (const e of window.world.entities) if (e.ai) e.dead = true })
   await sleep(400)
 
   const start = await state(page)

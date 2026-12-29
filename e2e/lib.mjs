@@ -91,6 +91,18 @@ export const isFault = (message, base = BASE) => {
   return !URL.canParse(from) || new URL(from).origin === new URL(base).origin
 }
 
+/** Notes in `window.__flown` the id of every card seen on a round in flight. A gun whose
+ * cards the game does not find still fires, hits and passes; this is what gives it away. */
+export const watchRounds = (page) =>
+  page.evaluate(() => {
+    window.__flown = new Set()
+    const look = () => {
+      for (const e of window.__world?.entities ?? []) for (const m of e.projectile?.mods ?? []) window.__flown.add(m.id)
+      requestAnimationFrame(look)
+    }
+    look()
+  })
+
 /**
  * Deterministic e2e recording. Drives the real pixi build with a scripted input
  * timeline (?script=…), snaps labelled stills at fixed SIM TICKS (not wall-clock),

@@ -42,7 +42,13 @@ const downstairs = async ({ host, page, third }) => {
   }
   await host.waitForFunction(() => world.floor === 2 && world.entities.every((e) => !e.playerCtl?.draft), null, { timeout: 10000 })
   await host.evaluate(() => {
-    for (const e of world.entities) if (e.ai) e.dead = true
+    // Not the one they came for: with that one gone every hatch springs open. It stays and
+    // thinks of nothing, or it would shove whoever comes for the card that lies at its feet.
+    for (const e of world.entities) {
+      if (!e.ai) continue
+      if (e.id === world.mission.targetEntityId) delete e.ai
+      else e.dead = true
+    }
   })
   // The number of the floor is news too.
   await sleep(4000)

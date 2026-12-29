@@ -38,6 +38,8 @@ export interface EventLog {
   /** Client: once per frame, with the events the session drained for this
    * frame, stamped with the view's tick. Two frames on one tick both land. */
   frame(tick: number, events: readonly SimEvent[]): void
+  /** Everything so far has been seen, or will not be: nobody reads it any more. */
+  forget(): void
 }
 
 export const createEventLog = (): EventLog => {
@@ -61,6 +63,9 @@ export const createEventLog = (): EventLog => {
     },
     frame(tick, events) {
       add(tick, events)
+    },
+    forget() {
+      entries.length = 0
     },
   }
 }

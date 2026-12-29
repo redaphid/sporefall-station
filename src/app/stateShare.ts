@@ -6,8 +6,8 @@
 // the self-check — is in `src/debug/stateLink.ts` and stays DOM-free and pure.
 //
 // A chunk of its own, which `main.ts` fetches beside the art, before the menu: every
-// run records its last second, and a page that waits at the menu through a deploy
-// could not get it any more. The LOAD side (`fetchState`) is only called when
+// run can be shared, and a page that waits at the menu through a deploy could not get
+// it any more. The LOAD side (`fetchState`) is only called when
 // `?state=` is actually present.
 
 import {

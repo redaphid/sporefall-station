@@ -306,7 +306,7 @@ const goalsRoom = (w: World): Uint8Array | undefined => {
   const goal = w.mission.targetEntityId === undefined ? undefined : w.byId.get(w.mission.targetEntityId)
   if (!goal) return undefined
   const doors = new Set(w.entities.filter((e) => e.door).map((e) => tileOf(w, e.pos)))
-  return floodLinked({ ...w.level, stairs: undefined }, tileOf(w, goal.pos), (k) => doors.has(k))
+  return floodLinked(w.level, tileOf(w, goal.pos), (k) => doors.has(k))
 }
 
 /** May a generator or a node stand on this tile? By the rule of all the furniture

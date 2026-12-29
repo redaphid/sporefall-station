@@ -296,6 +296,118 @@ describe('after the shift, on the bench by the airlock', () => {
   })
 })
 
+describe('a knock on the airlock, some floors down', () => {
+  type Line = { slot: number; quiet: number; left?: boolean; waiting?: boolean }
+  const here = (...slots: number[]): Line[] => slots.map((slot) => ({ slot, quiet: 0 }))
+  const watch = (underWay = true) => {
+    const slate = createCrewWatch()
+    const said: string[] = []
+    let [tick, n] = [0, 0]
+    const until = (lines: Line[], ticks: number): void => {
+      for (let i = 0; i < ticks; i++) {
+        slate.look(++tick, lines, underWay)
+        const line = crewNewsLine(slate.news, HOST)
+        if (line && line.n !== n) said.push(line.text)
+        n = line?.n ?? n
+      }
+    }
+    return { slate, said, until }
+  }
+
+  it('is written at once, and once', () => {
+    const { said, until } = watch()
+    until([], 90 * S)
+    until(here(BRAM), 1)
+    expect(said).toEqual(['P2 joined the run'])
+    until(here(BRAM), 600 * S)
+    expect(said).toHaveLength(1)
+  })
+
+  it('on the first floor they all arrive together: not a word, nor on the next about the same people', () => {
+    const { slate, said, until } = watch(false)
+    until([], 5 * S)
+    until(here(BRAM), 5 * S)
+    until(here(BRAM, ODILE), 60 * S)
+    for (let t = 0; t < 60 * S; t++) slate.look(1e5 + t, here(BRAM, ODILE), true)
+    expect(said).toEqual([])
+    expect(slate.news).toBeUndefined()
+  })
+
+  it('whoever is there at the first look was there before: a run picked up again counts nobody twice', () => {
+    const { slate, said, until } = watch()
+    until(here(BRAM, ODILE), 60 * S)
+    expect(said).toEqual([])
+    slate.reset()
+    until(here(BRAM, ODILE, CLEO), 60 * S)
+    expect(said).toEqual([])
+    until(here(BRAM, ODILE, CLEO, 4), 60 * S)
+    expect(said).toEqual(['P5 joined the run'])
+  })
+
+  it('two through the door share a line, also when one is a second behind', () => {
+    const { said, until } = watch()
+    until([], S)
+    until(here(BRAM, CLEO), S)
+    until(here(BRAM, ODILE, CLEO), 60 * S)
+    expect(said).toEqual(['P2 and P4 joined the run', 'P2, P3 and P4 joined the run'])
+  })
+
+  it('after that they are a friend like any other: quiet, back, and never new again', () => {
+    const { said, until } = watch()
+    until([], S)
+    until(here(BRAM), 10 * S)
+    until([{ slot: BRAM, quiet: QUIET_TICKS }], 20 * S)
+    until(here(BRAM), 20 * S)
+    until([{ slot: BRAM, quiet: QUIET_TICKS, left: true }], 20 * S)
+    until(here(BRAM), 20 * S)
+    expect(said).toEqual(['P2 joined the run', "P2's phone went quiet", 'P2 is back', 'P2 left the run', 'P2 is back'])
+  })
+
+  it('somebody whose phone goes quiet in the lift is new first, and quiet after', () => {
+    const { said, until } = watch()
+    until([], S)
+    until([{ slot: BRAM, quiet: QUIET_TICKS }], 60 * S)
+    expect(said).toEqual(['P2 joined the run', "P2's phone went quiet"])
+  })
+
+  it('gone before there was room to write it: neither the coming nor the going', () => {
+    const { said, until } = watch()
+    until(here(ODILE), 10 * S)
+    until([{ slot: ODILE, quiet: QUIET_TICKS }], 1) // the slate is taken
+    until([{ slot: ODILE, quiet: QUIET_TICKS }, ...here(BRAM)], S)
+    until([{ slot: ODILE, quiet: QUIET_TICKS }], 60 * S)
+    expect(said).toEqual(["P3's phone went quiet"])
+  })
+
+  it('news of a friend who left is read first, then who came', () => {
+    const { said, until } = watch()
+    until(here(ODILE), 10 * S)
+    until(here(BRAM), 60 * S)
+    expect(said).toEqual(['P3 left the run', 'P2 joined the run'])
+  })
+
+  it('on the bench until the next run is not in this one; from the bench to the floor is', () => {
+    const { said, until } = watch()
+    until([], S)
+    until([{ slot: BRAM, quiet: 0, waiting: true }], 60 * S)
+    expect(said).toEqual([])
+    until(here(BRAM), 60 * S)
+    expect(said).toEqual(['P2 joined the run'])
+  })
+
+  // The words are chosen on each phone. One that has never heard of "joined" would read
+  // any word it does not know as "left the run".
+  it('goes out so that a phone with last week\'s game reads "is back"', () => {
+    const { slate, until } = watch()
+    until([], S)
+    until(here(BRAM), 1)
+    expect(slate.news).toEqual({ n: 1, word: 'back', came: true, who: [BRAM] })
+    until([{ slot: BRAM, quiet: QUIET_TICKS }], 10 * S)
+    until(here(BRAM), 3 * S)
+    expect(slate.news).toEqual({ n: 3, word: 'back', who: [BRAM] })
+  })
+})
+
 describe('the same slate, read by each', () => {
   const news = (word: 'quiet' | 'back' | 'left', ...who: number[]) => ({ n: 7, word, who })
   it.each([
@@ -306,6 +418,8 @@ describe('the same slate, read by each', () => {
     ['a full table', news('quiet', 1, 2, 3, 4, 5, 6, 7), 0, '7 friends went quiet'],
     ['back', news('back', 3), 1, 'P4 is back'],
     ['left', news('left', 3), 1, 'P4 left the run'],
+    ['new here', { ...news('back', 3), came: true as const }, 1, 'P4 joined the run'],
+    ['four at once', { ...news('back', 1, 2, 3, 4), came: true as const }, 0, '4 friends joined the run'],
   ])('%s', (_, told, reader, text) => {
     expect(crewNewsLine(told, reader)).toEqual({ n: 7, text })
   })

@@ -66,7 +66,7 @@ const evening = () => {
 }
 
 describe('a find that went into the drawer', () => {
-  it.each(['pause', 'icons'] as SwapWay[])('says how to get it out (%s), to everybody on the sofa, until one of them has done it', (way) => {
+  it.each(['pause', 'icons', 'menu'] as SwapWay[])('says how to get it out (%s), to everybody on the sofa, until one of them has done it', (way) => {
     swapsAre(() => way)
     const { people, find, step } = evening()
     expect(find(people[0], 'frost')).toBe(HOW[way])

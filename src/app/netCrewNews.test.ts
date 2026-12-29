@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { deserializeWorld, serializeWorld } from '../game/serialize'
 import { emptyInput } from '../game/types'
 import { encodeJson } from '../net/framing/codec'
 import type { StateMsg } from '../net/protocol/messages'
@@ -18,7 +19,7 @@ let clock = 0
 const still = { sample: () => emptyInput() }
 const open: (() => void)[] = []
 
-const boarding = async (friends: string[]) => {
+const boarding = async (friends: string[], start = (host: NetHostSession): void => host.beginGame()) => {
   const hub = new Hub()
   const line = new WsTransport('host', 'AF98', 'ws://relay/ws', hub.connect)
   const host = new NetHostSession(3, 'Cleo', still, line, 'normal', () => clock)
@@ -39,7 +40,7 @@ const boarding = async (friends: string[]) => {
   }
   const crew: Awaited<ReturnType<typeof join>>[] = []
   for (const name of friends) crew.push(await join(name))
-  host.beginGame()
+  start(host)
   for (const e of host.world.entities) if (e.ai) e.dead = true
   /** Every line each screen was given to read, in order. */
   const read = new Map<Session, string[]>()
@@ -170,6 +171,58 @@ describe('what the crew hears about a phone', () => {
     await run(10, host, odile)
     await run(10, host, bram, odile)
     expect(reads(odile)).toEqual(["P2's phone went quiet", "P2's phone went quiet", 'P2 is back'])
+  })
+
+  it('a friend who comes when the others are some floors down: all read of it but them', async () => {
+    const { host, crew, run, join, reads } = await boarding(['Bram'])
+    const [bram] = crew
+    await run(2, host, bram)
+    const odile = await join('Odile') // still on the first floor
+    await run(8, host, bram, odile)
+    for (const s of [host, bram, odile]) expect(reads(s)).toEqual([])
+    const { world } = host
+    Object.assign(world.mission, { complete: true, exitUnlocked: true, lockdownTick: -1e6 })
+    for (const e of world.entities) if (e.playerCtl) for (const q of [e.pos, e.prevPos]) Object.assign(q, { x: world.level.exit.x + 0.5, y: world.level.exit.y + 0.5 })
+    await run(3, host, bram, odile)
+    expect(world.floor).toBe(2)
+    for (const s of [host, bram, odile]) expect(reads(s), 'nobody is new for having taken the stairs').toEqual([])
+    const ilse = await join('Ilse')
+    await run(20, host, bram, odile, ilse)
+    for (const s of [host, bram, odile]) expect(reads(s)).toEqual(['P4 joined the run'])
+    expect(reads(ilse)).toEqual([])
+    const again = host.peersBySlot.get(3)!.token
+    await ilse.close()
+    await run(30, host, bram, odile)
+    const back = await join('Ilse', { slot: 3, token: again })
+    await run(8, host, bram, odile, back)
+    for (const s of [host, bram, odile]) expect(reads(s)).toEqual(['P4 joined the run', 'P4 left the run', 'P4 is back'])
+    expect(reads(back)).toEqual([])
+  })
+
+  // The host's page is loaded again on the third floor. The watch is a new one, the run is
+  // not, and Bram and Odile have been in it all evening.
+  it.each([['at once', 0], ['a second later', 1], ['a minute later', 60]])('a run picked up again, and the old friends are back %s: old friends', async (_, wait) => {
+    const { host, crew, run } = await boarding(['Bram', 'Odile'])
+    await run(2, host, ...crew)
+    const tickets = [1, 2].map((slot) => ({ slot, token: host.peersBySlot.get(slot)!.token }))
+    const { world, ...paper } = host.onPaper()!
+    const kept = deserializeWorld(JSON.parse(JSON.stringify(serializeWorld(world))))
+    kept.floor = 3
+    for (const close of open.splice(0)) close()
+
+    const night = await boarding([], (again) => again.takeUp({ ...paper, world: kept }))
+    await night.run(wait, night.host)
+    const [bram, odile] = [await night.join('Bram', tickets[0]), await night.join('Odile', tickets[1])]
+    await night.run(20, night.host, bram, odile)
+    expect(night.host.world.entities.filter((e) => e.playerCtl && !e.dead)).toHaveLength(3)
+    const all = [night.host, bram, odile]
+    for (const s of all) expect(night.reads(s).join()).not.toContain('joined')
+    expect(night.reads(night.host)).toEqual(wait < 4 ? [] : ['P2 and P3 went quiet', 'P2 and P3 are back'])
+
+    const cleo = await night.join('Cleo')
+    await night.run(8, ...all, cleo)
+    for (const s of all) expect(night.reads(s).at(-1), 'and she is new').toBe('P4 joined the run')
+    expect(night.reads(cleo)).toEqual([])
   })
 
   it('a friend who has yet to give a name is nobody to miss', async () => {

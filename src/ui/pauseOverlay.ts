@@ -223,7 +223,8 @@ export const createPauseOverlay = (
   // Sequenced mods: the wand order, reorderable while paused. The sim is
   // stopped, so swaps queue and apply on the first tick after Resume; the strip
   // previews the queued order meanwhile. Touch and mouse tap two chips; a pad
-  // taps them with A (see the controller nav below).
+  // taps them with A (see the controller nav below). In a net session nothing is
+  // stopped: a swap is on its way at once, and shows when the host has made it.
   const swaps = actions.modSwaps
   let lastView: RenderView | undefined
   const order = <T>(mods: readonly T[]): T[] => previewSwaps(mods, swaps?.pending() ?? [])
@@ -239,7 +240,7 @@ export const createPauseOverlay = (
   }
   const paintSeq = (): void => {
     const v = lastView
-    seq.update(v && swaps ? buildSequence(v.self, v.simTick ?? v.tick, order) : null)
+    seq.update(v && swaps && !actions.sessionOver?.() ? buildSequence(v.self, v.simTick ?? v.tick, order) : null)
     paintGun()
   }
   const seq = createSequenceStrip((a, b) => {

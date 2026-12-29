@@ -162,7 +162,7 @@ export const pickMode = (
       openTestScenarios(overlay, {
         onClose: () => {
           scenariosOpen = false
-          if (location.hash) history.replaceState(null, '', location.pathname + location.search)
+          if (location.hash) history.replaceState(history.state, '', location.pathname + location.search)
           scenariosBtn.focus()
         },
       })

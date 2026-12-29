@@ -6,6 +6,7 @@
 // under the thumb that made it.
 
 import type { PadLike } from './gamepadMenu'
+import { isWayOut } from './wayOut'
 
 export const SEE_AGAIN = '▶ See it again'
 /** On #ui while a film runs: only what is marked to show stays (REEL_SHOWS). */
@@ -58,7 +59,7 @@ export const createReelScreen = (
   pads: () => readonly (PadLike | null)[] = () => navigator.getGamepads?.() ?? [],
 ): ReelScreen => {
   mount.appendChild(document.createElement('style')).textContent = CSS
-  const el = document.createElement('div')
+  const el = isWayOut(document.createElement('div'))
   el.dataset.role = 'reel'
   el.setAttribute(REEL_SHOWS, '')
   const [ring, name, strip] = ['ring', 'name', 'strip'].map((part) => {

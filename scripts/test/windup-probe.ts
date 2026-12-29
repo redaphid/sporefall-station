@@ -1,19 +1,24 @@
-// How dangerous is the Carapace Brute with and without its committed blow
-// (NpcDef.attack)? Runs the same duels both ways through the real tickWorld and
-// prints what each kind of player takes, how long it lasts and how fast the
-// brute dies.
+// How dangerous is an enemy with and without its committed blow (NpcDef.attack)?
+// Runs the same duels both ways through the real tickWorld and prints what each
+// kind of player takes, how long it lasts and how fast the enemy dies.
 //
-//   npx tsx scripts/test/brute-windup-probe.ts [seeds]
+//   npx tsx scripts/test/windup-probe.ts [seeds]
+//
+// WHO=boss: another enemy than the brute. ROW='{"windup":20,...}': try a row.
+// GUN=overload,heavy: cards on the rivet driver, as a later floor finds it.
 
 import { NPCS } from '../../src/game/data/npcs'
 import type { Entity } from '../../src/game/entity'
 import { levelFromJson } from '../../src/game/levelgen/levelText'
 import { spawnPlayer } from '../../src/game/player'
 import { spawnNpc } from '../../src/game/populate'
+import { weaponStack } from '../../src/game/systems/inventory'
 import { mulberry32 } from '../../src/game/rng'
 import { emptyInput, SIM_RATE, type InputCmd } from '../../src/game/types'
 import { tickWorld, worldFromState, type World } from '../../src/game/world'
 
+const WHO = process.env.WHO ?? 'brute'
+const GUN = process.env.GUN?.split(',')
 const SEEDS = Number(process.argv[2] ?? 12)
 const LIMIT = 30 * 60
 /** Ticks between the brute committing and this player doing something about it
@@ -70,7 +75,7 @@ const BOTS: Record<string, Bot> = {
     const a = c.b.ai?.attack
     if (a?.phase === 'windup' && c.w.tick >= a.since + REACTION) return { aimX, aimY, attack: true, ...sidestep(c) }
     if (a?.phase === 'active') return { aimX, aimY, attack: true, ...sidestep(c) }
-    if (NPCS.brute.attack === undefined && dist < 1.9) return { roll: true, ...sidestep(c) }
+    if (NPCS[WHO].attack === undefined && dist < 1.9) return { roll: true, ...sidestep(c) }
     return { aimX, aimY, attack: true, moveX: dist > 2 ? aimX : 0, moveY: dist > 2 ? aimY : 0 }
   },
   // Rolls through the blow instead, on the last ticks of the wind-up.
@@ -78,7 +83,7 @@ const BOTS: Record<string, Bot> = {
     const { aimX, aimY, dist } = aimAt(c)
     const a = c.b.ai?.attack
     if (a?.phase === 'windup' && c.w.tick >= a.until - 3) return { aimX, aimY, roll: true, moveX: aimX, moveY: aimY }
-    if (NPCS.brute.attack === undefined && dist < 1.9) return { roll: true, moveX: aimX, moveY: aimY }
+    if (NPCS[WHO].attack === undefined && dist < 1.9) return { roll: true, moveX: aimX, moveY: aimY }
     return { aimX, aimY, attack: true, moveX: dist > 2 ? aimX : 0, moveY: dist > 2 ? aimY : 0 }
   },
 }
@@ -100,7 +105,8 @@ const duel = (bot: Bot, seed: number): Run => {
   const dice = mulberry32(seed * 7919 + 1)
   const p = spawnPlayer(w, 0, 8.5 + dice.next(), 8.5 + dice.next())
   p.health = { hp: 100_000, max: 100_000, iframes: 0 }
-  const b = spawnNpc(w, 'brute', 14.5 + dice.next() * 2, 7.5 + dice.next() * 3)
+  if (GUN) weaponStack(p)!.mods = GUN.map((id) => ({ id, stacks: 1 }))
+  const b = spawnNpc(w, WHO, 14.5 + dice.next() * 2, 7.5 + dice.next() * 3)
   const c: Ctx = { w, p, b, dice, mem: {} }
   let blows = 0
   let down: number | undefined
@@ -123,7 +129,7 @@ const col = (xs: (number | undefined)[]): string => {
 
 const table = (label: string): void => {
   console.log(`\n${label}: ${SEEDS} seeds, 60 s limit`)
-  console.log(`${'player'.padEnd(24)} ${'dmg/s'.padStart(6)} ${'to down'.padStart(15)} ${'brute dies'.padStart(15)} ${'hp lost'.padStart(8)} ${'blows'.padStart(6)}`)
+  console.log(`${'player'.padEnd(24)} ${'dmg/s'.padStart(6)} ${'to down'.padStart(15)} ${`${WHO} dies`.padStart(15)} ${'hp lost'.padStart(8)} ${'blows'.padStart(6)}`)
   for (const [name, bot] of Object.entries(BOTS)) {
     const runs = Array.from({ length: SEEDS }, (_, i) => duel(bot, 100 + i))
     console.log(
@@ -132,10 +138,10 @@ const table = (label: string): void => {
   }
 }
 
-const pattern = NPCS.brute.attack
-delete NPCS.brute.attack
+const pattern = process.env.ROW ? JSON.parse(process.env.ROW) : NPCS[WHO].attack
+delete NPCS[WHO].attack
 table('BEFORE (swings on cooldown)')
-NPCS.brute.attack = pattern
+NPCS[WHO].attack = pattern
 table(`AFTER ${JSON.stringify(pattern)}`)
 
 let latest = -1

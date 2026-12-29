@@ -6,7 +6,7 @@ include ':capacitor-haptics'
 project(':capacitor-haptics').projectDir = new File('../node_modules/.pnpm/@capacitor+haptics@8.0.2_@capacitor+core@8.4.1/node_modules/@capacitor/haptics/android')
 
 include ':capgo-capacitor-bluetooth-low-energy'
-project(':capgo-capacitor-bluetooth-low-energy').projectDir = new File('../node_modules/.pnpm/@capgo+capacitor-bluetooth-low-energy@8.2.0_@capacitor+core@8.4.1/node_modules/@capgo/capacitor-bluetooth-low-energy/android')
+project(':capgo-capacitor-bluetooth-low-energy').projectDir = new File('../node_modules/.pnpm/@capgo+capacitor-bluetooth-low-energy@8.2.0_patch_hash=ecb10c9a8b3218e19dbeac20451e3d13_ad40e36eb2945a2c6844a3c7e350c380/node_modules/@capgo/capacitor-bluetooth-low-energy/android')
 
 include ':capgo-capacitor-updater'
 project(':capgo-capacitor-updater').projectDir = new File('../node_modules/.pnpm/@capgo+capacitor-updater@8.51.0_@capacitor+core@8.4.1/node_modules/@capgo/capacitor-updater/android')

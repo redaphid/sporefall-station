@@ -41,7 +41,7 @@ or `adb install -r app-debug.apk`.
 
 ### Build it yourself
 
-Requires a **JDK 21+** (Capacitor 8 / AGP 8.13 compile at Java 21 — an older JDK fails
+Use the newest JDK (27 at the time of writing). At least 21 is required (Capacitor 8 compiles at Java 21 — an older JDK fails
 with `invalid source release: 21`) and the **Android SDK**.
 
 ```bash

@@ -4,6 +4,7 @@
 // the real controllers (input/gamepadCoop.ts), which say it once, the first time.
 
 import { describe, expect, it } from 'vitest'
+import { levelChecksum } from '../game/levelgen/level'
 import { deserializeWorld, serializeWorld } from '../game/serialize'
 import { emptyInput } from '../game/types'
 import { createGamepadCoop } from '../input/gamepadCoop'
@@ -295,6 +296,19 @@ describe('a run picked up again after the page was closed', () => {
     const seatless = (w: typeof was) => JSON.stringify(w, (k, v: unknown) => (k === 'playerId' ? undefined : v))
     expect(seatless(is)).toBe(seatless(was))
     expect(JSON.stringify(is)).not.toBe(JSON.stringify(was))
+  })
+
+  it('"Run it back" after it is the same station, on a page that had another in mind', () => {
+    const before = new HostSession(1111, { sample: () => emptyInput() })
+    const station = levelChecksum(before.world.level)
+    before.tick()
+    const s = new HostSession(2222, { sample: () => emptyInput() })
+    s.resume(deserializeWorld(serializeWorld(before.world)))
+    expect(s.currentSeed).toBe(1111)
+    s.restart()
+    expect([s.world.seed, levelChecksum(s.world.level)]).toEqual([1111, station])
+    s.restart(3333)
+    expect(s.currentSeed).toBe(3333)
   })
 
   it('a save with nobody left in it still has a picture to show', () => {

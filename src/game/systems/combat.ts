@@ -1,3 +1,4 @@
+import { isOutOfFight } from '../asleep'
 import { SPECIAL_COOLDOWN_TICKS, throwGrenade } from '../player'
 import { WEAPONS, type StatusApply } from '../data/items'
 import { MODS, normalizeMods, type ResolvedTrigger } from '../data/mods'
@@ -20,6 +21,7 @@ import { blame } from './blame'
 import { deathBlow, NO_BLOW, type BlowSource, type DeathBlow } from './deathBlow'
 import { meleeDamage } from './modEffect'
 import { spawnSporeBurst } from './spore'
+import { passOn } from './tether'
 import { vlen } from '../simMath'
 import { cos, sin } from '../simTrig'
 
@@ -123,7 +125,7 @@ export const applyDamage = (
   source?: BlowSource,
 ): number | null => {
   if (!target.health || target.dead || target.health.iframes > 0) return null
-  if (target.playerCtl?.downed) return null // downed players are out of the fight, not a piñata
+  if (isOutOfFight(target)) return null // whoever is down or asleep is not a piñata
   if (isRolling(target, w.tick)) return null // dodge-roll i-frames: roll THROUGH bullets/melee
   // A frozen body SHATTERS on impact — but NOT a player. The frost breaks either
   // way; what differs is what the blow is worth.
@@ -167,6 +169,7 @@ export const applyDamage = (
   const whose = blame(w, target, amount, attackerId)
   // Any landed blow, even a clamped 0-damage one, counts as a hurt. The
   // iframes/roll/downed/resist early-outs above never reach this line.
+  const had = target.health.hp
   hurt(w, target.health, amount)
   target.health.iframes = IFRAME_TICKS
   if (target.status) {
@@ -213,6 +216,8 @@ export const applyDamage = (
   // Disposition: a player attack on a civ/warden is a misdeed — witnesses re-derive
   // their stance toward the attacker (wardens/allies turn hostile, civilians flee).
   commitMisdeed(w, target, w.byId.get(attackerId))
+
+  passOn(w, target, amount, had)
 
   if (target.health.hp <= 0) {
     // The ice gib fires when the SHATTERING BLOW is the one that kills — not on

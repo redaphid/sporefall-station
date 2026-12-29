@@ -361,7 +361,7 @@ describe('tea took longer', () => {
     await vi.advanceTimersByTimeAsync(20 * 60_000)
     const entry = await f.comeBack()
     expect(entry).toBeDefined()
-    await f.sail(80_000)
+    await f.sail(290_000)
     expect(bodies(f.host.world)).toHaveLength(3) // the seats are kept, with all the time that anybody gets
     await f.sail(15_000)
     expect(bodies(f.host.world)).toMatchObject([{ slot: 0 }])

@@ -20,6 +20,7 @@
 // serializes (serialize.ts) so a mid-floor snapshot replays byte-identically.
 // City floors never create it and never draw from the rng here.
 
+import { isAsleep } from '../asleep'
 import type { Entity } from '../entity'
 import { storeyOf } from '../stairs'
 import type { Level, Wing } from '../levelgen/level'
@@ -71,7 +72,7 @@ export const swarmCap = (floor: number): number => 4 + floor
 /** Players the director plays against. Only the ground storey: vents, bunk
  * ambushes and wing blackouts are all ground-storey machinery (Phase 1 lofts
  * hold no enemies), so a player upstairs is left alone. */
-const livingPlayers = (w: World): Entity[] => w.entities.filter((e) => e.playerCtl && !e.dead && storeyOf(e.pos.x) === 0)
+const livingPlayers = (w: World): Entity[] => w.entities.filter((e) => e.playerCtl && !e.dead && !isAsleep(e) && storeyOf(e.pos.x) === 0)
 
 const inRect = (r: { x: number; y: number; w: number; h: number }, x: number, y: number): boolean =>
   x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h

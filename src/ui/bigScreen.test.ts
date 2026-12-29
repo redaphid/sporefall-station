@@ -175,7 +175,7 @@ describe('lengths the browser measures on the glass', () => {
     const bare = files.flatMap((f) =>
       readFileSync(join('src', f), 'utf8')
         .split('\n')
-        .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line) && /\d(vw|vh|vmin|vmax|dvh|svh|lvh)\b/.test(line.replace(/onStage\('\d+v\w+'\)/g, '')))
+        .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line) && /\d(vw|vh|vmin|vmax|dvh|svh|lvh)\b/.test(line.replace(/onStage\('[\d.]+v\w+'\)/g, '')))
         .map((line) => `${f}: ${line.trim()}`),
     )
     expect(bare).toEqual([])

@@ -22,10 +22,12 @@ import {
   applyWireEntity,
   decodeSnapshot,
   edgeBits,
+  cardsMark,
   encodeInputBundle,
   INPUT_REDUNDANCY,
   KEYCARD_ARCHETYPE,
   type InputRecord,
+  NO_CARDS,
   type EventsMsg,
   type GameStartMsg,
   type GoMsg,
@@ -48,7 +50,8 @@ import { readReason } from './whyOver'
 import { crewNewsLine, NEWS_TICKS, type CrewLineNews } from './crewWatch'
 import { createElbows, near, type Seen } from './elbows'
 import { ONLINE_WINDOW, within } from './lineUp'
-import { createHandRest, REST_TICKS } from './handRest'
+import { createHandRest, FRIEND_REST_TICKS } from './handRest'
+import { CARDS_KNOWN } from './knownCards'
 import { createNewDealPress } from './newDeal'
 import type { KeptPlace } from './keptPlace'
 import { AWAY_MS, createNewsBox } from './oldNoise'
@@ -108,10 +111,6 @@ const CATCH_UP_STANDING = 0.3
 const CATCH_UP_LEAST = 0.02 // tiles per tick at a stand, so the last of it does not crawl
 /** A guess this far out, in tiles, was plainly wrong. */
 const MISGUESS = 0.5
-/** Ticks our count of a still hand runs behind the host's. A bad line lands presses closer
- * together than they left, and the ring round a card must not promise what the host then
- * refuses (netHandRest.test.ts). */
-const REST_MARGIN = 4
 /** The wire says where you are to 1/32 of a tile, up or down. */
 const WIRE_ROUNDING = 1 / 64
 const NUDGES = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const
@@ -194,10 +193,12 @@ export type ClientPhase =
   /** Gave up on the join handshake: the link is up but the host never answered. */
   | 'unreachable'
 
-const RECONNECT_ATTEMPTS = 45
 const RECONNECT_SPACING_MS = 2000
-/** How long to look for a lost host: as long as it keeps our place. */
+/** How long to look for a host we have lost in the lobby, or who does not come to the door. */
 export const RECONNECT_GIVE_UP_MS = 90_000
+/** And in a run: as long as it keeps our place (REJOIN_GRACE_TICKS in netHost.ts). One that
+ * has not updated keeps it for the ninety seconds, and says so to whoever comes later. */
+export const PLACE_KEPT_MS = 5 * 60_000
 /** The most one tick can add to that. Ticks stop while a phone sleeps, and time
  * asleep is not time spent looking. */
 const LOOKED_MS = 1000
@@ -391,9 +392,12 @@ export class NetClientSession implements Session {
   private pendingModSwap?: number
   /** Floor-draft card tapped since the last input packet, shipped reliably. */
   private pendingDraftPick?: number
-  /** Whether our button takes a card yet. The host decides, and counts from our presses
-   * as they reach it: so we count the same ones here, and need not ask. */
-  private readonly hands = createHandRest(REST_TICKS + REST_MARGIN)
+  /** Whether our button takes a card yet. It is counted here, for only we know when the
+   * cards were seen: until then no press of ours leaves for them. An older host counts
+   * for itself, from our presses as they reach it. */
+  private readonly hands = createHandRest(FRIEND_REST_TICKS)
+  /** The mark of the cards in front of us, and every letter bears it. */
+  private cards = NO_CARDS
   private readonly newDeal = createNewDealPress()
   /** Mod casting rule the host announced in GameStart (absent = default fold). */
   /** The host's clock: its tick as the newest snapshot gave it, and the local tick
@@ -503,7 +507,7 @@ export class NetClientSession implements Session {
       return
     }
     // Let in once, on a transport that can call again: keep trying quietly. The
-    // host holds our avatar for 90s, and in the lobby anyone's chair is as good.
+    // host holds our avatar for five minutes, and in the lobby anyone's chair is as good.
     const letIn = this.phase === 'playing' || this.phase === 'lobby' || this.phase === 'starting'
     // Nor has whoever knocked been turned away yet: the host's phone may be asleep, with
     // the knock unread. Hung up on ('remote') is an answer.
@@ -522,17 +526,21 @@ export class NetClientSession implements Session {
     void this.reconnectLoop(++this.search)
   }
 
+  private patience(): number {
+    return this.boarded ? PLACE_KEPT_MS : RECONNECT_GIVE_UP_MS
+  }
+
   /** One search at a time, from the break until we are in again or out of time. On a
    * line that comes and goes two would hang up on each other. */
   private async reconnectLoop(search: number): Promise<void> {
     const looking = (): boolean => this.phase === 'reconnecting' && this.search === search && !this.departure
     let last = this.now()
-    for (let attempt = 0; attempt < RECONNECT_ATTEMPTS && looking(); attempt++) {
+    for (let attempt = 0; attempt < this.patience() / RECONNECT_SPACING_MS && looking(); attempt++) {
       // A run counts the time by its ticks (watchLink), and a lobby has none.
       if (!this.boarded) {
         const t = this.now()
         this.lookedMs += Math.min(t - last, LONGEST_TRY_MS)
-        if (this.lookedMs >= RECONNECT_GIVE_UP_MS) break
+        if (this.lookedMs >= this.patience()) break
         last = t
         this.onLooking?.()
       }
@@ -592,7 +600,7 @@ export class NetClientSession implements Session {
     if (this.phase === 'reconnecting') {
       this.lookedMs += Math.min(sinceTick, LOOKED_MS)
       if (this.knockedMs !== undefined) this.knockedMs += Math.min(sinceTick, LOOKED_MS)
-      if (this.lookedMs >= RECONNECT_GIVE_UP_MS) this.giveUp()
+      if (this.lookedMs >= this.patience()) this.giveUp()
       return
     }
     if (this.transport.medium !== 'online' || this.phase !== 'playing') return
@@ -777,6 +785,7 @@ export class NetClientSession implements Session {
     this.helloBytes = encodeJson(MsgType.Hello, {
       v: PROTOCOL_VERSION,
       name: this.name.slice(0, HEARD_MOST),
+      deck: CARDS_KNOWN,
       ...(this.transport.medium === 'online' ? { keeps: true } : {}),
       ...(rejoining ? { rejoin: { slot: this.slot, token: this.rejoinToken, ...(this.boarded ? {} : { orNew: true }) } } : {}),
       ...(kept ? { rejoin: { ...kept, orNew: true } } : {}),
@@ -1376,7 +1385,7 @@ export class NetClientSession implements Session {
     if (this.pendingModSwap !== undefined) out.modSwap = this.pendingModSwap
     delete out.draftPick
     if (this.pendingDraftPick !== undefined) out.draftPick = this.pendingDraftPick
-    const record: InputRecord = { cmd: out, edges: edgeBits(this.pendingEdges) }
+    const record: InputRecord = { cmd: out, edges: edgeBits(this.pendingEdges), cards: this.cards }
     this.sentRecords.push(record)
     if (this.sentRecords.length > this.inputRedundancy) this.sentRecords.shift()
     const hasPureEdge =
@@ -1407,6 +1416,12 @@ export class NetClientSession implements Session {
     this.send(this.queue, { ...emptyInput(), seq: ++this.inputSeq, aimX: facing.aimX, aimY: facing.aimY }, true)
   }
 
+  /** The cards the host has put in front of us, told from any other deal. */
+  private deal(): string | undefined {
+    const hand = this.state.huds[this.slot]?.draft
+    return hand && `${this.runEpoch}:${hand.until}:${hand.deals ?? 0}`
+  }
+
   tick(): void {
     this.tickCount++
     this.watchLink()
@@ -1420,14 +1435,24 @@ export class NetClientSession implements Session {
       this.sampling = false
     }
     if (this.channel) this.workTheLock(this.channel)
+    // Up the stairs, news of the new cards can be here before we are. Nobody sees them
+    // yet, and a hand is not at rest that has nothing in front of it.
+    const dealt = this.state.huds[this.slot]?.draft
+    const hand = this.self && dealt
     // Everything pressed at a stopped world would reach the host at once when its
     // phone wakes. We stand where we are, and may look about.
     if (this.waiting()) cmd = { ...emptyInput(), aimX: cmd.aimX, aimY: cmd.aimY }
     else {
-      const hand = this.state.huds[this.slot]?.draft
-      const deal = hand && `${this.runEpoch}:${hand.until}:${hand.deals ?? 0}`
-      this.hands.feel(this.slot, deal, cmd.attack || cmd.interact)
-      cmd = this.newDeal(this.slot, hand?.deals === undefined ? undefined : hand, cmd, deal)
+      const deal = this.deal()
+      const rested = this.hands.feel(this.slot, deal, !hand || cmd.attack || cmd.interact)
+      cmd = this.newDeal(this.slot, hand?.deals === undefined ? undefined : hand, cmd, hand && deal)
+      if (!rested) cmd = { ...cmd, attack: false, interact: false }
+    }
+    const cards = cardsMark(hand)
+    if (cards !== this.cards) {
+      this.cards = cards
+      this.pendingEdges.attack = this.pendingEdges.interact = false
+      this.pendingDraftPick = undefined
     }
     cmd.seq = ++this.inputSeq
     this.pendingEdges.attack ||= cmd.attack
@@ -1604,7 +1629,7 @@ export class NetClientSession implements Session {
       startedOver: this.startedOver,
       crewNews: this.ownDeathNews() ?? crewNewsLine(this.state.crew, this.slot),
       gone: this.state.gone,
-      restless: this.hands.restless(),
+      restless: this.hands.restless([[this.slot, this.deal()]]),
       ...(hud?.draft && hud.draft.deals === undefined ? { noNewDeal: true } : {}),
       // Ids are handed out again on the next floor, half a second before the news is.
       sealKeys: this.state.floor === this.floor ? this.state.sealKeys : undefined,

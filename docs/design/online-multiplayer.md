@@ -305,7 +305,7 @@ The behaviour below is measured by `e2e/ws-online-reliability.mjs`, which puts
   that last line down hangs up with 4005 and not with a goodbye, so the crew waits its
   minute. The start menu then offers "Back to your game" first, and says which room,
   which floor, with whom and how long ago. Back in, the host asks for the old code twice before
-  trying another; everybody's seat is kept for the 90 s that any lost player gets.
+  trying another; everybody's seat is kept for the five minutes that any lost player gets.
   - *When there is no way back:* the run is over; the host chose Main menu; an hour has
     passed; the log is from a game with another `SAVE_VERSION`, `PROTOCOL_VERSION` or
     level generator (the checksum); or another page on this phone hosts right now. A

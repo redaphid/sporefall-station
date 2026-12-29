@@ -168,6 +168,15 @@ describe('each New scenario plays the beat its card promises', () => {
     expect(found).toContain(true)
   })
 
+  it('hurt-one: a brute and something soft are on one line, and the brute has felt it', () => {
+    const p = entry('hurt-one')
+    const w = buildPlayWorld(p.start)
+    const bot = makeBot(p.demo!)
+    for (let i = 0; i < p.shot.tick; i++) tickWorld(w, new Map([[0, bot(w)]]))
+    const { a, b } = player(w).playerCtl!.tether!
+    expect([a, b].map((id) => w.byId.get(id!)!.archetype).sort()).toEqual(['brute', 'sporeling'])
+  })
+
   it('quickdraw: every diver that engages holds fire for its 16-tick draw', () => {
     const p = entry('quickdraw')
     const engagedAt = new Map<number, number>()

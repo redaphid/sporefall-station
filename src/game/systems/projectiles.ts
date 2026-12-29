@@ -1,3 +1,4 @@
+import { isOutOfFight } from '../asleep'
 import { MODS } from '../data/mods'
 import { makeEntity, type Entity, type WeaponMod } from '../entity'
 import { SIM_DT, type EntityId } from '../types'
@@ -41,11 +42,11 @@ const wrapAngle = (a: number): number => {
  *    old global-nearest scan got backwards: it excluded players outright, so an
  *    enemy's homing gun chased its own allies), and NPCs it holds a Hostile
  *    stance toward (stored rel, else the faction matrix — warden vs rootcult).
- * Downed players are out of the fight (their hits void anyway) — skipped. */
+ * Players who are down or asleep are out of the fight (their hits void anyway) — skipped. */
 const isHomingPrey = (w: World, owner: Entity, t: Entity): boolean => {
   if (t.id === owner.id || t.dead || !t.health) return false
   if (t.kind === 'player') {
-    if (!owner.ai || t.playerCtl?.downed) return false
+    if (!owner.ai || isOutOfFight(t)) return false
     return hateToward(w, owner, t.id) >= MISDEED_HATE
   }
   if (t.kind !== 'npc') return false

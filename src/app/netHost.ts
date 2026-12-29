@@ -7,10 +7,11 @@ import { setupFloor } from '../game/systems/missions'
 import { lockdownView } from '../game/systems/alarm'
 import { blackoutInForce } from '../game/systems/complexDirector'
 import { revealInForce } from '../game/systems/mireclaw'
+import { tethersInForce } from '../game/systems/tether'
 import { createWorld, stationAlerted, takeAway, tickWorld, type RunMode, type World } from '../game/world'
 import type { Entity } from '../game/entity'
 import { floorCard, sealKeys } from '../game/sealKeys'
-import { outSlots } from '../game/out'
+import { layDownCards, outSlots } from '../game/out'
 import { farewell } from '../game/went'
 import type { EntityId, InputCmd, Vec2 } from '../game/types'
 import type { InputSource } from '../input/input'
@@ -20,6 +21,7 @@ import { frameMessage, StreamReader } from '../net/framing/chunkedStream'
 import { MAX_DATAGRAM } from '../net/transport/rtcTransport'
 import {
   encodeSnapshot,
+  cardsMark,
   readInput,
   joinEvents,
   toWireEntity,
@@ -53,8 +55,9 @@ import { createRosterDesk } from '../net/protocol/roster'
 import { createBadges, type Badges } from './badges'
 import { callName } from './callName'
 import type { HostedRun, Seat } from './captainsLog'
-import { createHandRest } from './handRest'
+import { createHandRest, handsUp } from './handRest'
 import { createNewDealPress } from './newDeal'
+import { CARDS_BEFORE, dealKnown } from './knownCards'
 import { hostKnows } from './hostKnows'
 import { bloomView, missionText } from './missionText'
 import type { RenderView, Session } from './session'
@@ -126,6 +129,8 @@ interface PeerState extends InputState {
   roster: ReturnType<typeof createRosterDesk>
   /** And what of the furniture, if they keep a book of it (kept.ts). */
   kept?: ReturnType<typeof createKeptDesk>
+  /** How many cards their phone knows. */
+  deck: number
   entityId?: number
   /** Clock reading of this peer's newest byte. */
   lastHeardAt: number
@@ -156,7 +161,8 @@ interface Ghost extends Seat {
   unmoved?: PeerId
 }
 
-const REJOIN_GRACE_TICKS = 90 * 30
+/** How long a friend's place and body are kept: a call from home, or a change of trains. */
+export const REJOIN_GRACE_TICKS = 5 * 60 * 30
 
 /** In the crew, and nowhere to be seen: the run began while their phone was away. */
 const NO_BODY = -1
@@ -322,7 +328,7 @@ export class NetHostSession implements Session {
     p.queue.queueReliable(encodeJson(MsgType.GameStart, this.gameStartMsg()))
     p.queue.queueReliable(encodeJson(MsgType.Go, go))
     this.tellState(p)
-    const events = [revealInForce(this.world), blackoutInForce(this.world)].filter((ev) => ev !== undefined)
+    const events = [revealInForce(this.world), blackoutInForce(this.world), ...tethersInForce(this.world)].filter((ev) => ev !== undefined)
     if (events.length > 0) p.queue.queueReliable(encodeJson(MsgType.Events, { tick: this.world.tick, events: this.badges.news(events) }))
   }
 
@@ -448,9 +454,13 @@ export class NetHostSession implements Session {
 
   tick(): void {
     if (!this.started) return
+    for (const p of this.peers.values()) dealKnown(this.world.seed, this.world.byId.get(p.entityId ?? NO_BODY)?.playerCtl?.draft, p.deck)
     this.inputs.clear()
     this.inputs.set(0, this.newDeal(0, this.self?.playerCtl?.draft, this.localInput.sample()))
-    for (const p of this.peers.values()) this.inputs.set(p.slot, takeTickInput(p))
+    for (const p of this.peers.values()) {
+      const hand = this.world.byId.get(p.entityId ?? NO_BODY)?.playerCtl?.draft
+      this.inputs.set(p.slot, takeTickInput(p, hand && cardsMark(hand)))
+    }
     this.hands.calm(this.world, this.inputs)
     this.onTickInputs?.(this.inputs)
     tickWorld(this.world, this.inputs)
@@ -757,7 +767,7 @@ export class NetHostSession implements Session {
       runEpoch: this.runEpoch,
       crewNews: crewNewsLine(this.crewWatch.news, 0),
       ...this.gone(),
-      restless: this.hands.restless(),
+      restless: this.hands.restless(handsUp(this.world)),
       self: this.self,
     }
   }
@@ -781,6 +791,7 @@ export class NetHostSession implements Session {
       lastHand: '',
       strikers: new Set(),
       told: new Set(),
+      deck: CARDS_BEFORE,
       roster: createRosterDesk(),
       lastHeardAt: this.now(),
       rttMs: null,
@@ -801,7 +812,7 @@ export class NetHostSession implements Session {
   private park(p: PeerState): void {
     this.peers.delete(p.peer)
     if (p.slot >= 0) this.peersBySlot.delete(p.slot)
-    // Mid-game drop: park the avatar (stunned, invulnerable-ish via stun) and
+    // Mid-game drop: park the avatar (stunned, and left alone: see layStill) and
     // remember the slot so the same player can rejoin within the grace window.
     if (this.started && p.slot >= 0 && p.entityId !== undefined) {
       const { slot, name, token, entityId, left } = p
@@ -822,10 +833,11 @@ export class NetHostSession implements Session {
     this.layStill(ghost)
   }
 
-  /** Nobody is in this body for as long as its place is kept. */
+  /** Nobody is in this body for as long as its place is kept, and nothing hunts it. */
   private layStill({ entityId, expiresAtTick }: Ghost): void {
     const avatar = this.world.byId.get(entityId)
     if (avatar?.status) avatar.status.stun = expiresAtTick - this.world.tick
+    if (avatar?.playerCtl) avatar.playerCtl.asleep ??= this.world.tick
   }
 
   /** Bleed out ghosts whose grace window expired. */
@@ -833,6 +845,9 @@ export class NetHostSession implements Session {
     for (const [slot, ghost] of this.ghosts) {
       if (this.world.tick < ghost.expiresAtTick) continue
       this.ghosts.delete(slot)
+      // The crew cannot wait for them any more, and the door still wants its card.
+      const body = this.world.byId.get(ghost.entityId)
+      if (body && !body.dead) layDownCards(this.world, body)
       takeAway(this.world, ghost.entityId)
     }
   }
@@ -851,7 +866,7 @@ export class NetHostSession implements Session {
     if (!ghost || ghost.token !== token) return 'Away too long. Join again to start fresh'
     this.ghosts.delete(slot)
     // They may have no body to come back to: they were dead for good before the
-    // line dropped, or a patrol found it parked here (stunned, not invulnerable).
+    // line dropped, or were down and nobody came.
     // The seat is theirs all the same. Their phone finds itself missing from the
     // next snapshot, says so, and lets them watch the others. An app that was
     // closed in between has nothing to say it with, and starts as somebody new.
@@ -940,6 +955,7 @@ export class NetHostSession implements Session {
         this.refuse(p, 'version mismatch — update the game')
         return
       }
+      p.deck = hello.deck ?? CARDS_BEFORE
       if (hello.keeps) p.kept ??= createKeptDesk(this.booksBegun++)
 
       // Duplicate Hello from a peer we've already admitted. Never RE-PROCESS it:

@@ -7,7 +7,7 @@ import type { InputSource } from './input'
 import { createPinchTracker } from './pinch'
 import { createPressTracker, LONG_PRESS_MS } from '../ui/pressModel'
 import { isUiChrome } from '../ui/chrome'
-import { BUTTONS_LEFT, markHudBox, markVeiled } from '../ui/hudRoom'
+import { BUTTONS_LEFT, cardsAtTheFoot, markHudBox, markVeiled } from '../ui/hudRoom'
 import { toStage } from '../ui/orientation'
 import type { UseIntent } from '../ui/useHintModel'
 import { computeTouchLabels } from './touchLabels'
@@ -329,15 +329,23 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
   hotbar.style.cssText =
     'position:absolute;left:50%;bottom:12px;transform:translateX(-50%);display:flex;gap:8px;' +
     'pointer-events:none;touch-action:none' // container passes taps through; slots opt back in
+  hotbar.dataset.role = 'touch-items'
   markHudBox(hotbar)
   safe.appendChild(hotbar)
   /** The items are down here, where a thumb can pick one: the HUD need not list
-   * them again (ui/hud.ts). With the controls hidden it does. */
-  const itemsHere = (on: boolean): void => {
-    if (on) mount.style.setProperty('--sf-hud-items', 'none')
+   * them again (ui/hud.ts). With the controls hidden it does, and while a friend on
+   * this screen still reads their cards, which lie right here. */
+  let shown = true
+  let itemsAt: 'thumb' | 'hud' | undefined
+  const placeItems = (): void => {
+    const at = shown && !cardsAtTheFoot(mount) ? 'thumb' : 'hud'
+    if (at === itemsAt) return
+    itemsAt = at
+    hotbar.style.display = at === 'thumb' ? 'flex' : 'none'
+    if (at === 'thumb') mount.style.setProperty('--sf-hud-items', 'none')
     else mount.style.removeProperty('--sf-hud-items')
   }
-  itemsHere(true)
+  placeItems()
 
   // Rewrite a label/dim only when it changes — same lastX guard the HUD uses.
   let lastUse = ''
@@ -398,7 +406,6 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
     if (document.visibilityState === 'hidden') release()
   })
 
-  let shown = true
   /** The rest of the screen makes room for the buttons, as long as they are there. */
   const tellSide = (): boolean => mount.toggleAttribute(BUTTONS_LEFT, left && shown)
   const up = (side: 'left' | 'right'): boolean => stickRegs.some((r) => r.side === side && r.pointerId() !== null)
@@ -429,10 +436,11 @@ export const createTouch = (mount: HTMLElement, zoom?: ZoomSink): TouchInput => 
       // to the canvas underneath (inspect, annotations) instead of being
       // claimed here.
       controls.style.display = visible ? 'block' : 'none'
-      itemsHere(visible)
+      placeItems()
       tellSide()
     },
     update(view: RenderView, intent?: UseIntent): void {
+      placeItems()
       const { use, useEnabled, spc, spcEnabled, thrw, throwEnabled } = computeTouchLabels(view, intent)
       if (use !== lastUse) {
         lastUse = use

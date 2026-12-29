@@ -36,6 +36,16 @@ describe('the box the news lies in', () => {
     expect(box.tell(20_010, BRAM)).toEqual({ events: [lockdown, card], missed: [] })
   })
 
+  it('a cord between two creatures is news for as long as it holds', () => {
+    const box = createNewsBox()
+    const cord: SimEvent = { type: 'tether', by: 6, a: 40, b: 41, ticks: 120 }
+    const later: SimEvent = { ...cord, by: BRAM }
+    box.hear(cord, 15_000)
+    box.hear(later, 18_000)
+    box.back(20_000)
+    expect(box.tell(20_010, BRAM)).toEqual({ events: [later], missed: [] })
+  })
+
   it('keeps apart what was done to them: it makes no noise either, and they may ask', () => {
     const box = createNewsBox()
     const fall: SimEvent = { type: 'death', x: 1, y: 1, entityId: BRAM }
@@ -154,7 +164,11 @@ describe('the raid Bram did not see', () => {
     const { odile, run, bodyOf, pictures } = await raid()
     const brute = spawnNpc(odile.world, 'brute', 4.2, 7)
     Object.assign(brute.health!, { hp: 9000, max: 9000 })
-    Object.assign(bodyOf(1).health!, { hp: 30 })
+    // He looks away as it lifts its arm: the blow lands before the host takes him for
+    // asleep, and nothing hurts him any more.
+    Object.assign(bodyOf(1).health!, { hp: 1, iframes: 0 })
+    for (let i = 0; i < 300 && !brute.ai!.attack; i++) await run(1 / 30)
+    expect(bodyOf(1).playerCtl!.downed).toBeUndefined()
     await run(15, false)
     expect(bodyOf(1).playerCtl?.downed ?? bodyOf(1).dead).toBeTruthy()
     pictures.length = 0

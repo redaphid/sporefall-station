@@ -29,6 +29,7 @@ describe('melee (PR #78 inventory: 9 work, 9 silently inert, bulk worse than not
       frost: 'live',
       incendiary: 'live',
       shock: 'live',
+      tether: 'live',
       bounce: 'inert: no effect on melee',
       pierce: 'inert: no effect on melee',
       homing: 'inert: no effect on melee',

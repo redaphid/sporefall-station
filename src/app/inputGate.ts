@@ -8,6 +8,9 @@ import type { InputRecord } from '../net/protocol/messages'
  */
 export const EDGE_WINDOW = 256
 
+/** The buttons that take a card. */
+const CARD_EDGES = 1 | 2
+
 /** Pure taps: no held state re-conveys them, so each one must reach the sim. */
 const TAP_EDGES = 8 | 16
 
@@ -27,6 +30,8 @@ export interface Tap {
   hotbar: number
   modSwap?: number
   draftPick?: number
+  /** The cards it was meant for, where the phone says so (`cardsMark`). */
+  cards?: number
 }
 
 /**
@@ -45,6 +50,8 @@ export interface InputState {
   /** Lets any first seq through. */
   hasInput: boolean
   latestCmd: InputCmd
+  /** The cards in front of them as of that record; undefined from an older phone. */
+  cards?: number
   /** Ticks taken since `latestCmd` was last news. */
   quietTicks: number
   /** Attack, interact and special edges folded since the last tick took them.
@@ -77,7 +84,7 @@ const isNewer = (seq: number, than: number): boolean => {
 }
 
 /** Records may arrive in any order and any number of times. */
-export const foldInputRecord = (s: InputState, { cmd, edges }: InputRecord): void => {
+export const foldInputRecord = (s: InputState, { cmd, edges, cards }: InputRecord): void => {
   const seq = cmd.seq & 0xffff
   if (!s.hasInput || isNewer(seq, s.lastInputSeq)) {
     // Slide the window: forget the slots the newest seq just moved past, so a
@@ -90,6 +97,9 @@ export const foldInputRecord = (s: InputState, { cmd, edges }: InputRecord): voi
     s.hasInput = true
     s.lastInputSeq = seq
     s.latestCmd = cmd
+    // Other cards than a moment ago: what was pressed before was not for these.
+    if (cards !== s.cards) s.pendingEdges &= ~CARD_EDGES
+    s.cards = cards
     s.quietTicks = 0
   } else if (ahead(s.lastInputSeq, seq) >= EDGE_WINDOW) {
     return
@@ -97,11 +107,11 @@ export const foldInputRecord = (s: InputState, { cmd, edges }: InputRecord): voi
   const slot = seq % EDGE_WINDOW
   if (s.edgeSeen[slot] === seq) return
   s.edgeSeen[slot] = seq
-  s.pendingEdges |= edges & ~TAP_EDGES
+  s.pendingEdges |= edges & ~TAP_EDGES & (cards === s.cards ? ~0 : ~CARD_EDGES)
   if ((edges & TAP_EDGES) === 0 && cmd.hotbar < 0 && cmd.modSwap === undefined && cmd.draftPick === undefined) return
   const tap: Tap = { seq, edges: edges & TAP_EDGES, hotbar: cmd.hotbar }
   if (cmd.modSwap !== undefined) tap.modSwap = cmd.modSwap
-  if (cmd.draftPick !== undefined) tap.draftPick = cmd.draftPick
+  if (cmd.draftPick !== undefined) Object.assign(tap, { draftPick: cmd.draftPick, cards })
   let at = s.taps.length
   while (at > 0 && isNewer(s.taps[at - 1].seq, seq)) at--
   s.taps.splice(at, 0, tap)
@@ -111,15 +121,21 @@ export const foldInputRecord = (s: InputState, { cmd, edges }: InputRecord): voi
 /** This tick's command: the newest held state, the attack/interact/special
  * edges folded since the last tick, and the oldest queued tap, each applied once.
  * Use is only ever its edge. `latestCmd` stands until the guest's next letter, two
- * ticks off or more, and a door must not take every one of them for a new press. */
-export const takeTickInput = (s: InputState): InputCmd => {
+ * ticks off or more, and a door must not take every one of them for a new press.
+ *
+ * `cards`: the mark of the hand that lies in front of them here. While they still look
+ * at something else, a fight or the hand before, their stick and buttons are not for it,
+ * and a card they touched is not one of these. */
+export const takeTickInput = (s: InputState, cards?: number): InputCmd => {
   const cmd: InputCmd = { ...s.latestCmd }
   // Nobody is holding that phone: stand still, facing the same way.
-  if (++s.quietTicks > LET_GO_TICKS) Object.assign(cmd, { moveX: 0, moveY: 0, attack: false, special: false })
+  if (++s.quietTicks > LET_GO_TICKS) Object.assign(cmd, { moveX: 0, moveY: 0, attack: false, special: false, away: true })
   cmd.attack ||= (s.pendingEdges & 1) !== 0
   cmd.interact = (s.pendingEdges & 2) !== 0
   cmd.special ||= (s.pendingEdges & 4) !== 0
   s.pendingEdges = 0
+  const forThese = (mark: number | undefined): boolean => cards === undefined || mark === undefined || mark === cards
+  if (!forThese(s.cards)) Object.assign(cmd, { moveX: 0, moveY: 0, attack: false, interact: false })
   const tap = s.taps.shift()
   cmd.roll = ((tap?.edges ?? 0) & 8) !== 0
   cmd.throwItem = ((tap?.edges ?? 0) & 16) !== 0
@@ -127,6 +143,6 @@ export const takeTickInput = (s: InputState): InputCmd => {
   delete cmd.modSwap
   delete cmd.draftPick
   if (tap?.modSwap !== undefined) cmd.modSwap = tap.modSwap
-  if (tap?.draftPick !== undefined) cmd.draftPick = tap.draftPick
+  if (tap?.draftPick !== undefined && forThese(tap.cards)) cmd.draftPick = tap.draftPick
   return cmd
 }

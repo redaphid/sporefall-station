@@ -4,10 +4,12 @@
 // never a mutable countdown — so expiry is a pure function of world.tick and a
 // mid-effect snapshot restores with nothing to fix up. Mirrors brain's `fx`.
 
+import { isAsleep } from '../asleep'
 import { resistMult, type Entity, type Fx } from '../entity'
 import type { EntityId, SimEvent } from '../types'
 import type { World } from '../world'
 import { shock } from './interactions'
+import { tie } from './tether'
 import { cos, sin } from '../simTrig'
 
 // ── Anti-chain-lock for immobilize statuses ────────────────────────────────
@@ -107,7 +109,7 @@ const hiss = (w: World, e: Entity, ev: SimEvent): void => {
  * refresh an existing entry; immobilize kinds route through the anti-chain-lock rules
  * (`applyImmobilize`). Dead entities gain nothing; non-positive durations no-op. */
 export const addStatus = (w: World, e: Entity, kind: string, durationTicks: number, source?: EntityId): void => {
-  if (e.dead) return
+  if (e.dead || isAsleep(e)) return
   if (!(durationTicks > 0)) return
   if (IMMOBILIZE_STATUSES.has(kind)) return applyImmobilize(w, e, kind, durationTicks, source)
   // Water and fire cancel: a wet body can't catch (the flame just dries it), and
@@ -137,6 +139,7 @@ export const hasStatus = (e: Entity, kind: string): boolean => e.fx !== undefine
  * `sleep` and `slip`/`stun` route to the proven legacy per-tick timers (which
  * already immobilize and wake-on-damage); everything else is an fx effect. */
 export const applyStatus = (w: World, e: Entity, status: string, ticks: number, source?: EntityId): void => {
+  if (isAsleep(e)) return
   // `sleep` and `stun`/`slip` ride legacy per-tick counters on `e.status` rather
   // than `fx`, so they never went through `applyImmobilize` and had NO
   // anti-chain-lock at all — `e.status.stun = ticks` was a flat overwrite that
@@ -163,6 +166,8 @@ export const applyStatus = (w: World, e: Entity, status: string, ticks: number, 
   }
   // A shock is never just a status: it arcs (interactions.shock).
   if (status === 'electrified') return shock(w, e, ticks, source)
+  // A line is no status of either body: it is between two (systems/tether.ts).
+  if (status === 'tethered') return tie(w, e, ticks, source)
   addStatus(w, e, status, ticks, source)
 }
 

@@ -831,7 +831,9 @@ export const createScreens = (
         }
       }
       if (view.waiting) updateWaiting(view.waiting, affordance.visible)
+      const satThere = !!seated
       seated = view.gameOver || covered ? undefined : view.watching
+      if (satThere && !seated) quitGroup.disarmAll() // one press on Main menu, and then the run began again
       seat.update(seated, seated && view.entities.find((e) => e.playerCtl?.playerId === seated!.slot), startOver.line)
       startOver.update(view, affordance.visible || !!seated)
       updateCrew(view, affordance.visible)

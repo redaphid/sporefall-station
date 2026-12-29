@@ -56,6 +56,21 @@ describe('sequence strip DOM', () => {
     expect(got).toEqual([[0, 4]])
   })
 
+  it('a chip in the hand is that chip: gone with it, and not with its place on the strip', () => {
+    const s = createSequenceStrip(() => {})
+    const m = model()
+    s.update(m)
+    s.el.querySelector<HTMLElement>('button[data-i="1"]')!.click()
+    // The live ones stand first, so what comes up moves about.
+    s.update(model({ entries: [...m.entries].reverse() }))
+    expect(s.picked()).toBe(1)
+    // Somebody else has swapped two of them, or a card has pushed in.
+    s.update(model({ entries: m.entries.map((e) => (e.listIndex === 1 ? { ...e, id: 'rapid' } : e)) }))
+    expect(s.picked()).toBeUndefined()
+    s.update(m)
+    expect(s.picked()).toBeUndefined()
+  })
+
   it('shows a recharge bar while the weapon recharges', () => {
     const s = createSequenceStrip(() => {})
     s.update(model({ rechargeLeft: 10 }))

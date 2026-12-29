@@ -74,11 +74,12 @@ const HELPERS = ({ TALL, FOOT }) => {
       await new Promise(requestAnimationFrame)
       const g = goal()
       if (!g || g.dead) break
+      const leapt = __renderedProject(g.pos.x, g.pos.y + FOOT - (TALL[g.archetype] ?? TALL.other)).y // before it is put back
       if (below) for (const at of [g.pos, g.prevPos]) Object.assign(at, { x: me().pos.x, y: me().pos.y + below }) // it holds still
       const m = sign(), r = m.getBoundingClientRect(), there = m.style.display !== 'none', shown = there && +getComputedStyle(m).opacity > 0.5
       const k = +(getComputedStyle(m).getPropertyValue('--sf-scale') || 1)
       const feet = __renderedProject(g.pos.x, g.pos.y + FOOT), head = __renderedProject(g.pos.x, g.pos.y + FOOT - (TALL[g.archetype] ?? TALL.other)), mid = __renderedProject(g.pos.x, g.pos.y)
-      seen.push({ at: performance.now(), there, shown, top: r.top, foot: r.bottom, x: (r.left + r.right) / 2, head: head.y * k, feet: feet.y * k, mid: mid.y * k, gx: head.x * k, tile: ((feet.y - head.y) * k) / (TALL[g.archetype] ?? TALL.other) })
+      seen.push({ at: performance.now(), there, shown, top: r.top, foot: r.bottom, x: (r.left + r.right) / 2, head: head.y * k, leapt: leapt * k, feet: feet.y * k, mid: mid.y * k, gx: head.x * k, tile: ((feet.y - head.y) * k) / (TALL[g.archetype] ?? TALL.other) })
     }
     return seen.slice(below ? 3 : 0) // where it stood before it was held is not the mark's fault
   }
@@ -121,8 +122,9 @@ for (const s of SCREENS.filter((s) => !process.env.ONLY || s.name === process.en
     await shot(`boss-${n}`)
   }
   // The picture may be a frame older than the look, and a boss leaps: on the glass he may
-  // be anywhere between this look and the one before.
-  fight.forEach((f, i) => (f.heads = [f.head, (fight[i - 1] ?? f).head]))
+  // be anywhere between this look and the one before, and where he had got to when he was
+  // put back in his place.
+  fight.forEach((f, i) => (f.heads = [f, fight[i - 1] ?? f].flatMap((at) => [at.head, at.leapt])))
   const over = (f) => Math.max(Math.min(...f.heads) - f.foot, f.foot - Math.max(...f.heads), 0) / f.tile
   const up = fight.filter((f) => f.shown)
   const on = up.filter((f) => f.foot > f.head && over(f) > 0.5)

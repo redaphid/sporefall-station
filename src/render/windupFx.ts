@@ -74,11 +74,15 @@ export const kickDust = (blow: Blow, id: number, t: number): Puff[] => {
  * long you have. Px and ticks. */
 export const LANE = {
   dim: 0x8f3a1c,
-  lit: 0xff8a3c,
+  /** As light as it can be before it passes for the gold of the way out: whoever sees no
+   * red has only its lightness to go by (dangerColour.test.ts). */
+  lit: 0xffa552,
   hot: 0xffecb8,
-  /** One px under every lit mark, so it reads on a tan deck as on dark water. */
+  /** One px under every mark, so it reads on a tan deck as on dark water; fainter under
+   * those not lit yet, which to some eyes are the colour of the deck. */
   shade: 0x2a0f08,
   shadeAlpha: 0.6,
+  dimShadeAlpha: 0.42,
   stripAlpha: 0.13,
   dimAlpha: 0.5,
   litAlpha: 0.9,
@@ -193,7 +197,7 @@ export const drawLane = (g: Graphics, l: Lane): void => {
   l.tips.forEach((tip, i) => {
     const lit = i < l.lit
     const rows = chevron(l, tip)
-    if (lit) paint(rows.map((r) => ({ ...r, y: r.y + 1 })), LANE.shade, LANE.shadeAlpha)
+    paint(rows.map((r) => ({ ...r, y: r.y + 1 })), LANE.shade, lit ? LANE.shadeAlpha : LANE.dimShadeAlpha)
     paint(rows, lit ? (l.hot ? LANE.hot : LANE.lit) : LANE.dim, lit ? LANE.litAlpha : LANE.dimAlpha)
   })
 }

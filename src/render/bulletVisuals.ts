@@ -138,7 +138,7 @@ export const MOD_VISUALS: Record<string, BulletTraitDelta> = {
   // Explosive: an armed grenade-round — fat, red-hot, throbbing; the volatile
   // payload warps the air ahead of it (distort).
   explosive: { sizeMul: 1.14, hue: { color: 0xff5030, weight: 0.5 }, glowAdd: 0.35, glowColor: 0xff4020, pulseAdd: 0.5, distortAdd: 0.4 },
-  // Splinter (fork): shard flecks orbit the round, hinting the burst to come.
+  // Fork: shard flecks orbit the round, hinting the burst to come.
   split: { flecksAdd: 0.7, hue: { color: 0xc0ff90, weight: 0.25 }, trailAdd: 0.5, trailColor: 0xd8ffb0 },
   // Splinter Shot (shatter): a small, sharp, jittering shard that sheds a fine
   // rose glass-dust trail — a round visibly about to fracture into shrapnel.

@@ -112,7 +112,7 @@ for (const way of WAYS) {
   await page.evaluate(() => {
     window.bare = 0
     const look = () => {
-      if (!document.querySelector('[data-role=start-menu], [data-role=lobby]') && !(window.world?.tick > 0) && !document.querySelector('.draft-card')) window.bare++
+      if (!document.querySelector('[data-role=start-menu], [data-role=lobby], [data-role=pause-button]')) window.bare++
       requestAnimationFrame(() => setTimeout(look))
     }
     look()

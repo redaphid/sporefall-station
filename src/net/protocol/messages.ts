@@ -218,6 +218,7 @@ export const WIRE_MODS = [
   'lifesteal',
   'detonator',
   'splinterShot',
+  'tether', // a guest without it skips it (decodeSnapshot) and draws a plain round
 ] as const
 
 const wireModIndex = new Map<string, number>(WIRE_MODS.map((m, i) => [m, i]))

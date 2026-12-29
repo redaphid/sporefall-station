@@ -20,6 +20,7 @@ import { rollSystem } from './systems/roll'
 import { projectileSystem } from './systems/projectiles'
 import { regenSystem } from './systems/regen'
 import { statusSystem } from './systems/status'
+import { tetherSystem } from './systems/tether'
 import { statusFxSystem } from './systems/statusFx'
 import { stairSystem } from './systems/stairs'
 import { calmSystem, type Calm } from './systems/calm'
@@ -379,6 +380,7 @@ export const tickWorld = (w: World, rawInputs: Map<number, InputCmd>): void => {
   elementSystem(w)
   statusSystem(w)
   statusFxSystem(w)
+  tetherSystem(w)
   mireclawSystem(w) // #69 boss phases: summon / regen-in-cloud / enrage (after HP + spore/fire settle)
   // Regen runs LAST among the damage-aware systems: after every source that can
   // hurt a player this tick (so "hurt this tick" is final) and after movement (so

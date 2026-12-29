@@ -70,6 +70,9 @@ export interface ModDef {
   rarity: ModRarity
   /** Cap on stacks to keep huge stacks finite/non-degenerate. Default DEFAULT_MAX_STACKS. */
   maxStacks?: number
+  /** Comes in a hand, never off the floor. A guest on an older build takes a gem it has
+   * never heard of for a second diver. */
+  handsOnly?: boolean
   /** Additive stat deltas, applied × stacks (linear pool, order-independent). */
   add?: Partial<WeaponStats>
   /** Multiplicative stat factors, applied ^ stacks (compounding — gate with a downside). */
@@ -151,6 +154,14 @@ export const MODS: Record<string, ModDef> = {
     brief: 'zaps and stuns',
     warn: 'If you are wet, it zaps you too',
     onHit: { status: 'electrified', ticks: 45 },
+  },
+
+  tether: {
+    id: 'tether', name: 'Tether', icon: '🔗', category: 'behavior', rarity: 'rare',
+    maxStacks: 1, handsOnly: true,
+    blurb: 'Ties what you hit to the next one you hit. Hurt one, hurt both.',
+    brief: 'ties two together',
+    onHit: { status: 'tethered', ticks: 120 },
   },
 
   // ---- BEHAVIOR: bullet mechanics ------------------------------------------

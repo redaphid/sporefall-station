@@ -86,7 +86,9 @@ describe.each(TURNS)('%s', (_, turn) => {
     mod(shooter, def.id)
     const { lost, wore } = hold(w, shooter, friend, { attack: true }, 90)
     expect(lost).toBeGreaterThan(0)
-    if (def.onHit) expect(wore).toContain(def.onHit.status)
+    // The round is spared nobody. The line is: nobody is tied to a friend.
+    if (def.id === 'tether') expect([wore.size, shooter.playerCtl!.tether]).toEqual([0, undefined])
+    else if (def.onHit) expect(wore).toContain(def.onHit.status)
   })
 
   it.each(Object.values(THROWABLES))('$name, thrown', (def) => {

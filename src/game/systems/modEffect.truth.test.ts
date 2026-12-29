@@ -66,7 +66,7 @@ const pullOutcome = (weaponId: string, mods: WeaponMod[]): string => {
         .filter((e) => e.projectile)
         .map((e) => ({ pos: e.pos, vel: e.vel, projectile: { ...e.projectile, mods: undefined } }))
       const bodies = w.entities.filter((e) => e.health && !e.playerCtl)
-      return JSON.stringify({ shots, bodies, events: w.events, cooldown: p.combat!.cooldown })
+      return JSON.stringify({ shots, bodies, line: p.playerCtl!.tether, events: w.events, cooldown: p.combat!.cooldown })
     })
     .join('|')
 }
@@ -109,7 +109,7 @@ const pullsOutcome = (weaponId: string, mods: WeaponMod[], pulls: number): strin
     fireWeapon(w, p)
     const shots = w.entities.filter((e) => !old.has(e) && e.projectile).map((e) => ({ vel: e.vel, projectile: { ...e.projectile, mods: undefined } }))
     const marks = w.entities.filter((e) => e.health && !e.playerCtl).map((e) => ({ hp: e.health!.hp, status: e.status }))
-    seen.push({ when, shots, marks })
+    seen.push({ when, shots, marks, line: p.playerCtl!.tether && { ...p.playerCtl!.tether, until: 0 } })
     const ready = Math.max(w.tick + p.combat!.cooldown, weaponStack(p)!.rechargeUntil ?? 0)
     when += ready - w.tick
     w.tick = ready

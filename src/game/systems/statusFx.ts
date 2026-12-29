@@ -8,6 +8,7 @@ import { resistMult, type Entity, type Fx } from '../entity'
 import type { EntityId, SimEvent } from '../types'
 import type { World } from '../world'
 import { shock } from './interactions'
+import { tie } from './tether'
 import { cos, sin } from '../simTrig'
 
 // ── Anti-chain-lock for immobilize statuses ────────────────────────────────
@@ -163,6 +164,8 @@ export const applyStatus = (w: World, e: Entity, status: string, ticks: number, 
   }
   // A shock is never just a status: it arcs (interactions.shock).
   if (status === 'electrified') return shock(w, e, ticks, source)
+  // A line is no status of either body: it is between two (systems/tether.ts).
+  if (status === 'tethered') return tie(w, e, ticks, source)
   addStatus(w, e, status, ticks, source)
 }
 

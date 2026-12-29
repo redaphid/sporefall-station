@@ -18,6 +18,9 @@ import { resolveWeapon } from './resolveWeapon'
 /** Rarity weights for the weighted draw (ROUNDS gates power by rarity tier). */
 const RARITY_WEIGHT: Record<ModRarity, number> = { common: 6, rare: 3, legendary: 1 }
 
+/** How many hands hold a card that only comes in hands: as many as hold any one rare. */
+const HANDS_ONLY_CHANCE = 1 / 7
+
 export interface DraftCard {
   id: string
   name: string
@@ -34,7 +37,7 @@ export interface DraftCard {
  * replacement — a pure function of the supplied RNG stream position. `but`: cards
  * that are not in the box this time. */
 export const draftOffer = (rng: Rng, count = 3, but: readonly string[] = []): string[] => {
-  const remaining: ModDef[] = Object.values(MODS).filter((m) => !but.includes(m.id))
+  const remaining: ModDef[] = Object.values(MODS).filter((m) => !but.includes(m.id) && !m.handsOnly)
   const chosen: string[] = []
   while (chosen.length < count && remaining.length > 0) {
     const total = remaining.reduce((s, m) => s + RARITY_WEIGHT[m.rarity], 0)
@@ -47,6 +50,13 @@ export const draftOffer = (rng: Rng, count = 3, but: readonly string[] = []): st
     chosen.push(remaining[idx].id)
     remaining.splice(idx, 1)
   }
+  // Dealt last, in the last place, with the throw after all the others: every other card of every hand
+  // is the one it was, and a guest whose build does not know the card sees the first two
+  // where they are, instead of taking one for the other.
+  for (const { id } of Object.values(MODS).filter((m) => m.handsOnly && !but.includes(m.id))) {
+    if (chosen.length < count) chosen.push(id)
+    else if (count > 0 && rng.next() < HANDS_ONLY_CHANCE) chosen[count - 1] = id
+  }
   return chosen
 }
 
@@ -55,7 +65,7 @@ export const draftOffer = (rng: Rng, count = 3, but: readonly string[] = []): st
  * (populate.ts) so scattered pickups follow the same common/rare/legendary odds
  * as the draft. Pure in the RNG: same stream position → same id. */
 export const weightedModId = (rng: Rng): string => {
-  const all = Object.values(MODS)
+  const all = Object.values(MODS).filter((m) => !m.handsOnly)
   const total = all.reduce((s, m) => s + RARITY_WEIGHT[m.rarity], 0)
   let r = rng.next() * total
   for (let i = 0; i < all.length - 1; i++) {

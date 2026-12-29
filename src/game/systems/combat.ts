@@ -20,6 +20,7 @@ import { blame } from './blame'
 import { deathBlow, NO_BLOW, type BlowSource, type DeathBlow } from './deathBlow'
 import { meleeDamage } from './modEffect'
 import { spawnSporeBurst } from './spore'
+import { passOn } from './tether'
 import { vlen } from '../simMath'
 import { cos, sin } from '../simTrig'
 
@@ -167,6 +168,7 @@ export const applyDamage = (
   const whose = blame(w, target, amount, attackerId)
   // Any landed blow, even a clamped 0-damage one, counts as a hurt. The
   // iframes/roll/downed/resist early-outs above never reach this line.
+  const had = target.health.hp
   hurt(w, target.health, amount)
   target.health.iframes = IFRAME_TICKS
   if (target.status) {
@@ -213,6 +215,8 @@ export const applyDamage = (
   // Disposition: a player attack on a civ/warden is a misdeed — witnesses re-derive
   // their stance toward the attacker (wardens/allies turn hostile, civilians flee).
   commitMisdeed(w, target, w.byId.get(attackerId))
+
+  passOn(w, target, amount, had)
 
   if (target.health.hp <= 0) {
     // The ice gib fires when the SHATTERING BLOW is the one that kills — not on

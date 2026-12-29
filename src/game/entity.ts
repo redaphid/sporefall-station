@@ -423,6 +423,8 @@ export interface Entity {
     /** ABSOLUTE tick from which the throw button works again. Absent once it does,
      * so a player who has not just thrown something carries no state. */
     throwReadyTick?: number
+    /** Whom this player's tethered rounds have marked or tied (systems/tether.ts). */
+    tether?: import('./systems/tether').TetherLine
     /** Present while this player is choosing a mod from the floor draft. */
     draft?: DraftHand
   }

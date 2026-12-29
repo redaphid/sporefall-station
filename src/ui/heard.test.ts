@@ -7,7 +7,7 @@ import { answerPress, listenForPresses } from './heard'
 import { createLobbyUi, pickMode } from './menu'
 
 /** A page is painted when we say so: its callbacks first, and then what waited for it. */
-let frames: (() => void)[] = []
+const frames: (() => void)[] = []
 const picture = async (): Promise<void> => {
   for (const f of frames.splice(0)) f()
   await new Promise((r) => setTimeout(r))

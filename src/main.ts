@@ -1713,7 +1713,7 @@ const runLoop = (
         // way somewhere would else be drawn walking the same step for ever.
         if (!session.isPaused) alpha = acc / SIM_DT
         const drawn = session.renderView()
-        if (!simWorld()) eventLog.frame(drawn.tick, drawn.events)
+        if (!simWorld()) eventLog.frame(drawn.tick, [...(drawn.missed ?? []), ...drawn.events])
         const pads = coop.debug()
         const padIds: ReadonlySet<number> = new Set(pads.flatMap((p) => (p.slot === null ? [] : [p.slot])))
         const watching = seat.look(drawn, dt, padIds, screens.asking)

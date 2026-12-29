@@ -177,7 +177,10 @@ export const coopRig = async (opts: CoopRigOptions = {}) => {
   const hostSession = new NetHostSession(1, 'Host', opts.hostInput ?? quiet, transport('host'), 'casual', undefined, opts.makeWorld)
   if (opts.bookless) bookless(hostSession)
   const input = opts.guestInput?.(() => guestSession) ?? quiet
-  const guestSession: NetClientSession = new NetClientSession('Guest', input, transport('client'))
+  /** The guest's own watch, in ms: it goes with what is played, and not with whoever asks
+   * the browser for the time. */
+  let watch = 0
+  const guestSession: NetClientSession = new NetClientSession('Guest', input, transport('client'), () => watch)
 
   const { stamp, made: sent } = createStamper()
   /** Events to add to the host's next tick, for the ones play rarely makes. */
@@ -244,6 +247,7 @@ export const coopRig = async (opts: CoopRigOptions = {}) => {
     let due: number[] = []
     for (let i = 0; i < o.frames; i++) {
       o.before?.(i)
+      watch += FRAME * 1000
       hostOwed += FRAME
       guestOwed += FRAME
       if (o.hostDraws?.(i) ?? true) {

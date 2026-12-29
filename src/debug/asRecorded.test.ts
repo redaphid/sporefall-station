@@ -199,6 +199,17 @@ describe('asRecorded', () => {
     expect(asRecorded([{ type: 'shock', x: 1, y: 2, targetId: 3, fromId: 7 }], [jumped])).toEqual([{ type: 'shock', x: 1, y: 2, targetId: 3, fromId: 7 }])
   })
 
+  it('drops that a blow broke the ice only where the tape never said, whoever it struck', () => {
+    const plain = { type: 'hit', x: 1, y: 2, targetId: 3, amount: 70 } as SimEvent
+    const iced = { ...plain, ice: true } as SimEvent
+    expect(asRecorded([plain], [iced])).toEqual([plain])
+    expect(asRecorded([iced], [iced])).toEqual([iced])
+    expect(asRecorded([iced], [plain])).toEqual([plain]) // the tape saw ice there, and there was none
+    const friend = { ...plain, by: 'warden', byPlayer: 1 } as SimEvent
+    expect(asRecorded([friend], [{ ...friend, ice: true } as SimEvent])).toEqual([friend])
+    expect(asRecorded([plain], [{ ...friend, ice: true } as SimEvent])).toEqual([plain])
+  })
+
   it('drops who took the exit only where the tape never said', () => {
     const down: SimEvent = { type: 'floorChange', floor: 2 }
     const led: SimEvent = { ...down, bySlot: 0 }

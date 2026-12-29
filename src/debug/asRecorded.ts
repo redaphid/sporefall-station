@@ -5,7 +5,7 @@ const LEARNED: { readonly [T in SimEvent['type']]?: readonly (readonly string[])
   // The killing blow, since issue 179.
   death: [['dir', 'force']],
   // Who dealt it, to a player.
-  hit: [['by', 'byPlayer', 'took']],
+  hit: [['by', 'byPlayer', 'took'], ['ice']],
   // And later, for a shock, from whom it jumped.
   shock: [['amount', 'by', 'byPlayer', 'took'], ['fromId']],
   // Whose step into the exit it was.

@@ -152,8 +152,6 @@ interface View {
   frame?: Texture
   /** While it is frozen: the cracks it will break along. */
   scored?: Scored
-  /** The last tick it was seen in ice. */
-  iced?: number
   /** Key of the texture currently shown (state/dir/frame), to skip redundant writes. */
   texKey: string
   /** Render-derived one-shot starts (attack, draw, fidget …): animTracker.ts. */
@@ -268,8 +266,6 @@ const brokeAsIce = (eventLog: readonly TickEvents[], id: number, tick: number): 
  * the hop lifts the sprite, so a hop up or down the screen reads as a hop. */
 const SHADOW = { alpha: 0.35, rx: 7, ry: 3 } as const
 
-/** So long after the ice was last seen the news of the blow may still be on its way. */
-const COAT_NEWS = 9
 /** That many coats at once lie about in pieces. */
 const MAX_COATS = 12
 
@@ -645,22 +641,13 @@ export class EntityViews {
     return (view.scored = pixels && score(id, frame, pixels, view.flip))
   }
 
-  /** It was frozen, and is not any more: did a blow do that, or the warmth? Only a blow
-   * leaves chips, and whoever stood in the ice goes on. */
-  private crackCoat(view: View, e: Entity, tick: number, eventLog: readonly TickEvents[]): void {
-    if (e.fx?.frozen) {
-      view.iced = tick
-      return
-    }
-    const since = view.iced
-    if (since === undefined) return
-    const blow = eventLog.find((t) => t.tick > since && t.tick <= tick && t.events.some((ev) => ev.type === 'hit' && ev.targetId === e.id))
-    if (blow || tick - since > COAT_NEWS) view.iced = undefined
-    const cut = blow && this.scoreIt(e.id, view)
+  /** A blow knocked them out of the ice, and they are still there: chips. */
+  private crackCoat(view: View, id: number, news: { at: number; x: number; y: number }, tick: number): void {
+    const cut = this.scoreIt(id, view)
     if (!cut) return
-    const body = { id: e.id, x: view.footX / TILE_PX, y: (view.footY - charFootPx(0, TILE_PX)) / TILE_PX, scale: ARCHETYPE_SCALE[view.archetype] ?? 1, blow: { force: 0 }, still: this.steady }
+    const body = { id, x: news.x, y: news.y, scale: ARCHETYPE_SCALE[view.archetype] ?? 1, blow: { force: 0 }, still: this.steady }
     // It does not stand there cracked first: it is moving already.
-    this.coats.push({ ice: new IceView(this.root, { ...cut, pieces: chipsOf(cut.pieces) }, body, this.solid), start: Math.max(blow.tick, tick - 1) - ICE.cracked })
+    this.coats.push({ ice: new IceView(this.root, { ...cut, pieces: chipsOf(cut.pieces) }, body, this.solid), start: Math.max(news.at, tick - 1) - ICE.cracked })
     if (this.coats.length > MAX_COATS) this.coats.shift()!.ice.destroy()
   }
 
@@ -763,6 +750,11 @@ export class EntityViews {
     const since = this.prevFloor === floor && this.prevTick >= 0 && tick >= this.prevTick ? this.prevTick : tick - 1
     const fromEvents = eventStarts(eventLog, since, tick)
     const noticed = this.alert ? noticesIn(eventLog, since, tick, entities) : undefined
+    const cracked = new Map<number, { at: number; x: number; y: number }>()
+    for (const { tick: at, events } of eventLog) {
+      if (at <= since || at > tick) continue
+      for (const ev of events) if (ev.type === 'hit' && ev.ice) cracked.set(ev.targetId, { at, x: ev.x, y: ev.y })
+    }
     const shoves = this.wallHits ? shovesIn(eventLog, since, tick) : undefined
 
     const cut = !sceneContinuous(this.prevTick, this.prevFloor, tick, floor)
@@ -822,10 +814,7 @@ export class EntityViews {
         this.views.set(e.id, view)
       }
       view.seen = true
-      if (cut) {
-        view.anim = {} // a second run gives the same ids to other bodies
-        view.iced = undefined
-      }
+      if (cut) view.anim = {} // a second run gives the same ids to other bodies
 
       const character = this.art.isCharacterSprite(artKey)
       const moving = entityMoving(e, SIM_DT)
@@ -890,7 +879,8 @@ export class EntityViews {
         continue
       }
 
-      if (character) this.crackCoat(view, e, tick, eventLog)
+      const coat = character ? cracked.get(e.id) : undefined
+      if (coat) this.crackCoat(view, e.id, coat, tick)
       const flashing = e.status !== undefined && e.status.hitFlashUntil > tick && !this.shrugs(e) && (!this.steady || this.whiteNow(view, tick, e.status.hitFlashUntil))
       view.flashing = flashing
       const shown = anim.under ?? anim

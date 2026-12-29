@@ -102,8 +102,9 @@ export interface Blame {
 
 export type SimEvent =
   /** On a player, a hit also says who dealt it. Those recorded before players
-   * asked do not. */
-  | ({ type: 'hit'; x: number; y: number; targetId: EntityId; amount: number } & Blame)
+   * asked do not. `ice`: the body stood frozen, and this knocked it out of
+   * the ice alive. */
+  | ({ type: 'hit'; x: number; y: number; targetId: EntityId; amount: number; ice?: true } & Blame)
   /** `dir` and `force`: the killing blow's shove (systems/deathBlow.ts). `dir`
    * is its heading in 1/BLOW_DIRS turns, absent when nothing shoved the body;
    * `force` is 0..100, the blow as a percentage of the body's max hp. Both are

@@ -171,7 +171,8 @@ export const applyDamage = (
   // consumer downstream (lifesteal's payout, `destroyObject`'s loot and barrel
   // explosion, `kill`'s downed/corpse handling) sees a normal, if large, blow.
   let shattering = false
-  if (isFrozen(target)) {
+  const frozen = isFrozen(target)
+  if (frozen) {
     removeStatus(target, 'frozen')
     if (!target.playerCtl) {
       shattering = true
@@ -203,7 +204,7 @@ export const applyDamage = (
     target.vel.x += (dx / len) * knockback
     target.vel.y += (dy / len) * knockback
   }
-  w.events.push({ type: 'hit', x: target.pos.x, y: target.pos.y, targetId: target.id, amount, ...whose })
+  w.events.push({ type: 'hit', x: target.pos.x, y: target.pos.y, targetId: target.id, amount, ...whose, ...(frozen && target.health.hp > 0 && { ice: true as const }) })
 
   // A landed blow breaks a lockpick channel — the one non-movement interrupt.
   // Only LANDED blows: iframes/roll/downed early-outs above never reach here.

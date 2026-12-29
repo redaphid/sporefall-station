@@ -13,6 +13,7 @@ import type { EntityId, Vec2 } from '../game/types'
 
 /** They stay where they are, and hurt nobody. */
 const STILL: ReadonlySet<EntityKind> = new Set(['interactable', 'door', 'pickup'])
+export const isStill = (e: Entity): boolean => STILL.has(e.kind)
 /** Whatever is not still counts as this much of its distance: ten tiles off, it is told
  * before a chair at five. */
 const BITES = 0.4
@@ -25,16 +26,21 @@ const KNOWN = 0.8
  * also in a hand that does not. */
 export const PHONE: Vec2 = { x: 15, y: 6.5 }
 
+/** How far to each side, and up and down, a friend online is told of anything but the crew
+ * and what they are all here for. No screen shows more. */
+export const ONLINE_WINDOW: Vec2 = { x: 24, y: 16 }
+export const within = (at: Vec2, eyes: Vec2, far: Vec2): boolean => Math.abs(at.x - eyes.x) < far.x && Math.abs(at.y - eyes.y) < far.y
+
 /** Up to `room` of `about`, for somebody who stands at `eyes` and is shown `far` to each
  * side and up and down. The first are the last one would do without. */
 export const lineUp = (about: readonly Entity[], eyes: Vec2, far: Vec2, told: ReadonlySet<EntityId>, room: number): Entity[] => {
   const line: { e: Entity; d: number; still: boolean; seen: boolean }[] = []
   for (const e of about) {
+    if (!within(e.pos, eyes, far)) continue
     const x = Math.abs(e.pos.x - eyes.x)
     const y = Math.abs(e.pos.y - eyes.y)
-    if (x >= far.x || y >= far.y) continue
-    const still = STILL.has(e.kind)
-    line.push({ e, d: Math.max(x, y) * (still ? 1 : BITES) * (told.has(e.id) ? KNOWN : 1), still, seen: x < PHONE.x && y < PHONE.y })
+    const still = isStill(e)
+    line.push({ e, d: Math.max(x, y) * (still ? 1 : BITES) * (told.has(e.id) ? KNOWN : 1), still, seen: within(e.pos, eyes, PHONE) })
   }
   line.sort((a, b) => a.d - b.d || a.e.id - b.e.id)
   const [first, late] = [line.slice(0, room), line.slice(room)]

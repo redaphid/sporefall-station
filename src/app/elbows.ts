@@ -35,7 +35,8 @@ const bodyAt = (e: Entity, pos: Point): Entity => ({
   radius: isProp(e) ? PROP_RADIUS : e.radius,
   ...(e.archetype === 'hivespire' ? { hive: ROOTS } : {}),
 })
-const near = (a: Point, b: Point): boolean => Math.abs(a.x - b.x) < REACH && Math.abs(a.y - b.y) < REACH
+/** Near enough to be worth a thought. */
+export const near = (a: Point, b: Point): boolean => Math.abs(a.x - b.x) < REACH && Math.abs(a.y - b.y) < REACH
 const touch = (a: Entity, b: Entity): boolean => Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y) < a.radius + b.radius
 
 /**
@@ -81,8 +82,8 @@ export const createElbows = (blocked: (tx: number, ty: number) => boolean) => {
     step(self: Entity, others: Iterable<Entity>, seen: (id: number) => Seen | undefined): void {
       ticks++
       for (const e of others) {
-        const s = e.id !== self.id && inTheWay(e) && seen(e.id)
-        if (!s || !near(self.pos, s.at)) continue
+        const s = e.id !== self.id && seen(e.id)
+        if (!s || !near(self.pos, s.at) || !inTheWay(e)) continue
         const { x, y } = now(e, s)
         const body = bodyAt(e, { x, y })
         if (!touch(self, body)) continue

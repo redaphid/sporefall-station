@@ -21,8 +21,8 @@ const FRAME = 1 / 60
 const LINES: LinkMedium[] = ['bluetooth', 'online']
 
 /** An empty floor with Bram in the middle, and Odile a step beside him. */
-const canteen = async (medium: LinkMedium) => {
-  const rig = await coopRig({ medium })
+const canteen = async (medium: LinkMedium, bookless = false) => {
+  const rig = await coopRig({ medium, bookless })
   const { world } = rig.hostSession
   const crew = world.entities.filter((e) => e.playerCtl)
   world.entities.length = 0
@@ -108,12 +108,13 @@ describe.each(LINES)('in a room full of chairs, over %s', (medium) => {
   })
 })
 
-// Ten times a second Bram's phone is given the list anew, and whoever is not on it is gone.
+// Ten times a second a phone without a book is given the list anew, and whoever is not on it
+// is gone.
 describe.each(LINES)('whoever is there stays there, over %s', (medium) => {
   const cap = medium === 'online' ? ONLINE_ENTITY_CAP : SNAPSHOT_ENTITY_CAP
   /** A list with room for one more, a chair eight tiles off, and somebody about as pressing. */
   const lastPlace = async () => {
-    const c = await canteen(medium)
+    const c = await canteen(medium, true)
     const crew = c.world.entities.length
     c.chairs(cap - crew - 1, 1, 4)
     const chair = c.put('interactable', 'chair', 0, 5)

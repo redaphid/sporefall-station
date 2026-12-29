@@ -22,6 +22,7 @@ import type { FloorModifier } from './floorModifiers'
 import type { DirectorState } from './systems/complexDirector'
 import type { GroupsState } from './systems/groups'
 import type { Annotation, SimEvent } from './types'
+import type { Calm } from './systems/calm'
 import type { Went } from './went'
 import {
   REVIVES_PER_RUN,
@@ -102,6 +103,8 @@ interface WorldJsonFields {
   modifier?: FloorModifier
   /** Who has fallen in this run (World.went). `{}` is nobody yet; absent is not known. */
   went?: Went
+  /** Nobody has done anything yet (World.calm). Omitted once somebody has. */
+  calm?: Calm
 }
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
@@ -151,6 +154,7 @@ export const serializeWorld = (w: World): WorldJson => ({
   ...(w.groups ? { groups: clone(w.groups) } : {}),
   ...(w.modifier ? { modifier: { ...w.modifier } } : {}),
   ...(w.went ? { went: { ...w.went } } : {}),
+  ...(w.calm ? { calm: clone(w.calm) } : {}),
 })
 
 const initOf = (j: WorldJson, built?: Level): WorldInit => {
@@ -199,5 +203,6 @@ export const deserializeWorld = (j: WorldJson, built?: Level): World => {
   // Never the fresh world's empty count: this run may be ten floors old.
   if (j.went) w.went = { ...j.went }
   else delete w.went
+  if (j.calm) w.calm = clone(j.calm)
   return w
 }

@@ -17,7 +17,6 @@ import { NetHostSession } from './netHost'
  * their own phone shows them.
  */
 
-const P = NPCS.brute.attack!
 
 /** A two-ended link: whatever is sent now is delivered `lag` ticks later. */
 const slowLink = (lag: number): { host: Transport; client: Transport; connect: () => void; tick: () => void } => {
@@ -75,7 +74,7 @@ interface Duel {
   step: (cmd?: Partial<InputCmd>) => Promise<void>
 }
 
-const duel = async (lag: number): Promise<Duel> => {
+const duel = async (who: string, lag: number): Promise<Duel> => {
   const link = slowLink(lag)
   let cmd: Partial<InputCmd> = {}
   const pad: InputSource = { sample: () => ({ ...emptyInput(), ...cmd }) }
@@ -100,7 +99,7 @@ const duel = async (lag: number): Promise<Duel> => {
   const alice = w.entities.find((e) => e.playerCtl?.playerId === 0)!
   const { x, y } = alice.pos
   body.health = { hp: 100, max: 100, iframes: 0 }
-  const brute = spawnNpc(w, 'brute', body.pos.x + 1.5, body.pos.y)
+  const brute = spawnNpc(w, who, body.pos.x + 1.5, body.pos.y)
   alice.health!.iframes = 100_000
   alice.pos = { x, y: y + 6 }
   return {
@@ -127,9 +126,10 @@ const commit = async (d: Duel): Promise<number> => {
   throw new Error('the brute never wound up')
 }
 
-describe('a co-op client sees the wind-up in time to use it', () => {
+describe.each(['brute', 'boss'])('a co-op client sees the wind-up in time to use it: %s', (who) => {
+  const P = NPCS[who].attack!
   it('the tell shows within a snapshot of its start, then the blow, then the spent stand, then nothing', async () => {
-    const d = await duel(1)
+    const d = await duel(who, 1)
     const s = await commit(d)
     const phases: (string | undefined)[] = []
     let first = -1
@@ -141,13 +141,14 @@ describe('a co-op client sees the wind-up in time to use it', () => {
       if (phases.length > 1 && phase === undefined) break
     }
     expect(first - s).toBeLessThanOrEqual(6) // 10 Hz snapshots, plus the link
-    expect(phases.filter((p) => p !== undefined).slice(0, 2)).toEqual(['windup', 'recover'])
+    // The live blow is six ticks and a snapshot is every three: it may show, or not.
+    expect(phases.filter((p) => p !== undefined && p !== 'active').slice(0, 2)).toEqual(['windup', 'recover'])
     expect(d.seen()!.ai, 'the client never holds the AI state itself').toBeUndefined()
   })
 
   for (const lag of [1, 3]) {
     it(`Bob, ${Math.round((lag * 1000) / 30)} ms away each way, reacts 200 ms after his phone shows it and rolls clear`, async () => {
-      const d = await duel(lag)
+      const d = await duel(who, lag)
       await commit(d)
       let sawAt = -1
       const hp = d.body.health!.hp
@@ -164,7 +165,7 @@ describe('a co-op client sees the wind-up in time to use it', () => {
   }
 
   it('the control: Bob does nothing, and is hit', async () => {
-    const d = await duel(1)
+    const d = await duel(who, 1)
     await commit(d)
     const hp = d.body.health!.hp
     for (let i = 0; i < P.windup + P.active + 2; i++) await d.step()

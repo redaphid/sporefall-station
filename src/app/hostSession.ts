@@ -1,6 +1,7 @@
 import type { Entity } from '../game/entity'
 import { spawnPlayer } from '../game/player'
 import { dealOpeningDraft, dealOpeningHand } from '../game/systems/draft'
+import { startCalm } from '../game/systems/calm'
 import { playerSpawnPoint } from '../game/spawnPlacement'
 import { startRun } from '../game/runStart'
 import { tickWorld, type RunMode, type World } from '../game/world'
@@ -78,7 +79,10 @@ export class HostSession implements Session {
       : startRun(this.seed, this.mode)
     this.world = world
     this.self = self
-    if (this.opening && !authored) dealOpeningDraft(this.world)
+    if (this.opening && !authored) {
+      dealOpeningDraft(this.world)
+      startCalm(this.world)
+    }
   }
 
   /** Play an authored world (a test scenario) in place of the seeded run, now and

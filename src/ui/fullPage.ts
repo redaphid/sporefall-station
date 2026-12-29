@@ -12,6 +12,7 @@
 import { markUiChrome } from './chrome'
 import { MENU_CONFIRM_BUTTONS, type GamepadMenuNavOptions } from './gamepadMenu'
 import { FINGER_SCROLL } from './orientation'
+import { isWayOut } from './wayOut'
 
 const SPACE = '#0b0b12'
 
@@ -74,7 +75,7 @@ export const pageButton = (label: string, onClick?: () => void, go = false): HTM
   b.className = `sf-page__btn${go ? ' sf-page__btn--go' : ''}`
   b.textContent = label
   if (onClick) b.addEventListener('click', onClick)
-  return b
+  return label === BACK_LABEL ? isWayOut(b) : b
 }
 
 export const BACK_LABEL = 'Back to menu'

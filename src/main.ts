@@ -24,7 +24,7 @@ import { hostOnline, watchForHost } from './app/onlineSession'
 import { LINK_COPY } from './app/linkHealth'
 import { installLinkChip } from './ui/linkChip'
 import { pickOnline } from './ui/onlineMenu'
-import { keepScreenAwake } from './app/wakeLock'
+import { CALM_FPS, createRest } from './app/atRest'
 import { whyNot, whyOver } from './app/whyOver'
 import { APP_VERSION } from './app/version'
 import { createDebugApi } from './game/debug'
@@ -791,14 +791,6 @@ const boot = async (): Promise<void> => {
     if (params.has('debug'))
       console.log('sporefall: state sharing armed — await sporefallShare("what broke"), or use the pause menu')
   }
-  // A sleeping screen freezes this player — and if this player is the host, it
-  // freezes the authoritative sim and therefore EVERYONE, which looks like a
-  // crash rather than a phone. Acquired here because this is the point of no
-  // return into gameplay: `runLoop` never returns, game-over swaps the world in
-  // place rather than going back to the menu, so the only way out of a game is a
-  // page navigation (Main menu and Refresh both leave that way) — and the
-  // browser releases the lock for us on unload.
-  keepScreenAwake()
   runLoop(
     session,
     renderer,
@@ -1608,6 +1600,20 @@ const runLoop = (
     ends: () => eventLog.forget(),
   })
 
+  // A sleeping screen freezes this player — and if this player is the host, it
+  // freezes the authoritative sim and therefore EVERYONE, which looks like a
+  // crash rather than a phone. Held from here because this is the point of no
+  // return into gameplay: `runLoop` never returns, game-over swaps the world in
+  // place rather than going back to the menu, so the only way out of a game is a
+  // page navigation (Main menu and Refresh both leave that way) — and the
+  // browser releases the lock for us on unload.
+  // Only a run of one's own that waits, paused or over, may lie about in the dark.
+  let calm = false
+  let undrawn = 0
+  const rest = createRest((yes) => {
+    calm = yes
+    renderer.app.ticker.maxFPS = yes ? CALM_FPS : 0
+  })
   let acc = 0
   let last = performance.now()
   // Alone, there is no post to wait for: the browser gives the turns, and Pixi draws in a
@@ -1723,7 +1729,11 @@ const runLoop = (
         const useBy = (slot: number): string | undefined => (slot === followed ? useKey(vis, caps, pads, slot) : padUseKey())
         const use = useSigns.update(view, useBy, menuOpen() || renderer.settingsUi.isOpen())
         renderer.setUseSigns(use.signs, useBy)
-        renderer.draw(view, alpha, dt)
+        undrawn += dt
+        if (!calm || undrawn >= 1 / CALM_FPS) {
+          renderer.draw(view, alpha, undrawn)
+          undrawn = 0
+        }
         hud.update(view)
         vis = stepVisibility(vis, {
           padJoined: anyPadActive(pads),
@@ -1820,6 +1830,7 @@ const runLoop = (
         const paused = menuOpen()
         sight.frame(paused)
         if (!paused) cameBack = undefined // they are in it again
+        rest(canPause && paused, canPause && !!view.gameOver, dt)
         crew = new Set(view.entities.flatMap((e) => (e.playerCtl && !e.dead ? [e.playerCtl.playerId] : [])))
         if (canPause && byHand) batteries.frame(coop.dark(), crew, paused)
         pauseOverlay.update(paused, view)

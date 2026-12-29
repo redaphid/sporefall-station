@@ -1,6 +1,7 @@
 // "Stowed: swap it in." In where? A gun holds four, and the fifth find went into a
 // drawer nobody had ever been shown. So until somebody at this screen has moved one
-// about, the news of such a find also says how it is done.
+// about, the news of such a find also says how it is done, and so does the row of
+// icons on the pause card that it sends them to (sequenceStrip.ts).
 
 import { shelf } from '../app/shelf'
 import { STOWED_VERDICT } from '../game/systems/modEffect'
@@ -26,7 +27,8 @@ export const swapDone = (): void => {
     // Private mode, quota.
   }
 }
-const known = (): boolean => {
+/** Somebody at this screen has moved one. */
+export const swapKnown = (): boolean => {
   try {
     return shelf()?.getItem(STORAGE_KEY) === '1'
   } catch {
@@ -37,5 +39,5 @@ const known = (): boolean => {
 /** What to say of a find that went into the drawer. */
 export const stowedWords = (): string => {
   const how = way()
-  return how && !known() ? HOW[how] : STOWED_VERDICT.reason
+  return how && !swapKnown() ? HOW[how] : STOWED_VERDICT.reason
 }

@@ -17,6 +17,8 @@ import { createModSwapQueue, createSwapQueues } from '../input/modSwapQueue'
 import { createHud } from './hud'
 import { createPlates } from './plates'
 import { createScreens } from './screens'
+import { buildSequence } from './sequenceModel'
+import { createSequenceStrip } from './sequenceStrip'
 import { HOW, stowedWords, swapDone, swapsAre, type SwapWay } from './swapWords'
 
 const KNOWN = STOWED_VERDICT.reason
@@ -99,6 +101,27 @@ describe('a find that went into the drawer', () => {
       expect(words.startsWith('stowed: ')).toBe(true)
       expect(words.length).toBeLessThanOrEqual(30)
     }
+  })
+
+  it('and on the pause card the row of icons says it, until it is done or there is nothing to swap', () => {
+    const { people } = evening()
+    const strip = createSequenceStrip(swapDone)
+    const row = (ids: string[]): string => {
+      weaponStack(people[0])!.mods = ids.map((id) => ({ id, stacks: 1 }))
+      strip.update(buildSequence(people[0], 1))
+      return strip.el.textContent!
+    }
+    const tap = (n: number): void => strip.el.querySelectorAll<HTMLElement>('button')[n].click()
+    expect(row(['heavy'])).toContain('next: ')
+    expect(row(['heavy', 'frost'])).toContain('tap two to swap them')
+    tap(0)
+    expect(strip.el.textContent).toContain('tap another to swap')
+    tap(0) // no, not that one
+    expect(strip.el.textContent).toContain('tap two to swap them')
+    tap(0)
+    tap(1)
+    expect(strip.el.textContent).toContain('next: ')
+    expect(row(['frost', 'heavy', 'rapid'])).toContain('next: ')
   })
 
   it('where there is no way to do it, nobody is sent looking for one', () => {

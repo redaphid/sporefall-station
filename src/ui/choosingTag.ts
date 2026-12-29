@@ -40,6 +40,10 @@ const MARGIN = 6
 
 /** The words may stand up to their own width off the middle, a step at a time. */
 const STEP = 12
+/** With both rows full, how far from the friends the middle of the words may go: across,
+ * and up or down. Further off nobody looks for them, and a television is a large place
+ * to search on every frame. */
+const REACH = { x: 300, y: 180 }
 
 interface Spot {
   x: number
@@ -48,7 +52,8 @@ interface Spot {
 
 /** Where the words go, `w` by `h`: over the heads of the friends they are about and of
  * whoever stands among them, or under all their feet, and a little to one side where
- * something `taken` is in the way of both. With room nowhere, under their feet. */
+ * something `taken` is in the way of both. On a small glass both rows may be full: then
+ * in the free place nearest to them. With none in reach, under their feet. */
 export const choosingSpot = (
   about: readonly Spot[],
   bystanders: readonly Spot[],
@@ -63,13 +68,27 @@ export const choosingSpot = (
     const ys = [...about, ...near.filter((p) => p.x > left - BODY && p.x < left + w + BODY)].map((p) => p.y)
     return [Math.min(...ys) - OVER - h, Math.max(...ys) + UNDER].map((top) => ({ left, top: Math.round(top) }))
   }
-  const free = ({ left, top }: { left: number; top: number }): boolean =>
-    top >= MARGIN && top + h <= screen.screenH - MARGIN && !taken({ left, top, right: left + w, bottom: top + h })
+  // A pixel less each way: the two rows are rounded.
+  const bodies = [...about, ...bystanders].map((p): Box => ({ left: p.x - BODY, right: p.x + BODY, top: p.y - OVER + 1, bottom: p.y + UNDER - 1 }))
+  const free = ({ left, top }: { left: number; top: number }): boolean => {
+    const box = { left, top, right: left + w, bottom: top + h }
+    return top >= MARGIN && box.bottom <= screen.screenH - MARGIN && !bodies.some((b) => meets(b, box)) && !taken(box)
+  }
   for (let off = 0; off <= w; off += STEP) {
     const spot = [...spots(off), ...spots(-off)].find(free)
     if (spot) return spot
   }
-  return spots(0)[1]
+  const height = about.reduce((sum, p) => sum + p.y, 0) / about.length - (OVER - UNDER) / 2
+  let best = spots(0)[1]
+  let least = Infinity
+  const from = { left: Math.max(MARGIN, Math.round(mid - w / 2 - REACH.x)), top: Math.max(MARGIN, Math.round(height - h / 2 - REACH.y)) }
+  const to = { right: Math.min(screen.screenW - MARGIN, mid + w / 2 + REACH.x), bottom: Math.min(screen.screenH - MARGIN, height + h / 2 + REACH.y) }
+  for (let top = from.top; top + h <= to.bottom; top += STEP)
+    for (let left = from.left; left + w <= to.right; left += STEP) {
+      const far = Math.hypot(left + w / 2 - mid, top + h / 2 - height)
+      if (far < least && free({ left, top })) [best, least] = [{ left, top }, far]
+    }
+  return best
 }
 
 export interface ChoosingTag {

@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Hub } from '../net/transport/testRelay'
 import { CALM_FPS, CALM_S, LEFT_S } from './atRest'
-import { click, draw, glass, me, menu, page, playing, press, until, wait, world } from './bootTestkit'
+import { answered, click, draw, glass, me, menu, page, playing, press, until, wait, world } from './bootTestkit'
 
 vi.mock('../render/renderer', async () => (await import('./bootTestkit')).noPicture())
 vi.mock('./pwa', async () => (await import('./bootTestkit')).noWorker())
@@ -113,6 +113,7 @@ it('a host with the menu up carries the others: lit, and drawn at every turn', a
   await import('../main')
   await menu()
   click('Play online')
+  await answered()
   await until(() => document.querySelector('[data-role="online-host"]'))
   press('online-host')
   await until(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Start game'))

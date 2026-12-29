@@ -23,6 +23,7 @@ it('no press outlives its page', async () => {
   const steps = vi.spyOn(history, 'pushState')
   const pressed = (): boolean => window.dispatchEvent(new Event('pointerup'))
 
+  history.replaceState(null, '', '/')
   pressed()
   await wait(100)
   expect(steps, 'a press lays its step a moment later, or there is nothing to outlive').toHaveBeenCalled()

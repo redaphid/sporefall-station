@@ -86,6 +86,10 @@ export const clearBench = (): void => {
   due.clear()
 }
 
+/** Who listens on the window. In a browser they go with their page, and here the window
+ * outlives it: the last page would go on judging the presses on the next. */
+const ears: Parameters<typeof window.addEventListener>[] = []
+
 // Once a file: a mock's factory loads this module anew, in the middle of a test.
 if (!kept.__bench) {
   kept.__bench = true
@@ -96,6 +100,11 @@ if (!kept.__bench) {
     return timer
   }, set)
   afterAll(clearBench)
+  const listen = window.addEventListener.bind(window)
+  window.addEventListener = (...a: Parameters<typeof listen>) => {
+    ears.push(a)
+    listen(...a)
+  }
 }
 
 let frames: FrameRequestCallback[] = []
@@ -104,6 +113,8 @@ let clock = 0
 /** An empty page at `path`, before the game's script. */
 export const page = (path: string): void => {
   frames = []
+  for (const [type, ear, how] of ears.splice(0)) window.removeEventListener(type, ear, how)
+  document.head.innerHTML = ''
   Object.assign(night, { broken: false, swaps: 0, waiting: false })
   settings.open = false
   Object.assign(glass, { gone: false, alphas: [], time: 0, maxFPS: 0 })
@@ -128,7 +139,17 @@ export const world = (): World => (window as unknown as { world: World }).world
 export const me = (): Entity => world().entities.find((e) => e.playerCtl?.playerId === 0)!
 
 export const menu = (): Promise<void> => until(() => document.querySelector('[data-role="start-menu"]'))
-export const playing = (): Promise<void> => until(() => document.querySelector('[data-role="pause-button"]') && 'world' in window)
+/** The station stands, and its first picture is out. Until then the glass goes on as it
+ * does anywhere: a menu answers its press before it does the work (ui/heard.ts). From
+ * here on only `draw` does. */
+export const playing = async (): Promise<void> => {
+  await until(() => {
+    if (document.querySelector('[data-role="pause-button"]') && 'world' in window) return true
+    draw()
+    return false
+  })
+  await answered()
+}
 
 /** Draw `n` pictures, a tick of the station apart, or `ms`. */
 export const draw = (n = 1, ms = 1000 / 30 + 0.01): void => {
@@ -138,6 +159,14 @@ export const draw = (n = 1, ms = 1000 / 30 + 0.01): void => {
     const due = frames
     frames = []
     for (const f of due) f(clock)
+  }
+}
+
+/** What was pressed has been done, and is on the glass. */
+export const answered = async (): Promise<void> => {
+  for (let i = 0; i < 2; i++) {
+    draw()
+    await wait(0)
   }
 }
 

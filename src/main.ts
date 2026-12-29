@@ -55,6 +55,9 @@ import { findPlayable, PLAYABLES } from './playable/registry'
 import { buildPlayWorld } from './playable/start'
 import { deserializeWorld, serializeWorld, type WorldJson } from './game/serialize'
 import type { World } from './game/world'
+import type { Film } from './app/lastSeconds'
+import { createReels } from './app/reels'
+import { createTape } from './app/tape'
 import { createPersister, readSave, type Persister } from './app/persistence'
 import { shelf } from './app/shelf'
 import { loadSettings } from './app/settings'
@@ -133,6 +136,7 @@ import { createLobbyUi, pickHost, pickMode, type GameMode } from './ui/menu'
 import { TEST_SCENARIOS_HASH } from './ui/testScenarios'
 import { createLids } from './ui/seatBar'
 import { createNoPicture } from './ui/noPicture'
+import { createReelScreen } from './ui/reelScreen'
 import { createScreens, restartAffordance } from './ui/screens'
 import { createOverlay } from './ui/overlay'
 import { currentScale, installStage, lockLandscape } from './ui/orientation'
@@ -158,8 +162,11 @@ interface OwnHands {
  * running because something can capture it, and a capture is only worth having
  * because the ring gave it run-up. */
 interface StateSharing {
-  /** Called from the frame loop after every live tick. */
-  afterTick(): void
+  /** Called from the frame loop after every live tick, or with what a link pressed in
+   * a tick that it played itself. */
+  afterTick(replayed?: Map<number, InputCmd>): void
+  /** The end of this run, once it has one and there is enough of it to show. */
+  readonly film: Film | undefined
   /** Capture → self-check → upload. Rejects with the real reason. */
   share(note?: string): Promise<ShareResult>
 }
@@ -739,10 +746,10 @@ const boot = async (): Promise<void> => {
   // Armed always rather than lazily on first tap, and the cost is why that is
   // affordable: one `serializeWorld` per 30 ticks (1 s) against the autosave's
   // existing one per 45 — the same order as a cost every device already pays —
-  // plus two `WorldJson` held in memory and, per tick, two ints and a clone of a
-  // small input map. Arming on first tap would have been cheaper still, but it
-  // hands the FIRST share — the one taken seconds after the bug, the only one
-  // that matters — zero run-up.
+  // plus some ten `WorldJson` held in memory (the last eight seconds, which the end of
+  // a run is shown from) and, per tick, two ints and a clone of a small input map.
+  // Arming on first tap would have been cheaper still, but it hands the FIRST share —
+  // the one taken seconds after the bug, the only one that matters — zero run-up.
   //
   // Host/solo only: `NetClientSession` does not own the world it would upload.
   // An online or Bluetooth HOST does: its ring records every player's commands,
@@ -754,45 +761,15 @@ const boot = async (): Promise<void> => {
   if (sharingHost) {
     const host = sharingHost
     const netHost = session instanceof NetHostSession
-    const { StateRing, shareState } = sharing
-    let ring = new StateRing(host.world)
-    // ORDER MATTERS, and getting it wrong is exactly the bug this feature is
-    // built to catch. `onTickInputs` fires BEFORE `tickWorld`, so it can only
-    // STASH the composed slot→command map — the ground-truth input the world is
-    // a pure function of. The ring is fed AFTER the tick (see `afterTick` below,
-    // called from the frame loop next to `debug?.afterTick()`), because a
-    // checkpoint taken pre-tick is misaligned by one tick against the inputs
-    // recorded alongside it, and a replay from it drifts. The capture-time
-    // self-check caught precisely that during development.
-    let pending: Map<number, InputCmd> | undefined
-    host.onTickInputs = (inputs) => {
-      pending = new Map([...inputs].map(([slot, cmd]) => [slot, { ...cmd }]))
-    }
-    // New Seed / play-again REPLACES the world object; the buffered history then
-    // belongs to a world that no longer exists, so start the ring over.
-    let seen = host.world
-    const rebindRing = (): void => {
-      if (host.world !== seen) {
-        seen = host.world
-        ring = new StateRing(host.world)
-      }
-    }
+    const { shareState } = sharing
+    const tape = createTape(host)
     shareHistory = {
-      observe: (w, inputs) => {
-        rebindRing()
-        ring.observe(w, inputs)
-      },
-      reset: (w) => {
-        rebindRing()
-        ring.reset(w)
-      },
+      observe: (w, inputs) => tape.ring.observe(w, inputs),
+      reset: (w) => tape.ring.reset(w),
     }
     // The one capture path. The button and the console verb both land here, so
     // there is nothing to keep in sync and no second implementation to drift.
-    const share = async (note?: string): Promise<ShareResult> => {
-      rebindRing()
-      return shareState(host.world, { note }, ring, undefined, netHost)
-    }
+    const share = (note?: string): Promise<ShareResult> => shareState(host.world, { note }, tape.ring, undefined, netHost)
     ;(window as unknown as { sporefallShare: unknown }).sporefallShare = async (note?: string) => {
       const r = await share(note)
       console.log(
@@ -802,14 +779,11 @@ const boot = async (): Promise<void> => {
       )
       return r
     }
-    // Fed from the frame loop AFTER each tick, so the recorded inputs and the
-    // checkpoint they are replayed from describe the same instant.
     stateRing = {
-      afterTick: () => {
-        rebindRing()
-        if (!pending) return
-        ring.observe(host.world, pending)
-        pending = undefined
+      // Fed from the frame loop after each tick (app/tape.ts says why after).
+      afterTick: (replayed) => tape.afterTick(replayed),
+      get film() {
+        return tape.film
       },
       share,
     }
@@ -1592,6 +1566,31 @@ const runLoop = (
   const eventLog = createEventLog()
   const simWorld = (): World | undefined => ('world' in session ? (session as HostSession).world : undefined)
 
+  const reels = createReels({
+    film: () => stateRing?.film,
+    screen: createReelScreen(uiMount),
+    offer: screens.offerReel,
+    camera: renderer.camera,
+    glass: () => ({ w: renderer.app.screen.width, ui: uiMount.clientWidth }),
+    worldToScreen: renderer.worldToScreen,
+    headOf: renderer.overHead,
+    draw: (view, alpha, dt) => {
+      renderer.setUseSigns([])
+      renderer.setReticles([])
+      // Felt as it was, by the same hands. Else the phone on the table would hum for them.
+      renderer.setPads(document.hidden ? [] : inHand(coop.debug(), navigator.getGamepads?.() ?? [], { slot: view.self?.playerCtl?.playerId, busy: false }))
+      renderer.draw(view, alpha, dt)
+      hud.update(view)
+    },
+    // The updater takes the last screen for a good moment to load the page anew.
+    begins: () => {
+      updates.reportMoment('inRun', 0)
+      aimRing.update(undefined)
+    },
+    // Those of the reel are the picture's last; what came in meanwhile is old news.
+    ends: () => eventLog.forget(),
+  })
+
   let acc = 0
   let last = performance.now()
   // Alone, there is no post to wait for: the browser gives the turns, and Pixi draws in a
@@ -1643,7 +1642,10 @@ const runLoop = (
           // input is ignored until it reconverges on the captured frame; the
           // banner from stateReplay.ts is what stops the viewer concluding the
           // game has hung.
-          if (stateReplay?.active) stateReplay.step()
+          if (stateReplay?.active) {
+            const pressed = stateReplay.step()
+            stateRing?.afterTick(pressed)
+          }
           else {
             session.tick()
             stateRing?.afterTick() // record AFTER the tick — see the arming block
@@ -1660,6 +1662,8 @@ const runLoop = (
           const w = hostWorld()
           if (w) persister.maybeSave(w)
         }
+        reels.develop(dt)
+        if (reels.show(dark ? 0 : dt)) return
         const alpha = acc / SIM_DT
         const drawn = session.renderView()
         if (!simWorld()) eventLog.frame(drawn.tick, drawn.events)

@@ -50,8 +50,33 @@ export const SW_GLOB_PATTERNS: readonly string[] = [
  * player downloads the whole list. */
 export const SW_MAX_FILE_BYTES = 4 * 1024 * 1024
 
-/** Deep links and home-screen launches are navigations — serve the shell. */
-export const SW_NAVIGATE_FALLBACK = 'index.html'
+/**
+ * Deep links and home-screen launches are navigations — serve the shell. But under a
+ * name that only this version has.
+ *
+ * A deploy takes some 25 seconds to reach every machine that answers for the site, and
+ * until then the old version and the new one answer by turns. The scripts are safe from
+ * that: their names carry a hash, the other side says 404, the install fails and the
+ * worker comes back later. `index.html` is called the same on both sides. The worker
+ * kept the old one with the new scripts, and a page that names scripts the copy does not
+ * have never starts again, least of all offline. So there is no request left in the
+ * shell that the wrong side could answer.
+ */
+export const frontPageOf = (version: string): string => `assets/front-${version.replace(/\W/g, '') || 'dev'}.html`
+
+interface Precached {
+  url: string
+  revision: string | null
+  size: number
+}
+
+/** For the build: put the page there under that name too, and have the worker keep that
+ * one. `put` copies a file inside dist/. Without a page there is no shell: no build. */
+export const keepFrontPageAs = (front: string, put: (from: string, to: string) => void) => (entries: Precached[]) => {
+  if (!entries.some((e) => e.url === 'index.html')) throw new Error('no index.html in the list of the offline copy')
+  put('index.html', front)
+  return { manifest: entries.map((e) => (e.url === 'index.html' ? { ...e, url: front } : e)), warnings: [] }
+}
 
 /**
  * ...but NEVER for these. `/ota/*` and `/ws/*` are Worker routes, and

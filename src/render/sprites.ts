@@ -719,6 +719,7 @@ export class EntityViews {
         this.views.set(e.id, view)
       }
       view.seen = true
+      if (cut) view.anim = {} // a second run gives the same ids to other bodies
 
       const character = this.art.isCharacterSprite(artKey)
       const moving = entityMoving(e, SIM_DT)

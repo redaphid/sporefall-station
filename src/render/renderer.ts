@@ -17,6 +17,8 @@ import { BLAST_LOOK } from './blast'
 import { blastTint } from './bulletVisuals'
 import { DistortionPool, packPrims, specsForEvents, sustainedSpecs, type UvProjector } from './distortion'
 import { resolveAnimTpfs, resolvePalette, resolveThemeId, type ThemeChain } from './theme'
+import { oneEasel } from './easel'
+import { bringLateImages, lateImage, lettersAgain, watchPicture, type Drawer } from './lostPicture'
 import { loadSpriteTextures, loadThemeChain, listThemes, type ArtProgress } from './themeLoader'
 import { setActiveThemeChain } from './themeState'
 import { worldScale } from './bigScreen'
@@ -76,6 +78,8 @@ export interface GameRenderer {
   camera: Camera
   setLevel(level: Level): void
   draw(view: RenderView, alpha: number, dt: number): void
+  /** The phone has taken the picture away, or it is not all drawn again yet. */
+  readonly pictureGone: boolean
   /** Hot-swap the active visual theme (presentation only — never touches the
    * sim). Resolves when the new assets are baked and applied. */
   setTheme(id: string): Promise<void>
@@ -124,6 +128,9 @@ export interface GameRenderer {
   leftHanded(): boolean
 }
 
+/** A late image of a weapon, and not of the thing by that name on the floor. */
+const GUN = 'gun:'
+
 /** Canvas clear color when no theme palette provides one. */
 const DEFAULT_BACKGROUND = 0x0b0b12
 
@@ -159,6 +166,17 @@ export const createRenderer = async (
     roundPixels: true,
   })
   mount.appendChild(app.canvas)
+  oneEasel(app.renderer)
+  // One at a time: a change of theme, and all the art again when the phone took it away.
+  let allDrawn = (): void => {}
+  let atWork = new Promise<void>((done) => (allDrawn = done))
+  const inTurn = (work: () => Promise<void>): Promise<void> => (atWork = atWork.then(work, work))
+  const picture = watchPicture(
+    app.canvas,
+    app.renderer as unknown as Drawer,
+    () => inTurn(() => redraw()),
+    () => bringLateImages(document, (key) => (key.startsWith(GUN) ? weaponThumb(key.slice(GUN.length)) : entityThumb(key))),
+  )
 
   // --- Theme: `?theme=` (dev, session-only) beats the persisted setting.
   // Default is the hi-res pack; its chain is [swampspace-hires, swampspace] and
@@ -445,6 +463,7 @@ export const createRenderer = async (
   const entityThumb = (plainKey: string): string | undefined => {
     const artKey = indoorArtKey(plainKey, indoor)
     if (thumbs.has(artKey)) return thumbs.get(artKey)
+    if (picture.gone) return lateImage(artKey)
     let url: string | undefined
     try {
       const canvas = app.renderer.extract.canvas(portraitTexture(inner, artKey)) as HTMLCanvasElement
@@ -463,6 +482,7 @@ export const createRenderer = async (
     if (weaponThumbs.has(weaponId)) return weaponThumbs.get(weaponId)
     let url: string | undefined
     const tex = weaponPicture(inner, weaponId)
+    if (tex && picture.gone) return lateImage(GUN + weaponId)
     try {
       if (!tex) throw new Error('no art')
       const canvas = app.renderer.extract.canvas(tex) as HTMLCanvasElement
@@ -473,14 +493,18 @@ export const createRenderer = async (
     weaponThumbs.set(weaponId, url)
     return url
   }
-  const setTheme = async (id: string): Promise<void> => {
-    chain = await loadThemeChain(id)
-    setActiveThemeChain(chain)
+  const setTheme = (id: string): Promise<void> =>
+    inTurn(async () => {
+      chain = await loadThemeChain(id)
+      setActiveThemeChain(chain)
+      await redraw()
+      applyThemePalette(chain)
+      thumbs.clear() // thumbnails must re-extract from the swapped registry
+      weaponThumbs.clear() // weapon pictures too
+    })
+  const redraw = async (): Promise<void> => {
     const { whites } = inner
     inner = await buildArt(chain)
-    applyThemePalette(chain)
-    thumbs.clear() // thumbnails must re-extract from the swapped registry
-    weaponThumbs.clear() // weapon pictures too
     // Rebake the static tile layer and drop pooled entity sprites so every
     // layer re-pulls textures from the swapped registry on the next frame.
     if (currentLevel) tilemap.build(currentLevel, art)
@@ -489,6 +513,7 @@ export const createRenderer = async (
     bullets.refresh()
     playerMarkers.refresh()
     verbMarkers.refresh()
+    for (const root of [app.stage, sceneRoot]) lettersAgain(root)
   }
 
   const native = Capacitor.isNativePlatform()
@@ -558,9 +583,13 @@ export const createRenderer = async (
     app.canvas.style.height = `${app.canvas.height / app.renderer.resolution}px`
   })
   resize()
+  allDrawn()
 
   return {
     app,
+    get pictureGone() {
+      return picture.gone
+    },
     camera,
     resize,
     setTheme,
@@ -594,6 +623,7 @@ export const createRenderer = async (
     setLevel(level: Level): void {
       currentLevel = level
       entities.setLevel(level)
+      distortion.clear() // its waves are in the old level's places, by the old run's clock
       tilemap.build(level, art)
       indoor = isIndoorLevel(level)
       entities.setIndoor(indoor)
@@ -701,8 +731,9 @@ export const createRenderer = async (
         const stop = burst(stops, ticks)
         contact = Math.floor(stop) > 0
         hitstop = camera.steady ? 0 : addHitstop(hitstop, stop)
-        // `until` is the host's tick; a guest's own count runs on across runs.
-        darkWing = updateDarkWing(darkWing, view.events, view.simTick ?? view.tick)
+        // Whoever has the world knows which wing is dark. A guest has only heard it said;
+        // and `until` is the host's tick, for a guest's own count runs on across runs.
+        darkWing = 'blackout' in view ? updateDarkWing(null, view.blackout ? [view.blackout] : [], view.tick) : updateDarkWing(darkWing, view.events, view.simTick ?? view.tick)
         darkLayer.clear()
         if (darkWing) {
           const r = darkWing.rect
@@ -715,6 +746,8 @@ export const createRenderer = async (
         // Distortion primitives (backbuffer pipeline): expire, then spawn from
         // this tick's events and refresh the sustained (fire-cell / deep-stack
         // round) prims. Pool-capped; pure functions of the tick + world state.
+        // The clock went back: these ripples are of a time that has not come yet.
+        if (ticks < 0) distortion.clear()
         distortion.update(view.tick)
         for (const spec of specsForEvents(view.events, view.tick)) distortion.spawn(spec, view.tick)
         for (const spec of sustainedSpecs(view.entities)) distortion.spawn(spec, view.tick)

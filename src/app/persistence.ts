@@ -86,13 +86,21 @@ export const makeEnvelope = (world: World, now: number): SaveEnvelope => ({
  * (e.g. level-checksum drift). NEVER throws — a bad save must fall back to a
  * fresh game, not crash the boot.
  */
-export const restoreEnvelope = (raw: unknown): World | null => {
+export const restoreEnvelope = (raw: unknown): World | null => restoreKept(raw)?.world ?? null
+
+/** A run as it was kept, and when. */
+export interface KeptRun {
+  world: World
+  savedAt: number
+}
+
+const restoreKept = (raw: unknown): KeptRun | null => {
   try {
     if (typeof raw !== 'object' || raw === null) return null
     const env = raw as Partial<SaveEnvelope>
     if (env.v !== SAVE_VERSION) return null // schema drift → discard
     if (typeof env.world !== 'object' || env.world === null) return null
-    return deserializeWorld(env.world as WorldJson)
+    return { world: deserializeWorld(env.world as WorldJson), savedAt: Number(env.savedAt) }
   } catch {
     return null // corrupt snapshot / checksum drift / any deserialize failure
   }
@@ -108,12 +116,13 @@ export const clearSave = (store: KeyValueStore): void => {
 }
 
 /** Serialize + write the world to the save slot. Non-fatal on quota/private-mode
- * failure — the run simply won't persist. */
-export const writeSave = (store: KeyValueStore, world: World, now: number): void => {
+ * failure — the run simply won't persist, and this says so (false). */
+export const writeSave = (store: KeyValueStore, world: World, now: number): boolean => {
   try {
     store.setItem(SAVE_KEY, JSON.stringify(makeEnvelope(world, now)))
+    return true
   } catch {
-    // Private-mode / quota failures are non-fatal; the run just won't persist.
+    return false
   }
 }
 
@@ -122,7 +131,10 @@ export const writeSave = (store: KeyValueStore, world: World, now: number): void
  * save / it is corrupt / the version mismatches. A save that fails to parse or
  * restore is DROPPED here so a broken blob can't wedge every subsequent boot.
  */
-export const readSave = (store: KeyValueStore): World | null => {
+export const readSave = (store: KeyValueStore): World | null => readKept(store)?.world ?? null
+
+/** The same, with the time it was written. */
+export const readKept = (store: KeyValueStore): KeptRun | null => {
   // Rebrand migration: adopt a pre-rename save before reading (one-time copy).
   migrateLegacyKey(store, SAVE_KEY, LEGACY_SAVE_KEY)
   let raw: string | null
@@ -139,9 +151,9 @@ export const readSave = (store: KeyValueStore): World | null => {
     clearSave(store) // garbage JSON — drop it so we don't choke on every boot
     return null
   }
-  const world = restoreEnvelope(parsed)
-  if (!world) clearSave(store) // version drift / bad snapshot — discard
-  return world
+  const kept = restoreKept(parsed)
+  if (!kept) clearSave(store) // version drift / bad snapshot — discard
+  return kept
 }
 
 /** ~1.5 s of sim time at SIM_RATE=30. Throttle cadence: JSON-serializing the
@@ -161,6 +173,8 @@ export interface Persister {
   /** Discard the save and reset the throttle (new run / game-over overwrite).
    * `forGood`: there is no new run, the player walked out of this one. */
   clear(forGood?: boolean): void
+  /** The run is safely down: whoever comes back finds it. */
+  readonly down: boolean
 }
 
 export const createPersister = (
@@ -171,11 +185,20 @@ export const createPersister = (
   const now = opts.now ?? (() => Date.now())
   // -Infinity so the first eligible call saves promptly, then cadence takes over.
   let lastSavedTick = -Infinity
+  let down = false
+  // The last screen has its sea of fog too, and that moves. A page left open on it would
+  // write its dead run down for good, over the one they play in another by now.
+  let over = false
   const save = (world: World): void => {
-    writeSave(store, world, now())
+    if (world.gameOver && over) return
+    down = writeSave(store, world, now())
+    over = world.gameOver && down
     lastSavedTick = world.tick
   }
   return {
+    get down() {
+      return down
+    },
     maybeSave(world) {
       if (world.tick - lastSavedTick >= intervalTicks) save(world)
     },
@@ -186,6 +209,7 @@ export const createPersister = (
     },
     clear() {
       clearSave(store)
+      down = false
       lastSavedTick = -Infinity
     },
   }

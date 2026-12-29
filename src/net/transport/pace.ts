@@ -68,6 +68,11 @@ export class Pace {
     this.lossy = !send
   }
 
+  /** How many echoes are still to come. */
+  get waiting(): number {
+    return this.out.length
+  }
+
   murmur(now: number): void {
     this.send?.()
     this.sent(now)

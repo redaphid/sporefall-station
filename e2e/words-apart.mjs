@@ -216,6 +216,7 @@ for (const { label, safe, ...ctxOpts } of SCREENS) {
         const byId = world.entities.find((b) => b.playerCtl).id
         if (over) floorSays({ ...over, byId })
         floorSays({ byId, ...x })
+        if (x.type === 'floorChange') world.floor = x.floor // the sign waits till you are there
       }, e)
       await page.waitForTimeout(750)
       const words = await page.evaluate(WORDS)
@@ -232,6 +233,7 @@ for (const { label, safe, ...ctxOpts } of SCREENS) {
       for (const b of inTheWay) if (said.some((x) => over(x, { l: b.left, r: b.right, t: b.top, b: b.bottom }))) covered.push(`${at}: on "${b.what}"`)
       if (e.type === 'lockdown') await shot(`news${e.over ? '-and-why' : ''}${bar ? '-boss-bar' : ''}`)
       await page.waitForTimeout(2100)
+      await page.evaluate(() => (world.floor = 1))
     }
   }
   await page.evaluate(() => document.querySelector('#ui').style.setProperty('--sf-boss-drop', '0px'))

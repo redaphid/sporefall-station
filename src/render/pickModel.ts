@@ -102,7 +102,8 @@ export const createPickTracker = (): PickTracker => {
       if (!ring) ui.prompt = promptFor(view)
       if (toast) {
         const left = toast.untilTick - view.tick
-        if (left <= 0) toast = undefined
+        // More than there ever was: another run has begun, and its clock with it.
+        if (left <= 0 || left > TOAST_TICKS) toast = undefined
         else ui.toast = { doorId: toast.doorId, x: toast.x, y: toast.y, text: toast.text, life: left / TOAST_TICKS }
       }
       return ui

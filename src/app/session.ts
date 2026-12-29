@@ -6,6 +6,7 @@ import type { ModifierView } from '../game/floorModifiers'
 import type { Level } from '../game/levelgen/level'
 import type { SealKeys } from '../game/sealKeys'
 import type { Annotation, SimEvent, Vec2 } from '../game/types'
+import type { LightsOut } from '../game/systems/complexDirector'
 import type { Went } from '../game/went'
 import type { RunMode } from '../game/world'
 
@@ -51,6 +52,9 @@ export interface RenderView {
   /** The station alarm, 0 to 3 (systems/alarm.ts). On a client it is whatever the
    * host sent, so read it through `alarmLevel` (ui/alarmModel.ts). */
   alarm?: number
+  /** The wing that is dark, or undefined when none is. Absent on a client, which was told
+   * when the lights went out (render/complexLook.ts). */
+  blackout?: LightsOut
   /** Difficulty rules in force (host truth; clients mirror it from the host). */
   mode?: RunMode
   /** Party-shared comebacks left this run (only meaningful in `normal`). */

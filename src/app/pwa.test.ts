@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
-import { shouldRegisterSw, SW_UPDATE_INTERVAL_MS, updateWaiting, type PwaEnv } from './pwa'
+import { followDownload, shouldRegisterSw, SW_UPDATE_INTERVAL_MS, updateWaiting, type PwaEnv } from './pwa'
 
 // The offline service worker is WEB-ONLY on purpose. Getting this guard wrong is
 // not a cosmetic bug in either direction:
@@ -71,5 +71,29 @@ describe('updateWaiting', () => {
   it('is null with nothing waiting or no registration yet', () => {
     expect(updateWaiting({ active: running, waiting: null })).toBeNull()
     expect(updateWaiting(undefined)).toBeNull()
+  })
+})
+
+describe('followDownload', () => {
+  const played = (...states: ServiceWorkerState[]): string[] => {
+    const heard: string[] = []
+    let turn = (): void => {}
+    const worker = { state: 'installing' as ServiceWorkerState, addEventListener: (_: string, f: unknown) => void (turn = f as () => void) }
+    followDownload(worker as unknown as ServiceWorker, { onWorkerInstalled: async () => (heard.push('installed'), 'staged' as const), onWorkerLost: () => void heard.push('lost') })
+    for (const state of states) {
+      worker.state = state
+      turn()
+    }
+    return heard
+  }
+
+  it('arrives, or is lost on the way', () => {
+    expect(played('installed', 'activating', 'activated')).toEqual(['installed'])
+    expect(played('redundant')).toEqual(['lost'])
+  })
+
+  it('ADVERSARIAL: put aside by a newer one after it arrived, it was not lost', () => {
+    expect(played('installed', 'redundant')).toEqual(['installed'])
+    expect(played('installed', 'activating', 'activated', 'redundant')).toEqual(['installed'])
   })
 })

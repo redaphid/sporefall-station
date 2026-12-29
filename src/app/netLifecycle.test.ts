@@ -373,7 +373,7 @@ describe('connection lifecycle — ghost expiry at the 90s boundary', () => {
     const { slot, token, entityId } = await seedGhost(hub, host)
 
     for (let i = 0; i < REJOIN_GRACE_TICKS; i++) host.tick()
-    expect(host.world.byId.get(entityId)?.dead).toBe(true)
+    expect(host.world.byId.get(entityId)).toBeUndefined()
 
     const back = hub.addRawCentral()
     back.connect()
@@ -385,16 +385,18 @@ describe('connection lifecycle — ghost expiry at the 90s boundary', () => {
     expect(findMsg<{ reason: string }>(back.received(), MsgType.Reject)?.reason).toMatch(/too long/i)
   })
 
-  it('sweeps the expired avatar out of the world one tick later', async () => {
+  it('takes the expired avatar out of the world on that tick, not one tick later as one more who has fallen', async () => {
     const hub = new MockHub()
     const host = new NetHostSession(12, 'Alice', stubInput(), hub.hostTransport)
     await host.start()
     const { entityId } = await seedGhost(hub, host)
     host.world.entities = host.world.entities.filter((e) => !e.ai) // only the grace window may end it
-    for (let i = 0; i < REJOIN_GRACE_TICKS; i++) host.tick()
-    expect(host.world.byId.get(entityId)).toBeDefined() // flagged dead, not yet swept
+    for (let i = 0; i < REJOIN_GRACE_TICKS - 1; i++) host.tick()
+    expect(host.world.byId.get(entityId)?.dead).toBeFalsy() // a chair kept warm, to the last
+    expect(host.world.byId.get(entityId)).toBeDefined()
     host.tick()
     expect(host.world.byId.get(entityId)).toBeUndefined()
+    expect(host.world.entities.filter((e) => e.playerCtl && e.id === entityId)).toEqual([])
   })
 
   it('frees the expired slot for a brand-new joiner', async () => {

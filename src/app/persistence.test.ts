@@ -201,14 +201,64 @@ describe('persistence — throttled persister', () => {
     expect(serializeWorld(restored)).toEqual(serializeWorld(w))
   })
 
+  it('a run that is over is written down once, however long the last screen stays up', () => {
+    const store = memStore()
+    const set = vi.spyOn(store, 'setItem')
+    const persister = createPersister(store, { intervalTicks: 10, now: () => 0 })
+    const w = liveWorld(1, 20)
+    persister.maybeSave(w)
+    w.gameOver = true
+    const lie = (n: number): void => {
+      for (let i = 0; i < n; i++) {
+        w.tick++ // the fog moves on
+        persister.maybeSave(w)
+      }
+      persister.flush(w)
+    }
+    lie(60)
+    expect(set).toHaveBeenCalledTimes(2)
+    expect(readSave(store)!.gameOver).toBe(true)
+
+    // The game is open a second time, on the home screen: "Run it back", and away with it.
+    const other = createPersister(store, { intervalTicks: 10, now: () => 0 })
+    const next = liveWorld(2, 30)
+    other.clear()
+    other.flush(next)
+    lie(60)
+    expect([readSave(store)!.gameOver, readSave(store)!.seed]).toEqual([false, 2])
+
+    // And this page too can begin again: then it is written like any other.
+    persister.clear()
+    persister.maybeSave(liveWorld(3, 5))
+    expect(readSave(store)!.seed).toBe(3)
+  })
+
+  it('the end of a run is tried again if there was no room for it', () => {
+    const store = memStore()
+    const persister = createPersister(store, { intervalTicks: 10, now: () => 0 })
+    const w = liveWorld(1, 20)
+    w.gameOver = true
+    const full = vi.spyOn(store, 'setItem').mockImplementation(() => {
+      throw new Error('full')
+    })
+    persister.maybeSave(w)
+    expect([persister.down, readSave(store)]).toEqual([false, null])
+    full.mockRestore()
+    w.tick += 10
+    persister.maybeSave(w)
+    expect([persister.down, readSave(store)?.gameOver]).toEqual([true, true])
+  })
+
   it('clear() removes the save and resets the throttle', () => {
     const store = memStore()
     const persister = createPersister(store, { intervalTicks: 45, now: () => 0 })
     const w = liveWorld(1, 50)
     persister.maybeSave(w)
     expect(store.map.has(SAVE_KEY)).toBe(true)
+    expect(persister.down).toBe(true)
     persister.clear()
     expect(store.map.has(SAVE_KEY)).toBe(false)
+    expect(persister.down).toBe(false) // nothing to come back to
     // Throttle reset → the very next maybeSave writes again immediately.
     const set = vi.spyOn(store, 'setItem')
     persister.maybeSave(w)

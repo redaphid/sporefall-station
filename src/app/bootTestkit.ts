@@ -16,12 +16,22 @@ import { createWebUpdater } from './webUpdate'
 /** The night delivery. `comes`: a new build is down and complete. `swaps`: how often this
  * page has gone over to it. Kept on the window: a test loads the modules anew. */
 interface Night {
+  /** This build cannot draw on this phone. */
+  broken: boolean
   swaps: number
   waiting: boolean
   comes: () => Promise<void>
 }
-const kept = globalThis as unknown as { __night?: Night }
-export const night: Night = (kept.__night ??= { swaps: 0, waiting: false, comes: () => Promise.reject(new Error('no page yet')) })
+const kept = globalThis as unknown as { __night?: Night; __settings?: { open: boolean }; __glass?: { gone: boolean; alphas: number[]; time: number; maxFPS: number } }
+export const night: Night = (kept.__night ??= { broken: false, swaps: 0, waiting: false, comes: () => Promise.reject(new Error('no page yet')) })
+
+/** The settings panel: the picture draws it, so here it is only open or shut. */
+export const settings = (kept.__settings ??= { open: false })
+
+/** Whether the phone has taken the picture away, and how far into its tick each picture
+ * was drawn, and how much time all of them have been told of.
+ * `maxFPS`: how many a second pixi was asked for, 0 for all it can. */
+export const glass = (kept.__glass ??= { gone: false, alphas: [], time: 0, maxFPS: 0 })
 
 export const noWorker = () => ({
   registerPwa: () => {
@@ -45,16 +55,20 @@ const nothing = (): void => {}
 
 export const noPicture = () => ({
   createRenderer: (mount: HTMLElement) => {
+    if (night.broken) return Promise.reject(new Error('no light on this deck'))
     const canvas = document.createElement('canvas')
     mount.appendChild(canvas)
     return Promise.resolve({
-      app: { canvas, screen: { width: 1280, height: 720 }, render: nothing, ticker: { stop: nothing } },
+      app: { canvas, screen: { width: 1280, height: 720 }, render: nothing, ticker: Object.defineProperty({ stop: nothing }, 'maxFPS', { set: (n: number) => void (glass.maxFPS = n) }) },
       camera: { x: 0, y: 0, zoom: 1, zoomTarget: 1, unit: 32, steady: true, follow: nothing, snapTo: nothing, snapZoom: nothing, setZoom: nothing, resetZoom: nothing, stepBack: nothing },
-      draw: nothing, resize: nothing, setLevel: nothing, setPads: nothing, setReticles: nothing, setUseSigns: nothing,
+      get pictureGone() {
+        return glass.gone
+      },
+      draw: (_: unknown, alpha: number, dt: number) => void (glass.time += dt, glass.alphas.push(alpha)), resize: nothing, setLevel: nothing, setPads: nothing, setReticles: nothing, setUseSigns: nothing,
       setTheme: () => Promise.resolve(),
       entityThumb: nothing, weaponThumb: nothing, overHead: nothing,
       leftHanded: () => false,
-      settingsUi: { open: nothing, close: nothing, isOpen: () => false },
+      settingsUi: { open: () => void (settings.open = true), close: () => void (settings.open = false), isOpen: () => settings.open },
       signsNow: () => [],
       turnedMine: () => ({ times: 0 }),
       worldToScreen: () => ({ x: 0, y: 0 }),
@@ -68,7 +82,9 @@ let clock = 0
 /** An empty page at `path`, before the game's script. */
 export const page = (path: string): void => {
   frames = []
-  Object.assign(night, { swaps: 0, waiting: false })
+  Object.assign(night, { broken: false, swaps: 0, waiting: false })
+  settings.open = false
+  Object.assign(glass, { gone: false, alphas: [], time: 0, maxFPS: 0 })
   document.body.innerHTML = '<div id="stage"><div id="app"></div><div id="ui"><div data-role="boot-progress"><div data-part="text"></div></div></div></div>'
   history.replaceState(null, '', path)
   vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => frames.push(f))
@@ -92,11 +108,11 @@ export const me = (): Entity => world().entities.find((e) => e.playerCtl?.player
 export const menu = (): Promise<void> => until(() => document.querySelector('[data-role="start-menu"]'))
 export const playing = (): Promise<void> => until(() => document.querySelector('[data-role="pause-button"]') && 'world' in window)
 
-/** Draw `n` pictures, a tick of the station apart. */
-export const draw = (n = 1): void => {
+/** Draw `n` pictures, a tick of the station apart, or `ms`. */
+export const draw = (n = 1, ms = 1000 / 30 + 0.01): void => {
   clock = Math.max(clock, performance.now())
   for (let i = 0; i < n; i++) {
-    clock += 1000 / 30 + 0.01
+    clock += ms
     const due = frames
     frames = []
     for (const f of due) f(clock)

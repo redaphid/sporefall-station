@@ -379,6 +379,18 @@ export const tickWorld = (w: World, rawInputs: Map<number, InputCmd>): void => {
   w.tick++
 }
 
+/** Take one body out of the world, between two ticks. Nobody has fallen: left lying there
+ * as `dead` it would be counted once more, and a crew of one on the floor and one gone is
+ * a crew that is lost. */
+export const takeAway = (w: World, id: number): void => {
+  const body = w.byId.get(id)
+  if (!body) return
+  body.dead = true // for whoever still holds on to it
+  w.byId.delete(id)
+  const at = w.entities.indexOf(body)
+  if (at >= 0) w.entities.splice(at, 1)
+}
+
 const sweepDead = (w: World): void => {
   let removed = false
   for (const e of w.entities) {

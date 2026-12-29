@@ -14,6 +14,7 @@ import { encodeSnapshot } from '../net/protocol/messages'
 import { MAX_DATAGRAM } from '../net/transport/rtcTransport'
 import type { LinkMedium } from '../net/types'
 import { coopRig } from './earshotTestkit'
+import { PHONE } from './lineUp'
 import { ONLINE_ENTITY_CAP, SNAPSHOT_ENTITY_CAP } from './netHost'
 
 const FRAME = 1 / 60
@@ -86,12 +87,14 @@ describe.each(LINES)('in a room full of chairs, over %s', (medium) => {
     expect(near.filter((e) => !seen.has(e.id))).toEqual([])
   })
 
-  it('of the chairs, the near ones', async () => {
+  it('of the chairs, those on a phone, and of those the near ones', async () => {
     const c = await canteen(medium)
     const all = c.chairs(200, 1, 13)
     const seen = await c.seen()
-    const told = all.map((e) => seen.has(e.id))
-    expect(told.lastIndexOf(true)).toBe(told.indexOf(false) - 1)
+    const onGlass = (e: Entity) => Math.abs(e.pos.y - c.bram.pos.y) < PHONE.y
+    const [glass, upstairs] = [all.filter(onGlass), all.filter((e) => !onGlass(e))].map((l) => l.map((e) => seen.has(e.id)))
+    expect(glass.lastIndexOf(true)).toBe(glass.indexOf(false) - 1)
+    expect(upstairs).not.toContain(true)
     expect(seen.size).toBe(medium === 'online' ? ONLINE_ENTITY_CAP : SNAPSHOT_ENTITY_CAP)
   })
 
@@ -247,6 +250,9 @@ describe('more to say than fits', () => {
 
 // Where creatures stand is where people walk. A phone at arm's length shows 11.6 tiles to
 // each side and 5.6 up and down (740 x 360, 32 px to a tile).
+//
+// Then the furniture. On the same floors, one place in three wanted a door, a shelf, or
+// something that somebody had dropped.
 describe('on real floors, wherever Bram stands', () => {
   it.each([
     ['online', 0],
@@ -274,5 +280,30 @@ describe('on real floors, wherever Bram stands', () => {
     }
     expect(on).toBeGreaterThan(300)
     expect(kept.length / on, kept.slice(0, 5).join('; ')).toBeLessThanOrEqual(allowed)
+  })
+
+  it.each([
+    ['a small phone', 11.6, 5.6, 0.05],
+    ['a long one', 14.3, 6.4, 0.12],
+  ])('online, on %s, hardly a place where a door or a crate is wanting', { timeout: 60_000 }, async (_, x, y, allowed) => {
+    const wanting: string[] = []
+    let places = 0
+    for (const [seed, floor] of [[2, 3], [5, 4], [3, 6], [8, 7], [4, 9]] as const) {
+      const c = await canteen('online')
+      const from = createWorld(seed, floor)
+      populateWorld(from)
+      setupFloor(from)
+      for (const e of from.entities) if (!e.playerCtl) addEntity(c.world, { ...e, ai: undefined, vel: { x: 0, y: 0 }, intent: { x: 0, y: 0 } })
+      for (const at of c.world.entities.filter((e) => e.kind === 'npc' || e.kind === 'door').filter((_, i) => i % 5 === 0)) {
+        Object.assign(c.bram.pos, at.pos)
+        c.bram.health!.hp = c.bram.health!.max
+        const seen = await c.seen()
+        places++
+        const gone = c.world.entities.filter((e) => !e.dead && !seen.has(e.id) && Math.abs(e.pos.x - c.bram.pos.x) < x && Math.abs(e.pos.y - c.bram.pos.y) < y)
+        if (gone.length > 0) wanting.push(`seed ${seed} floor ${floor}: ${gone.map((e) => e.archetype).join()}`)
+      }
+    }
+    expect(places).toBeGreaterThan(80)
+    expect(wanting.length / places, wanting.slice(0, 5).join('; ')).toBeLessThanOrEqual(allowed)
   })
 })

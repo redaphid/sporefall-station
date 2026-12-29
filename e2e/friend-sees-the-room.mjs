@@ -4,6 +4,10 @@
 //
 // Nobody moves for the count. On his phone, then on a laptop, which shows four times as much.
 //
+// And the doors, the crates and the loot, on the sixth floor, where it is fullest: on a small
+// phone and on a long one. FULL=1 looks from further off as well, where a picture still has
+// too little room for them all, and says how much is wanting.
+//
 // Then the same over a road that is three hundred milliseconds long and stops now and then:
 // a longer list must not mean an older one. And, with OLD_SITE, beside a page from before.
 //
@@ -14,11 +18,11 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { BASE, check, dial, OUT, phone, playAll, via } from './crew.mjs'
 import { startFaultProxy } from './ws-fault-proxy.mjs'
 
-const FLOOR = 4
 const PLACES = 8
 const PX = 32
 
-const party = async ({ hostSite, friendSite, query } = {}) => {
+const party = async ({ hostSite, friendSite, query, deck = 4, full = false, zoom = 1 } = {}) => {
+  if (zoom !== 1) query = `${query ?? ''}&zoom=${zoom}`
   const host = await (await phone('Odile', hostSite, undefined, 1, query)).open()
   await host.getByRole('button', { name: 'Host online game' }).tap()
   await host.waitForFunction(() => document.querySelector('#room-code')?.textContent?.length === 4, null, { timeout: 60_000 })
@@ -43,7 +47,7 @@ const party = async ({ hostSite, friendSite, query } = {}) => {
     }
     setInterval(window.hold, 30)
   })
-  for (let floor = 2; floor <= FLOOR; floor++) {
+  for (let floor = 2; floor <= deck; floor++) {
     await host.evaluate(() => {
       window.stand = undefined
       world.mission.complete = world.mission.exitUnlocked = true
@@ -55,15 +59,15 @@ const party = async ({ hostSite, friendSite, query } = {}) => {
     await sleep(500)
   }
   // The liveliest places, no two of them in one room.
-  const places = await host.evaluate((n) => {
-    const folk = world.entities.filter((e) => e.kind === 'npc' && !e.dead)
+  const places = await host.evaluate(([n, full]) => {
+    const folk = world.entities.filter((e) => (full || e.kind === 'npc') && !e.dead && !e.playerCtl)
     const crowd = (at) => folk.filter((e) => Math.abs(e.pos.x - at.pos.x) < 11 && Math.abs(e.pos.y - at.pos.y) < 5).length
     const out = []
     for (const e of folk.map((e) => [crowd(e), e.id, e]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).map(([, , e]) => e))
       if (out.length < n && out.every((p) => Math.hypot(p.x - e.pos.x, p.y - e.pos.y) > 9)) out.push({ x: e.pos.x, y: e.pos.y })
     return out
-  }, PLACES)
-  return { host, bram, places }
+  }, [PLACES, full])
+  return { host, bram, places, full, zoom }
 }
 
 const go = async ({ host }, place) => {
@@ -71,18 +75,19 @@ const go = async ({ host }, place) => {
   await sleep(1500)
 }
 
-/** Everybody the host has on the part of the floor that Bram's page shows, and which of
+/** Everybody (`full`: everything) the host has on the part of the floor that Bram's page shows, and which of
  * them his page knows. */
-const count = async ({ host, bram }) => {
+const count = async ({ host, bram, full, zoom }) => {
   const { x, y, w, h, has } = await bram.evaluate(() => {
     const v = window.__sporefall.peekView()
     return { x: v.self.pos.x, y: v.self.pos.y, w: innerWidth, h: innerHeight, has: v.entities.map((e) => e.id) }
   })
-  const there = await host.evaluate(({ x, y, hw, hh }) => world.entities.filter((e) => e.kind === 'npc' && !e.dead && Math.abs(e.pos.x - x) < hw && Math.abs(e.pos.y - y) < hh).map((e) => [e.id, e.archetype]), {
+  const there = await host.evaluate(({ x, y, hw, hh, full }) => world.entities.filter((e) => (full ? !e.playerCtl : e.kind === 'npc') && !e.dead && Math.abs(e.pos.x - x) < hw && Math.abs(e.pos.y - y) < hh).map((e) => [e.id, e.archetype]), {
     x,
     y,
-    hw: w / 2 / PX,
-    hh: h / 2 / PX,
+    hw: w / 2 / PX / zoom,
+    hh: h / 2 / PX / zoom,
+    full,
   })
   return { there, missing: there.filter(([id]) => !has.includes(id)) }
 }
@@ -143,6 +148,22 @@ await playAll({
     check(there > 100, `${there} creatures on their screen`)
     check(missing.length <= there * 0.01, 'and he knows all but one in a hundred', `${missing.length} missing: ${[...new Set(missing)].join()}`)
   },
+  'the furniture': async () => {
+    const r = await party({ deck: 6, full: true })
+    for (const [name, width, height] of [['small', 740, 360], ['long', 915, 412], ['tablet', 1024, 768]]) {
+      for (const p of [r.host, r.bram]) await p.setViewportSize({ width, height })
+      const { there, missing } = await tour(r, name)
+      const what = `${missing.length} of ${there} missing: ${[...new Set(missing)].join()}`
+      if (name === 'tablet') console.log(`       ${name}: ${what}`)
+      else check(there > 200 && missing.length <= there * 0.02, `on a ${name} phone he has the doors, the crates and the loot`, what)
+    }
+  },
+  ...(process.env.FULL && {
+    'zoomed out': async () => {
+      const { there, missing } = await tour(await party({ deck: 6, full: true, zoom: 0.5 }), 'out')
+      console.log(`       ${missing.length} of ${there} missing`)
+    },
+  }),
   'on a bad road': async () => {
     const road = await startFaultProxy(0, new URL(BASE).origin.replace(/^http/, 'ws'))
     via(`ws://localhost:${road.port}/ws`)

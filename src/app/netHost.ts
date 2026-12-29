@@ -7,7 +7,7 @@ import { lockdownView } from '../game/systems/alarm'
 import { blackoutInForce } from '../game/systems/complexDirector'
 import { revealInForce } from '../game/systems/mireclaw'
 import { createWorld, stationAlerted, takeAway, tickWorld, type RunMode, type World } from '../game/world'
-import type { Entity, EntityKind } from '../game/entity'
+import type { Entity } from '../game/entity'
 import { modifierView } from '../game/floorModifiers'
 import { sealKeys } from '../game/sealKeys'
 import { farewell } from '../game/went'
@@ -54,6 +54,7 @@ import { bloomView, missionText } from './missionText'
 import type { RenderView, Session } from './session'
 import { createCrewWatch, crewNewsLine, QUIET_TICKS, type CrewLine } from './crewWatch'
 import { foldInputRecord, newInputState, takeTickInput, type InputState } from './inputGate'
+import { lineUp } from './lineUp'
 import { linkHealth, type LinkStatus } from './linkHealth'
 
 const STATE_INTERVAL_TICKS = 15 // 2Hz
@@ -83,15 +84,6 @@ const windowOver = (medium: LinkMedium): { x: number; y: number; cap: number; le
   medium === 'online'
     ? { x: 24, y: 16, cap: ONLINE_ENTITY_CAP, letter: MAX_DATAGRAM }
     : { x: 14, y: 14, cap: SNAPSHOT_ENTITY_CAP, letter: Infinity }
-
-/** They stay where they are, and hurt nobody. */
-const STILL: ReadonlySet<EntityKind> = new Set(['interactable', 'door', 'pickup'])
-/** Whatever is not still counts as this much of its distance: ten tiles off, it is told
- * before a chair at five. */
-const BITES = 0.4
-/** And what the friend was told of last time as this much of that. Without it whoever
- * is last on the list goes and comes ten times a second, as the others walk about. */
-const KNOWN = 0.8
 
 const MAX_SLOT = MAX_PLAYERS - 1
 
@@ -526,9 +518,7 @@ export class NetHostSession implements Session {
    * it is, as on the host.
    *
    * PASS 2 — spend what is left of the budget on the CLOSEST entities in the
-   * window, whatever moves or burns before what stands still (`BITES`). A busy room
-   * has more than the radio's budget within nine tiles, most of it furniture, and a
-   * phone shows twelve: of nine creatures on a friend's screen they were told of eight.
+   * window (`lineUp`).
    *
    * Array order is spawn order, so it favoured whatever the level generator made
    * first: a mutant standing on your toes could be dropped in favour of a table
@@ -557,24 +547,13 @@ export class NetHostSession implements Session {
       }
       p.stoodAside = 0
       const shown: Entity[] = []
-      const nearby: { e: Entity; d: number }[] = []
+      const about: Entity[] = []
       for (const e of this.world.entities) {
         if (e.dead) continue
-        if (e.playerCtl !== undefined || e.id === this.world.mission.targetEntityId) {
-          if (shown.length < cap) shown.push(e)
-          continue
-        }
-        if (eyes === undefined) continue
-        const dx = Math.abs(e.pos.x - eyes.x)
-        const dy = Math.abs(e.pos.y - eyes.y)
-        if (dx >= x || dy >= y) continue
-        nearby.push({ e, d: Math.max(dx, dy) * (STILL.has(e.kind) ? 1 : BITES) * (p.told.has(e.id) ? KNOWN : 1) })
+        if (e.playerCtl === undefined && e.id !== this.world.mission.targetEntityId) about.push(e)
+        else if (shown.length < cap) shown.push(e)
       }
-      nearby.sort((a, b) => a.d - b.d || a.e.id - b.e.id)
-      for (const n of nearby) {
-        if (shown.length >= cap) break
-        shown.push(n.e)
-      }
+      if (eyes) shown.push(...lineUp(about, eyes, { x, y }, p.told, cap - shown.length))
       const letterOf = (things: readonly Entity[]): Uint8Array =>
         encodeSnapshot({
           tick: this.world.tick,

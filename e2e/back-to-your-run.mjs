@@ -296,9 +296,13 @@ await playAll({
     await sleep(2500)
     await r.host.close()
     // She had one of her own, too: from another day.
-    const { page } = await monday()
-    const kept = await page.evaluate((key) => localStorage.getItem(key), SAVE)
-    await page.close()
+    // It is written down when the page goes, so it is read after that.
+    const mine = await monday()
+    await mine.page.close()
+    const after = await mine.again()
+    await menu(after)
+    const kept = await after.evaluate((key) => localStorage.getItem(key), SAVE)
+    await after.close()
     for (const [name, size] of [['phone', undefined], ['small', { width: 568, height: 320 }]]) {
       const next = await ctx.newPage()
       if (size) await next.setViewportSize(size)

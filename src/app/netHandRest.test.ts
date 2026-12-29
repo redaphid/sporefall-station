@@ -7,7 +7,8 @@
 // counts the same presses as they leave. What is held here is that a lit ring means it.
 
 import { describe, expect, it } from 'vitest'
-import { DRAFT_TICKS, floorDraftOffer } from '../game/systems/draft'
+import type { DraftHand } from '../game/entity'
+import { DRAFT_TICKS, floorDraftOffer, newDealPick } from '../game/systems/draft'
 import { weaponStack } from '../game/systems/inventory'
 import { emptyInput, type InputCmd } from '../game/types'
 import { frameMessage } from '../net/framing/chunkedStream'
@@ -121,6 +122,7 @@ const stairs = async (line: Line, luck: number, thumb: (t: number, lit: () => bo
   mission.exitUnlocked = true
   Object.assign(host.self.pos, { x: level.exit.x + 0.5, y: level.exit.y + 0.5 })
   const body = host.world.byId.get(host.peersBySlot.get(1)!.entityId!)!
+  const offers: DraftHand[] = []
   t = 0
   return {
     host,
@@ -136,10 +138,15 @@ const stairs = async (line: Line, luck: number, thumb: (t: number, lit: () => bo
         each?.()
         now++
         host.tick()
+        const { draft } = body.playerCtl!
+        if (draft && draft.offer !== offers.at(-1)?.offer) offers.push({ ...draft })
         await deliver()
       }
     },
     hand: () => body.playerCtl!.draft,
+    purse: (scrip = body.playerCtl!.cash) => (body.playerCtl!.cash = scrip),
+    /** Every hand she was dealt. */
+    offers,
     now: () => t,
     choosing: () => !!body.playerCtl!.draft,
     mods: () => (weaponStack(body)!.mods ?? []).map((m) => m.id),
@@ -357,5 +364,75 @@ describe('a finger on a card', () => {
       if (p.mods().includes(first[1])) kept++
     }
     expect(kept, 'taps on the first hand still land').toBeGreaterThan(2)
+  })
+})
+
+// The frog sells three others. Ines has the scrip on the counter when the line hangs, and
+// thinks better of it: the second of the old three was not so bad.
+describe('three others for scrip, and a line that hangs', () => {
+  const pays = 30
+  const evening = async (line: Line, then: (t: number, cards: () => DraftHand | undefined) => Partial<InputCmd>) => {
+    const p = await stairs(line, 1, (t) => (t === pays ? { draftPick: newDealPick(p.cards()!) } : then(t, p.cards)))
+    p.purse(1000)
+    return p
+  }
+  /** The payment is on its way when it happens. */
+  const hangs = (ticks: number): Line => ({ lag: 4, jitter: 0, loss: 0, dead: [2 * pays, 2 * pays + ticks] })
+
+  it.each([20, 60, 120, 150, 240])('a tap on one of the old three takes none of the new: silent for %i', async (ticks) => {
+    for (const later of [1, 2, 5, 8]) {
+      const p = await evening(hangs(ticks), (t) => (t === pays + later ? { draftPick: 1 } : {}))
+      await p.play(pays + ticks / 2 + 20)
+      if (!p.hand()) {
+        // Both in one letter: the last word counts, and no scrip has changed hands.
+        expect([later, p.mods(), p.purse()]).toEqual([1, [floorDraftOffer(SEED, 1)[1]], 1000])
+        continue
+      }
+      expect(p.hand(), `tapped ${later} later`).toMatchObject({ deals: 1 })
+      expect(p.purse()).toBe(940)
+      expect(p.hand()!.offer).not.toEqual(floorDraftOffer(SEED, 1))
+      expect(p.mods()).toEqual([])
+      expect(p.cards()).toMatchObject({ deals: 1, offer: p.hand()!.offer })
+    }
+  })
+
+  it('nor does a press at the lit ring of the old three', async () => {
+    for (const later of [1, 2, 5, 8]) {
+      const p = await evening(hangs(120), (t) => ({ attack: t > pays + later && t < pays + later + 4 }))
+      await p.play(pays + 90)
+      expect(p.hand(), `pressed ${later} later`).toMatchObject({ deals: 1 })
+      expect(p.mods()).toEqual([])
+    }
+  })
+
+  it('and the frog is not paid by a thumb that comes down as the first three come up', async () => {
+    for (const ticks of [40, 100, 160]) {
+      let presses = 0
+      const p = await stairs({ lag: 2, jitter: 0, loss: 0, blind: [0, ticks] }, 1, () => ({ special: !!p.cards() && presses++ < 2 }))
+      p.purse(1000)
+      await p.play(ticks / 2 + 12)
+      expect(presses).toBeGreaterThan(1)
+      expect([p.purse(), p.hand()!.deals ?? 0], `pictures again after ${ticks}`).toEqual([1000, 0])
+    }
+  })
+
+  it('a second payment meant for the first deal buys no third', async () => {
+    const p = await evening(hangs(80), (t) => (t === pays + 3 ? { draftPick: newDealPick({ deals: 0 }) } : {}))
+    await p.play(pays + 70)
+    expect(p.hand()).toMatchObject({ deals: 1 })
+  })
+
+  it('the new three, once seen, are to be had as ever: by finger, and by button when it is lit', async () => {
+    for (const how of [{ draftPick: 1 }, { attack: true }]) {
+      let done = false
+      const p = await evening(hangs(80), (_t, cards) => {
+        if (done || cards()?.deals !== 1 || !p.lit()) return {}
+        done = true
+        return how
+      })
+      await p.play(pays + 80)
+      const bought = p.offers.at(-1)!
+      expect(p.mods()).toEqual([how.draftPick === 1 ? bought.offer[1] : bought.offer[bought.cursor]])
+    }
   })
 })

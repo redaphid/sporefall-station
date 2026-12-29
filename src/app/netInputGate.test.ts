@@ -224,8 +224,9 @@ describe('the mark of a hand of cards on the wire', () => {
 
   it('fits beside whatever else a record carries, for every mark there is', () => {
     for (let until = 0; until < 140; until++) {
-      const cards = cardsMark({ until })
+      const cards = cardsMark({ until, deals: until % 7 })
       expect(cards).toBeGreaterThan(NO_CARDS)
+      expect(cards).toBeLessThan(64)
       for (const extra of [{}, { modSwap: 0xfffe }, { draftPick: 0xe3 }, { modSwap: 1, draftPick: 0 }]) {
         const back = sent({ ...rec(until, { attack: true, ...extra }), cards })
         expect(back.cards).toBe(cards)
@@ -243,8 +244,12 @@ describe('the mark of a hand of cards on the wire', () => {
     expect(sent(rec(7))).not.toHaveProperty('cards')
   })
 
-  it('tells one hand from the next, whenever within two seconds the next one comes', () => {
-    for (let until = 600; until < 700; until++)
-      for (let later = 1; later < 62; later++) expect(cardsMark({ until })).not.toBe(cardsMark({ until: until + later }))
+  it('tells one hand from the next: a new deal always, and new stairs within twenty ticks', () => {
+    for (let until = 600; until < 640; until++) {
+      for (let later = 1; later < 20; later++) expect(cardsMark({ until })).not.toBe(cardsMark({ until: until + later }))
+      for (let deals = 0; deals < 6; deals++)
+        for (const more of [1, 2]) for (let later = 0; later <= 240; later++) expect(cardsMark({ until, deals })).not.toBe(cardsMark({ until: until + later, deals: deals + more }))
+      expect(cardsMark({ until }), 'a host from before the deals says none').toBe(cardsMark({ until, deals: 0 }))
+    }
   })
 })

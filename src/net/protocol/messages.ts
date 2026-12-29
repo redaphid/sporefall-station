@@ -501,11 +501,12 @@ export interface InputRecord {
 
 /** No cards at all, on a phone that says such things. */
 export const NO_CARDS = 1
-const CARD_MARKS = 0x3f
 
 /** One hand of cards told from the next, in the six bits a record has to spare. So a
- * press is for the cards it was made at, and never for some that came up meanwhile. */
-export const cardsMark = (hand: { until: number } | undefined): number => (hand ? 2 + (hand.until % (CARD_MARKS - 1)) : NO_CARDS)
+ * press is for the cards it was made at, and never for some that came up meanwhile. A
+ * new deal may run to the same tick as the one before, and is never taken for it. */
+export const cardsMark = (hand: { until: number; deals?: number } | undefined): number =>
+  hand ? 2 + 3 * (hand.until % 20) + ((hand.deals ?? 0) % 3) : NO_CARDS
 
 /** Records one Input message carries: the newest plus the three before it, so a
  * lost datagram costs nothing unless four in a row go. */

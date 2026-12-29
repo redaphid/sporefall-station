@@ -11,7 +11,8 @@ import type { InputSource } from '../input/input'
 import type { CoopSample } from '../input/gamepadCoop'
 import { mergeCmd } from '../input/mergeCmd'
 import { createSpentPresses, createStartIsFree } from '../input/spentPresses'
-import { createHandRest } from './handRest'
+import { createHandRest, handsUp } from './handRest'
+import { createNewDealPress } from './newDeal'
 import type { RenderView, Session } from './session'
 import { worldView } from './worldView'
 
@@ -36,6 +37,7 @@ export class HostSession implements Session {
   private runEpoch = 0
   private inputs = new Map<number, InputCmd>()
   private readonly hands = createHandRest()
+  private readonly newDeal = createNewDealPress()
   private readonly spend = createSpentPresses()
   private readonly startIsFree = createStartIsFree()
   /** M5: net layer deposits latest per-player commands here. */
@@ -168,6 +170,10 @@ export class HostSession implements Session {
     const menu = this.isPaused || this.world.gameOver
     for (const [slot, cmd] of this.inputs) this.inputs.set(slot, this.spend(slot, cmd, menu))
     if (this.isPaused) return
+    for (const { playerCtl } of this.world.entities) {
+      const cmd = playerCtl && this.inputs.get(playerCtl.playerId)
+      if (cmd) this.inputs.set(playerCtl.playerId, this.newDeal(playerCtl.playerId, playerCtl.draft, cmd))
+    }
     for (const [playerId, cmd] of this.remoteInputs) this.inputs.set(playerId, cmd)
     this.hands.calm(this.world, this.inputs)
     this.onTickInputs?.(this.inputs)
@@ -181,6 +187,6 @@ export class HostSession implements Session {
   }
 
   renderView(): RenderView {
-    return { ...worldView(this.world), runEpoch: this.runEpoch, restless: this.hands.restless(), self: this.self }
+    return { ...worldView(this.world), runEpoch: this.runEpoch, restless: this.hands.restless(handsUp(this.world)), self: this.self }
   }
 }

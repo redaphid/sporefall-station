@@ -50,6 +50,7 @@ import { crewNewsLine, NEWS_TICKS, type CrewLineNews } from './crewWatch'
 import { createElbows, near, type Seen } from './elbows'
 import { ONLINE_WINDOW, within } from './lineUp'
 import { createHandRest, FRIEND_REST_TICKS } from './handRest'
+import { createNewDealPress } from './newDeal'
 import type { KeptPlace } from './keptPlace'
 import { AWAY_MS, createNewsBox } from './oldNoise'
 import { createOwnHands } from './ownHands'
@@ -393,6 +394,7 @@ export class NetClientSession implements Session {
   private readonly hands = createHandRest(FRIEND_REST_TICKS)
   /** The mark of the cards in front of us, and every letter bears it. */
   private cards = NO_CARDS
+  private readonly newDeal = createNewDealPress()
   /** Mod casting rule the host announced in GameStart (absent = default fold). */
   /** The host's clock: its tick as the newest snapshot gave it, and the local tick
    * count when that landed, to carry it forward from (they arrive every few ticks).
@@ -1160,6 +1162,12 @@ export class NetClientSession implements Session {
       if (this.standsAsItStood(line, snap.tick)) continue
       const we = this.blowsTold ? { ...line, flags: line.flags & ~SnapFlags.HitFlash } : line
       let e = this.entities.get(we.id)
+      if (e && e.archetype !== we.archetype) {
+        // Late in the evening a number passes from a locker to what falls out of it
+        // (badges.ts). It is somebody else, and has not come from where the locker stood.
+        this.targets.delete(we.id)
+        e = undefined
+      }
       const isNew = !e
       const tumbling = e?.playerCtl?.roll
       e = applyWireEntity(e, we, this.tickCount)
@@ -1394,6 +1402,12 @@ export class NetClientSession implements Session {
     this.send(this.queue, { ...emptyInput(), seq: ++this.inputSeq, aimX: facing.aimX, aimY: facing.aimY }, true)
   }
 
+  /** The cards the host has put in front of us, told from any other deal. */
+  private deal(): string | undefined {
+    const hand = this.state.huds[this.slot]?.draft
+    return hand && `${this.runEpoch}:${hand.until}:${hand.deals ?? 0}`
+  }
+
   tick(): void {
     this.tickCount++
     this.watchLink()
@@ -1415,7 +1429,9 @@ export class NetClientSession implements Session {
     // phone wakes. We stand where we are, and may look about.
     if (this.waiting()) cmd = { ...emptyInput(), aimX: cmd.aimX, aimY: cmd.aimY }
     else {
-      const rested = this.hands.feel(this.slot, dealt && `${this.runEpoch}:${dealt.until}`, !hand || cmd.attack || cmd.interact)
+      const deal = this.deal()
+      const rested = this.hands.feel(this.slot, deal, !hand || cmd.attack || cmd.interact)
+      cmd = this.newDeal(this.slot, hand?.deals === undefined ? undefined : hand, cmd, hand && deal)
       if (!rested) cmd = { ...cmd, attack: false, interact: false }
     }
     const cards = cardsMark(hand)
@@ -1599,7 +1615,8 @@ export class NetClientSession implements Session {
       startedOver: this.startedOver,
       crewNews: this.ownDeathNews() ?? crewNewsLine(this.state.crew, this.slot),
       gone: this.state.gone,
-      restless: this.hands.restless(),
+      restless: this.hands.restless([[this.slot, this.deal()]]),
+      ...(hud?.draft && hud.draft.deals === undefined ? { noNewDeal: true } : {}),
       // Ids are handed out again on the next floor, half a second before the news is.
       sealKeys: this.state.floor === this.floor ? this.state.sealKeys : undefined,
       missionComplete: this.state.missionComplete,

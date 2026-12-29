@@ -98,7 +98,7 @@ const still = async (page, on = true) => {
   await wait(page, 500)
 }
 const HUD = '#ui { opacity: 0 !important }'
-/** How many pixels in a thousand are not what they were, HUD aside. */
+/** The glass as it is, HUD aside. */
 const photo = async (page, name) => {
   const style = await page.addStyleTag({ content: HUD })
   await wait(page, 300)
@@ -106,6 +106,8 @@ const photo = async (page, name) => {
   await style.evaluate((e) => e.remove())
   return png.toString('base64')
 }
+/** `off`: how many pixels in a thousand are not what they were. `lit`: how many in a hundred
+ * are not black. */
 const differ = (page, a, b, box) =>
   page.evaluate(async ([two, box]) => {
     const [p, q] = await Promise.all(
@@ -125,7 +127,7 @@ const differ = (page, a, b, box) =>
     return { off: Math.round((off / (p.length / 4)) * 10000) / 10, lit: Math.round((lit / (p.length / 4)) * 1000) / 10 }
   }, [[a, b], box])
 /** Bodies that stood still are asked anew how they stand: one may hold its gun up now, or
- * look the other way. That is less than one pixel in a hundred. */
+ * look the other way. That is less than one pixel in a thousand. */
 const same = ({ off, lit }) => off < 1 && lit > 5
 const lostAndFound = async (page, ms = 500) => {
   await page.evaluate(() => take())
@@ -193,7 +195,7 @@ await scene('a wing gone dark', async (page) => {
   const before = await photo(page, 'wing-before')
   await lostAndFound(page)
   await drawn(page)
-  check('is as dark as it was', await differ(page, before, await photo(page, 'wing-after')), ({ off, lit }) => off < 1 && lit > 1)
+  check('is as dark as it was', await differ(page, before, await photo(page, 'wing-after')), ({ off, lit }) => off < 3 && lit > 5) // a gun held up again has a light on it
 })
 
 await scene('while the end is shown once more', async (page) => {

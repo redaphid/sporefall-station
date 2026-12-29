@@ -218,6 +218,8 @@ interface Ghost {
   start: number
   facing: number
   flip: boolean
+  /** As big as it stood there (art.ARCHETYPE_SCALE): nobody shrinks by dying. */
+  size: number
   id: number
   texKey: string
   /** The thrown body's track, when the kill tumbles it (displayBody.ts). */
@@ -572,7 +574,8 @@ export class EntityViews {
     view.sprite.anchor.set(0.5, 1)
     view.sprite.position.set(view.footX, view.footY)
     view.sprite.rotation = 0
-    view.sprite.scale.set(view.flip ? -1 : 1, 1)
+    const size = ARCHETYPE_SCALE[view.archetype] ?? 1
+    view.sprite.scale.set(view.flip ? -size : size, size)
     const death = deathOf(eventLog, id, tick)
     const thrown = this.tumble && view.last?.tumbles ? this.throwBody(view, id, death, tick, entities, eventLog) : undefined
     // The death plays from the tick it happened on. After a frame so long that
@@ -598,6 +601,7 @@ export class EntityViews {
       start,
       facing: view.facing,
       flip: view.flip,
+      size,
       id,
       texKey: view.texKey,
       body: thrown?.body,
@@ -1252,7 +1256,7 @@ export class EntityViews {
   private slamGhost(g: Ghost, body: BodyTrack, ticks: number, rot: number, reach: Support): void {
     const sl = body.slam!
     const s = g.sprite
-    const h = s.texture.height
+    const h = s.texture.height * g.size
     /** The body's own extent along the normal from its centre, toward the wall. */
     const toWall = (r: number, nx: number, ny: number): number => reach(r, g.flip, -nx, -ny)
     s.skew.set(0, 0)
@@ -1277,7 +1281,8 @@ export class EntityViews {
       // A side wall or the back of a south wall: the edge on the face stays.
       const pressed = sl.faceX !== undefined || sl.ny < 0
       const press = pressed ? sq.q * toWall(rot, sq.nx, sq.ny) : 0
-      s.setFromMatrix(new Matrix(m.a, m.b, m.c, m.d, x - sq.nx * press, y - sq.ny * press))
+      const k = g.size
+      s.setFromMatrix(new Matrix(m.a * k, m.b * k, m.c * k, m.d * k, x - sq.nx * press, y - sq.ny * press))
     } else s.position.set(x, y)
 
     const blocks: Block[] = []
@@ -1307,16 +1312,17 @@ export class EntityViews {
   }
 
   /** The drawn body's reach: its frame's measured hull, else an ellipse. */
-  private reachOf(texture: Texture): Support {
+  private reachOf(texture: Texture, size = 1): Support {
     const hull = this.art.bodyHull(texture)
-    return hull ? hullSupport(hull) : ellipseSupport(texture.width, texture.height)
+    const reach = hull ? hullSupport(hull) : ellipseSupport(texture.width, texture.height)
+    return size === 1 ? reach : scaledSupport(reach, size, size)
   }
 
   /** Where this ghost will lie, clear of the walls. A thrown body falls the way
    * it was thrown. A topple pivots on its feet, so it lands a body's length to
    * one side: it falls the other way when that side leaves it more room. */
   private lieOf(g: Ghost, reach: Support, restRot: number): Lie & { fall: 1 | -1 } {
-    const h = g.sprite.texture.height
+    const h = g.sprite.texture.height * g.size
     const at = (rot: number): Lie => {
       const ext = extentOf(reach, rot, g.flip)
       if (!g.body) return placeLying(this.solid, g.footX + (Math.sin(rot) * h) / 2, g.footY - (Math.cos(rot) * h) / 2, ext, TILE_PX)
@@ -1407,7 +1413,8 @@ export class EntityViews {
           }
         }
       }
-      const reach = this.reachOf(g.sprite.texture)
+      const reach = this.reachOf(g.sprite.texture, g.size)
+      const h = g.sprite.texture.height * g.size
       if (g.crash && g.body && isCrash(g.body)) {
         this.crashGhost(g, g.crash, g.body, t - g.start, drawn, reach)
         continue
@@ -1432,14 +1439,14 @@ export class EntityViews {
         const p = poseAt(g.body, t - g.start)
         const rot = drawn ? 0 : p.rot
         g.sprite.anchor.set(0.5, 0.5)
-        const track = { x: p.x * TILE_PX, y: charFootPx(p.y, TILE_PX) - restLift(rot, g.sprite.texture.height) - p.z * TILE_PX }
+        const track = { x: p.x * TILE_PX, y: charFootPx(p.y, TILE_PX) - restLift(rot, h) - p.z * TILE_PX }
         if (!drawn) g.lie ??= this.lieOf(g, reach, g.body.poses[g.body.poses.length - 1].rot)
         const lying = Math.min(1, Math.abs(rot) / (Math.PI / 2))
         const at = g.lie ? holdClear(g.lie, track.x, track.y, extentOf(reach, rot, g.flip), lying, p.z * TILE_PX) : track
         g.sprite.position.set(at.x, at.y)
         g.sprite.rotation = rot
         g.sprite.alpha = motion.alpha
-        g.sprite.scale.set(g.flip ? -1 : 1, 1)
+        g.sprite.scale.set(g.flip ? -g.size : g.size, g.size)
         g.sprite.zIndex = depthKey('npc', p.y)
         if (g.fx) this.slamGhost(g, g.body, t - g.start, rot, reach)
         if (g.lie && !g.lie.fits) this.clipToFloor(g, lying === 1 && p.z === 0)
@@ -1448,8 +1455,8 @@ export class EntityViews {
           const since = t - g.start - g.body.landed
           const fade = since <= 0 ? 1 : Math.max(0, 1 - since / TUMBLE.rollTicks)
           // It follows the body off a wall, and stays off a south wall itself.
-          g.shadow.position.set(g.sprite.position.x, Math.min(charFootPx(p.y, TILE_PX) + (at.y - track.y), g.lie?.s ?? Infinity) - SHADOW.ry)
-          g.shadow.scale.set(1 + 0.6 * Math.abs(Math.sin(rot)) - 0.25 * Math.min(1, p.z), 1)
+          g.shadow.position.set(g.sprite.position.x, Math.min(charFootPx(p.y, TILE_PX) + (at.y - track.y), g.lie?.s ?? Infinity) - SHADOW.ry * g.size)
+          g.shadow.scale.set((1 + 0.6 * Math.abs(Math.sin(rot)) - 0.25 * Math.min(1, p.z)) * g.size, g.size)
           g.shadow.alpha = SHADOW.alpha * fade * motion.alpha
           g.shadow.visible = g.shadow.alpha > 0
           g.shadow.zIndex = g.sprite.zIndex - 0.01
@@ -1460,7 +1467,7 @@ export class EntityViews {
       if (!drawn) {
         g.lie ??= this.lieOf(g, reach, toppleSide(g.id) * MOTION.deathFall.rot)
         rot *= g.lie.fall
-        const half = g.sprite.texture.height / 2
+        const half = h / 2
         const x = g.footX + Math.sin(rot) * half
         const y = g.footY - Math.cos(rot) * half
         // Clear of the walls two thirds of the way down: a topple fades as it
@@ -1472,7 +1479,7 @@ export class EntityViews {
       }
       g.sprite.rotation = rot
       g.sprite.alpha = motion.alpha
-      g.sprite.scale.set((g.flip ? -1 : 1) * motion.sx, motion.sy)
+      g.sprite.scale.set((g.flip ? -1 : 1) * motion.sx * g.size, motion.sy * g.size)
     }
   }
 }

@@ -736,7 +736,7 @@ export const createScreens = (
     if (playerOutOfFight(view) && bossCard.style.opacity !== '0') hideBossCard()
     bossId = latchBossId(bossId, view.events)
     const bar = bossBar(view, bossId, themeDisplayName('boss'))
-    const key = bar ? `${bar.name}|${bar.hpFrac.toFixed(3)}|${bar.phase}` : ''
+    const key = bar ? `${bar.name}|${bar.hpFrac.toFixed(3)}|${bar.phaseLabel}` : ''
     if (key === lastBossKey) return
     lastBossKey = key
     // The mission chip and the modifier strip hang below the bar while it is up;

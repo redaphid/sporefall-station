@@ -25,7 +25,7 @@ import { Buffer, BufferUsage, Container, Geometry, Mesh, Shader } from 'pixi.js'
 import type { Entity, WeaponMod } from '../game/entity'
 import { weaponStack } from '../game/systems/inventory'
 import { charFootPx } from './anim'
-import { CHAR_PX, TILE_PX } from './art'
+import { ARCHETYPE_SCALE, CHAR_PX, TILE_PX } from './art'
 import { composeStatus, type StatusQuad } from './statusUniforms'
 
 /** Upper bound on status quads per frame (one per affected character). */
@@ -334,19 +334,20 @@ export class StatusFxLayer {
       const yTiles = e.prevPos.y + (e.pos.y - e.prevPos.y) * alpha
       const footY = charFootPx(yTiles, TILE_PX)
       // Centre the quad on the body (feet-anchored 48px canvas → body centre is
-      // half a canvas above the feet).
-      const cy = footY - CHAR_PX * 0.5
+      // half a canvas above the feet), as large as the body is drawn.
+      const size = ARCHETYPE_SCALE[e.archetype] ?? 1
+      const cy = footY - CHAR_PX * 0.5 * size
       const seed = seedOf(e.id)
-      for (const q of comp.quads) this.pushQuad(x, cy, q, seed, comp.energy)
+      for (const q of comp.quads) this.pushQuad(x, cy, size, q, seed, comp.energy)
     }
 
     this.mesh.end(t)
   }
 
-  private pushQuad(x: number, y: number, q: StatusQuad, seed: number, energy: number): void {
+  private pushQuad(x: number, y: number, size: number, q: StatusQuad, seed: number, energy: number): void {
     // A touch of extra reach as intensity climbs, so a deep-stack build reads
     // as a visibly bigger, angrier effect.
-    const grow = 1 + 0.25 * q.intensity
+    const grow = size * (1 + 0.25 * q.intensity)
     this.mesh.push({
       x,
       y,

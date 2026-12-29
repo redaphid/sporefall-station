@@ -86,6 +86,15 @@ export const hurt = (w: World, health: NonNullable<Entity['health']>, amount: nu
   health.lastHurtTick = w.tick
 }
 
+/** Two of them at each other's throats, and the node the crew came to burn in between?
+ * It is none of the node's business. A blow meant for the crew may still hit it: get
+ * a brute to swing at you over it, and it has done your job for you. */
+const theirQuarrel = (w: World, target: Entity, attackerId: EntityId): boolean => {
+  if (w.mission.template !== 'contain' || target.id !== w.mission.targetEntityId) return false
+  const foe = w.byId.get(attackerId)?.ai?.targetId
+  return foe !== undefined && w.byId.get(foe)?.ai !== undefined
+}
+
 /**
  * Resolve one blow. Returns the damage ACTUALLY APPLIED, or `null` if the blow
  * never landed at all.
@@ -127,6 +136,7 @@ export const applyDamage = (
   if (!target.health || target.dead || target.health.iframes > 0) return null
   if (isOutOfFight(target)) return null // whoever is down or asleep is not a piñata
   if (isRolling(target, w.tick)) return null // dodge-roll i-frames: roll THROUGH bullets/melee
+  if (theirQuarrel(w, target, attackerId)) return null
   // A frozen body SHATTERS on impact — but NOT a player. The frost breaks either
   // way; what differs is what the blow is worth.
   //
@@ -279,7 +289,7 @@ export const meleeTarget = (w: World, attacker: Entity, range: number, lands?: (
   let best: Entity | null = null
   let bestDist = Infinity
   for (const e of w.entities) {
-    if (e === attacker || e.dead || !e.health) continue
+    if (e === attacker || e.dead || !e.health || theirQuarrel(w, e, attacker.id)) continue
     const dx = e.pos.x - attacker.pos.x
     const dy = e.pos.y - attacker.pos.y
     const dist = vlen(dx, dy)

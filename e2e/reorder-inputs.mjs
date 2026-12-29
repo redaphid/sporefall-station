@@ -151,7 +151,7 @@ const swap = (xs, a, b) => {
   return out
 }
 
-const browser = await chromium.launch({ headless: true, args: ['--disable-gpu', '--disable-software-rasterizer'] })
+const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, headless: true, args: ['--disable-gpu', '--disable-software-rasterizer'] })
 const touch = await touchRun(browser)
 const pad = await padRun(browser)
 await browser.close()

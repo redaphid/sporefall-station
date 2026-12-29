@@ -96,7 +96,7 @@ const playFor = (page, tick) =>
 
 const main = async () => {
   mkdirSync(OUT, { recursive: true })
-  const browser = await chromium.launch()
+  const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined })
 
   // ── A. reachable from a phone, with NO ?debug anywhere ────────────────────
   const a = await boot(browser, `mode=solo&draft=off&seed=${SEED}&e2e=1`)

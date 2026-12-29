@@ -34,7 +34,7 @@ const PHONE = { width: 915, height: 412 }
 const world = JSON.parse(readFileSync(join(__dirname, `../src/game/__fixtures__/${fixture}.json`), 'utf8'))
 
 mkdirSync(OUT, { recursive: true })
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, headless: true })
 const context = await browser.newContext({ viewport: PHONE, deviceScaleFactor: 2, hasTouch: true, isMobile: true })
 const page = await context.newPage()
 const errs = []

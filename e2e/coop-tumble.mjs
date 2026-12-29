@@ -40,7 +40,7 @@ const until = async (page, what, fn, ms = 40_000) => {
   }
 }
 
-const browser = await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM })
+const browser = await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined })
 const context = await browser.newContext({ viewport: { width: 640, height: 480 } })
 await context.clock.install()
 const errors = []

@@ -15,7 +15,7 @@ const BASE = process.env.BASE_URL ?? 'http://localhost:4173'
 const OUT = process.env.E2E_OUT ?? join(__dirname, 'output')
 mkdirSync(OUT, { recursive: true })
 
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, headless: true })
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
 
 const pageErrors = []

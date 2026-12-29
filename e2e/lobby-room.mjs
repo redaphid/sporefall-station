@@ -78,7 +78,7 @@ const lobbyFaults = ({ crew, go }) => {
   return bad
 }
 
-const browser = await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM || undefined })
+const browser = await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined })
 
 // ── the room ────────────────────────────────────────────────────────────────
 // One context: the tabs of one browser are what `transport=tabs` can reach.
@@ -94,7 +94,7 @@ const open = async (query) => {
 const lie = async (page, { width, height, safe }) => {
   await page.setViewportSize({ width, height })
   await page.evaluate((s) => {
-    for (const edge of ['left', 'right', 'top', 'bottom']) document.getElementById('stage').style.setProperty(`--sf-safe-${edge}`, `${s?.[edge] ?? 0}px`)
+    for (const edge of ['left', 'right', 'top', 'bottom']) document.querySelector('#ui').style.setProperty(`--sf-safe-${edge}`, `${s?.[edge] ?? 0}px`)
   }, safe)
   await page.waitForTimeout(250)
 }

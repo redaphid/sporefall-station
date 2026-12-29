@@ -8,7 +8,7 @@ import { chromium } from 'playwright'
 const BASE = process.env.BASE_URL ?? 'http://localhost:4971'
 const OUT = process.env.PROBE_OUT ?? '/tmp/claude-1000/-home-redaphid-Projects-streets-of-rogue-mobile/45274930-60ad-4e2f-b853-849ae40766ef/scratchpad'
 
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, headless: true })
 let failed = false
 
 for (const fx of ['full', 'reduced', 'off']) {

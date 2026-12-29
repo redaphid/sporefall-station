@@ -101,7 +101,7 @@ const STILLS = [
 const stillErrors = []
 const params = new URLSearchParams({ mode: 'solo', e2e: '1', world: '@inline', script: 'animStates' })
 const url = `${BASE}/?${params}`
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, headless: true })
 
 for (const s of STILLS) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })

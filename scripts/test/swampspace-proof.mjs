@@ -7,7 +7,7 @@ import { join } from 'node:path'
 const BASE = process.env.BASE_URL ?? 'http://localhost:4987'
 const OUT = process.env.OUT ?? 'docs/assets/swampspace'
 
-const browser = await chromium.launch()
+const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined })
 const page = await browser.newPage({ viewport: { width: 960, height: 640 } })
 page.on('console', (m) => {
   if (m.type() === 'warning' && `${m.text()}`.includes('[theme]')) console.log('  ', m.text())

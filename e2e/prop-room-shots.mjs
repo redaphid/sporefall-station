@@ -33,7 +33,7 @@ const JOBS = [
   ['lore-1106', ['swampspace', 'swampspace-hires'], [1, 1.6]],
 ]
 
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, headless: true })
 const errs = []
 // ONLY=lore-1106 shoots one fixture instead of every job.
 for (const [fixture, themes, zooms] of JOBS.filter(([f]) => !process.env.ONLY || f === process.env.ONLY)) {

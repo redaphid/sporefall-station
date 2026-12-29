@@ -22,7 +22,7 @@ p.playerCtl.draft = { offer, cursor: 0, until: w.tick + 100000, held: 7 }
 const pid = p.id
 
 mkdirSync(OUT, { recursive: true })
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, headless: true })
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } })
 const page = await ctx.newPage()
 const errs = []

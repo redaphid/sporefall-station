@@ -45,6 +45,7 @@ const stats = (deltas) => {
 // (Both keep hardware GL; uncapping does not force the software fallback.)
 const UNCAP = process.env.PERF_UNCAP === '1'
 const browser = await chromium.launch({
+  executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined,
   headless: true,
   args: [
     '--use-gl=angle',

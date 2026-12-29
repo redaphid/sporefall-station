@@ -155,7 +155,7 @@ const combat = JSON.parse(readFileSync(join(__dirname, '../src/game/__fixtures__
 // ---------------------------------------------------------------------------
 {
   // Phase 1: read the level's exit + a lossless world snapshot off a real boot.
-  const browser = await chromium.launch({ headless: true })
+  const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, headless: true })
   const page = await browser.newPage()
   await page.goto(`${BASE}/?mode=solo&e2e=1&seed=42`, { waitUntil: 'networkidle' })
   await page.waitForFunction(() => (window.__world?.tick ?? 0) > 2, { timeout: 20000 })
@@ -203,7 +203,7 @@ const combat = JSON.parse(readFileSync(join(__dirname, '../src/game/__fixtures__
 // Before/after still: the SAME showcase boom tick with the pipeline OFF.
 // ---------------------------------------------------------------------------
 {
-  const browser = await chromium.launch({ headless: true })
+  const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, headless: true })
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } })
   const page = await ctx.newPage()
   const errs = []

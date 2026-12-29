@@ -170,7 +170,7 @@ const readToTheEnd = async (page, touch) => {
   return at.seen ? [] : ['the last line of the card cannot be reached']
 }
 
-const browser = await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM })
+const browser = await chromium.launch({ headless: true, executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined })
 for (const { label, safe, pad, row, ...opts } of SCREENS) {
   if (only && !label.includes(only)) continue
   console.log(`\n${label}`)

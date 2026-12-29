@@ -70,7 +70,7 @@ g.fillStyle='#6b7280'; g.font='12px monospace';
 g.fillText('dashed = aim line (barrel points along it, where bullets exit)', 60, 545);
 </script></body>`
 
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, headless: true })
 const page = await browser.newPage({ viewport: { width: 660, height: 560 } })
 await page.setContent(html)
 await page.waitForTimeout(200)

@@ -83,7 +83,7 @@ const SAMPLER = () => {
 // with pixi unable to draw (stills come out as HUD over black). On a host with
 // working GL, CHROME_ARGS="" gets real stills and video.
 const CHROME_ARGS = process.env.CHROME_ARGS ?? '--disable-gpu --disable-software-rasterizer'
-const browser = await chromium.launch({ args: CHROME_ARGS.split(' ').filter(Boolean) })
+const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, args: CHROME_ARGS.split(' ').filter(Boolean) })
 /** pixi's own complaint when there is no GL context at all: environmental. */
 const NO_GL = /updateRenderable/
 

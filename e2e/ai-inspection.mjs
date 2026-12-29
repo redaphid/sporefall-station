@@ -17,7 +17,7 @@ const check = (cond, msg) => {
   console.log(`${cond ? 'ok' : 'FAIL'} - ${msg}`)
 }
 
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || process.env.PW_CHROME || undefined, headless: true })
 
 const boot = async (params) => {
   const page = await browser.newPage()

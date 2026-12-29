@@ -155,13 +155,17 @@ export const localDraft = (
     // A friend's phone hears of its gun's mods in a letter of their own, a moment after it
     // is back. Until then nothing is said of a gun nobody has looked at.
     const known = !e.combat || e.combat.weapon === 'fists' || weaponStack(e) !== undefined
+    // Nobody lands with money. A price nobody can pay yet is one line too many on the
+    // first screen of a run: the frog with the till waits at the end of the floor.
+    const price = newDealPrice(hand)
+    const tillOpen = sells && (!hand.opening || ctl.cash >= price)
     out.seats.push({
       playerId: ctl.playerId,
       cursor: hand.cursor,
       gun: known ? draftLoadout(e) : undefined,
       restless: restless.includes(ctl.playerId),
       offer: hand.offer,
-      ...(sells && { deal: { price: newDealPrice(hand), purse: ctl.cash } }),
+      ...(tillOpen && { deal: { price, purse: ctl.cash } }),
       ...(e === self && { mine: true }),
     })
   }

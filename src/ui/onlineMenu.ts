@@ -1,6 +1,7 @@
 import { newRoomCode, parseRoomCode, ROOM_CODE_LENGTH, type RoomCode } from '../app/roomCode'
 import { createPage, padOnPage, pageButton, pageDiv } from './fullPage'
 import { installGamepadMenuNav } from './gamepadMenu'
+import { isWayOut } from './wayOut'
 
 export interface OnlinePick {
   role: 'host' | 'join'
@@ -52,7 +53,7 @@ export const pickOnline = (mount: HTMLElement, makeCode: () => RoomCode = newRoo
     error.dataset.role = 'online-error'
     error.style.cssText = 'min-height:1.2em;color:#ff9d9d'
 
-    const back = pageButton('Back', () => finish(null))
+    const back = isWayOut(pageButton('Back', () => finish(null)))
     const actions = pageDiv('actions')
     actions.append(back)
 

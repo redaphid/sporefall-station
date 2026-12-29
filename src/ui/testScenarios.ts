@@ -11,6 +11,7 @@ import { playHref, SECTIONS, shotPath, type Playable, type Section } from '../pl
 import { markUiChrome } from './chrome'
 import { installGamepadMenuNav, type MenuNavControl } from './gamepadMenu'
 import { FINGER_SCROLL } from './orientation'
+import { isWayOut } from './wayOut'
 
 /** `<base>#test-scenarios` opens the start menu with this page already up:
  * Main menu from inside a scenario lands here. */
@@ -92,7 +93,7 @@ export const openTestScenarios = (
   overlay.append(inner)
 
   const bar = el('div', 'sf-ts__bar')
-  const back = el('button', 'sf-ts__btn', '‹ Menu')
+  const back = isWayOut(el('button', 'sf-ts__btn', '‹ Menu'))
   back.dataset.role = 'test-scenarios-back'
   bar.append(back, el('h1', 'sf-ts__title', 'Test scenarios'))
   const jump = el('div', 'sf-ts__jump')

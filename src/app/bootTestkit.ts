@@ -22,14 +22,14 @@ interface Night {
   waiting: boolean
   comes: () => Promise<void>
 }
-const kept = globalThis as unknown as { __night?: Night; __settings?: { open: boolean }; __glass?: { gone: boolean } }
+const kept = globalThis as unknown as { __night?: Night; __settings?: { open: boolean }; __glass?: { gone: boolean; drawn: number } }
 export const night: Night = (kept.__night ??= { broken: false, swaps: 0, waiting: false, comes: () => Promise.reject(new Error('no page yet')) })
 
 /** The settings panel: the picture draws it, so here it is only open or shut. */
 export const settings = (kept.__settings ??= { open: false })
 
-/** Whether the phone has taken the picture away. */
-export const glass = (kept.__glass ??= { gone: false })
+/** Whether the phone has taken the picture away, and how often one was drawn. */
+export const glass = (kept.__glass ??= { gone: false, drawn: 0 })
 
 export const noWorker = () => ({
   registerPwa: () => {
@@ -62,7 +62,7 @@ export const noPicture = () => ({
       get pictureGone() {
         return glass.gone
       },
-      draw: nothing, resize: nothing, setLevel: nothing, setPads: nothing, setReticles: nothing, setUseSigns: nothing,
+      draw: () => void glass.drawn++, resize: nothing, setLevel: nothing, setPads: nothing, setReticles: nothing, setUseSigns: nothing,
       setTheme: () => Promise.resolve(),
       entityThumb: nothing, weaponThumb: nothing, overHead: nothing,
       leftHanded: () => false,
@@ -82,7 +82,7 @@ export const page = (path: string): void => {
   frames = []
   Object.assign(night, { broken: false, swaps: 0, waiting: false })
   settings.open = false
-  glass.gone = false
+  Object.assign(glass, { gone: false, drawn: 0 })
   document.body.innerHTML = '<div id="stage"><div id="app"></div><div id="ui"><div data-role="boot-progress"><div data-part="text"></div></div></div></div>'
   history.replaceState(null, '', path)
   vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => frames.push(f))

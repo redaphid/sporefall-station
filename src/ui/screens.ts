@@ -567,7 +567,7 @@ export const createScreens = (
   packCss.textContent =
     '[data-pack]{animation:sporefall-pack 1.1s ease-out 1}' +
     `[${STEADY}] [data-pack]{animation-name:sporefall-pack-still}` +
-    '@keyframes sporefall-pack{0%{transform:translateX(-50%) scale(1.6);color:#ffd76a}55%{transform:translateX(-50%) scale(1);color:#ffd76a}}' +
+    '@keyframes sporefall-pack{0%{transform:translateX(-50%) scale(1.4);color:#ffd76a}55%{transform:translateX(-50%) scale(1);color:#ffd76a}}' +
     '@keyframes sporefall-pack-still{0%,55%{color:#ffd76a}}' +
     '[data-boss-enters] [data-mission-chip]{opacity:0}'
   mount.appendChild(packCss)
@@ -649,7 +649,7 @@ export const createScreens = (
    * goal that is about him steps aside. */
   const introduce = (name?: string): void => {
     for (const el of [bossNameEl, bossPhaseEl]) el.style.visibility = name ? 'hidden' : ''
-    mount.toggleAttribute('data-boss-enters', !!name && !!seen?.missionText.toLowerCase().includes(name.toLowerCase()))
+    mount.toggleAttribute('data-boss-enters', !!name && !!seen && !seen.missionComplete && seen.missionText.toLowerCase().includes(name.toLowerCase()))
   }
   const showBossCard = (name: string): void => {
     introduce(name)

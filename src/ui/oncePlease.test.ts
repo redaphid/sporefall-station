@@ -68,6 +68,9 @@ describe('the beast says its name once', () => {
     const { mount, frame } = stage()
     frame([ENTERS], { missionText: 'Extract the specimen canister from the still house' })
     expect(goalSteps(mount)).toBe(false)
+    const done = stage()
+    done.frame([ENTERS], { missionComplete: true }) // by now it points the way out
+    expect(goalSteps(done.mount)).toBe(false)
   })
 
   it('whoever goes down under the card finds the names back in their places', () => {

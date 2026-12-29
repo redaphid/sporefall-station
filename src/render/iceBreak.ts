@@ -22,6 +22,8 @@ import { hash } from './skidDust'
 export const ICE = {
   /** How many pieces, and the art pixels that make one more. */
   pieces: { min: 8, max: 12, px: 70 },
+  /** What flies off one who only loses the ice: how far a chip reaches, in art pixels, and how many. */
+  chips: { reach: 4.6, most: 9 },
   /** It stands there, cracked, for so long: the eye has to see what breaks. */
   cracked: 2,
   /** Then it flies and skids; it lies until `lies`, and is gone at `ends`. */
@@ -143,6 +145,47 @@ export const piecesOf = (frame: Pixels, size: number, seed: number, flip = false
     out.push({ left: left - 1, top: top - 1, w, h: foot - top + 1, tones })
   })
   return out
+}
+
+/** Whoever is too tough to break loses only the ice they stood in: chips off the rim of the
+ * same pieces, the farthest out of each, and the body goes on whole. */
+export const chipsOf = (pieces: readonly IcePiece[]): IcePiece[] => {
+  const { reach, most } = ICE.chips
+  const out: IcePiece[] = []
+  if (pieces.length === 0) return out
+  const left = Math.min(...pieces.map((p) => p.left))
+  const right = Math.max(...pieces.map((p) => p.left + p.w))
+  const top = Math.min(...pieces.map((p) => p.top))
+  const foot = Math.max(...pieces.map((p) => p.top + p.h))
+  const [mx, my] = [(left + right) / 2, (top + foot) / 2]
+  for (const p of pieces) {
+    let far = -1
+    let [cx, cy] = [0, 0]
+    p.tones.forEach((tone, k) => {
+      const [x, y] = [k % p.w, Math.floor(k / p.w)]
+      const d = tone ? (p.left + x - mx) ** 2 + (p.top + y - my) ** 2 : -1
+      if (d > far) [far, cx, cy] = [d, x, y]
+    })
+    // As much of it as lies within `reach` of a place a little way in from that tip.
+    cx = Math.round(cx + (p.w / 2 - cx) * 0.45)
+    cy = Math.round(cy + (p.h / 2 - cy) * 0.45)
+    const at = (x: number, y: number): number => (x < 0 || y < 0 || x >= p.w || y >= p.h || Math.hypot(x - cx, y - cy) > reach ? 0 : p.tones[y * p.w + x])
+    const [x0, y0] = [Math.max(0, cx - Math.floor(reach)), Math.max(0, cy - Math.floor(reach))]
+    const w = Math.min(p.w, cx + Math.floor(reach) + 1) - x0
+    const h = Math.min(p.h, cy + Math.floor(reach) + 1) - y0
+    const tones = new Uint8Array(w * h)
+    let size = 0
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const [px, py] = [x0 + x, y0 + y]
+        const tone = at(px, py)
+        if (!tone) continue
+        size++
+        tones[y * w + x] = !at(px, py + 1) || !at(px + 1, py) ? 6 : !at(px, py - 1) || !at(px - 1, py) ? 5 : Math.min(4, Math.max(2, tone))
+      }
+    if (size >= 6) out.push({ left: p.left + x0, top: p.top + y0, w, h, tones })
+  }
+  return out.slice(0, most)
 }
 
 /** What holds together of each piece: feelers and straps a pixel wide are dust, and so is

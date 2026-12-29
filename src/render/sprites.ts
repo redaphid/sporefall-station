@@ -39,7 +39,7 @@ import {
   type IsSolid,
   type Throw,
 } from './displayBody'
-import { ICE } from './iceBreak'
+import { chipsOf, ICE } from './iceBreak'
 import { IceView, score, type Scored } from './iceBreakView'
 import { tellsBlow, throwFromBlow, type DeathReport } from './blowThrow'
 import { crashEnd, crashFromBlow, crashInPlace, crumple, isCrash, simulateCrash, type CrashTrack } from './droneCrash'
@@ -152,6 +152,8 @@ interface View {
   frame?: Texture
   /** While it is frozen: the cracks it will break along. */
   scored?: Scored
+  /** The last tick it was seen in ice. */
+  iced?: number
   /** Key of the texture currently shown (state/dir/frame), to skip redundant writes. */
   texKey: string
   /** Render-derived one-shot starts (attack, draw, fidget …): animTracker.ts. */
@@ -265,6 +267,11 @@ const brokeAsIce = (eventLog: readonly TickEvents[], id: number, tick: number): 
 /** The thrown body's floor shadow: a dark blob that stays on the floor while
  * the hop lifts the sprite, so a hop up or down the screen reads as a hop. */
 const SHADOW = { alpha: 0.35, rx: 7, ry: 3 } as const
+
+/** So long after the ice was last seen the news of the blow may still be on its way. */
+const COAT_NEWS = 9
+/** That many coats at once lie about in pieces. */
+const MAX_COATS = 12
 
 /** How many frozen bodies are scored along their cracks in one frame. */
 const CUTS_A_FRAME = 3
@@ -402,6 +409,8 @@ export class EntityViews {
   readonly root = new Container()
   private views = new Map<number, View>()
   private ghosts: Ghost[] = []
+  /** The ice off those who were too tough to break with it. */
+  private coats: { ice: IceView; start: number }[] = []
   private readonly spores = new SporeLayer(this.root)
   private readonly fires = new FireLayer(this.root)
   /** What has just gone off: the renderer says so (`spawn`), and holds it (`hold`). */
@@ -555,6 +564,8 @@ export class EntityViews {
   private clearGhosts(): void {
     for (const g of this.ghosts) this.freeGhost(g)
     this.ghosts.length = 0
+    for (const c of this.coats) c.ice.destroy()
+    this.coats.length = 0
   }
 
   private freeGhost(g: Ghost): void {
@@ -632,6 +643,25 @@ export class EntityViews {
     if (view.scored?.frame === frame && view.scored.flip === view.flip) return view.scored
     const pixels = this.art.bodyPixels(frame)
     return (view.scored = pixels && score(id, frame, pixels, view.flip))
+  }
+
+  /** It was frozen, and is not any more: did a blow do that, or the warmth? Only a blow
+   * leaves chips, and whoever stood in the ice goes on. */
+  private crackCoat(view: View, e: Entity, tick: number, eventLog: readonly TickEvents[]): void {
+    if (e.fx?.frozen) {
+      view.iced = tick
+      return
+    }
+    const since = view.iced
+    if (since === undefined) return
+    const blow = eventLog.find((t) => t.tick > since && t.tick <= tick && t.events.some((ev) => ev.type === 'hit' && ev.targetId === e.id))
+    if (blow || tick - since > COAT_NEWS) view.iced = undefined
+    const cut = blow && this.scoreIt(e.id, view)
+    if (!cut) return
+    const body = { id: e.id, x: view.footX / TILE_PX, y: (view.footY - charFootPx(0, TILE_PX)) / TILE_PX, scale: ARCHETYPE_SCALE[view.archetype] ?? 1, blow: { force: 0 }, still: this.steady }
+    // It does not stand there cracked first: it is moving already.
+    this.coats.push({ ice: new IceView(this.root, { ...cut, pieces: chipsOf(cut.pieces) }, body, this.solid), start: Math.max(blow.tick, tick - 1) - ICE.cracked })
+    if (this.coats.length > MAX_COATS) this.coats.shift()!.ice.destroy()
   }
 
   /** It was frozen, and the blow broke it: pieces, where its picture can be read. */
@@ -792,7 +822,10 @@ export class EntityViews {
         this.views.set(e.id, view)
       }
       view.seen = true
-      if (cut) view.anim = {} // a second run gives the same ids to other bodies
+      if (cut) {
+        view.anim = {} // a second run gives the same ids to other bodies
+        view.iced = undefined
+      }
 
       const character = this.art.isCharacterSprite(artKey)
       const moving = entityMoving(e, SIM_DT)
@@ -857,6 +890,7 @@ export class EntityViews {
         continue
       }
 
+      if (character) this.crackCoat(view, e, tick, eventLog)
       const flashing = e.status !== undefined && e.status.hitFlashUntil > tick && !this.shrugs(e) && (!this.steady || this.whiteNow(view, tick, e.status.hitFlashUntil))
       view.flashing = flashing
       const shown = anim.under ?? anim
@@ -1003,6 +1037,10 @@ export class EntityViews {
     }
 
     this.updateGhosts(tick, t)
+    this.coats = this.coats.filter((c) => {
+      if (t - c.start < ICE.ends) return (c.ice.draw(t - c.start), true)
+      return (c.ice.destroy(), false)
+    })
     this.spores.update(entities, tick, alpha, cut)
     this.fires.update(entities, tick, alpha, cut)
     this.blasts.update(tick, cut)

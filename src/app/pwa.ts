@@ -150,8 +150,12 @@ export const registerPwa = (): WebUpdater | null => {
     reg.addEventListener('updatefound', () => {
       const installing = reg.installing
       if (!installing) return
+      let whole = false
       installing.addEventListener('statechange', () => {
-        if (installing.state === 'installed') void updater.onWorkerInstalled()
+        if (installing.state === 'installed') {
+          whole = true
+          void updater.onWorkerInstalled()
+        } else if (installing.state === 'redundant' && !whole) updater.onWorkerLost()
       })
     })
     // The swap actually landed — now, and only now, is a reload meaningful.

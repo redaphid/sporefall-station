@@ -21,6 +21,7 @@
 //   • no storage at all: the same. No network: the card, with no try
 //   • a real fault of the game: the card at once
 //   • an hour at the menu, and then the deploy: Solo run starts all the same
+//   • no room on the phone for the new one: Refresh says so, and the one it has goes on
 //
 // Run: ./e2e/run-after-a-deploy.sh   (builds twice; ONLY=<part of a name>)
 //   DIST=dir OLD_DIST=dir   take these two
@@ -58,6 +59,7 @@ let site
 /** `deployAt`: the first request for this path finds the new version live already.
  *  `flips`: for so many seconds after the first page, old and new answer by turns.
  *  `strayPage`: whatever the worker asks for as its front page, the other version answers.
+ *  `says`: what the site calls the version it has.
  *  `oldWorker`: the old version's worker is from before the front page had a name of its own. */
 const stand = (more = {}) => (site = { live: OLD_DIST, deployAt: undefined, never: [], pages: 0, ...more })
 const server = createServer((req, res) => {
@@ -66,6 +68,7 @@ const server = createServer((req, res) => {
   const page = pathname === '/'
   if (site.deployAt && pathname.includes(site.deployAt)) site.live = DIST
   if (page) site.pages++
+  if (site.says && pathname === '/ota/check') return res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ current: { version: site.says } }))
   if (site.flips && (page || pathname.startsWith('/assets/'))) {
     site.since ??= Date.now()
     site.live = Date.now() - site.since < site.flips * 1000 && site.live === DIST ? OLD_DIST : DIST
@@ -248,6 +251,40 @@ await scene('a broken copy from an earlier version', { live: DIST, workers: true
   await menu(page)
   check('so it opens with no signal', await version(page), NEW)
   await shot('no-signal')
+})
+
+// Four thousand pictures of one cat, and then there is a new version.
+await scene('no room left on the phone', { live: DIST, workers: true }, async ({ page, ctx, shot }) => {
+  await page.goto(`${BASE}/`)
+  await menu(page)
+  await copied(page, 'whole')
+  await served(page)
+  const cdp = await ctx.newCDPSession(page)
+  const { usage } = await cdp.send('Storage.getUsageAndQuota', { origin: BASE })
+  await cdp.send('Storage.overrideQuotaForOrigin', { origin: BASE, quotaSize: Math.round(usage + 1e6) })
+  Object.assign(site, { live: OLD_DIST, says: '999999' }) // for once the other one is the newer
+  const refresh = async (until) => {
+    await page.getByText('Solo run', { exact: false }).first().click()
+    await run(page)
+    await page.waitForFunction(() => window.world?.tick > 30, null, { timeout: 60000 })
+    await page.click('[data-role="pause-button"]')
+    const from = Date.now()
+    await page.click('[data-role="pause-refresh"]')
+    await page.waitForFunction((until) => document.querySelector('[data-role="refresh-status"]')?.textContent.startsWith(until), until, { timeout: 30000 })
+    return Date.now() - from
+  }
+  const ms = await refresh('No room')
+  check('Refresh says why it stays on this one', await page.textContent('[data-role="refresh-status"]'), 'No room on this phone for build 999999, restarting on this one')
+  check('and not after half a minute', ms, (ms) => ms < 12000)
+  await shot('says-so')
+  await page.waitForEvent('load', { timeout: 30000 })
+  await menu(page)
+  check('the version it has goes on, whole', [await version(page), await copied(page, 'whole')], [NEW, 'whole'])
+  check('nothing of the try is left', await page.evaluate(async () => (await caches.keys()).filter((k) => !k.includes('precache'))), [])
+  await cdp.send('Storage.overrideQuotaForOrigin', { origin: BASE })
+  await page.reload()
+  await page.waitForFunction((now) => document.querySelector('script[type=module]')?.src.endsWith(now) && document.querySelector('[data-role="start-menu"]'), named(OLD_DIST, 'index'), { timeout: 60000 })
+  check('the cat goes, and the new one comes by itself', await copied(page, 'whole'), 'whole')
 })
 
 // Somebody shares a moment, and the one who gets the link opens it just then.

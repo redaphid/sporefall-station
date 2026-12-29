@@ -521,6 +521,13 @@ export const createScreens = (
   let floorToSay: { floor: number; words?: string; until?: number; fresh?: boolean } | undefined
   let floorSign: { floor: number; words: string } | undefined
   let floorRun: number | undefined
+  /** The last floor of this run that was named to them, or is about to be. */
+  let floorTold = 0
+  const arriveOn = (floor: number): void => {
+    if (floor <= floorTold) return
+    floorTold = floor
+    floorToSay = { floor, fresh: true }
+  }
   /** What each of this run's crew is called, also when they are not there any more: who
    * shot whom is settled when everybody is dead. */
   const crewOf = new Map<EntityId, string>()
@@ -829,6 +836,7 @@ export const createScreens = (
       depth?.see(view)
       if (view.runEpoch !== floorRun) {
         floorToSay = undefined
+        floorTold = 0
         crewOf.clear()
       }
       floorRun = view.runEpoch
@@ -858,7 +866,7 @@ export const createScreens = (
           if (ev.type === 'missionComplete' || ev.type === 'stationAlert' || ev.type === 'floorChange') hideBossCard()
           if (ev.type === 'missionComplete') tellFloor('MISSION COMPLETE')
           else if (ev.type === 'stationAlert') tellFloor('STATION ALERT — GET TO THE LAUNCH BAY')
-          else if (ev.type === 'floorChange') floorToSay = { floor: ev.floor, fresh: true }
+          else if (ev.type === 'floorChange') arriveOn(ev.floor)
           else if (ev.type === 'doorsReleased') tellFloor(unsealedText(ev.count))
           else if (ev.type === 'lockdown') {
             // The third lamp and the lock are one moment. The lock has the middle of
@@ -882,6 +890,9 @@ export const createScreens = (
           if (raidToast) showToast(raidToast, 2400)
         }
       }
+      // Whoever joins a friend's run some floors down, or slept through the stairs, was told
+      // of none: they read the name of the floor they wake on.
+      if (view.snapshot && view.floor > 1) arriveOn(view.floor)
       updateFloor(view, cards, covered)
       const worldToast = worldHint.update(view)
       if (worldToast) showToast(worldToast, 3000)

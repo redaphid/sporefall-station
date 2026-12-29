@@ -7,6 +7,7 @@
 //   • Cleo comes while the two of them still choose a card: not a word is said under the cards
 //   • with the cards down, Odile and Bram read "P3 joined the run" once, "P3" in the colour of
 //     Cleo's ring, clear of whoever reads it, and Cleo reads nothing about Cleo
+//   • Cleo reads which floor it is: nobody took the stairs with Cleo
 //
 //   E2E_CHROMIUM=... [BASE_URL=https://.../betas/<name>] node e2e/friend-joins-later.mjs
 
@@ -25,10 +26,12 @@ const check = (ok, what, got) => {
 /** Write down every line about the crew from now on, and how it stands. */
 const LISTEN = () => {
   window.heard = []
+  window.floors = []
   const read = () => {
     for (const role of ['banner', 'toast']) {
       const el = document.querySelector(`[data-role="${role}"]`)
       const text = el?.style.opacity === '1' ? el.textContent : ''
+      if (/^FLOOR/.test(text) && floors.at(-1) !== text) floors.push(text)
       if (!/\bP\d|friends/.test(text) || heard.at(-1)?.text === text) continue
       const r = el.getBoundingClientRect()
       const upright = innerHeight > innerWidth
@@ -82,6 +85,9 @@ for (const [width, height] of [[852, 393], [568, 320], [390, 844]]) {
   const cleo = await come('Cleo', 'join')
   await cleo.evaluate(LISTEN)
   await up(cleo)
+  const where = await cleo.waitForFunction(() => floors[0], null, { timeout: 10000 }).then((h) => h.jsonValue(), () => 'nothing')
+  await cleo.screenshot({ path: join(OUT, `${width}-Cleo.png`) })
+  check(where === 'FLOOR 2', 'Cleo reads which floor it is', where)
   await odile.waitForTimeout(2500)
   check((await heard(odile)).length + (await heard(bram)).length === 0 && (await cards(odile).count()) > 0, 'Cleo is there, and nobody is told so underneath their cards')
   // One press lights a card, and one on the card that is lit takes it.

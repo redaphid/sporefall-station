@@ -56,6 +56,19 @@ export interface NativeUpdater {
  */
 const OTA_UP_TO_DATE = 'up-to-date'
 
+/** An app that waits less than this for "ready" is told at once. */
+export const LONG_WAIT_SECONDS = 60
+
+/**
+ * Does the app around us wait long enough to be told "ready" only once all parts are in?
+ *
+ * It says so itself, in its user agent (capacitor.config.ts). An app from before says
+ * nothing: it gives a new build 30 seconds before it takes it away, and this same code
+ * runs in it. Whatever cannot be read counts as such an app.
+ */
+export const appWaitsLong = (userAgent: string = navigator.userAgent): boolean =>
+  Number(/(?:^|\s)SporefallReadyWait\/(\d+)(?=\s|$)/.exec(userAgent)?.[1] ?? 0) >= LONG_WAIT_SECONDS
+
 /**
  * Confirm this bundle booted successfully, so the native side keeps it instead
  * of auto-rolling-back to the previous one.

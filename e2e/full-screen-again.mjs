@@ -68,6 +68,8 @@ const scene = async (name, { touch = true, wants = true }, play) => {
   }
   await on('Solo run')
   await page.waitForFunction(() => window.world?.tick > 20, null, { timeout: 60000 })
+  // The first hand is left lying.
+  await page.evaluate(() => delete world.entities.find((e) => e.playerCtl).playerCtl.draft)
   await sleep(300)
   await play({ page, press, lift, tap, on, full, rings }).catch((e) => check(false, 'it was played to the end', String(e).slice(0, 300)))
   check(!errors.length, 'no page errors', errors)
@@ -88,7 +90,37 @@ await scene('the phone rang', {}, async ({ page, tap, on, full, rings }) => {
   await rings()
   await sleep(700)
   await on('Resume')
-  check((await full()) && !(await page.locator('[data-role=pause-menu]').isVisible()), 'on the pause card it is Resume')
+  check(!(await full()) && !(await page.locator('[data-role=pause-menu]').isVisible()), 'Resume puts the card away, and pulls nobody back')
+  await tap()
+  check(await full(), 'the next touch does')
+})
+
+await scene('a hand of cards', {}, async ({ page, tap, full, rings }) => {
+  const deal = () =>
+    page.evaluate(() => {
+      const me = world.entities.find((e) => e.playerCtl)
+      for (const e of world.entities) if (e.ai) e.dead = true
+      me.playerCtl.draft = { offer: ['pierce', 'frost', 'choke'], cursor: 0, until: world.tick + 600, held: 0 }
+    })
+  await deal()
+  await rings()
+  await sleep(900)
+  const cards = await page.evaluate(() => [...document.querySelectorAll('[data-role^=draft]')].filter((e) => e.checkVisibility()).length)
+  check(cards > 0, 'the cards are up', cards)
+  await tap(426, 200)
+  check(!(await page.evaluate(() => world.entities.find((e) => e.playerCtl).playerCtl.draft)), 'one is taken')
+  check(!(await full()), 'by a touch that does no more')
+  await tap()
+  check(await full(), 'the next one fills the screen')
+})
+
+await scene('a tap on something', {}, async ({ page, tap, full, rings }) => {
+  await rings()
+  const { x, y, width, height } = await page.locator('[data-role=pause-button]').boundingBox()
+  await tap(x + width / 2, y + height / 2)
+  await sleep(300)
+  check(await full(), 'the screen is filled')
+  check(await page.locator('[data-role=pause-menu]').isVisible(), 'and what was tapped is done')
 })
 
 await scene('in the middle of a fight', {}, async ({ press, lift, full, rings }) => {

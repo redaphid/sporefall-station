@@ -26,6 +26,12 @@ const fills = (yes: boolean, tell = true): void => {
   Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => (yes ? document.documentElement : null) })
   if (tell) document.dispatchEvent(new Event('fullscreenchange'))
 }
+/** A run with nothing before it. */
+const run = (ask: () => void): ((clear: boolean) => void) => {
+  const may = fullAgain(ask)
+  may(true)
+  return may
+}
 const lift = (still = 0, on: EventTarget = document.body): void => {
   on.dispatchEvent(Object.assign(new Event('touchend', { bubbles: true, cancelable: true }), { touches: Array.from({ length: still }) }))
 }
@@ -33,7 +39,7 @@ const lift = (still = 0, on: EventTarget = document.body): void => {
 describe('a run that filled the screen', () => {
   it('fills it again when a finger lifts, once for each loss', () => {
     const ask = vi.fn(() => fills(true))
-    fullAgain()(ask)
+    run(ask)
     fills(true)
     lift()
     expect(ask).not.toHaveBeenCalled()
@@ -48,7 +54,7 @@ describe('a run that filled the screen', () => {
 
   it('waits while another finger is on the glass', () => {
     const ask = vi.fn()
-    fullAgain()(ask)
+    run(ask)
     fills(true)
     fills(false)
     lift(1)
@@ -60,7 +66,7 @@ describe('a run that filled the screen', () => {
 
   it('takes a no for a no at the third time, and asks again after the next loss', () => {
     const ask = vi.fn()
-    fullAgain()(ask)
+    run(ask)
     fills(true)
     fills(false)
     for (let i = 0; i < 20; i++) lift()
@@ -75,7 +81,7 @@ describe('a run that filled the screen', () => {
 
   it('hears a finger that a button keeps to itself', () => {
     const ask = vi.fn()
-    fullAgain()(ask)
+    run(ask)
     fills(true)
     fills(false)
     const button = document.body.appendChild(document.createElement('button'))
@@ -87,12 +93,25 @@ describe('a run that filled the screen', () => {
 
   it('a loss in the lobby is made good once the run is on', () => {
     const ask = vi.fn()
-    const run = fullAgain()
+    const may = fullAgain(ask)
     fills(true)
     fills(false)
     lift()
     expect(ask).not.toHaveBeenCalled()
-    run(ask)
+    may(true)
+    lift()
+    expect(ask).toHaveBeenCalledOnce()
+  })
+
+  it('the tap that puts a card away is not the one', () => {
+    const ask = vi.fn()
+    const may = run(ask)
+    fills(true)
+    fills(false)
+    may(false)
+    for (let i = 0; i < 5; i++) lift()
+    expect(ask).not.toHaveBeenCalled()
+    may(true)
     lift()
     expect(ask).toHaveBeenCalledOnce()
   })
@@ -101,14 +120,14 @@ describe('a run that filled the screen', () => {
 describe('nobody is asked', () => {
   it('in a run that never filled it', () => {
     const ask = vi.fn()
-    fullAgain()(ask)
+    run(ask)
     for (let i = 0; i < 5; i++) lift()
     expect(ask).not.toHaveBeenCalled()
   })
 
   it('by a mouse or a key: there it was Esc', () => {
     const ask = vi.fn()
-    fullAgain()(ask)
+    run(ask)
     fills(true)
     fills(false)
     for (const type of ['click', 'pointerup', 'mouseup', 'keydown', 'keyup', 'touchstart', 'touchmove', 'touchcancel']) document.body.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { touches: [] }))

@@ -111,6 +111,59 @@ describe('pressModel — tap vs long-press discrimination', () => {
     expect(p.origin()).toBeUndefined()
   })
 
+  describe('a thumb that only rested', () => {
+    /** Down at a hundred, a hundred, and held until its card is up. */
+    const rested = () => {
+      const p = createPressTracker()
+      p.down(1, 100, 100, 0)
+      expect(p.poll(LONG_PRESS_MS)).toBe('longpress')
+      return p
+    }
+
+    it('takes its question back when it goes on as a stick, and says so once', () => {
+      const p = rested()
+      expect(p.move(1, 100 + PRESS_SLOP_PX - 1, 100)).toBe(false)
+      expect(p.move(1, 100 + PRESS_SLOP_PX, 100)).toBe(true)
+      expect([p.move(1, 200, 100), p.move(1, 100, 100), p.move(1, 200, 100)]).toEqual([false, false, false])
+      expect(p.up(1, 900)).toBeNull()
+    })
+
+    it('also after the other thumb has come down beside it', () => {
+      const p = rested()
+      p.down(2, 600, 300, 500)
+      expect(p.move(2, 640, 300)).toBe(false) // this one never asked
+      expect(p.move(1, 60, 100)).toBe(true)
+    })
+
+    it('leaves alone what another finger has asked about since', () => {
+      for (const held of [50, LONG_PRESS_MS]) {
+        const p = rested()
+        p.down(2, 600, 300, 500) // beside it: neither tap nor card
+        p.up(2, 550)
+        p.down(3, 600, 300, 600)
+        if (held < LONG_PRESS_MS) expect(p.up(3, 600 + held)).toBe('tap')
+        else expect(p.poll(600 + held)).toBe('longpress')
+        expect(p.move(1, 200, 100), `after a press of ${held} ms`).toBe(false)
+      }
+    })
+
+    it('has nothing to take back when it never asked, was claimed, or has gone', () => {
+      const walked = createPressTracker()
+      walked.down(1, 100, 100, 0)
+      expect(walked.move(1, 200, 100)).toBe(false)
+      expect(walked.poll(LONG_PRESS_MS)).toBeNull()
+
+      const lifted = rested()
+      lifted.up(1, 500)
+      expect(lifted.move(1, 200, 100)).toBe(false)
+
+      const claimed = rested()
+      claimed.cancel(1)
+      expect(claimed.move(1, 200, 100)).toBe(false)
+      expect(claimed.move(9, 500, 500)).toBe(false)
+    })
+  })
+
   it('tracker is reusable after each gesture', () => {
     const p = createPressTracker()
     p.down(1, 0, 0, 0)

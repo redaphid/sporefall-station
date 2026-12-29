@@ -16,7 +16,7 @@ import type { RenderView } from '../app/session'
 import { MODS } from '../game/data/mods'
 import { draftCards, draftLoadout, type DraftCard, type DraftLoadout } from '../game/systems/draft'
 import { weaponStack } from '../game/systems/inventory'
-import { turnBehind } from '../game/systems/modEffect'
+import { makesRoom, turnBehind } from '../game/systems/modEffect'
 import type { Entity } from '../game/entity'
 import { SIM_RATE } from '../game/types'
 import { playerColor, playerLabel } from '../render/playerIdentity'
@@ -84,6 +84,7 @@ const handCards = (offer: readonly string[], seats: readonly DraftSeat[]): HandC
     // Everybody here has a gun of their own on the pause screen. One line of advice has
     // to be right for all of them.
     const [swap, ...others] = new Set(turns.map((t) => t?.swap))
+    const [dud, ...otherDuds] = new Set(seats.map(({ gun }) => gun && makesRoom(gun.weapon, gun.mods, card.id)))
     const [harm, ...moreHarm] = new Set(each.map((cards) => cards[i].warn).filter(Boolean))
     const inWords = (short: string, who: string[], reasons: Set<string>): string =>
       who.length < seats.length ? `${short} for ${who.join(', ')}` : reasons.size > 1 ? short : [...reasons][0]
@@ -98,6 +99,7 @@ const handCards = (offer: readonly string[], seats: readonly DraftSeat[]): HandC
       })),
       idle: each.every((cards) => cards[i].verdict?.kind === 'inert'),
       sums: seats.map(({ gun }) => (gun ? cardSums(gun, card.id) : [])),
+      ...(dud && otherDuds.length === 0 && { advice: `${MODS[dud].icon} does nothing: to the bag` }),
       ...(swap && others.length === 0 && { advice: `Pause, swap with ${MODS[swap].icon}` }),
     }
   })

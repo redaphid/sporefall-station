@@ -7,9 +7,10 @@
 
 import type { RenderView } from '../app/session'
 import type { Entity } from '../game/entity'
-import { stackMod } from '../game/data/mods'
+import type { WeaponDef } from '../game/data/items'
 import { SIM_RATE } from '../game/types'
 import { draftLoadout, type DraftLoadout } from '../game/systems/draft'
+import { withPick } from '../game/systems/modEffect'
 
 type Mods = { id: string; stacks: number }[]
 
@@ -38,7 +39,7 @@ interface Known {
 const copy = (mods: readonly { id: string; stacks: number }[]): Mods => mods.map(({ id, stacks }) => ({ id, stacks }))
 const alike = (a: Mods, b: Mods): boolean => a.length === b.length && a.every((m, i) => m.id === b[i].id && m.stacks === b[i].stacks)
 const stacksOf = (mods: Mods, id: string): number => mods.find((m) => m.id === id)?.stacks ?? 0
-const withAll = (mods: Mods, ids: readonly string[]): Mods => ids.reduce((list, id) => stackMod(list, id, 1), copy(mods))
+const withAll = (weapon: WeaponDef, mods: Mods, ids: readonly string[]): Mods => ids.reduce((list, id) => withPick(weapon, list, id), copy(mods))
 
 export const createGunMemory = (): GunMemory => {
   let run = NaN
@@ -79,7 +80,7 @@ export const createGunMemory = (): GunMemory => {
       if (!known || known.met === looks) return undefined
       const { weapon } = draftLoadout(who)!
       const step = known.steps.find((s) => s.told.filter((id) => id === modId).length < (s.gained.get(modId) ?? 0))
-      const mods = step ? withAll(step.from, step.told) : withAll(known.mods, known.owed.map((o) => o.modId))
+      const mods = step ? withAll(weapon, step.from, step.told) : withAll(weapon, known.mods, known.owed.map((o) => o.modId))
       if (step) step.told.push(modId)
       else known.owed.push({ modId, tick: at })
       return { weapon, mods }

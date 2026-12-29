@@ -257,6 +257,10 @@ const SHADOW = { alpha: 0.35, rx: 7, ry: 3 } as const
 
 /** Ghost cap — a massacre never accumulates unbounded sprites (mobile-cheap). */
 const MAX_GHOSTS = 24
+/** So far past `Sight.view` (tiles), which itself ends a tile past the screen, a body is
+ * drawn all the same: the largest is three tall, and neither what it holds or kicks up
+ * nor the lane of a blow it winds up goes farther. */
+const NEAR_SIGHT = 4
 
 /** Flame flicker cadence, in sim ticks per frame. */
 const FIRE_TPF = 4
@@ -366,6 +370,17 @@ const pickTexture = (
     return { texture: frame === 0 ? art.entity(artKey) : step, key: `walk:${frame}`, flip: false }
   }
   return { texture: art.entity(artKey), key: 'flat', flip: false }
+}
+
+const isBurning = (e: Entity): boolean => e.fx !== undefined && e.fx.burning !== undefined
+
+/** Element tints read status at a glance: frozen ice-blue, electrified shock-yellow,
+ * wet a cool slick, asleep/stunned dim lavender; burning glows ember-orange and PULSES.
+ * Hit-flash wins over them all. */
+const tintOf = (e: Entity, t: number): number => {
+  if (isBurning(e)) return burnPulse(t) > 0.5 ? 0xff9a3a : 0xff5a1a
+  const drowsy = e.status !== undefined && (e.status.sleep > 0 || e.status.stun > 0)
+  return drowsy && !e.fx ? 0xb9a8e0 : elementTint(e.fx)
 }
 
 /** Pool of entity sprites keyed by entity id, diffed against the sim each frame. */
@@ -488,6 +503,14 @@ export class EntityViews {
     this.sight = sight
   }
 
+  /** Is a body in the picture, or so near it that an arm, a head or a mark of it is?
+   * Whoever has not been told what the screen shows draws them all. */
+  private inSight({ footX, footY }: View): boolean {
+    const v = this.sight?.view
+    const m = NEAR_SIGHT * TILE_PX
+    return !v || !(footX < v.x - m || footX > v.x + v.w + m || footY < v.y - m || footY > v.y + v.h + m)
+  }
+
   /** The level a thrown body must stay out of the walls of. Another level
    * object is another world (a floor change, a loaded save, a replay seek),
    * even on the same floor at a later tick: the next update is a scene cut. */
@@ -544,6 +567,7 @@ export class EntityViews {
    * no ghost burst on a new level.
    */
   private toGhost(view: View, id: number, tick: number, entities: readonly Entity[], eventLog: readonly TickEvents[]): void {
+    view.sprite.visible = true // it may be thrown into the picture
     // Reset any mid-roll anchor/rotation so the fall pivots on the feet.
     view.sprite.anchor.set(0.5, 1)
     view.sprite.position.set(view.footX, view.footY)
@@ -740,6 +764,49 @@ export class EntityViews {
         this.roomClear && character && e.playerCtl ? observeClear(cut ? undefined : view.clear, e, tick, anim, this.threats) : undefined
       if (view.clear) view.anim.drawStart = drewAt(view.clear)
       const look = view.clear ? drawnFacing(view.clear, e, tick) : e.facing
+      const attack = character ? shownAttack(e) : undefined
+      if (this.wallHits && character)
+        view.wall = observeWallHit(cut ? undefined : view.wall, e, tick, this.stops, attack !== undefined && attack.phase !== 'recover', hurtStart(e.status?.hitFlashUntil), shoves?.get(e.id))
+      const snap = this.alert ? view.anim.snap : undefined
+      const x = e.prevPos.x + (e.pos.x - e.prevPos.x) * alpha
+      const y = e.prevPos.y + (e.pos.y - e.prevPos.y) * alpha
+
+      // Where it is, and all that has to be known of it when it comes into the picture
+      // or falls: that is kept of every body. The rest is drawn for those in sight.
+      const lag = snapLag(snap, x, y, t)
+      view.facing = e.facing
+      // Characters stand on their feet (charFootPx); everything else centres on
+      // its position.
+      const footX = x * TILE_PX
+      const footY = character ? charFootPx(y, TILE_PX) : y * TILE_PX
+      view.footX = footX + lag.x * TILE_PX
+      view.footY = footY + lag.y * TILE_PX
+      view.lag = lag
+      // y-sort: grounded entities stack by world y (feet), flames float above
+      // whatever they're consuming.
+      view.sprite.zIndex = depthKey(e.kind, y)
+      if (this.tumble) {
+        view.last = {
+          x: e.pos.x,
+          y: e.pos.y,
+          vx: e.vel.x,
+          vy: e.vel.y,
+          maxHp: e.health?.max ?? 0,
+          // Rooted spires and props do not fly; players go down, not flying.
+          // By kind: a client's entities carry no `hive`.
+          tumbles: character && NPCS[e.archetype]?.speed !== 0 && !isObject(e) && e.playerCtl === undefined,
+        }
+      }
+      const near = this.inSight(view)
+      if (view.sprite.visible !== near) view.sprite.visible = near
+      if (!near) {
+        view.flip = character && facingDir(look).flip
+        view.sprite.tint = tintOf(e, t)
+        view.sprite.position.set(view.footX, view.footY) // for the mark over a head (startled)
+        this.hideWeapon(view)
+        this.dropFx(view)
+        continue
+      }
 
       const flashing = e.status !== undefined && e.status.hitFlashUntil > tick && !this.shrugs(e) && (!this.steady || this.whiteNow(view, tick, e.status.hitFlashUntil))
       view.flashing = flashing
@@ -757,11 +824,7 @@ export class EntityViews {
       // keeps its dedicated branch below.
       const style = locomotionFor(this.art.artKind(artKey))
       const skid = this.skid && character ? view.anim.skid : undefined
-      const snap = this.alert ? view.anim.snap : undefined
-      const attack = character ? shownAttack(e) : undefined
       const blow = character ? view.anim.blow : undefined
-      if (this.wallHits && character)
-        view.wall = observeWallHit(cut ? undefined : view.wall, e, tick, this.stops, attack !== undefined && attack.phase !== 'recover', hurtStart(e.status?.hitFlashUntil), shoves?.get(e.id))
       const met = this.metWall(view, ARCHETYPE_SCALE[e.archetype] ?? 1)
       const motion: MotionPose =
         character && !rolling
@@ -787,26 +850,8 @@ export class EntityViews {
       // Downed players faded hard; cloaked players shimmer translucent
       const cloaked = e.status !== undefined && e.status.cloakUntil > tick
       view.sprite.alpha = (e.playerCtl?.downed ? 0.45 : cloaked ? 0.55 : 1) * motion.alpha
-      // Element tints read status at a glance: frozen ice-blue, electrified
-      // shock-yellow, wet a cool slick, asleep/stunned dim lavender; burning
-      // glows ember-orange and PULSES. Hit-flash wins.
-      const burning = e.fx !== undefined && e.fx.burning !== undefined
-      const drowsy = e.status !== undefined && (e.status.sleep > 0 || e.status.stun > 0)
-      view.sprite.tint = flashing
-        ? 0xffffff
-        : burning
-          ? burnPulse(t) > 0.5
-            ? 0xff9a3a
-            : 0xff5a1a
-          : drowsy && !e.fx
-            ? 0xb9a8e0
-            : elementTint(e.fx)
-      const x = e.prevPos.x + (e.pos.x - e.prevPos.x) * alpha
-      const y = e.prevPos.y + (e.pos.y - e.prevPos.y) * alpha
-      // Characters stand on their feet (charFootPx); everything else centres on
-      // its position.
-      const footX = x * TILE_PX
-      const footY = character ? charFootPx(y, TILE_PX) : y * TILE_PX
+      const burning = isBurning(e)
+      view.sprite.tint = flashing ? 0xffffff : tintOf(e, t)
       // A furnishing that stands against a wall is drawn nudged INTO that wall
       // (which lies at `facing + π`), so a rank of shelving kisses the wall
       // instead of hovering a half-tile out in the room. Presentation only — the
@@ -814,24 +859,7 @@ export class EntityViews {
       // every reachability guarantee are untouched.
       const mountX = e.mount === 'wall' ? -Math.cos(e.facing) * WALL_MOUNT_NUDGE * TILE_PX : 0
       const mountY = e.mount === 'wall' ? -Math.sin(e.facing) * WALL_MOUNT_NUDGE * TILE_PX : 0
-      const lag = snapLag(snap, x, y, t)
       view.sprite.position.set(footX + motion.dx + mountX + lag.x * TILE_PX, footY + motion.dy + mountY + lag.y * TILE_PX)
-      view.facing = e.facing
-      view.footX = footX + lag.x * TILE_PX
-      view.footY = footY + lag.y * TILE_PX
-      view.lag = lag
-      if (this.tumble) {
-        view.last = {
-          x: e.pos.x,
-          y: e.pos.y,
-          vx: e.vel.x,
-          vy: e.vel.y,
-          maxHp: e.health?.max ?? 0,
-          // Rooted spires and props do not fly; players go down, not flying.
-          // By kind: a client's entities carry no `hive`.
-          tumbles: character && NPCS[e.archetype]?.speed !== 0 && !isObject(e) && e.playerCtl === undefined,
-        }
-      }
       // Per-archetype BULK multiplies the animation pulse: the Mireclaw Alpha
       // draws at 1.5x so it can never be mistaken for the mutant whose sprite it
       // still borrows (art.ARCHETYPE_SCALE).
@@ -872,10 +900,6 @@ export class EntityViews {
         view.sprite.rotation = upright ? 0 : e.facing
         view.sprite.scale.set(scale)
       }
-      // y-sort: grounded entities stack by world y (feet), flames float above
-      // whatever they're consuming.
-      view.sprite.zIndex = depthKey(e.kind, y)
-
       // The skid's dust, kicked forward from where the feet stopped: in front of
       // the body, or behind it when the run went up-screen (away from us).
       // A committed blow throws its dust the other way, back off the hind feet.

@@ -284,12 +284,12 @@ const atEase = (e: Entity): boolean => e.kind === 'interactable' || e.ai?.mode =
 /** One tick of giving way. A friend's phone runs it too, to foresee what it leans
  * on (app/elbows.ts). */
 export const resolvePair = (a: Entity, b: Entity, blocked: (tx: number, ty: number) => boolean): void => {
-  if (sitsAt(a, b) || sitsAt(b, a)) return
   const dx = b.pos.x - a.pos.x
   const dy = b.pos.y - a.pos.y
   const rr = a.radius + b.radius
   const d2 = dx * dx + dy * dy
   if (d2 >= rr * rr) return
+  if (sitsAt(a, b) || sitsAt(b, a)) return
   // A pair can be laid out on one spot: two sleepers, or one on a crate. While
   // both are at ease they stay so, and recordings of them stay true; a crate is
   // never slid out from under anyone.
@@ -309,6 +309,13 @@ export const resolvePair = (a: Entity, b: Entity, blocked: (tx: number, ty: numb
   if (!ra) moveAndCollide(a, -nx * push * (rb ? 2 : 1), -ny * push * (rb ? 2 : 1), blocked)
   if (!rb) moveAndCollide(b, nx * push * (ra ? 2 : 1), ny * push * (ra ? 2 : 1), blocked)
 }
+
+/** Where the bodies stand and how wide they are, by their place in `entities`: most
+ * pairs are far apart, and two numbers side by side say so sooner than two bodies do.
+ * Written anew for every sweep; nothing is kept in them. */
+let xs = new Float64Array(0)
+let ys = new Float64Array(0)
+let rs = new Float64Array(0)
 
 /**
  * Soft separation so live bodies don't stack.
@@ -333,6 +340,24 @@ export const resolvePair = (a: Entity, b: Entity, blocked: (tx: number, ty: numb
 const pushApart = (w: World, blocked: (tx: number, ty: number) => boolean): void => {
   const ents = w.entities
   const n = ents.length
+  if (xs.length < n) {
+    xs = new Float64Array(n * 2)
+    ys = new Float64Array(n * 2)
+    rs = new Float64Array(n * 2)
+  }
+  const pair = (i: number, j: number): void => {
+    const dx = xs[j] - xs[i]
+    const dy = ys[j] - ys[i]
+    const rr = rs[i] + rs[j]
+    if (dx * dx + dy * dy >= rr * rr) return
+    const a = ents[i]
+    const b = ents[j]
+    resolvePair(a, b, blocked)
+    xs[i] = a.pos.x
+    ys[i] = a.pos.y
+    xs[j] = b.pos.x
+    ys[j] = b.pos.y
+  }
   const lw = w.level.w
   // Ordered array indices of live MOVERS (eligible non-props), and a tile grid of
   // live PROP indices keyed by spawn cell. Both hold array indices so pairs resolve
@@ -342,6 +367,9 @@ const pushApart = (w: World, blocked: (tx: number, ty: number) => boolean): void
   for (let i = 0; i < n; i++) {
     const e = ents[i]
     if (e.dead || !e.health || e.projectile) continue
+    xs[i] = e.pos.x
+    ys[i] = e.pos.y
+    rs[i] = e.radius
     if (e.kind === 'interactable') {
       const key = Math.floor(e.pos.y) * lw + Math.floor(e.pos.x)
       const cell = propGrid.get(key)
@@ -361,7 +389,7 @@ const pushApart = (w: World, blocked: (tx: number, ty: number) => boolean): void
     if (a.kind === 'interactable') {
       // A prop only ever pairs with movers (prop↔prop can't overlap); resolve
       // against every mover after it, in index order.
-      for (let k = mp; k < moverIdx.length; k++) resolvePair(a, ents[moverIdx[k]], blocked)
+      for (let k = mp; k < moverIdx.length; k++) pair(i, moverIdx[k])
       continue
     }
     // A mover pairs with movers-after-it AND props in its 3×3 neighbourhood.
@@ -386,10 +414,10 @@ const pushApart = (w: World, blocked: (tx: number, ty: number) => boolean): void
       const mv = k < moverIdx.length ? moverIdx[k] : Infinity
       const pv = s < nearby.length ? nearby[s] : Infinity
       if (mv < pv) {
-        resolvePair(a, ents[mv], blocked)
+        pair(i, mv)
         k++
       } else {
-        resolvePair(a, ents[pv], blocked)
+        pair(i, pv)
         s++
       }
     }

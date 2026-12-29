@@ -10,6 +10,7 @@ import { BEHAVIORS, DEFAULT_BEHAVIOR, behaviorFor } from '../game/systems/behavi
 import { NPCS } from '../game/data/npcs'
 import { MODS, isModId, stackMod } from '../game/data/mods'
 import { weaponStack } from '../game/systems/inventory'
+import { plainCopy } from '../game/plainCopy'
 import { spawnNpc } from '../game/populate'
 import { spawnPlayer } from '../game/player'
 import { deserializeWorld, serializeWorld, type WorldJson } from '../game/serialize'
@@ -69,8 +70,7 @@ export const verbName = (line: string): string => {
 /** A JSON-safe verbatim clone of an entity. Because entities are plain data,
  * this captures EVERY field — including components no debug tool knows about
  * yet, so new systems show up in the inspector for free. */
-export const serializeEntity = (e: Entity): Record<string, unknown> =>
-  JSON.parse(JSON.stringify(e)) as Record<string, unknown>
+export const serializeEntity = (e: Entity): Record<string, unknown> => plainCopy(e) as unknown as Record<string, unknown>
 
 const num = (s: string | undefined, what: string): number => {
   const n = Number(s)

@@ -66,6 +66,7 @@ import { createSwapQueues, withCoopSwaps, withModSwaps, type SwapQueues } from '
 import { createPauseOverlay, menuShows } from './ui/pauseOverlay'
 import { createPlates } from './ui/plates'
 import { createQuitToMenu } from './app/quitToMenu'
+import { fullAgain } from './app/fullAgain'
 import { goesOwnWay, goOwnWay } from './app/ownWay'
 import {
   canRequestFullscreen,
@@ -267,6 +268,7 @@ const boot = async (): Promise<void> => {
   document.addEventListener('fullscreenchange', () => {
     if (isFullscreen()) lockLandscape()
   })
+  const mayFill = fullAgain(requestFullscreenOnGesture)
   // Sitting at the picker is the cheapest possible moment to swap in a new
   // build: no run exists yet. If one is already downloaded, it applies here.
   updates.reportMoment('modePicker', 0)
@@ -823,6 +825,7 @@ const boot = async (): Promise<void> => {
     played ? own : undefined,
     online,
     playedByHand(params),
+    mayFill,
   )
 }
 
@@ -1258,6 +1261,8 @@ const runLoop = (
   room?: RoomCode,
   /** Somebody's own run, not one a link, a script or a debugger drives. */
   byHand = false,
+  /** Every frame: nothing lies over the station, no menu and no card (fullAgain.ts). */
+  bare: (yes: boolean) => void = () => {},
 ): void => {
   const lessons = createLessons(loadDone())
   const firstSteps = createFirstSteps(uiMount, lessons.done)
@@ -1768,6 +1773,7 @@ const runLoop = (
         // hand (the keyboard/touch player plus joined pads); remote peers pick on
         // their own screens.
         const draft = localDraft(view.entities, localIds, view.self, answered.until(view.runEpoch, view.tick), view.restless)
+        bare(inRun && (!draft.offer || !!draft.inPlay))
         // The menu and the run-over screen own the moment: cards over either would
         // bury the only buttons that work (a paused sim takes no pick).
         draftScreen.update(

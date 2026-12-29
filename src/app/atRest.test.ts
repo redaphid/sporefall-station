@@ -115,6 +115,51 @@ describe('somebody is there', () => {
     const { seen, lies } = table()
     lies(LEFT_S + 1)
     expect(seen.lit).toBe(0)
+    expect(seen.calm).toEqual([true])
+  })
+
+  // Under a hand the picture stays quick; but no hand holds a stick for two minutes and
+  // never moves it.
+  it.each([['a worn stick, far off its middle', { axis: 0.6 }], ['a cushion on a button', { pressed: true }]])('%s: quick, and dark in the end', (_, how) => {
+    const { seen, lies } = table()
+    pads = [pad(how)]
+    lies(LEFT_S - 1)
+    expect(seen).toEqual({ lit: 1, taken: 1, calm: [] })
+    lies(2)
+    expect(seen).toEqual({ lit: 0, taken: 1, calm: [] })
+    lies(3600)
+    expect(seen.taken).toBe(1)
+    pads = [pad()]
+    lies(0.1)
+    expect(seen.lit).toBe(1)
+  })
+
+  it('a worn stick that trembles where it hangs is nobody either', () => {
+    const { seen, rest } = table()
+    for (let i = 0; i < (LEFT_S + 1) * 10; i++) {
+      pads = [pad({ axis: 0.6 + (i % 3) * 0.05 })]
+      rest(true, false, 0.1)
+    }
+    expect([seen.lit, seen.taken]).toEqual([0, 1])
+  })
+
+  it('a hand that stirs a stick slowly round', () => {
+    const { seen, rest } = table()
+    for (let i = 0; i < (LEFT_S + 60) * 10; i++) {
+      pads = [pad({ axis: Math.sin(i / 200) })]
+      rest(true, false, 0.1)
+    }
+    expect([seen.lit, seen.taken]).toEqual([1, 1])
+  })
+
+  it('a controller that is switched on, or taken away', () => {
+    const { seen, lies } = table()
+    lies(LEFT_S - 1)
+    pads = [pad()]
+    lies(LEFT_S - 1)
+    pads = [null]
+    lies(LEFT_S - 1)
+    expect([seen.lit, seen.taken]).toEqual([1, 1])
   })
 
   it('a phone that is taken up again has two minutes, though it was not touched yet', () => {

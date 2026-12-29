@@ -14,8 +14,21 @@ export const LEFT_S = 120
 
 const HANDS = ['pointerdown', 'pointermove', 'touchstart', 'keydown', 'wheel'] as const
 
-const padStirs = (): boolean =>
-  (navigator.getGamepads?.() ?? []).some((pad) => pad && (pad.buttons.some((b) => b.pressed) || pad.axes.some((a) => Math.abs(a) > 0.3)))
+/** Further than a tired stick wanders by itself. */
+const FAR = 0.3
+
+/** Looks at the controllers. `held`: something is pressed or pushed. `moved`: something
+ * is held otherwise than when it last moved. A stick that has come to rest off its middle,
+ * or a cushion on a button, is held for ever and does not move. */
+const watchPads = (): (() => { held: boolean; moved: boolean }) => {
+  let was: number[] = []
+  return () => {
+    const now = (navigator.getGamepads?.() ?? []).flatMap((pad) => (pad ? [...pad.buttons.map((b) => +b.pressed), ...pad.axes] : []))
+    const moved = now.length !== was.length || now.some((v, i) => Math.abs(v - was[i]!) > FAR)
+    if (moved) was = now
+    return { held: now.some((v) => Math.abs(v) > FAR), moved }
+  }
+}
 
 /** Every frame of a run. `paused`: it stands still, and nobody else is in it. `over`: it
  * has ended, and nobody else plays on. */
@@ -25,19 +38,24 @@ export type Rest = (paused: boolean, over: boolean, dt: number) => void
  * `calm`: nothing in the picture moves, so it need not be drawn sixty times a second. */
 export const createRest = (calm: (yes: boolean) => void, hold: () => WakeLockHandle = keepScreenAwake): Rest => {
   let light: WakeLockHandle | undefined = hold()
-  let still = 0
+  const pads = watchPads()
+  let still = 0 // since a hand was last on anything
+  let left = 0 // since one last moved
   let slow = false
   const stir = (): void => {
-    still = 0
+    still = left = 0
   }
   for (const type of HANDS) window.addEventListener(type, stir, { capture: true, passive: true })
   document.addEventListener('visibilitychange', stir)
   return (paused, over, dt) => {
-    still = (paused || over) && !padStirs() ? still + dt : 0
+    const { held, moved } = pads()
+    const waits = paused || over
+    still = waits && !held && !moved ? still + dt : 0
+    left = waits && !moved ? left + dt : 0
     // Behind the last card the fog still drifts.
     const rests = paused && still >= CALM_S
     if (rests !== slow) calm((slow = rests))
-    if (still >= LEFT_S) {
+    if (left >= LEFT_S) {
       light?.release()
       light = undefined
     } else light ??= hold()

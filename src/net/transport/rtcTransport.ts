@@ -628,7 +628,9 @@ export class RtcTransport implements Transport {
         link.retry = undefined
       }
       if (link.phase !== 'relay') {
-        this.toRelay(peer, link, 'peer asked for the relay', false)
+        // A link that has never been open may have been met since that was said: the word
+        // was for the one before, and the peer does not know that we go by it.
+        this.toRelay(peer, link, 'peer asked for the relay', link.phase === 'negotiating')
       } else if (link.pc) {
         // The peer gave up on the link our retry is still opening.
         this.giveUpAttempt(peer, link, 'peer went back to the relay')

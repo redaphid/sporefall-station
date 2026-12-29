@@ -8,6 +8,7 @@
 //   narrow(who, kbit)   and behind it one friend's own line, which is nobody else's affair.
 //   room(ms)     as much as this may wait there; what comes on top is lost.
 //   delay(ms)    one way, both ways.
+//   mute(on)     nothing gets through any more, either way, and neither end is told.
 //
 // `lost` and `carried` count the host's packets, `behind()` is how many ms of them wait.
 
@@ -25,6 +26,7 @@ export const startUdpRoad = () => {
   let delayMs = 0
   let free = 0
   let open = true
+  let mute = false
   const gates = new Map()
   /** Whose port that is, and the lines that are thinner than the host's. */
   const whose = new Map()
@@ -37,6 +39,7 @@ export const startUdpRoad = () => {
       const socket = createSocket('udp4')
       let host
       socket.on('message', (packet, from) => {
+        if (mute) return
         if (from.port === port) {
           if (host) setTimeout(() => open && socket.send(packet, host.port, host.address), delayMs)
           return
@@ -68,6 +71,7 @@ export const startUdpRoad = () => {
     narrow: (who, k) => void lines.set(who, { kbit: k, free: 0 }),
     room: (ms) => (roomMs = ms),
     delay: (ms) => (delayMs = ms),
+    mute: (on) => (mute = on),
     behind: () => Math.max(0, free - Date.now()),
     /** Before the page of a `phone` (crew.mjs) is opened. The host's `role` is 'host', a friend's their name. */
     lead: async ({ ctx }, role) => {

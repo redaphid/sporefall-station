@@ -20,8 +20,8 @@ const still = { sample: () => emptyInput() }
 beforeEach(() => void vi.useFakeTimers())
 afterEach(() => void vi.useRealTimers())
 
-const hatch = async (place?: KeptPlace) => {
-  const hub = new Hub(20)
+const hatch = async (place?: KeptPlace, relayMs = 20) => {
+  const hub = new Hub(relayMs)
   const net = new FakeRtcNet()
   let asleep = false
   const unread: (() => void)[] = []
@@ -127,6 +127,39 @@ describe('the direct link dies as it opens, with the knock on it', () => {
     await f.sail(6_000)
     expect([f.bram.phase, f.host.peersBySlot.size]).toEqual([going ? 'playing' : 'lobby', 1])
     if (going) expect(f.bodies()).toBe(2)
+  })
+})
+
+describe('Bram walks out of the wifi, and nobody has told Odile', () => {
+  // He dials again after two seconds. After two seconds her phone gives his old wire up,
+  // and says so, and says over everything he may have missed. If the berth is taken again
+  // by then, the new ship hears all that, and thinks somebody has answered: "The host went
+  // quiet...", he reads, for as long as he cares to stand there, with a green light over it.
+  it.each([
+    ['in the run', true],
+    ['in the lobby', false],
+  ])('%s: whenever in those two seconds it is, she has him back, and he has her', async (_, going) => {
+    const ghosts: string[] = []
+    for (let off = 0; off < 250; off += 10) {
+      const f = await hatch(undefined, 60)
+      await f.bram.start()
+      await f.sail(1_000)
+      if (going) f.host.beginGame()
+      await vi.advanceTimersByTimeAsync(off) // she looks at the wire four times a second
+      await f.sail(3_000)
+      f.net.silent = true
+      for (const pc of f.net.pcs) if (pc.localDescription?.type === 'answer') pc.close()
+      f.hub.breakLines('client', { unseen: true })
+      await f.sail(1_000)
+      f.net.silent = false
+      await f.sail(9_000)
+      const tick = f.host.world?.tick
+      const sees = !going || tick - f.bram.renderView().snapshot!.tick < 10
+      if (!f.host.peersBySlot.has(1) || !sees || f.bram.phase !== (going ? 'playing' : 'lobby')) ghosts.push(`${off} ms: ${f.bram.phase}, on her list: ${f.host.peersBySlot.has(1)}, sees her: ${sees}`)
+      await f.bram.close()
+      await f.host.close()
+    }
+    expect(ghosts).toEqual([])
   })
 })
 

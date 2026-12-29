@@ -110,15 +110,18 @@ export const inPlay = (page) => page.waitForFunction(() => window.__sporefall?.p
 
 /** A room with Odile hosting and Bram in it, on a quiet floor, Bram with things to
  * lose. `third` names one more to stand by; `plug` runs first on each page of Bram's;
- * `query` goes on both their addresses. */
-export const room = async ({ hostSite, friendSite = process.env.FRIEND_SITE, film, third, plug, scale, query } = {}) => {
+ * `query` goes on both their addresses; `udp` is a road of udp-road.mjs, for the link
+ * between them. */
+export const room = async ({ hostSite, friendSite = process.env.FRIEND_SITE, film, third, plug, scale, query, udp } = {}) => {
   const odile = await phone('Odile', hostSite, film && `${film}-host`, scale, query)
+  await udp?.lead(odile, 'host')
   const host = await odile.open()
   await host.getByRole('button', { name: 'Host online game' }).tap()
   await host.waitForFunction(() => document.querySelector('#room-code')?.textContent?.length === 4, null, { timeout: 60000 })
   const code = await host.evaluate(() => document.querySelector('#room-code').textContent)
   const bram = await phone('Bram', friendSite, film && `${film}-friend`, scale, query)
   if (plug) await bram.ctx.addInitScript(plug)
+  await udp?.lead(bram, 'Bram')
   const page = await bram.open()
   await dial(page, code)
   const aboard = (n) => host.waitForFunction((n) => document.querySelectorAll('#players > *').length === n, n, { timeout: 60000 })

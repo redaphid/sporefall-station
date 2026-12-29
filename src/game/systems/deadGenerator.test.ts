@@ -104,14 +104,17 @@ describe('a spent machine lets the door answer', () => {
 })
 
 describe('a doorway lets what is beyond it answer', () => {
-  /** Seed 2585, floor 2: the generator stands in a lobby one tile long, a door at
-   * either end, so whoever comes for it does so from the threshold. */
+  /** Seed 2585, floor 2, and a generator in its lobby one tile long, a door at either
+   * end, so whoever comes for it does so from the threshold. That is where it used to
+   * stand. None is put there any more, but a kept run may still have it. */
   const lobby = (): { w: World; p: Entity; machine: Entity; door: Entity; hatch: Entity } => {
     const w = floor(2585, 2)
     const door = the(w, (e) => e.door && Math.floor(e.pos.x) === 8 && Math.floor(e.pos.y) === 60)
     door.door!.open = true
     door.door!.locked = false
-    return { w, p: spawnPlayer(w, 0, 8.65, 60.15), machine: machineOf(w), door, hatch: hatchOf(w) }
+    const machine = machineOf(w)
+    put(machine, 8.5, 59.5)
+    return { w, p: spawnPlayer(w, 0, 8.65, 60.15), machine, door, hatch: hatchOf(w) }
   }
 
   it('Use reaches the generator over the threshold', () => {

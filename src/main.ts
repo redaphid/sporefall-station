@@ -64,7 +64,7 @@ import { createTape } from './app/tape'
 import { createPersister, type KeptRun, type Persister } from './app/persistence'
 import { shelf } from './app/shelf'
 import { loadSettings } from './app/settings'
-import { createSwapQueues, withCoopSwaps, withModSwaps, type SwapQueues } from './input/modSwapQueue'
+import { createModSwapQueue, createSwapQueues, withCoopSwaps, withModSwaps, type SwapQueues } from './input/modSwapQueue'
 import { createPauseOverlay, menuShows } from './ui/pauseOverlay'
 import { createPlates } from './ui/plates'
 import { createQuitToMenu } from './app/quitToMenu'
@@ -146,6 +146,7 @@ import { createLids } from './ui/seatBar'
 import { createNoPicture } from './ui/noPicture'
 import { createReelScreen } from './ui/reelScreen'
 import { createScreens, restartAffordance } from './ui/screens'
+import { swapDone, swapsAre } from './ui/swapWords'
 import { createOverlay } from './ui/overlay'
 import { currentScale, installStage, lockLandscape } from './ui/orientation'
 import { createMissionPanel } from './ui/missionPanel'
@@ -468,7 +469,7 @@ const boot = async (): Promise<void> => {
   // Mod reorder requests from the HUD strip / pause menu ride out on the local
   // player's next command (see input/modSwapQueue.ts). `paused` is bound to the
   // session once it exists: a paused session samples and drops commands.
-  const swaps = createSwapQueues()
+  const swaps = createSwapQueues(createModSwapQueue(swapDone), 0, swapDone)
   let paused = (): boolean => false
   input = withModSwaps(input, swaps.own, () => !paused())
   const draftPicks = withDraftPicks(input, () => session?.peekView().self?.playerCtl?.draft)
@@ -1475,6 +1476,7 @@ const runLoop = (
   // the live game (menuGate holds the local player still) and offers only
   // Resume and Main menu. A client who loses the run gets that menu by itself.
   const canPause = session instanceof HostSession
+  swapsAre(() => (canPause ? 'pause' : sticksVisible(vis, caps) ? 'icons' : undefined))
   const menuOpen = (): boolean => (session instanceof HostSession ? (session.isPaused ?? false) : menuGate.open)
   const setPaused = (p: boolean): void => {
     if (session instanceof HostSession) session.isPaused = p

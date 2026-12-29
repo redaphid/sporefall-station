@@ -30,7 +30,7 @@ describe('the gun card', () => {
 
   it('is as wide as it was on a phone, and stands in two columns on a big screen', () => {
     const at = (glass: number, scale = 1): number =>
-      Function('clamp', `return ${CARD_WIDTH.replaceAll('100vw', `${glass}`).replaceAll('var(--sf-scale, 1)', `${scale}`).replaceAll('px', '').replaceAll('calc', '')}`)(
+      Function('clamp', `return ${CARD_WIDTH.replaceAll('var(--sf-vw, 1vw)', `${glass / scale / 100}`).replaceAll('px', '').replaceAll('calc', '')}`)(
         (lo: number, x: number, hi: number) => Math.min(hi, Math.max(lo, x)),
       ) as number
     expect([320, 568, 852, 932].map((w) => at(w))).toEqual([340, 340, 340, 340])
@@ -53,7 +53,7 @@ describe('the gun card', () => {
   it('on the run-over screen a big screen gives it one line more, and only where the short card is not up', () => {
     createLoadoutPanel(undefined, true)
     const css = document.getElementById('sf-gun-brief-style')!.textContent!
-    const [, wide, high, height] = /@container sf-run-over \(min-width:(\d+)px\) and \(min-height:(\d+)px\)\{\.sf-gun-brief\{max-height:calc\((\d+)vh \/ var\(--sf-scale, 1\)\)!important\}\}/.exec(css)!
+    const [, wide, high, height] = /@container sf-run-over \(min-width:(\d+)px\) and \(min-height:(\d+)px\)\{\.sf-gun-brief\{max-height:calc\((\d+) \* var\(--sf-vh, 1vh\)\)!important\}\}/.exec(css)!
     expect(+wide).toBeLessThanOrEqual(960) // the stage of every big screen (bigScreen.ts)
     expect(+wide).toBeGreaterThan(932) // the longest phone
     expect(+high).toBe(SHORT_ROOM_PX + 1)

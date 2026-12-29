@@ -49,6 +49,7 @@ import { createElbows, near, type Seen } from './elbows'
 import { ONLINE_WINDOW, within } from './lineUp'
 import { createHandRest, REST_TICKS } from './handRest'
 import type { KeptPlace } from './keptPlace'
+import { AWAY_MS, createNewsBox } from './oldNoise'
 import { createOwnHands } from './ownHands'
 import { createOwnRoll, type Heading, type RollPress } from './ownRoll'
 import type { RenderView, Session } from './session'
@@ -403,7 +404,7 @@ export class NetClientSession implements Session {
   private lastAckedSeq = 0
   /** Our OWN player's authoritative inventory, streamed by the host on change. */
   private localInv?: InventoryMsg
-  private eventsOut: SimEvent[] = []
+  private news = createNewsBox()
   /** The tick whose event batch renderView has already handed out. */
   private eventsTick = -1
   /** True while the local input is being read, inside tick(). */
@@ -582,6 +583,7 @@ export class NetClientSession implements Session {
     const t = this.now()
     const sinceTick = t - this.lastTickAt
     this.lastTickAt = t
+    if (sinceTick >= AWAY_MS) this.news.back(t)
     // Nothing to watch once the end was announced (Bye, or we quit).
     if (this.departure) return
     if (this.phase === 'reconnecting') {
@@ -954,7 +956,7 @@ export class NetClientSession implements Session {
           // The host names the Alpha again whenever it lets us (back) in. If we
           // saw it make its entrance, it does not make another.
           if (e.type === 'bossReveal' && e.entityId === this.revealedBoss?.id) continue
-          this.eventsOut.push(e)
+          this.news.hear(e, this.now())
           if (e.type === 'hit') this.flash(e)
           this.hearOfLock(e)
           if (e.type === 'floorChange') this.changeFloor(e.floor)
@@ -1040,9 +1042,10 @@ export class NetClientSession implements Session {
     this.level = generateLevel(this.seed, floor)
     this.entities.clear()
     this.targets.clear()
-    // The dead stay dead: only a new run brings them back. Of the living, the first
-    // snapshot from down here says whether they still are.
-    if (!this.self?.dead) {
+    // Whoever sat the last floor out steps out of the lift with the rest. Under a host from
+    // before that rule the dead stay dead, and only a new run brings them back. Of the living,
+    // the first snapshot from down here says whether they still are.
+    if (!this.self?.dead || this.state.out?.includes(this.slot)) {
       this.cameDown = this.self ?? this.cameDown
       this.self = undefined
     }
@@ -1513,9 +1516,8 @@ export class NetClientSession implements Session {
     // An input source that calls this mid-tick is not the frame: it gets none.
     if (this.sampling || this.tickCount === this.eventsTick) return this.viewWith([])
     this.eventsTick = this.tickCount
-    const events = this.eventsOut
-    this.eventsOut = []
-    return this.viewWith(events)
+    const { events, missed } = this.news.tell(this.now(), this.selfId)
+    return missed.length ? { ...this.viewWith(events), missed } : this.viewWith(events)
   }
 
   private viewWith(events: SimEvent[]): RenderView {
@@ -1600,6 +1602,7 @@ export class NetClientSession implements Session {
       alarm: this.state.floor === this.floor ? this.state.alarm : 0,
       mode: this.state.mode,
       revivesLeft: this.state.revivesLeft,
+      out: this.state.out,
       went: this.state.went,
       simTick: hour ?? 0,
       snapshot: { tick: this.lastSnapTick, at: this.atSnap },

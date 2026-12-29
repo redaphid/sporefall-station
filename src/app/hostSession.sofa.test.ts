@@ -328,3 +328,71 @@ describe('a run picked up again after the page was closed', () => {
     expect(s.self.playerCtl!.cash).toBe(2)
   })
 })
+
+describe('one of them died for good, and the lift goes down', () => {
+  const takeExit = (s: HostSession): void => {
+    const { exit } = s.world.level
+    s.world.mission.exitUnlocked = true
+    s.world.entities.find((e) => e.playerCtl && !e.dead)!.pos = { x: exit.x + 0.5, y: exit.y + 0.5 }
+    s.tick()
+  }
+  const bury = (s: HostSession, slot: number): void => {
+    s.world.entities.find((e) => e.playerCtl?.playerId === slot)!.dead = true
+    s.tick()
+  }
+  const purses = (s: HostSession): (number | undefined)[][] =>
+    s.world.entities.flatMap((e) => (e.playerCtl ? [[e.playerCtl.playerId, e.playerCtl.cash]] : [])).sort(([a], [b]) => a! - b!)
+  const two = () => {
+    const t = table()
+    t.join(0)
+    t.join(1)
+    for (const e of t.s.world.entities) if (e.playerCtl) e.playerCtl.cash = 50 + e.playerCtl.playerId
+    return t
+  }
+
+  it.each([0, 1])('player %i: back beside the other, in the hands that held them before', (slot) => {
+    const t = two()
+    bury(t.s, slot)
+    expect([t.slots(), t.s.renderView().out]).toEqual([[1 - slot], [slot]])
+    expect(!!t.s.self.dead).toBe(slot === 0)
+    takeExit(t.s)
+    expect([t.s.world.floor, t.s.renderView().out]).toEqual([2, []])
+    expect(purses(t.s)).toEqual(slot === 0 ? [[0, 0], [1, 51]] : [[0, 50], [1, 0]])
+    expect(t.s.world.entities).toContain(t.s.self)
+    expect(t.s.renderView().self!.dead).toBeFalsy()
+    // The cards first. Then whoever pushes walks, and nobody else does.
+    for (const e of t.s.world.entities) if (e.playerCtl) delete e.playerCtl.draft
+    const body = t.s.world.entities.find((e) => e.playerCtl?.playerId === slot)!
+    const { x, y } = body.pos
+    let far = 0
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      ;[t.axes(slot)[0], t.axes(slot)[1]] = [dx, dy]
+      for (let i = 0; i < 10; i++) t.s.tick()
+      far = Math.max(far, Math.hypot(body.pos.x - x, body.pos.y - y))
+    }
+    expect(far).toBeGreaterThan(0.5)
+  })
+
+  it.each([0, 1])('player %i, and the page was closed in between: they wait for the lift as they did', (slot) => {
+    const before = two()
+    bury(before.s, slot)
+    const t = table()
+    t.s.resume(deserializeWorld(serializeWorld(before.s.world)))
+    // Whoever is left has the first seat now, and the one who is out the second.
+    expect([t.slots(), t.s.renderView().out]).toEqual([[0], [1]])
+    t.join(0)
+    t.join(1)
+    for (let i = 0; i < 20; i++) t.s.tick()
+    expect(t.slots(), 'opening the page again is no way round it').toEqual([0])
+    takeExit(t.s)
+    expect(purses(t.s)).toEqual([[0, 51 - slot], [1, 0]])
+  })
+
+  it('and "Run it back" owes nobody anything', () => {
+    const t = two()
+    bury(t.s, 1)
+    t.s.restart()
+    t.s.tick()
+    expect([t.slots(), t.s.renderView().out]).toEqual([[0, 1], []])
+  })
+})

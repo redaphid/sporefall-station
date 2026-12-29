@@ -8,9 +8,18 @@ import { describe, expect, it } from 'vitest'
 import { makeEntity, type Entity } from '../game/entity'
 import { MIRECLAW_ENRAGE_FRAC, MIRECLAW_RETREAT_FRAC } from '../game/systems/behaviors'
 import type { SimEvent } from '../game/types'
+import { igniteCell } from '../game/systems/fire'
+import { REGEN_AMOUNT, REGEN_INTERVAL } from '../game/systems/mireclaw'
+import { seedSpore } from '../game/systems/spore'
+import { walledRoom, worldFromRows } from '../game/testkit'
+import { spawnNpc } from '../game/populate'
+import { spawnPlayer } from '../game/player'
+import { tickWorld, type World } from '../game/world'
 import { bossBar, bossPhase, bossRevealName, latchBossId, playerOutOfFight } from './bossModel'
 
 const NAME = 'Mireclaw Alpha'
+const SPENT = 'BROOD SPENT'
+const HEALING = 'REGENERATING — BURN THE SPORES'
 
 const bossEntity = (id: number, hp: number, max = 320): Entity => {
   const e = makeEntity('npc', 'boss', 5, 5)
@@ -87,8 +96,8 @@ describe('bossBar', () => {
     expect(bar).toEqual({ name: NAME, hpFrac: 1, hp: 320, maxHp: 320, phase: 1, phaseLabel: 'SUMMONING BROOD' })
   })
 
-  it('phase 2 names the counterplay out loud — the regen was previously invisible', () => {
-    expect(bossBar(view([bossEntity(1, 128)]), 1, NAME)?.phaseLabel).toBe('REGENERATING — BURN THE SPORES')
+  it('phase 2 with nothing to burn sends nobody looking for it', () => {
+    expect(bossBar(view([bossEntity(1, 128)]), 1, NAME)?.phaseLabel).toBe(SPENT)
   })
 
   it('phase 3 reads ENRAGED', () => {
@@ -203,5 +212,94 @@ describe('bossBar hides while the player is out of the fight', () => {
     dead.dead = true
     const v = { entities: [dead], events: [], self: player({ dead: true }) }
     expect(bossBar(v, 1, NAME)).toBeNull()
+  })
+})
+
+// Odile emptied a whole canister of fuel over the reactor floor on the 29th, because the
+// bar said to burn the spores. The Alpha watched for a while, and then did what it does.
+describe('the line under the name says what is so, and nothing else', () => {
+  const cell = (archetype: string, x = 5.5, y = 5.5, over: Partial<Entity> = {}): Entity => Object.assign(makeEntity('fire', archetype, x, y), over)
+  const says = (hp: number, ...about: Entity[]): string | undefined => bossBar(view([bossEntity(1, hp), ...about]), 1, NAME)?.phaseLabel
+
+  it('in its cloud it heals, and the line says what to burn', () => {
+    expect(says(128, cell('spore'))).toBe(HEALING)
+  })
+
+  it('a cloud beside it heals nobody', () => {
+    for (const [x, y] of [[4.5, 5.5], [6.5, 5.5], [5.5, 4.5], [5.5, 6.5]]) expect(says(128, cell('spore', x, y))).toBe(SPENT)
+  })
+
+  it('a cloud on fire heals nobody, whichever of the two came first', () => {
+    expect(says(128, cell('spore'), cell('fire'))).toBe(SPENT)
+    expect(says(128, cell('fire'), cell('spore'))).toBe(SPENT)
+  })
+
+  it('a fire next door does not reach it', () => {
+    expect(says(128, cell('spore'), cell('fire', 6.5, 5.5))).toBe(HEALING)
+  })
+
+  it('on fire itself, it does not heal', () => {
+    const boss = bossEntity(1, 128)
+    boss.fx = { burning: { until: 99 } }
+    expect(bossBar(view([boss, cell('spore')]), 1, NAME)?.phaseLabel).toBe(SPENT)
+  })
+
+  it('spores that are spent, and a flame that is out, count for nothing', () => {
+    expect(says(128, cell('spore', 5.5, 5.5, { dead: true }))).toBe(SPENT)
+    expect(says(128, cell('spore'), cell('fire', 5.5, 5.5, { dead: true }))).toBe(HEALING)
+  })
+
+  it('a sporeling at its feet is no cloud, nor is the node it grew from', () => {
+    expect(says(128, cell('sporeling'), cell('sporeNode'))).toBe(SPENT)
+  })
+
+  it('hale or raging it heals in no cloud at all', () => {
+    expect(says(320, cell('spore'))).toBe('SUMMONING BROOD')
+    expect(says(32, cell('spore'))).toBe('ENRAGED')
+  })
+
+  /** The Alpha, below half, in a room with somebody who will not fall. */
+  const lair = (): { w: World; boss: Entity } => {
+    const w = worldFromRows(walledRoom(15, 11))
+    const p = spawnPlayer(w, 0, 3.5, 3.5)
+    p.health = { hp: 9999, max: 9999, iframes: 0 }
+    const boss = spawnNpc(w, 'boss', 10.5, 6.5)
+    boss.health!.hp = Math.round(boss.health!.max * 0.35)
+    return { w, boss }
+  }
+  const line = (w: World, boss: Entity): string | undefined => bossBar({ entities: w.entities, events: [], self: w.entities[0] }, boss.id, NAME)?.phaseLabel
+
+  it('and the real one agrees: on every beat it heals if the line says so, and only then', () => {
+    const { w, boss } = lair()
+    const hp = boss.health!.hp
+    const beats = { healed: 0, not: 0 }
+    for (let i = 0; i < 1800; i++) {
+      // Clouds well up under it, and the fourth goes up in flames, and the Alpha with it.
+      const at = [Math.floor(boss.pos.x), Math.floor(boss.pos.y)] as const
+      if (i % 300 === 60) seedSpore(w, ...at)
+      if (i === 1080) igniteCell(w, ...at)
+      const beat = w.tick % REGEN_INTERVAL === 0
+      tickWorld(w, new Map())
+      if (beat) {
+        const healed = line(w, boss) === HEALING
+        // Its fire takes something too, on some of the same beats.
+        if (healed) expect(boss.health!.hp, `tick ${w.tick}`).toBe(hp + REGEN_AMOUNT)
+        else expect(boss.health!.hp, `tick ${w.tick}`).toBeLessThanOrEqual(hp)
+        beats[healed ? 'healed' : 'not']++
+      }
+      boss.health!.hp = hp // it stays where the question is
+    }
+    expect(beats.healed).toBeGreaterThan(20)
+    expect(beats.not).toBeGreaterThan(20)
+  })
+
+  it('no cloud on the floor: a whole minute of it, and not one word of spores', () => {
+    const { w, boss } = lair()
+    const hp = boss.health!.hp
+    for (let i = 0; i < 1800; i++) {
+      tickWorld(w, new Map())
+      expect(line(w, boss)).toBe(SPENT)
+    }
+    expect(boss.health!.hp).toBeLessThanOrEqual(hp)
   })
 })

@@ -483,7 +483,9 @@ export const createScreens = (
     crewStale = hourglass.after(5000, () => (crewToSay = undefined))
   }
   const keycardNews = createKeycardNews()
-  const updateCrew = (view: RenderView, runOver: boolean): void => {
+  /** `under`: their cards or the menu lie over it. What is said there nobody reads, so it is
+   * said, or said again, once they are put down, and does not grow old meanwhile. */
+  const updateCrew = (view: RenderView, runOver: boolean, under: boolean): void => {
     const news = view.crewNews
     if (news && news.n !== crewHeard) sayCrew(news.text)
     crewHeard = news?.n ?? crewHeard
@@ -495,10 +497,15 @@ export const createScreens = (
       ;(crewSign.el === toast ? hideToast : hideBanner)()
       crewSign = undefined
     }
+    if (under && (crewToSay ?? crewSign)) sayCrew(crewToSay ?? crewSign!.words)
+    if (under && crewSign) {
+      ;(crewSign.el === toast ? hideToast : hideBanner)()
+      crewSign = undefined
+    }
     // Who has the card is news for as long as it takes, so it comes when all is quiet.
-    const quiet = crewToSay === undefined && el.style.opacity !== '1' && bossCard.style.opacity !== '1'
+    const quiet = !under && crewToSay === undefined && el.style.opacity !== '1' && bossCard.style.opacity !== '1'
     crewToSay = keycardNews.update(view, quiet) ?? crewToSay
-    if (crewToSay === undefined || bossCard.style.opacity === '1' || (el.style.opacity === '1' && !crewSign)) return
+    if (crewToSay === undefined || under || bossCard.style.opacity === '1' || (el.style.opacity === '1' && !crewSign)) return
     ;(runOver ? showToast : showBanner)(crewToSay, 2600)
     wearColours(el)
     crewSign = { el, words: crewToSay }
@@ -932,7 +939,7 @@ export const createScreens = (
       if (satThere && !seated) quitGroup.disarmAll() // one press on Main menu, and then the run began again
       seat.update(seated, seated && view.entities.find((e) => e.playerCtl?.playerId === seated!.slot), startOver.line, untilWhen(view))
       startOver.update(view, affordance.visible || !!seated)
-      updateCrew(view, affordance.visible)
+      updateCrew(view, affordance.visible, cards || covered)
       if (affordance.visible) {
         // Every frame: the clock runs, and teammates come, go down and get up.
         // A host, or a solo player, has the seconds at first hand. They can restart.

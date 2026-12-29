@@ -4,7 +4,8 @@
 //   • three pages of one browser: Odile hosts, Bram is with her from the first floor,
 //     Cleo comes on the second
 //   • on the first floor, where they all arrive together, nobody reads a word
-//   • on the second, Odile and Bram read "P3 joined the run" once, "P3" in the colour of
+//   • Cleo comes while the two of them still choose a card: not a word is said under the cards
+//   • with the cards down, Odile and Bram read "P3 joined the run" once, "P3" in the colour of
 //     Cleo's ring, clear of whoever reads it, and Cleo reads nothing about Cleo
 //
 //   E2E_CHROMIUM=... [BASE_URL=https://.../betas/<name>] node e2e/friend-joins-later.mjs
@@ -76,18 +77,27 @@ for (const [width, height] of [[852, 393], [568, 320], [390, 844]]) {
   await odile.evaluate(() => {
     for (const e of world.entities) if (e.ai) e.dead = true
   })
-  await odile.waitForTimeout(5000)
+  const cards = (page) => page.locator('.draft-card')
+  for (const page of [odile, bram]) await cards(page).first().waitFor({ timeout: 20000 })
   const cleo = await come('Cleo', 'join')
   await cleo.evaluate(LISTEN)
+  await up(cleo)
+  await odile.waitForTimeout(2500)
+  check((await heard(odile)).length + (await heard(bram)).length === 0 && (await cards(odile).count()) > 0, 'Cleo is there, and nobody is told so underneath their cards')
+  // One press lights a card, and one on the card that is lit takes it.
+  for (const page of [odile, bram])
+    for (let i = 0; i < 4 && (await cards(page).count()) > 0; i++) {
+      await cards(page).first().tap({ timeout: 3000 }).catch(() => {})
+      await page.waitForTimeout(500)
+    }
   for (const [who, page] of [['Odile', odile], ['Bram', bram]]) {
     const came = await page.waitForFunction(() => heard.some((h) => h.text === 'P3 joined the run'), null, { timeout: 60000 }).then(() => true, () => false)
-    if (who === 'Odile') await page.waitForTimeout(300)
+    if (who === 'Bram') await page.waitForTimeout(300)
     await page.screenshot({ path: join(OUT, `${width}-${who}.png`) })
     const [line] = await heard(page)
     check(came && line.role === 'banner' && line.inside && line.overTheHead, `${who} reads who it is, over the head and inside the glass`, line)
     check(line?.names.join() === 'P3 rgb(206, 114, 233)', 'in the colour of the ring', line?.names)
   }
-  await up(cleo)
   await odile.waitForTimeout(8000)
   check((await heard(odile)).length === 1 && (await heard(bram)).length === 1, 'once each', [await heard(odile), await heard(bram)].map((l) => l.map((h) => h.text)))
   check((await heard(cleo)).length === 0, 'Cleo reads nothing about Cleo', (await heard(cleo)).map((h) => h.text))

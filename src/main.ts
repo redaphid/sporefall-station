@@ -1620,6 +1620,8 @@ const runLoop = (
   })
 
   let acc = 0
+  /** How far into the tick the picture is: between where all were and where they are. */
+  let alpha = 0
   let last = performance.now()
   // Alone, there is no post to wait for: the browser gives the turns, and Pixi draws in a
   // loop of its own. With friends there is one loop, for Pixi's would go on drawing in
@@ -1695,7 +1697,9 @@ const runLoop = (
         }
         reels.develop(dt)
         if (reels.show(dark ? 0 : dt)) return
-        const alpha = acc / SIM_DT
+        // Time goes by on the pause card too, but not in the station: whoever was on the
+        // way somewhere would else be drawn walking the same step for ever.
+        if (!session.isPaused) alpha = acc / SIM_DT
         const drawn = session.renderView()
         if (!simWorld()) eventLog.frame(drawn.tick, drawn.events)
         const pads = coop.debug()

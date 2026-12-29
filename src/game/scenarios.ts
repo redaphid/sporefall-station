@@ -609,13 +609,17 @@ const setupNpcAi = (w: World): void => {
   standDown(w, 'Watch them')
   w.hostile = false
 
-  // The L-wall hide pocket: vertical x=23 rows 26..31, horizontal row 26 x 20..23.
+  // The hide pocket, an L-wall: vertical x=23 rows 26..31, horizontal row 26 x 20..23.
   const solidify = (x: number, y: number): void => {
     w.level.tiles[y * w.level.w + x] = Tile.Wall
     w.level.solid[y * w.level.w + x] = 1
   }
   for (let y = 26; y <= 31; y++) solidify(23, y)
   for (let x = 20; x <= 23; x++) solidify(x, 26)
+  // Two more, or the hunter comes round one corner and there you are: a screen along the
+  // lane, and one west of the pocket. Its trail goes cold between them.
+  for (let x = 25; x <= 32; x++) solidify(x, 30)
+  for (let y = 25; y <= 29; y++) solidify(20, y)
 
   const player = players[0]
   if (player) {
@@ -644,6 +648,10 @@ const setupNpcAi = (w: World): void => {
     { x: cx - 1.5, y: cy - 10.5 },
     { x: cx - 5.5, y: cy - 12.5 },
   ])
+  // The two are sworn enemies, and would settle that instead. Tonight each has a scene of
+  // its own to play.
+  hunter.ai!.rel = { ...hunter.ai!.rel, [warden.id]: { hate: 0, code: 'Friendly' } }
+  warden.ai!.rel = { ...warden.ai!.rel, [hunter.id]: { hate: 0, code: 'Friendly' } }
 
   // Scavenger: a gleaner and its corner of loose loot, west of the hide pocket
   // so its whole fetch-and-stash routine plays on camera.

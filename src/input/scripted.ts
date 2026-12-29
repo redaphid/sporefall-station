@@ -82,9 +82,10 @@ export const SCRIPTS: Record<string, ScriptStep[]> = {
   'npc-ai': [
     { ticks: 40 }, // establish: patrol walks its beat, scavenger heads for loot
     { ticks: 12, attack: true }, // punch the civilian east of us (a misdeed!)
-    { ticks: 60, x: -1 }, // flee west along the lane, hunter in pursuit
-    { ticks: 54, y: -1 }, // cut north past the wall's open west end
-    { ticks: 12, x: 1 }, // tuck into the pocket behind the L-wall
+    { ticks: 57, x: -1 }, // flee west along the lane, hunter in pursuit
+    { ticks: 59, y: -1 }, // cut north past the walls' open west end
+    { ticks: 9, x: 1 }, // round the end of the screen
+    { ticks: 25, y: 1 }, // and back down behind it
     { ticks: 330 }, // hide: alert lands, hunter sweeps, scavenger cleans up
   ],
   demo: [

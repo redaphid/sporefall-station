@@ -120,7 +120,7 @@ describe('somebody is there', () => {
 
   // Under a hand the picture stays quick; but no hand holds a stick for two minutes and
   // never moves it.
-  it.each([['a worn stick, far off its middle', { axis: 0.6 }], ['a cushion on a button', { pressed: true }]])('%s: quick, and dark in the end', (_, how) => {
+  it.each([['a worn stick, far off its middle', { axis: 0.6 }], ['and to the other side', { axis: -0.6 }], ['a cushion on a button', { pressed: true }]])('%s: quick, and dark in the end', (_, how) => {
     const { seen, lies } = table()
     pads = [pad(how)]
     lies(LEFT_S - 1)
@@ -191,6 +191,8 @@ describe('the picture', () => {
     const { seen, lies, rest } = table()
     lies(10)
     rest(false, false, 0.016)
+    expect(seen.calm).toEqual([true, false])
+    lies(CALM_S - 0.5) // paused once more: the sparks of this time have to fall as well
     expect(seen.calm).toEqual([true, false])
   })
 

@@ -54,6 +54,7 @@ it('a run is lit and drawn at every turn; a paused one is not, and comes back wh
 
   press('pause-button')
   draw(CALM_S * FPS + 2)
+  expect(glass.maxFPS).toBe(CALM_FPS)
   const { time } = glass
   const still = pace(4)
   expect(glass.time - time).toBeCloseTo(4, 0) // fewer pictures, not less time
@@ -72,6 +73,7 @@ it('a run is lit and drawn at every turn; a paused one is not, and comes back wh
   await wait(1)
   expect(lit).toBe(1)
   expect(pace(2)).toBe(FPS)
+  expect(glass.maxFPS).toBe(0)
   expect(world().tick).toBeGreaterThan(tick)
 })
 
@@ -126,10 +128,13 @@ it('a host with the menu up carries the others: lit, and drawn at every turn', a
     return glass.alphas.length - before
   }
   await turns(2, 34)
+  for (const e of world().entities) if (e.ai) e.dead = true // else they come for whoever reads a menu
   press('pause-button')
   const { tick } = world()
   await turns((LEFT_S + 5) * 4, 250)
   expect(world().tick - tick).toBeGreaterThan(LEFT_S * FPS * 0.9)
+  expect(world().gameOver).toBeFalsy()
+  expect(document.querySelector<HTMLElement>('.sf-pause')!.style.display).not.toBe('none')
   expect(lit).toBe(1)
   expect(await turns(60, 34)).toBeGreaterThan(55)
   Reflect.deleteProperty(navigator, 'locks')

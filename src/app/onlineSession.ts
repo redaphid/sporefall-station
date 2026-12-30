@@ -80,8 +80,8 @@ export const watchForHost = (deps: {
   transport: Pick<Transport, 'on' | 'peers'>
   lobby: Pick<OnlineLobby, 'offerBack'>
   backToMenu: () => void
-  /** What to say when nobody comes. */
-  none?: string
+  /** What to say when nobody comes. Asked for when it is said. */
+  none?: () => string
   ms?: number
 }): (() => void) => {
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -97,7 +97,7 @@ export const watchForHost = (deps: {
     timer = undefined
     stop()
     if (deps.transport.peers().length > 0) return
-    void deps.lobby.offerBack(deps.none ?? NO_HOST_MESSAGE).then(deps.backToMenu)
+    void deps.lobby.offerBack(deps.none?.() ?? NO_HOST_MESSAGE).then(deps.backToMenu)
   }, deps.ms ?? NO_HOST_MS)
   return cancel
 }

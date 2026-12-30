@@ -10,7 +10,7 @@ import { emptyInput } from '../game/types'
 import { RtcTransport } from '../net/transport/rtcTransport'
 import { Hub } from '../net/transport/testRelay'
 import { WsTransport } from '../net/transport/wsTransport'
-import { answered, click, draw, glass, menu, page, playing, press, until, wait, world } from './bootTestkit'
+import { answered, clearBench, click, draw, glass, menu, page, playing, press, until, wait, world } from './bootTestkit'
 import { PLACE_LOCK } from './keptPlace'
 import { NetClientSession } from './netClient'
 import { NetHostSession } from './netHost'
@@ -31,6 +31,7 @@ beforeEach(() => {
   Object.defineProperty(navigator, 'locks', { configurable: true, value: locks })
 })
 afterEach(() => {
+  clearBench()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   Reflect.deleteProperty(navigator, 'locks')
@@ -39,15 +40,26 @@ afterEach(() => {
 const nobody = { sample: () => emptyInput() }
 const CODE = 'K7QX'
 const line = (role: 'host' | 'client', code = CODE): RtcTransport => new RtcTransport(new WsTransport(role, `online-${code}`, 'ws://relay/ws', hub.connect))
-const open = async (path = '/'): Promise<void> => {
+/** `deaf`: the relay does not pick up, so this page is on its way for as long as it lives. */
+const open = async (path = '/', deaf = false): Promise<void> => {
   vi.resetModules()
   page(path)
   // No browser shuts the page before this one: it may still be dialling. Its own relay, then.
   const { connect } = hub
   vi.stubGlobal('WebSocket', function (url: string) {
-    return connect(url)
+    if (!deaf) return connect(url)
+    return { readyState: 0, send: () => {}, close: () => {}, addEventListener: () => {} }
   })
   await import('../main')
+}
+/** Loaded, on its way in, and loaded again before it is there. */
+const thumb = async (): Promise<void> => {
+  await open('/', true)
+  await until(() => shown('lobby'))
+  expect(shown('start-menu')).toBe(false)
+  expect(shown('pause-button')).toBe(false)
+  goes()
+  clearBench() // or it goes on ringing on the next page's line
 }
 const shown = (role: string): boolean => !!document.querySelector(`[data-role="${role}"]`)
 const goes = (): boolean => window.dispatchEvent(new Event('pagehide'))
@@ -151,6 +163,43 @@ describe('a friend', () => {
     await menu()
   })
 
+  it('and loads it again on the way in, three times over, for it takes so long: still goes in there', async () => {
+    const { host, together } = await bramsPage()
+    const bram = crewOf(host.world).find((e) => e.playerCtl!.playerId === 1)!
+    goes()
+    for (let i = 0; i < 3; i++) await thumb()
+    await open()
+    for (let i = 0; i < 200 && !shown('pause-button'); i++) await together(1)
+    await together(30)
+    expect(shown('start-menu')).toBe(false)
+    expect(crewOf(host.world).map((e) => e.id)).toContain(bram.id)
+    expect(crewOf(host.world)).toHaveLength(2)
+  })
+
+  it('and has had enough of it on the way in: "Back to menu" is the menu', async () => {
+    await bramsPage()
+    goes()
+    await open('/', true)
+    await until(() => shown('lobby'))
+    const menus = vi.spyOn(location, 'assign').mockImplementation(() => void goes())
+    click('Back to menu')
+    await until(() => menus.mock.calls.length)
+    clearBench()
+    await open()
+    await menu()
+  })
+
+  it('and picks a run of their own instead: that is what the tab knows from then on', async () => {
+    const { host } = await bramsPage()
+    goes()
+    await host.close()
+    await open('/?mode=solo&seed=7')
+    await playing()
+    goes()
+    await open()
+    await menu()
+  })
+
   it('needs a new page, and is back with them without the menu', async () => {
     const { host, together } = await bramsPage()
     const { goOwnWay } = await import('./ownWay')
@@ -245,6 +294,63 @@ describe('the host', () => {
     expect(reload).toHaveBeenCalledTimes(1)
     goes()
     await together(5)
+    expect(friend.hostLeft).toBe(false)
+    await open()
+    await until(() => (friend.tick(), shown('pause-button')))
+    await together(60)
+    expect(crewOf(world()).map((e) => e.id)).toEqual(ids)
+    expect(friend.phase).toBe('playing')
+  })
+
+  it('and loads the page again before the room is open: the friends still wait', async () => {
+    const { friend, together } = await odilesPage()
+    click('Start game')
+    await playing()
+    await together(60)
+    const ids = crewOf(world()).map((e) => e.id)
+    goes()
+    for (let i = 0; i < 2; i++) {
+      await thumb()
+      await together(5)
+      expect(friend.hostLeft).toBe(false)
+    }
+    await open()
+    await until(() => (friend.tick(), shown('pause-button')))
+    await together(60)
+    expect(crewOf(world()).map((e) => e.id)).toEqual(ids)
+    expect(friend.phase).toBe('playing')
+  })
+
+  it('and has had enough of it before the room is open: the menu, with the way back on it', async () => {
+    await odilesPage()
+    click('Start game')
+    await playing()
+    goes()
+    await open('/', true)
+    await until(() => shown('lobby'))
+    const menus = vi.spyOn(location, 'assign').mockImplementation(() => void goes())
+    click('Back to menu')
+    click('Stop hosting? Press again')
+    await until(() => menus.mock.calls.length)
+    clearBench()
+    await open()
+    await menu()
+    expect(document.body.textContent).toContain('Back to your game')
+  })
+
+  it.each([0, 4, 16])('or %i ms after it has rung at the relay: nobody reads that the host left', async (ms) => {
+    const { friend, together } = await odilesPage()
+    click('Start game')
+    await playing()
+    await together(60)
+    const ids = crewOf(world()).map((e) => e.id)
+    goes()
+    const before = hub.dials.length
+    await open()
+    await until(() => hub.dials.length > before)
+    await wait(ms)
+    goes()
+    await together(20)
     expect(friend.hostLeft).toBe(false)
     await open()
     await until(() => (friend.tick(), shown('pause-button')))

@@ -61,7 +61,7 @@ import { deserializeWorld, serializeWorld, type WorldJson } from './game/seriali
 import type { World } from './game/world'
 import { stayer } from './app/askToStay'
 import { backLine, keptRunWords, markMidRun, runToGoBackTo, takeMidRun } from './app/backToRun'
-import { comeBackAnew, markRoom, takeRoom } from './app/backToRoom'
+import { comeBackAnew, forgetRoom, markRoom, takeRoom } from './app/backToRoom'
 import type { Film } from './app/lastSeconds'
 import { createReels } from './app/reels'
 import { createTape } from './app/tape'
@@ -325,6 +325,9 @@ const boot = async (): Promise<void> => {
   const leftBuild = takeMidRun(shelf('tab'))
   // And one that went from under a run with friends in it, back in to them.
   const leftRoom = takeRoom(shelf('tab'))
+  /** Where this page is going by itself. One that goes before it got there hands that on. */
+  let wayIn = leftRoom
+  window.addEventListener('pagehide', () => wayIn && !goesForGood() && markRoom(shelf('tab'), wayIn), { once: true })
   const asked = readInvitation(params)
   const straightBack = leftBuild !== undefined && !params.has('mode') && resumesSave(link) && !!runToGoBackTo(shelf())
   if (params.has('mode') ? params.get('mode') !== 'solo' : !params.has('state') && !params.has('world') && (!straightBack || asked)) loading.done()
@@ -372,6 +375,7 @@ const boot = async (): Promise<void> => {
   // A link that names a room or a line means that one, wherever it is opened.
   const browser = !Capacitor.isNativePlatform() && !params.has('room') && !params.has('transport')
   const startMenu = async (): Promise<GameMode> => {
+    wayIn = undefined
     const kept = await readLog(logDeps())
     const own = runToGoBackTo(shelf())
     const pick = await pickMode(uiMount, requestFullscreenOnGesture, settings, {
@@ -418,7 +422,12 @@ const boot = async (): Promise<void> => {
     // A tab that is copied has its mark copied with it. One of them is enough.
     if (await placeTaken(navigator.locks)) return undefined
     online = leftRoom.code
-    nobody = noHostAnyMore(online)
+    const { role, code } = leftRoom
+    nobody = () => {
+      if (role === 'asked') return hostIsAway(code)
+      wayIn = undefined // told once: the next page is the menu
+      return noHostAnyMore(code)
+    }
     return 'join'
   }
   /** By a friend's link (app/invitation.ts). They are asked, and the address forgets it:
@@ -433,16 +442,21 @@ const boot = async (): Promise<void> => {
     const yes = await answerInvitation(uiMount, asked, whose, requestFullscreenOnGesture)
     answered()
     if (!yes) return undefined
-    if (mine) return (await takeUpLog(asked)) ? 'host' : undefined
+    if (mine) {
+      if (!(await takeUpLog(asked))) return undefined
+      wayIn = { role: 'host', code: asked, at: Date.now() }
+      return 'host'
+    }
+    wayIn = { role: 'asked', code: asked, at: Date.now() }
     online = asked
-    nobody = hostIsAway(asked)
+    nobody = () => hostIsAway(asked)
     return 'join'
   }
   // "Play online" settles into hosting or joining a coded room on the relay;
   // backing out of it returns to the start menu.
   let online: RoomCode | undefined
   /** What to say should nobody be in it, to whoever typed no code. */
-  let nobody: string | undefined
+  let nobody: (() => string) | undefined
   let mode = (params.get('mode') as GameMode | null) ?? (await byInvitation()) ?? (exactWorld || straightBack ? 'solo' : ((await straightIn()) ?? (await startMenu())))
   while (mode === 'online') {
     typing = true
@@ -456,6 +470,7 @@ const boot = async (): Promise<void> => {
     mode = pick.role
     online = pick.code
   }
+  if (mode === 'solo') wayIn = undefined
   // Past the picker, nothing between here and the frame loop can honestly
   // promise a safe moment (lobby handshakes, BLE connects), so fall back to the
   // conservative one until the loop starts reporting real ones.
@@ -574,7 +589,7 @@ const boot = async (): Promise<void> => {
       window.addEventListener('pagehide', keepDoor(navigator.locks, onlineRelayRoom(code)))
     },
     nobody,
-    onRoomLeft: (role) => online && markRoom(shelf('tab'), { role, code: online }),
+    onRoomLeft: (role) => (role && online ? markRoom(shelf('tab'), { role, code: online, at: Date.now() }) : forgetRoom(shelf('tab'))),
     // While the lobby is still up: the station stands behind it, or nothing does.
     beforeRun: async () => {
       if (online) log ??= await openLog(logDeps())
@@ -963,9 +978,9 @@ interface SessionDeps {
   /** Told the code the room opened under. Somebody may have held the first one tried. */
   onRoomOpen: (code: RoomCode) => void
   /** What to say should nobody be there. Absent for a code that was typed. */
-  nobody?: string
-  /** The page goes, and may be back in a moment. */
-  onRoomLeft: (role: 'host' | 'join') => void
+  nobody?: () => string
+  /** The page goes, and may be back in a moment: as what? Without it there is no way back. */
+  onRoomLeft: (role?: 'host' | 'join') => void
   name: string
   input: InputSource
   coop: CoopSource
@@ -996,8 +1011,8 @@ const stopTransportOnPagehide = (
     goodbye: () => void
     /** The host's: is the run written down? A friend's body is held for them anyway. */
     comesBack?: () => boolean
-    /** Tell the page that comes after this one where to go in. */
-    left: () => unknown
+    /** Tell the page that comes after this one where to go in, or that it cannot. */
+    left: (back: boolean) => unknown
     /** It had ended before the page went, and what the page says is still true. */
     over?: () => boolean
   },
@@ -1007,7 +1022,7 @@ const stopTransportOnPagehide = (
     // The installed app is never put by, and its radio is another story.
     if (!ended && !Capacitor.isNativePlatform()) comeBackAnew()
     const back = comesBack?.() ?? !ended
-    if (back && !goesForGood()) left()
+    left(back && !goesForGood())
     if (comesBack && back && transport.stepOut) return transport.stepOut()
     goodbye()
     void transport.stop(true).catch(() => {})
@@ -1068,7 +1083,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
       stopTransportOnPagehide(transport, {
         goodbye: () => session.sayBye(),
         comesBack: deps.leavesWayBack,
-        left: () => deps.onRoomLeft('host'),
+        left: (back) => deps.onRoomLeft(back ? 'host' : undefined),
       })
       watchLinkPairs(transport)
       onAir = session
@@ -1138,8 +1153,9 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
   const session = new NetClientSession(deps.name, deps.input, transport, undefined, await placeIn(transport, deps.room))
   stopTransportOnPagehide(transport, {
     goodbye: () => session.sayBye(),
-    // Whoever never got in has nowhere to go back to.
-    left: () => session.slot >= 0 && deps.onRoomLeft('join'),
+    // Whoever never got in has nowhere to go back to, unless this page was going there by
+    // itself: then that has been handed on by now.
+    left: (back) => (session.slot >= 0 || !back) && deps.onRoomLeft(back ? 'join' : undefined),
     over: () => session.over,
   })
   watchLinkPairs(transport)

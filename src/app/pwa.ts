@@ -143,7 +143,7 @@ export const registerPwa = (): WebUpdater | null => {
     },
     waiting: () => updateWaiting(registration),
     precacheEntries: readPrecache,
-    reload: () => goOwnWay(() => location.reload()),
+    reload: () => goOwnWay(() => location.reload(), true),
     appVersion: APP_VERSION,
   })
 

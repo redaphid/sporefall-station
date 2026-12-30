@@ -45,8 +45,7 @@ const airlock = async () => {
       await vi.advanceTimersByTimeAsync(1000 / 30)
     }
   }
-  /** `loses`: which of their Hellos the line swallows. `older`: what the game at the other
-   * end does not know, taken out of the Hello on the way. */
+  /** `loses`: which of their Hellos the line swallows. */
   const guest = async (name: string, { loses = () => false, ticket }: { loses?: (nth: number) => boolean; ticket?: { slot: number; token: string } } = {}) => {
     const line = new WsTransport('client', 'BOOK', 'ws://relay/ws', hub.connect)
     open.push(() => void line.stop())

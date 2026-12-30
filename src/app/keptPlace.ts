@@ -42,10 +42,14 @@ export interface PlaceDeps {
   page: Pick<Document, 'visibilityState' | 'addEventListener'>
 }
 
-/** Another tab of this phone is in a run, and in front. */
-export const placeTaken = async (locks: Partial<Pick<LockManager, 'query'>> | undefined): Promise<boolean> => {
+/** Another tab of this phone is in a run, and in front. The page before this one held the
+ * place as well, and a slow phone may take a moment to notice that it is gone. */
+export const placeTaken = async (locks: Partial<Pick<LockManager, 'query'>> | undefined, moment = 500): Promise<boolean> => {
+  const held = async (): Promise<boolean> => !!(await locks?.query?.())?.held?.some((lock) => lock.name === PLACE_LOCK)
   try {
-    return !!(await locks?.query?.())?.held?.some((lock) => lock.name === PLACE_LOCK)
+    if (!(await held())) return false
+    await new Promise((r) => setTimeout(r, moment))
+    return await held()
   } catch {
     return false
   }

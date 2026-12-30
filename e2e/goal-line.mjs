@@ -2,9 +2,9 @@
 // is listed once, in a real layout engine.
 //
 //   • every kind of goal, with and without a lockdown, on six screens: the line
-//     fits its chip uncut, the room is in it, and so is "before it blooms"
-//   • on its side, any phone also says what to do there ("Extract", "Purge"), unless
-//     the goal has two things to do or a deadline to keep
+//     fits its chip uncut, the room is in it, and so is the clock of what blooms
+//   • on its side, any phone also says what to do there ("Extract", "Purge", "Burn"):
+//     of two things to do the last one, if there is no room for both
 //   • with items in your pockets: each is on screen once, by the thumbs on a phone,
 //     in the corner on a desk
 //
@@ -64,12 +64,12 @@ for (const { label, safe, ...ctxOpts } of SCREENS) {
   for (const lockdown of [false, true])
     for (const [kind, say] of GOALS)
       for (const room of ROOMS) {
-        await page.evaluate(([text, on]) => {
-          world.mission.description = text
+        await page.evaluate(([text, on, blooms]) => {
+          Object.assign(world.mission, { description: text, template: blooms ? 'contain' : 'steal', bloomTick: blooms ? world.tick + 38 * 30 : undefined })
           world.alarm = on ? 3 : 0
           if (on) world.mission.lockdownTick = world.tick
           else delete world.mission.lockdownTick
-        }, [say(room), lockdown])
+        }, [say(room), lockdown, kind === 'node'])
         await page.evaluate(SETTLE)
         const now = await page.evaluate(() => {
           const chip = document.querySelector('[data-mission-chip]')
@@ -77,10 +77,10 @@ for (const { label, safe, ...ctxOpts } of SCREENS) {
         })
         if (now.over > 0) cut++, bad.push(`"${now.text}" is cut by ${now.over} px`)
         else if (!now.text.includes(room)) bad.push(`"${now.text}" does not say ${room}`)
-        // On deep floors the last words are a deadline: "before it blooms".
-        else if (kind === 'node' && !now.text.includes(`${room} before it blooms`)) bad.push(`"${now.text}" lost its deadline`)
-        if (now.text.includes(say(room).split(' ')[0])) told++
-        else if (['steal', 'purge'].includes(kind) && ctxOpts.viewport.width >= 568) mute.push(`"${now.text}"`)
+        // On deep floors the last word is a deadline.
+        else if (kind === 'node' && !/ · (blooms in )?3[78]s /.test(now.text)) bad.push(`"${now.text}" lost its deadline`)
+        if (now.text.includes(say(room).split(' ')[0]) || (kind === 'biolock' && now.text.startsWith('Purge '))) told++
+        else if (ctxOpts.viewport.width >= 568) mute.push(`"${now.text}"`)
         if (room === 'security post') await page.screenshot({ path: join(OUT, `${label}-${kind}${lockdown ? '-lockdown' : ''}.png`) })
       }
   report(`48 goals: the line is whole, names the room and keeps the deadline (${cut} cut)`, bad)

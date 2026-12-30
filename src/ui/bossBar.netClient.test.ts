@@ -100,6 +100,8 @@ describe('the boss health bar on a co-op guest', () => {
     expect(says(), 'the fire is out before the cloud is').toBe('REGENERATING — BURN THE SPORES')
     g.snap({ ...hurt, statuses: ['burning'] }, cloud)
     expect(says(), 'alight itself').toBe('BROOD SPENT')
+    g.snap({ ...hurt, statuses: ['frozen'] }, cloud)
+    expect(says(), 'in ice').toBe('BROOD SPENT')
     g.snap(hurt)
     expect(says(), 'the cloud has gone').toBe('BROOD SPENT')
   })

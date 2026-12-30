@@ -11,6 +11,7 @@ import type { SimEvent } from '../game/types'
 import { igniteCell } from '../game/systems/fire'
 import { REGEN_AMOUNT, REGEN_INTERVAL } from '../game/systems/mireclaw'
 import { seedSpore } from '../game/systems/spore'
+import { applyStatus } from '../game/systems/statusFx'
 import { walledRoom, worldFromRows } from '../game/testkit'
 import { spawnNpc } from '../game/populate'
 import { spawnPlayer } from '../game/player'
@@ -244,6 +245,17 @@ describe('the line under the name says what is so, and nothing else', () => {
     expect(bossBar(view([boss, cell('spore')]), 1, NAME)?.phaseLabel).toBe(SPENT)
   })
 
+  it('held fast in its cloud, it heals no more than it walks', () => {
+    for (const held of ['frozen', 'electrified'] as const) {
+      const boss = bossEntity(1, 128)
+      boss.fx = { [held]: { until: 99 } }
+      expect(bossBar(view([boss, cell('spore')]), 1, NAME)?.phaseLabel, held).toBe(SPENT)
+    }
+    const wet = bossEntity(1, 128)
+    wet.fx = { wet: { until: 99 } }
+    expect(bossBar(view([wet, cell('spore')]), 1, NAME)?.phaseLabel, 'wet is not held').toBe(HEALING)
+  })
+
   it('spores that are spent, and a flame that is out, count for nothing', () => {
     expect(says(128, cell('spore', 5.5, 5.5, { dead: true }))).toBe(SPENT)
     expect(says(128, cell('spore'), cell('fire', 5.5, 5.5, { dead: true }))).toBe(HEALING)
@@ -277,6 +289,8 @@ describe('the line under the name says what is so, and nothing else', () => {
       // Clouds well up under it, and the fourth goes up in flames, and the Alpha with it.
       const at = [Math.floor(boss.pos.x), Math.floor(boss.pos.y)] as const
       if (i % 300 === 60) seedSpore(w, ...at)
+      // Twice somebody has it in ice, in the thick of the second cloud and of the third.
+      if (i === 420 || i === 720) applyStatus(w, boss, 'frozen', 120)
       if (i === 1080) igniteCell(w, ...at)
       const beat = w.tick % REGEN_INTERVAL === 0
       tickWorld(w, new Map())

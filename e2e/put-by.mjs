@@ -8,6 +8,8 @@
 //   • the browser really gave the page back, and did not load it (or this proves nothing)
 //   • Bram stands in the same run again, in the same body, without the menu or the code
 //   • Odile goes and comes back herself: Bram waits, and has her back in the same room
+//   • Odile's phone is asleep when Bram comes back, and he loads the page again, and again,
+//     for want of anything else to do: he still goes in to her when she is awake
 //   • Bram comes back to nobody: he reads so, and the next page is the menu
 //   • a tab that was copied is in the run once, and nobody is thrown out of it
 //   • the next day it is the menu: by then the code may be somebody else's
@@ -40,7 +42,11 @@ const browser = await chromium.launch({
   ignoreDefaultArgs: ['--disable-back-forward-cache'],
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'],
 })
-const FULL = !!process.env.FULL
+// A beta is served "no-store", and a browser keeps no such page: it is loaded instead.
+const probe = await browser.newPage()
+const kept = (await probe.goto(BASE)).headers()['cache-control'] ?? ''
+await probe.close()
+const FULL = !!process.env.FULL || /no-store/.test(kept)
 const errs = []
 const phone = async (name) => {
   const ctx = await browser.newContext({ viewport: { width: 740, height: 360 }, hasTouch: true, isMobile: true })
@@ -66,7 +72,8 @@ const button = (page, name) => page.getByRole('button', { name })
 const playing = (page) => page.waitForFunction(() => window.world?.tick > 5 && document.querySelector('[data-role=pause-button]') && window.world.entities.some((e) => e.playerCtl), null, { timeout: 60000 })
 /** The clouds, for `ms`. */
 const away = async (page, ms = 3000) => {
-  await page.goto(`${BASE}/ota/check`)
+  // Under a beta's own path every address is the game: that page would go in there itself.
+  await page.goto(new URL('/ota/check', BASE).href)
   await sleep(ms)
 }
 /** The gesture on the glass. The page may load itself anew in the middle of it. */
@@ -158,6 +165,26 @@ const CASES = {
     check(JSON.stringify(await crew(host)) === JSON.stringify(was), 'the run goes on with both of them', [was, await crew(host)])
     check(await host.evaluate((c) => document.body.innerText.includes(c), code), 'in the same room', code)
     check(await seenWalking(friend, host, 1), 'and the friend is really there', 'they stand still')
+  },
+  'she sleeps, and he has no patience': async () => {
+    const { host, friend } = await room()
+    const was = await crew(host)
+    await away(friend, 500)
+    const cdp = await host.context().newCDPSession(host)
+    await cdp.send('Debugger.enable')
+    await cdp.send('Debugger.pause')
+    await back(friend)
+    const waits = () => friend.waitForFunction(() => /waiting/i.test(document.querySelector('[data-role=lobby]')?.innerText ?? ''), null, { timeout: 60000 }).then(() => true, () => false)
+    for (const time of ['comes back', 'loads it again', 'and again']) {
+      check(await waits(), `${time}: he waits for her`, await friend.evaluate(() => document.body.innerText.slice(0, 200)))
+      if (time === 'loads it again') await friend.screenshot({ path: join(OUT, 'patience.png') })
+      if (time !== 'and again') await friend.reload()
+    }
+    await cdp.send('Debugger.resume')
+    await cdp.detach()
+    await playing(friend).catch(() => {})
+    check(!(await menu(friend)) && (await seenWalking(friend, host, 1)), 'she wakes, and he is there', await friend.evaluate(() => document.body.innerText.slice(0, 200)))
+    check(JSON.stringify(await crew(host)) === JSON.stringify(was), 'in his own body', [was, await crew(host)])
   },
   'nobody there': async () => {
     const { host, friend, code } = await room()

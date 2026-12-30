@@ -210,6 +210,23 @@ describe('on the page', () => {
     await until(() => role('lobby')?.textContent?.includes('waiting for host to start'))
   }, 30_000)
 
+  it('nobody there, and the page is loaded again: it goes on waiting, and says the same', async () => {
+    const set = globalThis.setTimeout
+    vi.stubGlobal('setTimeout', (f: () => void, ms?: number) => set(f, ms === NO_HOST_MS ? 50 : ms))
+    const waits = (): Promise<void> => until(() => role('lobby')?.textContent?.includes('Stay, and you are in as soon as your friend is back'))
+    await byLink()
+    click('Join K7QX')
+    await waits()
+    window.dispatchEvent(new Event('pagehide'))
+    locks.held.clear() // they go with their page
+    await open('/')
+    await waits()
+    expect(role('invited')).toBeNull()
+    vi.stubGlobal('setTimeout', set)
+    const host = await odile()
+    await until(() => host.lobbyPlayers().length === 2, 20_000)
+  }, 30_000)
+
   it('a full house says so', async () => {
     const host = await odile()
     const crew = await Promise.all(

@@ -5,6 +5,8 @@
 //     house it does not. (The room is opened over tabs, which has no code, so the film
 //     writes one in: an online lobby is the tallest there is.)
 //   • a friend in that lobby sees the same, and can leave; everybody's own row is marked
+//   • a tap on it asks for a name, in the upper half of the glass, because a phone's own
+//     keyboard takes the other; what is typed there everybody reads
 //   • one stray tap does not close the host's room; a second does, and then every
 //     friend is told so by the host, not by the silence, and gets back to the menu. So
 //     they are when the host only closes the page
@@ -162,6 +164,44 @@ for (const screen of SCREENS) {
       report(`the ${who}'s full lobby${c && ', with a room code'}: all of it on screen, a finger reaches the buttons`, await page.evaluate(lobbyFaults, { crew, go: who === 'host', safe: screen.safe }))
       await page.screenshot({ path: join(OUT, `${screen.label}-${who}${c && '-online'}.png`) })
     }
+  }
+}
+
+console.log('a name, said in the room')
+{
+  const page = friends.at(-1)
+  const last = (p) => p.evaluate(() => document.querySelector('#players > :last-child')?.textContent)
+  await page.bringToFront()
+  for (const [i, screen] of SCREENS.entries()) {
+    await lie(page, screen)
+    const at = await page.evaluate(() => {
+      const r = document.querySelector('[data-role="say-name"]')?.getBoundingClientRect()
+      return r && [(r.left + r.right) / 2, (r.top + r.bottom) / 2]
+    })
+    if (at) await page.touchscreen.tap(...at)
+    await page.waitForTimeout(100)
+    const bad = await page.evaluate(() => {
+      const field = document.querySelector('[data-role="your-name"] input')
+      if (!field) return ['a tap on their own row asks nothing']
+      const out = document.activeElement === field ? [] : ['the letters would go somewhere else']
+      for (const [what, el] of [['the field', field], ['Done', document.querySelector('[data-role="your-name"] button')]]) {
+        const r = el.getBoundingClientRect()
+        if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight / 2) out.push(`${what} lies under the phone's keyboard, or off the glass (${Math.round(r.bottom)} of ${innerHeight})`)
+        if (!el.contains(document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2))) out.push(`a finger does not get ${what}`)
+        if (Math.min(r.width, r.height) < 40) out.push(`${what} is ${Math.round(Math.min(r.width, r.height))} high`)
+      }
+      return out
+    })
+    const name = `Bram ${i + 1}`
+    if (!bad.length) {
+      await page.keyboard.press('ControlOrMeta+a')
+      await page.keyboard.type(name)
+      await page.screenshot({ path: join(OUT, `${screen.label}-your-name.png`) })
+      await page.keyboard.press('Enter')
+      for (const [who, p] of [['themselves', page], ['the host', host], ['another friend', friends[0]]])
+        await p.waitForFunction((n) => document.querySelector('#players > :last-child')?.textContent === `P8 · ${n}`, name, { timeout: 5000, polling: 100 }).catch(async () => bad.push(`${who} reads ${await last(p)}`))
+    }
+    report(`${screen.label}: a tap, a name, and everybody reads it`, bad)
   }
 }
 

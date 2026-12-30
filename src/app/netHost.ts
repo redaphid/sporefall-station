@@ -303,6 +303,19 @@ export class NetHostSession implements Session {
     return players
   }
 
+  private tellLobby(): void {
+    const players = this.lobbyPlayers()
+    this.onLobbyChange?.(players)
+    this.broadcastJson(MsgType.LobbyState, { players })
+  }
+
+  /** The host's own name, said while everybody waits. */
+  sayName(name: string): void {
+    const was = callName(this.hostName, 0)
+    this.hostName = name
+    if (callName(name, 0) !== was) this.tellLobby()
+  }
+
   /**
    * The one place `GameStart` is built. Three sites send it — the lobby Start,
    * a ghost rejoin and a fresh late join — and they must agree, because `floor`
@@ -804,8 +817,7 @@ export class NetHostSession implements Session {
     if (!p) return
     p.queue.stop()
     this.park(p)
-    this.onLobbyChange?.(this.lobbyPlayers())
-    this.broadcastJson(MsgType.LobbyState, { players: this.lobbyPlayers() })
+    this.tellLobby()
   }
 
   /** This line is done. Mid-run its player keeps the seat and the body a while. */
@@ -885,8 +897,7 @@ export class NetHostSession implements Session {
     if (parked?.status) parked.status.stun = 0
     p.queue.queueReliable(encodeJson(MsgType.Welcome, { slot, token }))
     this.letIn(p, p.entityId)
-    this.onLobbyChange?.(this.lobbyPlayers())
-    this.broadcastJson(MsgType.LobbyState, { players: this.lobbyPlayers() })
+    this.tellLobby()
     return undefined
   }
 
@@ -977,6 +988,13 @@ export class NetHostSession implements Session {
       // client whose Welcome/GameStart/Go went missing asks again — and got
       // nothing back, forever. Re-answer instead, idempotently.
       if (p.slot >= 0) {
+        // What it may change is their name, for as long as they have no body: in the
+        // lobby, and in there again after a lost run.
+        const name = callName(hello.name, p.slot)
+        if (p.entityId === undefined && name !== p.name) {
+          p.name = name
+          this.tellLobby()
+        }
         this.reanswerAdmission(p)
         return
       }
@@ -1025,8 +1043,7 @@ export class NetHostSession implements Session {
         this.peersBySlot.set(slot, p)
         p.queue.queueReliable(encodeJson(MsgType.Welcome, { slot, token: p.token }))
         this.letIn(p, p.entityId)
-        this.onLobbyChange?.(this.lobbyPlayers())
-        this.broadcastJson(MsgType.LobbyState, { players: this.lobbyPlayers() })
+        this.tellLobby()
         return
       }
 
@@ -1056,8 +1073,7 @@ export class NetHostSession implements Session {
       p.token = Math.random().toString(36).slice(2, 12)
       this.peersBySlot.set(slot, p)
       p.queue.queueReliable(encodeJson(MsgType.Welcome, { slot, token: p.token }))
-      this.onLobbyChange?.(this.lobbyPlayers())
-      this.broadcastJson(MsgType.LobbyState, { players: this.lobbyPlayers() })
+      this.tellLobby()
     }
   }
 

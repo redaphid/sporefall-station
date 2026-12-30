@@ -62,7 +62,9 @@ over Bluetooth**.
    `Host ABCD`); the game deliberately does not put your player name on the air,
    because the advertisement has no room for it. Your name reaches the others
    once they connect, in the lobby list.
-5. As friends join, their names appear in the list.
+5. As friends join, their names appear in the list. Whoever has not said one is only
+   `P3`: a tap on **your own row** (the one with the ring, `P3 · your name?`) asks for
+   it. The phone remembers the name for the next time, and an empty one takes it back.
 6. When everyone's in, tap the green **Start game** button.
 
 ### On each phone that JOINS

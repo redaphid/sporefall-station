@@ -2,12 +2,13 @@ import { APP_VERSION, otaBundleVersion } from '../app/version'
 import { deepestLine, loadDeepest } from './deepest'
 import { MAX_PLAYERS } from '../net/types'
 import { playerColor, playerLabel } from '../render/playerIdentity'
-import { markUiChrome } from './chrome'
+import { markUiChrome, widenTap } from './chrome'
 import { BACK_LABEL, createPage, padOnPage, pageButton, pageDiv } from './fullPage'
 import { formatReleaseNotes } from './releaseNotes'
 import { installGamepadMenuNav } from './gamepadMenu'
 import { answerPress } from './heard'
 import { FINGER_SCROLL, onStage } from './orientation'
+import { askName, type Naming } from './nameTag'
 import { SEND_LABEL, sendsIt } from './passOn'
 import { openTestScenarios } from './testScenarios'
 import { say } from './say'
@@ -464,22 +465,37 @@ export const ROOM_SHUT = 'No connection: the code is off for now'
  * older one by a number out of a hat. Beside "P3" it says nothing. */
 const NOBODY_SAID = /^(Player[ -]\d+)?$/
 
-/** What stands on one's own row then. */
-export const YOU = 'you'
+/** What stands on one's own row then: a question, and the row takes the answer. */
+export const YOUR_NAME = 'your name?'
 
 /** A hand on the list, by number and in the colour the station will know them by. One's
  * own has that colour round it: the first question in any lobby is "which one am I?" */
-const lobbyRow = ({ slot, name }: { slot: number; name: string }, mine: boolean): HTMLElement => {
+const lobbyRow = ({ slot, name }: { slot: number; name: string }, mine: boolean, ask?: () => void): HTMLElement => {
   const row = pageDiv('row')
   const who = document.createElement('b')
   who.textContent = playerLabel(slot)
   who.style.color = playerColor(slot)
-  const called = NOBODY_SAID.test(name) ? mine && YOU : name
-  row.append(who, ...(called ? [` · ${called}`] : []))
+  const called = NOBODY_SAID.test(name) ? mine && (ask ? YOUR_NAME : 'you') : name
+  const words = [who, ...(called ? [` · ${called}`] : [])]
   if (mine) {
     row.style.boxShadow = `inset 0 0 0 2px ${playerColor(slot)}`
     row.setAttribute('aria-current', 'true')
   }
+  if (!mine || !ask) {
+    row.append(...words)
+    return row
+  }
+  // All of the row is the button, and a little more than the row.
+  const b = document.createElement('button')
+  b.dataset.role = 'say-name'
+  b.style.cssText =
+    'display:block;width:100%;margin:-8px 0;padding:8px 0;border:0;background:none;color:inherit;font:inherit;font-size:min(16px,2.7cqw);cursor:pointer;' +
+    'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;touch-action:manipulation'
+  b.append(...words)
+  b.addEventListener('click', ask)
+  row.style.cssText += ';position:relative;overflow:visible;padding-inline:4px' // eight abreast on the smallest phone, and the question is whole
+  widenTap(b, [4, 3, 4, 3])
+  row.append(b)
   return row
 }
 
@@ -490,6 +506,7 @@ export const createLobbyUi = (
   onLeave?: () => void,
   /** Send a friend the code that is on the glass. Resolves to what there is to say about it. */
   onSend?: (code: string) => Promise<string | undefined>,
+  naming?: Naming,
 ): LobbyUi => {
   const { page, column } = createPage('lobby')
   const codeEl = document.createElement('div')
@@ -518,6 +535,8 @@ export const createLobbyUi = (
   }
   let stopNav: () => void = () => {}
   let closed = false
+  /** Somebody is writing their name, over all this. */
+  let stopAsking: (() => void) | undefined
   /** Replace the action row. The pad walks `walk`; B presses the row's way back. */
   const showActions = (buttons: HTMLButtonElement[], walk = buttons): void => {
     // A host can still go missing in mid-run. This page is long gone by then, and
@@ -526,8 +545,16 @@ export const createLobbyUi = (
     stopNav()
     actionsEl.replaceChildren(...buttons)
     const back = buttons.at(-1)
-    stopNav = back ? installGamepadMenuNav(() => walk, padOnPage(() => back.click())) : () => {}
+    stopNav = back ? installGamepadMenuNav(() => walk, { ...padOnPage(() => back.click()), suppress: () => !!stopAsking }) : () => {}
   }
+  const ownRow = (): HTMLElement | null => playersEl.querySelector('[data-role="say-name"]')
+  const ask =
+    naming &&
+    ((): void =>
+      void (stopAsking ??= askName(page, naming, (byHand) => {
+        stopAsking = undefined
+        if (byHand) ownRow()?.focus({ preventScroll: true }) // or the next Enter is on "Start game"
+      })))
   /** Nothing to do but wait. A mashed A does not leave; B, a tap or a click does. */
   const showWaiting = (): void => showActions(leaveButton(), [])
   showWaiting()
@@ -569,7 +596,10 @@ export const createLobbyUi = (
         if (send) send.style.display = full ? 'none' : ''
         showStatus()
       }
-      playersEl.replaceChildren(...players.map((p) => lobbyRow(p, p.slot === me)))
+      // The rows are new ones, and whoever stood on theirs with the keyboard still does.
+      const stood = playersEl.contains(document.activeElement)
+      playersEl.replaceChildren(...players.map((p) => lobbyRow(p, p.slot === me, ask)))
+      if (stood) ownRow()?.focus({ preventScroll: true })
     },
     setStatus(text): void {
       status = text
@@ -604,6 +634,7 @@ export const createLobbyUi = (
       }),
     offerBack: (message) =>
       new Promise((resolve) => {
+        stopAsking?.() // there is nobody left to say it to
         tellTrouble(message)
         showActions([
           pageButton(BACK_LABEL, () => {
@@ -614,6 +645,7 @@ export const createLobbyUi = (
       }),
     close: () => {
       closed = true
+      stopAsking?.()
       stopNav()
       page.remove()
     },

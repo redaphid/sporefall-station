@@ -41,8 +41,10 @@ const line = (role: 'host' | 'client', code = CODE): RtcTransport => new RtcTran
 const open = async (path = '/'): Promise<void> => {
   vi.resetModules()
   page(path)
+  // No browser shuts the page before this one: it may still be dialling. Its own relay, then.
+  const { connect } = hub
   vi.stubGlobal('WebSocket', function (url: string) {
-    return hub.connect(url)
+    return connect(url)
   })
   await import('../main')
 }
@@ -85,7 +87,7 @@ const odilesPage = async (): Promise<{ friend: NetClientSession; code: string; t
   await online()
   press('online-host')
   await until(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Start game'))
-  const code = /online-(\w{4})/.exec(hub.dials[0])![1]
+  const code = document.querySelector('#room-code')!.textContent!
   const friend = new NetClientSession('Bram', nobody, line('client', code))
   await friend.start()
   await until(() => friend.phase === 'lobby')

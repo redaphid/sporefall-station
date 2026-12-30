@@ -51,8 +51,8 @@ describe('a page that is shown', () => {
   afterEach(() => vi.restoreAllMocks())
 
   it('loads anew when it had been put by, once, and nobody is asked whether they mean it', () => {
-    const reload = vi.fn(() => expect(goesOwnWay()).toBe(true))
-    comeBackAnew(reload)
+    const reload = vi.spyOn(location, 'reload').mockImplementation(() => expect(goesOwnWay()).toBe(true))
+    comeBackAnew()
     show(false)
     expect(reload).not.toHaveBeenCalled()
     show(true)

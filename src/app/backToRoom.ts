@@ -45,11 +45,11 @@ export const takeRoom = (tab: KeyValueStore | undefined): RoomLeft | undefined =
 }
 
 /** Given back as it was, this page loads itself anew. Once: the new one was never put by. */
-export const comeBackAnew = (reload: () => void = () => location.reload()): void => {
+export const comeBackAnew = (): void => {
   const shown = (e: PageTransitionEvent): void => {
     if (!e.persisted) return
     window.removeEventListener('pageshow', shown)
-    goOwnWay(reload)
+    goOwnWay(() => location.reload())
   }
   window.addEventListener('pageshow', shown)
 }

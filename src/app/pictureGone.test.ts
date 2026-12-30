@@ -11,7 +11,7 @@ import { emptyInput } from '../game/types'
 import { BroadcastChannelTransport } from '../net/transport/broadcastChannelTransport'
 import { Hub } from '../net/transport/testRelay'
 import { DARK_S } from '../ui/noPicture'
-import { click, draw, glass, me, menu, page, playing, press, until, wait, world } from './bootTestkit'
+import { answered, click, draw, glass, me, menu, page, playing, press, until, wait, world } from './bootTestkit'
 import { NetHostSession } from './netHost'
 import { SAVE_KEY } from './persistence'
 
@@ -148,6 +148,7 @@ describe('with friends', () => {
     await import('../main')
     await menu()
     click('Play online')
+    await answered()
     await until(() => document.querySelector('[data-role="online-host"]'))
     press('online-host')
     await until(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Start game'))

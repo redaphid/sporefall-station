@@ -16,6 +16,10 @@ const mount = (): HTMLElement => {
 }
 
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
+/** A press that starts something is answered first (heard.ts). */
+const answered = async (): Promise<void> => {
+  for (let i = 0; i < 3; i++) await new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r)))
+}
 
 const fakeSettings = (): SettingsControl & { open: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> } => {
   let open = false
@@ -84,7 +88,7 @@ describe('pickMode — the Settings entry', () => {
     root.querySelector<HTMLButtonElement>('[data-role="menu-settings"]')!.click()
     expect(settings.isOpen()).toBe(true)
     menuButtons(root)[0]!.click() // Solo run
-    await flush()
+    await answered()
     expect(resolved).toBe('solo')
     expect(onPick).toHaveBeenCalledWith('solo')
     expect(settings.close).toHaveBeenCalled()
@@ -106,7 +110,7 @@ describe('pickMode, on a phone that was hosting', () => {
     expect(second!.textContent).toContain('Solo run')
     expect(second!.classList).not.toContain('sf-start__btn--back')
     first!.click()
-    await flush()
+    await answered()
     expect(picked).toBe('back')
     expect(onPick).toHaveBeenCalledWith('host') // a gesture like any other: full screen
     expect(root.querySelector('button')).toBeNull()
@@ -143,7 +147,7 @@ describe('pickMode, on a phone with a run of its own', () => {
     expect(all[0]!.classList).not.toContain('sf-start__btn--room') // half a row, as ever
     expect(root.textContent).not.toContain('Just you vs the spores')
     all[0]!.click()
-    await flush()
+    await answered()
     expect(picked).toBe('solo')
     expect(onPick).toHaveBeenCalledWith('solo')
   })

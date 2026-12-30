@@ -6,6 +6,7 @@ import { markUiChrome } from './chrome'
 import { BACK_LABEL, createPage, padOnPage, pageButton, pageDiv } from './fullPage'
 import { formatReleaseNotes } from './releaseNotes'
 import { installGamepadMenuNav } from './gamepadMenu'
+import { answerPress } from './heard'
 import { FINGER_SCROLL, onStage } from './orientation'
 import { openTestScenarios } from './testScenarios'
 import { say } from './say'
@@ -180,8 +181,10 @@ export const pickMode = (
         stopNav()
         settings?.close() // never carry the panel (and its navigator) into the lobby
         onPick?.(mode === 'back' ? 'host' : mode === 'today' ? 'solo' : mode) // gesture-live: fullscreen request happens here
-        overlay.remove()
-        resolve(mode)
+        answerPress(() => {
+          overlay.remove()
+          resolve(mode)
+        })
       })
     }
     if (settings) {
@@ -518,7 +521,7 @@ export const createLobbyUi = (mount: HTMLElement, isHost: boolean, onLeave?: () 
     waitForStart: () =>
       new Promise((resolve) => {
         if (!isHost) return
-        showActions([pageButton('Start game', () => resolve(), true), ...leaveButton()])
+        showActions([pageButton('Start game', () => answerPress(resolve, true), true), ...leaveButton()])
       }),
     offerRetry: (message) =>
       new Promise((resolve) => {

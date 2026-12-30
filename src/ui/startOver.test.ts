@@ -76,6 +76,7 @@ describe('with a friend still up, starting over is a question', () => {
     expect(labels()).toEqual(['Keep playing', 'End it for all 3'])
     press('End it for all 3')
     expect(ran).toEqual([act])
+    screens.update({ ...crew('up', 'up', 'up'), gameOver: false }) // the new run
     expect(shown()).toBe(false)
   })
 
@@ -146,6 +147,7 @@ describe('alone, and about to get up: that run is not over', () => {
     expect(line()).toBe("You're up again in 3s. Start over anyway?")
     press('End the run')
     expect(ran).toEqual([act])
+    screens.update({ ...crew('up'), gameOver: false }) // the new run
     expect(shown()).toBe(false)
   })
 

@@ -12,6 +12,7 @@ import { weaponStack } from '../game/systems/inventory'
 import { runTicks, walledRoom, worldFromRows } from '../game/testkit'
 import { addEntity, type World } from '../game/world'
 import { playerColor } from '../render/playerIdentity'
+import { ESSENCE_MS } from './essence'
 import { createPlateReader, FOUND_TICKS } from './plateModel'
 import { createPlates } from './plates'
 import { createScreens } from './screens'
@@ -52,7 +53,8 @@ const evening = (sofa: number[] | undefined, logged = true) => {
     const v = view()
     plates.update(v)
     screens.update(v)
-    return toast.textContent.replaceAll(/[\u00a0\u2003]/g, ' ')
+    // What sank here is a line of its own under this one (essence.test.ts).
+    return (toast.firstChild?.textContent ?? '').replaceAll(/[\u00a0\u2003]/g, ' ')
   }
   step()
   /** The two lines on a plate where the gun and the scrip stand. */
@@ -126,7 +128,7 @@ describe('what is said about it', () => {
     // Three in a row are not three lines in a row: the next takes its place, and its time.
     lay(w, 'homing', people[0])
     expect(step()).toBe(`Got ${called('homing')}: chases what it can see`)
-    vi.advanceTimersByTime(2700)
+    vi.advanceTimersByTime(2700 + ESSENCE_MS)
     expect(toast.style.opacity).toBe('1')
     vi.advanceTimersByTime(200)
     expect(toast.style.opacity).toBe('0')

@@ -9,7 +9,7 @@ import { emptyInput } from '../game/types'
 import { RtcTransport } from '../net/transport/rtcTransport'
 import { Hub } from '../net/transport/testRelay'
 import { WsTransport } from '../net/transport/wsTransport'
-import { answered, click, draw, menu, page, playing, press, until, wait } from './bootTestkit'
+import { answered, clearBench, click, draw, menu, page, playing, press, until, wait } from './bootTestkit'
 import { invitationTo, isOwnDoor, keepDoor, readInvitation, withoutInvitation } from './invitation'
 import { NetClientSession } from './netClient'
 import { NetHostSession } from './netHost'
@@ -101,6 +101,7 @@ describe('on the page', () => {
     Object.defineProperty(navigator, 'locks', { configurable: true, value: locks })
   })
   afterEach(() => {
+    clearBench() // or the last page goes on ringing
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
     for (const key of ['locks', 'share', 'clipboard']) Reflect.deleteProperty(navigator, key)

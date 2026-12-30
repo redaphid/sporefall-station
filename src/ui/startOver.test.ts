@@ -521,10 +521,27 @@ it('a guest, who cannot start over, is never asked', () => {
   mount.innerHTML = ''
   screens = createScreens(mount, undefined, undefined, undefined, undefined, () => ran.push('menu'))
   show('down', 'up', 'up')
-  expect(labels()).toEqual(['Waiting for the host…', 'Main menu'])
+  expect(labels()).toEqual(['Main menu'])
   press('Main menu')
   show('down', 'up', 'up')
   expect(line()).not.toContain('anyway')
   press('Quit to the menu? Press again')
   expect(ran).toEqual(['menu'])
+})
+
+it('a guest waits for the host once the run is over, and until then for whoever can get them up', () => {
+  mount.innerHTML = ''
+  screens = createScreens(mount, undefined, undefined, undefined, undefined, () => ran.push('menu'))
+  const over = ['Waiting for the host…', 'Main menu']
+  for (const [states, says] of [
+    [['down', 'up'], ['Main menu']],
+    [['down', 'down', 'up'], ['Main menu']],
+    [['dead', 'up'], ['Main menu']],
+    [['down', 'down'], over],
+    [['dead', 'dead'], over],
+    [['down', 'up'], ['Main menu']], // the host ran it back, and down they go again
+  ] as [State[], string[]][]) {
+    show(...states)
+    expect([states, labels()]).toEqual([states, says])
+  }
 })

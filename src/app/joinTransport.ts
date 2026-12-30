@@ -50,13 +50,13 @@ export const JOIN_UNSUPPORTED: Record<UnsupportedReason, { title: string; detail
     title: "Can't join from this device",
     detail:
       "Safari and Chrome on iPhone and iPad can't use Bluetooth for this. " +
-      'Use Play online on the start menu instead, or join from an Android phone or a laptop running Chrome.',
+      "Play online works from here: join with a friend's code.",
   },
   'no-web-bluetooth': {
     title: "Can't join from this browser",
     detail:
-      "This browser can't join over Bluetooth. Use Play online on the start menu instead, " +
-      'or open the game in Chrome or Edge on Android or a laptop.',
+      "This browser can't join over Bluetooth. Play online works from here: join with a friend's code. " +
+      'Chrome and Edge on Android or a laptop can do both.',
   },
   'no-adapter': {
     title: 'Bluetooth unavailable',

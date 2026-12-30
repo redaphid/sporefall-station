@@ -7,6 +7,7 @@
 // they get the game as it is.
 
 import type { DepthLog } from './deepest'
+import { passOn } from './passOn'
 
 export interface Turn {
   readonly seed: number
@@ -54,23 +55,5 @@ export const withTurn = (log: DepthLog, turn: Turn, seed: () => number): DepthLo
   },
 })
 
-/** Hand it over: by the phone's own sheet, or else onto the clipboard. Returns what to say
- * about it, or nothing when they thought better of it. */
-export const passTurn = async (url: string, floor: number): Promise<string | undefined> => {
-  const text = `Your turn. Same map, same first cards. Beat floor ${floor}.`
-  try {
-    if (navigator.share) {
-      await navigator.share({ title: 'Sporefall Station', text, url })
-      return 'Sent'
-    }
-  } catch (e) {
-    if ((e as { name?: unknown } | null)?.name === 'AbortError') return undefined
-    // No sheet for this page, or none for a press on a controller.
-  }
-  try {
-    await navigator.clipboard.writeText(`${text} ${url}`)
-    return 'Link copied'
-  } catch {
-    return 'Could not copy'
-  }
-}
+/** Hand it over, and say how that went (passOn.ts). */
+export const passTurn = (url: string, floor: number): Promise<string | undefined> => passOn(`Your turn. Same map, same first cards. Beat floor ${floor}.`, url)

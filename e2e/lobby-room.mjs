@@ -1,8 +1,8 @@
 // ROOM FOR EIGHT. The way into a shared game, on every phone:
 //   • eight players in one lobby, a room code above them: everybody's name, Start and
 //     the way back are whole on the screen, none on top of another, and a finger gets
-//     Start. (The room is opened over tabs, which has no code, so the film writes one in:
-//     an online lobby is the tallest there is.)
+//     Start, and "Send it" beside the code. (The room is opened over tabs, which has no
+//     code, so the film writes one in: an online lobby is the tallest there is.)
 //   • a friend in that lobby sees the same, and can leave
 //   • one stray tap does not close the host's room; a second does, and then every
 //     friend is told so by the host, not by the silence, and gets back to the menu. So
@@ -55,7 +55,10 @@ const lobbyFaults = ({ crew, go, safe: { left = 0, right = 0, bottom = 0 } = {} 
   const title = leaf(/^(HOSTING|LOBBY)$/)
   put('the title', title, title && words(title))
   const code = lobby.querySelector('#room-code')
-  if (code.style.display !== 'none') put('the code', code, words(code))
+  if (code.style.display !== 'none') {
+    put('the code', code, words(code))
+    if (go) put('Send it', button('Send it'))
+  }
   put('the status', lobby.querySelector('#status'), words(lobby.querySelector('#status')))
   const rows = [...lobby.querySelectorAll('#players > *')]
   crew.forEach((name, i) => put(name, rows.find((r) => r.textContent === `P${i + 1} · ${name}`)))
@@ -70,7 +73,7 @@ const lobbyFaults = ({ crew, go, safe: { left = 0, right = 0, bottom = 0 } = {} 
     for (const [other, o] of Object.entries(boxes))
       if (name < other && Math.min(r.right, o.right) - Math.max(r.left, o.left) > 1 && Math.min(r.bottom, o.bottom) - Math.max(r.top, o.top) > 1) bad.push(`${name} lies on ${other}`)
   }
-  for (const label of [...(go ? ['Start game'] : []), 'Back to menu']) {
+  for (const label of [...(go ? ['Start game', ...(code.style.display === 'none' ? [] : ['Send it'])] : []), 'Back to menu']) {
     const b = button(label)
     if (!b) continue
     const r = b.getBoundingClientRect()
@@ -128,8 +131,11 @@ for (const screen of SCREENS) {
     for (const code of ['', 'K7QX']) {
       await page.evaluate((c) => {
         const el = document.querySelector('#room-code')
+        const send = document.querySelector('[data-role="send-code"]')
         el.textContent = c
         el.style.display = c ? 'block' : 'none'
+        el.parentElement.style.display = c ? 'flex' : 'none'
+        if (send) send.style.display = c ? '' : 'none'
       }, code)
       report(`the ${who}'s full lobby${code && ', with a room code'}: all of it on screen, a finger reaches the buttons`, await page.evaluate(lobbyFaults, { crew, go: who === 'host', safe: screen.safe }))
       await page.screenshot({ path: join(OUT, `${screen.label}-${who}${code && '-online'}.png`) })

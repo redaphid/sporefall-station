@@ -66,6 +66,9 @@ export const NO_HOST_MS = 10_000
 export const NO_HOST_MESSAGE = 'No game with that code'
 /** To somebody who was in there a moment ago, and typed no code. */
 export const noHostAnyMore = (code: RoomCode): string => `Nobody is hosting ${code} any more`
+/** To somebody who was sent the code (invitation.ts). Whoever sent it was in their messages
+ * a moment ago, and a phone puts a game to sleep behind those. */
+export const hostIsAway = (code: RoomCode): string => `Nobody is in ${code} just now. Stay, and you are in as soon as your friend is back`
 
 /**
  * Join online: the relay announces a present host at once, so a code nobody

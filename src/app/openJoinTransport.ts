@@ -4,7 +4,7 @@ import { BroadcastChannelTransport } from '../net/transport/broadcastChannelTran
 import { WebBluetoothClientTransport } from '../net/transport/webBluetoothTransport'
 import { onlineTransport } from '../net/transport/rtcTransport'
 import { pickJoinTransport, showJoinUnsupported } from '../ui/menu'
-import { JOIN_UNSUPPORTED, isAppleMobile, planJoinTransport, probeWebBluetooth } from './joinTransport'
+import { JOIN_UNSUPPORTED, isAppleMobile, planJoinTransport, probeWebBluetooth, type JoinPlan } from './joinTransport'
 
 export interface JoinTransportDeps {
   /** Play online: join `room` on the relay, whatever the device. */
@@ -21,6 +21,23 @@ export interface JoinTransportDeps {
   backToMenu: () => void
 }
 
+export const planJoin = async (on: Pick<JoinTransportDeps, 'online' | 'native' | 'search' | 'nav'>): Promise<JoinPlan> =>
+  planJoinTransport({
+    online: on.online,
+    native: on.native,
+    transport: new URLSearchParams(on.search).get('transport'),
+    webBluetooth: await probeWebBluetooth(on.nav),
+    appleMobile: isAppleMobile(on.nav.userAgent, on.nav.maxTouchPoints),
+  })
+
+/** Whoever taps "Join co-op" where that cannot be done: the reason, and whether they go
+ * on with a code instead. Nothing where it can. */
+export const joinWithCodeInstead = async (mount: HTMLElement, on: Parameters<typeof planJoin>[0]): Promise<boolean | undefined> => {
+  const plan = await planJoin(on)
+  if (plan.kind !== 'unsupported') return undefined
+  return new Promise((says) => showJoinUnsupported(mount, JOIN_UNSUPPORTED[plan.reason], () => says(false), () => says(true)))
+}
+
 /**
  * The whole join-transport decision: probe the device, plan, and open what the
  * plan chose. A device that cannot join sees why and gets null back.
@@ -29,13 +46,7 @@ export interface JoinTransportDeps {
  * button's click handler (gesture required).
  */
 export const openJoinTransport = async (deps: JoinTransportDeps): Promise<Transport | null> => {
-  const plan = planJoinTransport({
-    online: deps.online,
-    native: deps.native,
-    transport: new URLSearchParams(deps.search).get('transport'),
-    webBluetooth: await probeWebBluetooth(deps.nav),
-    appleMobile: isAppleMobile(deps.nav.userAgent, deps.nav.maxTouchPoints),
-  })
+  const plan = await planJoin(deps)
   deps.log(`join: plan ${plan.kind}${plan.kind === 'unsupported' ? ` (${plan.reason})` : ''}`)
   switch (plan.kind) {
     case 'native-ble':

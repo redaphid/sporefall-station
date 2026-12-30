@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { dayOf, seedOfDay } from '../ui/today'
 import { turnCode } from '../ui/yourTurn'
-import { click, draw, menu, page, playing, press, until, world } from './bootTestkit'
+import { answered, click, draw, menu, page, playing, press, until, world } from './bootTestkit'
 import { SAVE_KEY } from './persistence'
 
 vi.mock('../render/renderer', async () => (await import('./bootTestkit')).noPicture())
@@ -93,6 +93,7 @@ describe('sent', () => {
     passButton().click()
     await until(() => passButton().textContent === 'Link copied')
     click('Run it back')
+    await answered()
     draw(3)
     expect(document.querySelector<HTMLElement>('#btnRow')!.parentElement!.style.display).toBe('none')
     fall(2)
@@ -160,6 +161,7 @@ describe('received', () => {
     draw(3)
     press('pause-new-seed')
     press('pause-new-seed')
+    await answered()
     draw(3)
     expect(world().seed).not.toBe(4242)
     expect(fall(9)).not.toContain('friend')

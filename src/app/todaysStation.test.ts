@@ -5,7 +5,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bestOn, seedOfDay } from '../ui/today'
-import { click, draw, menu, page, playing, press, world } from './bootTestkit'
+import { answered, click, draw, menu, page, playing, press, world } from './bootTestkit'
 import { SAVE_KEY } from './persistence'
 
 vi.mock('../render/renderer', async () => (await import('./bootTestkit')).noPicture())
@@ -55,10 +55,12 @@ describe("today's station", () => {
     draw(5)
     press('pause-run-it-back')
     press('pause-run-it-back')
+    await answered()
     draw(5)
     expect(world().seed).toBe(TODAY)
     press('pause-new-seed')
     press('pause-new-seed')
+    await answered()
     draw(5)
     expect(world().seed).not.toBe(TODAY)
   })

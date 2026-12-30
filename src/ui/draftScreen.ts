@@ -21,6 +21,7 @@ import type { Entity } from '../game/entity'
 import { SIM_RATE } from '../game/types'
 import { playerColor, playerLabel } from '../render/playerIdentity'
 import { handBackKeys, markUiChrome } from './chrome'
+import { comesUp } from './heard'
 import { CARDS, markHudBox, shortStage } from './hudRoom'
 import { arrow, cardSums, turnWords, type CardSum } from './loadoutModel'
 import { arrowColor } from './loadoutPanel'
@@ -339,6 +340,9 @@ export const createDraftScreen = (
 
   let shownKey = ''
   let shownSums = ''
+  /** These three, whatever is written on them, and who can have meant them. */
+  let hand = ''
+  let meant = comesUp()
   /** The hand as it was last worked out, and for whom: a frame in which nobody's gun
    * has changed does no sum twice. */
   let dealt: { to: string; cards: HandCard[] } = { to: '', cards: [] }
@@ -442,7 +446,9 @@ export const createDraftScreen = (
       }
       if (c.idle) card.dataset.inert = '1'
       card.appendChild(rar)
-      card.onclick = () => onPick(i)
+      card.onclick = (e) => {
+        if (meant(e)) onPick(i)
+      }
       card.onpointermove = (e) => {
         if (e.pointerType === 'mouse' && (e.movementX || e.movementY)) onPoint?.(i)
       }
@@ -623,7 +629,7 @@ export const createDraftScreen = (
         if (shownKey) {
           root.style.display = 'none'
           root.replaceChildren()
-          shownKey = ''
+          shownKey = hand = ''
         }
         return
       }
@@ -637,6 +643,9 @@ export const createDraftScreen = (
       const sums = JSON.stringify(cards.map((c) => [c.advice, oneSum(cards) ? c.sums[0] : seats.map((s, k) => [s.playerId, c.sums[k]])]))
       const fresh = key !== shownKey || (next === 'full' && sums !== shownSums)
       if (fresh) shownSums = sums
+      const ids = cards.map((c) => c.id).join()
+      if (ids !== hand) meant = comesUp()
+      hand = ids
       if (fresh) build(cards, seats, title)
       shownKey = key
       const turned = fresh || next !== layout

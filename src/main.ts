@@ -65,6 +65,7 @@ import { createPersister, type KeptRun, type Persister } from './app/persistence
 import { shelf } from './app/shelf'
 import { loadSettings } from './app/settings'
 import { createModSwapQueue, createSwapQueues, withCoopSwaps, withModSwaps, type SwapQueues } from './input/modSwapQueue'
+import { answerPress, listenForPresses } from './ui/heard'
 import { createPauseOverlay, menuShows } from './ui/pauseOverlay'
 import { createPlates } from './ui/plates'
 import { createQuitToMenu } from './app/quitToMenu'
@@ -210,6 +211,7 @@ const boot = async (): Promise<void> => {
 
   const mount = document.getElementById('app')!
   const uiMount = document.getElementById('ui')!
+  listenForPresses()
   // ── Landscape always (src/ui/orientation.ts) ──────────────────────────────
   // Take ownership of the rotating stage BEFORE the renderer exists: pixi sizes
   // itself from #app (`resizeTo`), and #app fills the stage box, so the stage
@@ -515,6 +517,10 @@ const boot = async (): Promise<void> => {
     room: online ? onlineRelayRoom(online) : room,
     online,
     onRoomOpen: (code) => (online = code),
+    // While the lobby is still up: the station stands behind it, or nothing does.
+    beforeRun: async () => {
+      if (online) log ??= await openLog(logDeps())
+    },
     name,
     input,
     // Everybody else's come off their controllers, and so do their reorders.
@@ -887,6 +893,8 @@ interface SessionDeps {
   caller: string
   back?: LogEntry
   leavesWayBack: () => boolean
+  /** The host has pressed Start. */
+  beforeRun: () => Promise<void>
   room: string
   /** Set when the player picked "Play online": the code of the relay room. */
   online?: RoomCode
@@ -1020,6 +1028,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
     session.onRoomShut = lobby.setRoomShut
     if (!session.started) {
       await lobby.waitForStart()
+      await deps.beforeRun()
       session.beginGame()
     }
     lobby.close()
@@ -1382,13 +1391,14 @@ const runLoop = (
   // save: clear immediately, then the rebuilt world re-saves on the normal cadence
   // — the player is never trapped resuming into a dead run with no way forward.
   const onRestart = session.restart
-    ? () => {
-        session.restart!()
-        swaps?.clear() // meant for the gun of the run before
-        persister?.clear()
-        rebindDebug()
-        floorFrames = FLOOR_TRANSITION_FRAMES // a new build may come in here: nothing has happened yet
-      }
+    ? () =>
+        answerPress(() => {
+          session.restart!()
+          swaps?.clear() // meant for the gun of the run before
+          persister?.clear()
+          rebindDebug()
+          floorFrames = FLOOR_TRANSITION_FRAMES // a new build may come in here: nothing has happened yet
+        })
     : undefined
   // "New map": read the run's CURRENT seed off the authoritative session, pick a
   // DIFFERENT one (app-layer random — never the sim), restart into it, and clear
@@ -1397,13 +1407,14 @@ const runLoop = (
   const seedOf = (): number =>
     session instanceof HostSession ? session.currentSeed : session instanceof NetHostSession ? session.seed : 0
   const onNewSeed = session.restart
-    ? () => {
-        session.restart!(pickNewSeed(seedOf()))
-        swaps?.clear()
-        persister?.clear()
-        rebindDebug()
-        floorFrames = FLOOR_TRANSITION_FRAMES // a new build may come in here: nothing has happened yet
-      }
+    ? () =>
+        answerPress(() => {
+          session.restart!(pickNewSeed(seedOf()))
+          swaps?.clear()
+          persister?.clear()
+          rebindDebug()
+          floorFrames = FLOOR_TRANSITION_FRAMES // a new build may come in here: nothing has happened yet
+        })
     : undefined
   // Main menu (pause menu and run-over screen): throw the run away, close the
   // net session on purpose, and land on the start menu. See app/quitToMenu.ts.

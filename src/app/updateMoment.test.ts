@@ -14,7 +14,7 @@ import { BroadcastChannelTransport } from '../net/transport/broadcastChannelTran
 import { RtcTransport } from '../net/transport/rtcTransport'
 import { Hub } from '../net/transport/testRelay'
 import { WsTransport } from '../net/transport/wsTransport'
-import { click, draw, me, menu, night, page, playing, press, settings, until, wait, world } from './bootTestkit'
+import { answered, click, draw, me, menu, night, page, playing, press, settings, until, wait, world } from './bootTestkit'
 import { LOG_KEY } from './captainsLog'
 import { NetClientSession } from './netClient'
 import { NetHostSession } from './netHost'
@@ -108,6 +108,7 @@ describe('with friends', () => {
     await import('../main')
     await menu()
     click('Play online')
+    await answered()
     await until(() => document.querySelector('[data-role="online-host"]'))
     press('online-host')
     await until(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Start game'))
@@ -202,6 +203,7 @@ describe('at the menu', () => {
     await import('../main')
     await menu()
     click('Play online')
+    await answered()
     await until(() => document.querySelector('[data-role="online-code"]'))
     await night.comes()
     await wait(1200)

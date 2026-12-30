@@ -14,6 +14,10 @@ const mount = (): HTMLElement => {
 }
 
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
+/** A press that starts something is answered first (heard.ts). */
+const answered = async (): Promise<void> => {
+  for (let i = 0; i < 3; i++) await new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r)))
+}
 const el = <T extends HTMLElement>(root: HTMLElement, role: string): T =>
   root.querySelector<T>(`[data-role="${role}"]`)!
 
@@ -38,7 +42,7 @@ describe('the start menu', () => {
     const online = Array.from(root.querySelectorAll('button')).find((b) => b.textContent?.includes('Play online'))
     expect(online).toBeDefined()
     online!.click()
-    await flush()
+    await answered()
     expect(mode).toBe('online')
   })
 })
@@ -143,7 +147,7 @@ describe('createLobbyUi', () => {
     void lobby.waitForStart().then(() => (started = true))
     expect(buttons(root)).toEqual(['Start game'])
     root.querySelector('button')!.click()
-    await flush()
+    await answered()
     expect(started).toBe(true)
   })
 

@@ -5,8 +5,9 @@
 // that comes to the glass kept:
 //
 //   • the button he pressed is lit on a PICTURE, long before the station stands
-//   • the taps he makes meanwhile start nothing twice and take no card
-//   • the first one after the cards are to be seen takes its card at once
+//   • the taps he makes meanwhile start nothing twice and take no card, and nor does the
+//     last of them: he stops a third of a second after he has seen the cards, not before
+//   • the first one after that takes its card at once
 //   • "Start game", "Run it back" and "New map" the same, in the pause and when it is over
 //   • a host with a room on the relay as well, who has a log to open first: no empty glass,
 //     and the line is as thin as it gets
@@ -109,14 +110,22 @@ for (const way of WAYS) {
   // From here on whatever is still to come comes slowly, and is never there already.
   await cdp.send('Network.setCacheDisabled', { cacheDisabled: true })
   await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 150, downloadThroughput: 50_000, uploadThroughput: 50_000 })
-  await page.evaluate(() => {
+  /** When there was something new on the glass. A page tells it by itself: asked, it answers late. */
+  let saw = Infinity
+  await page.exposeFunction('iSeeIt', () => (saw = Math.min(saw, Date.now())))
+  await page.evaluate((cards) => {
     window.bare = 0
+    let told = false
     const look = () => {
+      if (!told && window.world && window.world !== window.old && document.querySelector(cards ? '.draft-card' : '[data-role=pause-button]')) {
+        told = true
+        window.iSeeIt()
+      }
       if (!document.querySelector('[data-role=start-menu], [data-role=lobby], [data-role=pause-button]')) window.bare++
       requestAnimationFrame(() => setTimeout(look))
     }
     look()
-  })
+  }, !!way.cards)
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
   await cdp.send('Page.startScreencast', { format: 'png', everyNthFrame: 1 })
   await page.waitForTimeout(500)
@@ -127,8 +136,10 @@ for (const way of WAYS) {
   const from = Date.now() / 1000
   if (way.key) page.keyboard.press('Enter').catch(() => {})
   else tap()
-  for (const ms of [250, 300, 450, 400, 400]) {
-    await new Promise((r) => setTimeout(r, ms))
+  let taps = 0
+  for (const end = Date.now() + 60000; Date.now() < end; taps++) {
+    await new Promise((r) => setTimeout(r, 190))
+    if (Date.now() - saw > 330) break
     tap()
   }
   await page.waitForFunction(() => window.world && window.world !== window.old && window.world.tick > 2, null, { timeout: 60000 })
@@ -153,7 +164,7 @@ for (const way of WAYS) {
     const me = world.entities.find((e) => e.playerCtl)
     return { cards: !!me.playerCtl.draft, mods: me.loadout.inventory.flatMap((s) => s.mods ?? []).length, still: document.querySelectorAll('[data-heard], [data-answers]').length, menus: document.querySelectorAll('[data-role=start-menu], [data-role=lobby]').length, bare: window.bare }
   })
-  check(now.mods === 0 && (!way.cards || now.cards), 'five more taps in the meantime took nothing', now)
+  check(now.mods === 0 && (!way.cards || now.cards), `the ${taps} taps he made until he had seen it took nothing`, now)
   check(now.still === 0 && now.menus === 0, 'nothing is left lit, dim or standing there', now)
   check(now.bare === 0, 'the glass was never empty', now.bare)
   if (way.cards && now.cards) {

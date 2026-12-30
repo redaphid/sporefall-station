@@ -30,6 +30,11 @@ const button = (name: string, act: () => void): HTMLButtonElement => {
 const lit = (): string[] => [...document.querySelectorAll('[data-heard]')].map((b) => b.textContent!)
 const dim = (): string[] => [...document.querySelectorAll('[data-answers] > :not([data-heard])')].map((b) => b.textContent!)
 
+/** Time goes by, and nobody touches the glass. */
+const pass = (ms: number): void => void (gone += ms)
+let gone = 0
+const clock = performance.now.bind(performance)
+
 /** A finger comes down at `at` and is told of now, as from behind a slow frame. */
 const down = (el: Element, at = performance.now()): void => {
   const e = new PointerEvent('pointerdown', { bubbles: true, cancelable: true })
@@ -49,10 +54,15 @@ const tap = (el: Element, at?: number): void => {
 beforeAll(() => {
   vi.stubGlobal('requestAnimationFrame', (f: () => void) => frames.push(f))
   vi.stubGlobal('cancelAnimationFrame', () => {})
+  Object.defineProperty(performance, 'now', { configurable: true, value: () => clock() + gone })
   listenForPresses()
 })
-afterAll(() => vi.unstubAllGlobals())
+afterAll(() => {
+  vi.unstubAllGlobals()
+  Reflect.deleteProperty(performance, 'now')
+})
 beforeEach(async () => {
+  pass(1000)
   await settle()
   document.body.innerHTML = ''
   row = document.body.appendChild(document.createElement('div'))
@@ -102,9 +112,8 @@ describe('a press that takes a while', () => {
   it('where nobody can see it, it begins without a picture', async () => {
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
     tap(button('Solo run', () => answerPress(() => did.push('built'))))
-    await new Promise((r) => setTimeout(r, 5))
+    await vi.waitFor(() => expect([did, frames.length, lit()]).toEqual([['built'], 0, []]), { interval: 1 })
     vi.restoreAllMocks()
-    expect([did, frames.length, lit()]).toEqual([['built'], 0, []])
   })
 
   it('without a button behind it, it lights none: not that of the click before', async () => {
@@ -183,7 +192,7 @@ describe('the tap that waited behind the work', () => {
     expect(did).toEqual(['Splinter Shot'])
   })
 
-  it('also right behind an early one', async () => {
+  it('also behind an early one, a while ago', async () => {
     const { card, seen } = await dealt()
     tap(card, seen - 900)
     tap(card)
@@ -208,8 +217,36 @@ describe('the cards', () => {
     await picture()
     click(card())
     expect(took).toEqual([])
+    pass(500)
     tap(card())
     expect(took).toEqual([0])
+  })
+
+  it('are not for a hand that is hammering, which stops when it has seen them and not before', async () => {
+    const { card, took } = deal()
+    await picture()
+    const seen = performance.now()
+    for (const ms of [-600, -400, -200, -10, 190, 390]) tap(ms < 0 ? document.body : card(), seen + ms)
+    expect(took).toEqual([])
+    tap(card(), seen + 495) // and not for good: whoever goes on is not left before a dead card
+    expect(took).toEqual([0])
+  })
+
+  it('and whoever was not hammering loses no time at all', async () => {
+    down(document.body, performance.now() - 501)
+    const { card, took } = deal()
+    await picture()
+    tap(card())
+    tap(card()) // nor does a second tap, for the hand is only shut with the next picture
+    expect(took).toEqual([0, 0])
+  })
+
+  it('nor whoever has just pressed what brought them, on a phone that is quick', async () => {
+    let hand!: ReturnType<typeof deal>
+    tap(button('Solo run', () => answerPress(() => (hand = deal()))))
+    await settle()
+    tap(hand.card())
+    expect(hand.took).toEqual([0])
   })
 
   it('told of in the very frame they are made in, a tap is too early; after its picture it is not', async () => {
@@ -217,6 +254,7 @@ describe('the cards', () => {
     tap(card())
     expect(took).toEqual([])
     await picture()
+    pass(500)
     tap(card())
     expect(took).toEqual([0])
   })
@@ -242,8 +280,43 @@ describe('the cards', () => {
     expect(took).toEqual([])
   })
 
+  it('at one screen with several hands every hand looks for itself, and a hand somebody has just paid for looks anew', async () => {
+    const took: number[] = []
+    const screen = createDraftScreen(row, (i) => took.push(i))
+    const seat = (playerId: number, offer: string[]) => ({ playerId, cursor: 0, mine: playerId === 0, alone: true, offer }) as never
+    const cards = (k: number): Element => row.querySelectorAll('.draft-table .draft-row')[k].querySelector('.draft-card')!
+    const [mine, theirs] = [OFFER, ['frost', 'shock', 'bulk']]
+    down(document.body)
+    screen.update(mine, [seat(0, mine), seat(1, theirs)], 20)
+    await picture()
+    click(cards(0))
+    expect(took).toEqual([])
+    const bought = ['pierce', 'bounce', 'rapid']
+    down(cards(0))
+    screen.update(bought, [seat(0, bought), seat(1, theirs)], 19)
+    await picture()
+    click(cards(0))
+    expect(took).toEqual([])
+    pass(500)
+    tap(cards(1)) // a friend's, at any time
+    expect(took).toEqual([])
+    tap(cards(0))
+    expect(took).toEqual([0])
+  })
+
   it('a key and a controller are judged elsewhere (app/handRest.ts), and not twice', () => {
     const { card, took } = deal()
+    ;(card() as HTMLElement).click()
+    expect(took).toEqual([0])
+  })
+
+  it('nor do they lose anything to somebody else’s finger, at a screen they share', async () => {
+    for (const ms of [-300, -100]) tap(document.body, performance.now() + ms)
+    const { card, took } = deal()
+    await picture()
+    tap(card())
+    expect(took).toEqual([]) // the finger's
+    for (const type of ['keydown', 'keydown', 'keyup']) card().dispatchEvent(new KeyboardEvent(type, { key: 'Enter', bubbles: true }))
     ;(card() as HTMLElement).click()
     expect(took).toEqual([0])
   })

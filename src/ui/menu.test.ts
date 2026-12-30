@@ -4,7 +4,7 @@
 // own navigator suppression is exercised in gamepadMenu.test.ts).
 
 import { describe, expect, it, vi } from 'vitest'
-import { createLobbyUi, FULL_HOUSE, pickMode, showJoinUnsupported, type SettingsControl } from './menu'
+import { createLobbyUi, FULL_HOUSE, pickHosting, pickMode, showJoinUnsupported, type SettingsControl } from './menu'
 import { JOIN_UNSUPPORTED } from '../app/joinTransport'
 import { MAX_PLAYERS } from '../net/types'
 
@@ -93,6 +93,48 @@ describe('pickMode — the Settings entry', () => {
     expect(onPick).toHaveBeenCalledWith('solo')
     expect(settings.close).toHaveBeenCalled()
     expect(root.querySelector('button')).toBeNull() // overlay gone
+  })
+})
+
+describe('pickMode in a browser', () => {
+  const host = (browser?: boolean): string => {
+    const root = mount()
+    void pickMode(root, undefined, undefined, { browser })
+    return menuButtons(root).find((b) => b.textContent!.startsWith('Host co-op'))!.textContent!
+  }
+
+  it('says before the tap who can host nearby, and the app as it was', () => {
+    expect(host(true)).toBe('Host co-op Nearby, from the Android app')
+    expect(host(false)).toBe('Host co-op Nearby players join over Bluetooth')
+    expect(host()).toBe(host(false))
+  })
+})
+
+describe('pickHosting', () => {
+  const ask = (tabs?: boolean): { root: HTMLElement; labels: string[]; tap: (label: string) => void; how: Promise<unknown> } => {
+    const root = mount()
+    const how = pickHosting(root, tabs === undefined ? undefined : { tabs })
+    const all = [...root.querySelectorAll('button')]
+    return { root, how, labels: all.map((b) => b.textContent!), tap: (label) => all.find((b) => b.textContent === label)!.click() }
+  }
+
+  it.each([
+    ['Host online game', 'online'],
+    ['Back to menu', null],
+    ['Another tab in this browser', 'tabs'],
+  ])('%s', async (label, means) => {
+    const { root, tap, how } = ask(true)
+    tap(label)
+    expect(await how).toBe(means)
+    expect(root.childElementCount).toBe(0)
+  })
+
+  it('says why, and what works, which is the first to hand', () => {
+    const { root, labels } = ask()
+    expect(root.textContent).toContain("A browser can't host over Bluetooth")
+    expect(root.textContent).toContain('the Android app')
+    expect(root.textContent).not.toContain('Waiting for players')
+    expect(labels).toEqual(['Host online game', 'Back to menu'])
   })
 })
 

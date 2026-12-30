@@ -26,7 +26,8 @@ over Bluetooth**.
 ## Quick start (the 60-second version)
 
 1. Everyone: turn **Bluetooth ON**.
-2. **One** phone is the **Host**. Open the game → pick a character → tap
+2. **One** phone is the **Host**. It needs the installed Android app: a web page
+   can't host over Bluetooth, and says so. Open the game → pick a character → tap
    **"Host co-op"**. It's now waiting for friends.
 3. Every **other** phone: open the game → pick a character → tap
    **"Join co-op"**. After a moment you'll see a list of **nearby games**.

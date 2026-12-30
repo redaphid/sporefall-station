@@ -8,7 +8,8 @@
 //     friend is told so by the host, not by the silence, and gets back to the menu. So
 //     they are when the host only closes the page
 //   • with a controller, one press of A counts once: "Play online" leaves you on the
-//     Play online page, "Host co-op" in the lobby
+//     Play online page, "Host co-op" on the one that says a browser can't
+//   • there every glass shows the reason and the ways on whole, and Back is the menu
 //
 // Run: ./e2e/run-lobby-room.sh   (own port + own-server verification)
 // Screenshots land in $E2E_OUT/lobby-room/.
@@ -182,9 +183,48 @@ report('a friend is told of that as well', await told(bram))
 report('no page errors', errs)
 await ctx.close()
 
+// ── a browser can't host nearby ─────────────────────────────────────────────
+console.log('"Host co-op" on the website')
+for (const { label, width, height } of SCREENS) {
+  const one = await browser.newContext({ viewport: { width, height }, hasTouch: true })
+  // The most there can be on it: who can join from another tab can host in one.
+  await one.addInitScript(() => Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: { getAvailability: async () => true } }))
+  const page = await one.newPage()
+  await page.goto(`${BASE}/`)
+  const host = page.locator('[data-role="start-menu"] button', { hasText: 'Host co-op' })
+  await host.waitFor({ timeout: 60000 })
+  const bad = []
+  if (/Nearby players join/.test(await host.innerText())) bad.push('the menu promises nearby players')
+  await host.tap()
+  const said = page.locator('[data-role="host-unsupported"]')
+  await said.waitFor({ timeout: 8000 }).catch(() => bad.push('it waits for players who cannot come'))
+  if (!bad.length) {
+    await page.waitForTimeout(300)
+    bad.push(
+      ...(await said.evaluate((el) => {
+        const off = []
+        const all = [...el.querySelectorAll('button, .sf-page__title, .sf-page__text')]
+        for (const e of all) {
+          const r = e.getBoundingClientRect()
+          if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) off.push(`"${e.textContent.slice(0, 20)}" is off the glass`)
+          if (e.tagName === 'BUTTON' && Math.min(r.width, r.height) < 44) off.push(`"${e.textContent}" is too small for a finger`)
+        }
+        const labels = [...el.querySelectorAll('button')].map((b) => b.textContent).join('|')
+        if (labels !== 'Host online game|Back to menu|Another tab in this browser') off.push(`the ways on are ${labels}`)
+        return off
+      })),
+    )
+    await page.screenshot({ path: join(OUT, `browser-${label}.png`) })
+    await said.locator('button', { hasText: 'Back to menu' }).tap()
+    await page.locator('[data-role="start-menu"]').waitFor({ timeout: 8000 }).catch(() => bad.push('Back is not the menu'))
+  }
+  report(`${label}: says why, and what works from here`, bad)
+  await one.close()
+}
+
 // ── one press of A ──────────────────────────────────────────────────────────
 console.log('a controller')
-for (const [choice, where] of [['Play online', 'online-menu'], ['Host co-op', 'lobby']]) {
+for (const [choice, where] of [['Play online', 'online-menu'], ['Host co-op', 'host-unsupported']]) {
   for (const ms of [60, 250]) {
     const pad = await browser.newContext({ viewport: { width: 852, height: 393 } })
     await pad.addInitScript(() => {
@@ -214,7 +254,7 @@ for (const [choice, where] of [['Play online', 'online-menu'], ['Host co-op', 'l
     if (!on.startsWith(choice)) bad.push(`the cursor was on "${on}"`)
     await press(0, ms)
     await page.waitForTimeout(1200)
-    const now = await page.evaluate(() => ({ page: ['online-menu', 'lobby', 'start-menu'].find((r) => document.querySelector(`[data-role="${r}"]`)), running: (window.world?.tick ?? 0) > 0 }))
+    const now = await page.evaluate(() => ({ page: ['online-menu', 'host-unsupported', 'lobby', 'start-menu'].find((r) => document.querySelector(`[data-role="${r}"]`)), running: (window.world?.tick ?? 0) > 0 }))
     if (now.page !== where) bad.push(`landed on ${now.page ?? 'no page'}`)
     if (now.running) bad.push('the run began')
     report(`A for ${ms} ms on "${choice}" leaves you on the ${where} page`, bad)

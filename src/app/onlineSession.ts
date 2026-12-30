@@ -64,6 +64,8 @@ export const hostOnline = async <S>(deps: {
 /** How long a joiner waits for the code's host before being told there is none. */
 export const NO_HOST_MS = 10_000
 export const NO_HOST_MESSAGE = 'No game with that code'
+/** To somebody who was in there a moment ago, and typed no code. */
+export const noHostAnyMore = (code: RoomCode): string => `Nobody is hosting ${code} any more`
 
 /**
  * Join online: the relay announces a present host at once, so a code nobody
@@ -75,6 +77,8 @@ export const watchForHost = (deps: {
   transport: Pick<Transport, 'on' | 'peers'>
   lobby: Pick<OnlineLobby, 'offerBack'>
   backToMenu: () => void
+  /** What to say when nobody comes. */
+  none?: string
   ms?: number
 }): (() => void) => {
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -90,7 +94,7 @@ export const watchForHost = (deps: {
     timer = undefined
     stop()
     if (deps.transport.peers().length > 0) return
-    void deps.lobby.offerBack(NO_HOST_MESSAGE).then(deps.backToMenu)
+    void deps.lobby.offerBack(deps.none ?? NO_HOST_MESSAGE).then(deps.backToMenu)
   }, deps.ms ?? NO_HOST_MS)
   return cancel
 }

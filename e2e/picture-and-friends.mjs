@@ -9,13 +9,13 @@
 //     and then the host sees it as it is by now
 //   • the friend's goes: the same body, the same room, nobody has left
 //   • it never comes back: words that say what a new page means for whoever reads them, and
-//     the friend's button leads back in
+//     the button leads back in, past no menu: the friend's, and the host's
 //
 //   node e2e/picture-and-friends.mjs     (needs a built dist/; env: see crew.mjs)
 
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { check, crew, dial, OUT, playAll, room, seen, settled } from './crew.mjs'
+import { check, crew, OUT, playAll, room, seen, settled } from './crew.mjs'
 
 const chip = (page) =>
   page.evaluate(() => {
@@ -106,6 +106,13 @@ await playAll({
   },
   'it never comes back': async () => {
     const r = await room({ scale: 1 })
+    // The kit's address names a station, and a link that does is taken at its word.
+    for (const page of [r.host, r.page])
+      await page.evaluate(() => {
+        const url = new URL(location.href)
+        url.searchParams.delete('seed')
+        history.replaceState(history.state, '', url)
+      })
     const words = async (page, name) => {
       await chip(page)
       await take(page)
@@ -114,16 +121,19 @@ await playAll({
       await page.screenshot({ path: join(OUT, `${name}.png`) })
       return [card, await card.innerText()]
     }
-    const [, host] = await words(r.host, 'friends-never-host')
-    check(/Your friends lose the room with this page/.test(host), 'the host reads what it would cost', host)
+    const [hostCard, host] = await words(r.host, 'friends-never-host')
+    check(/Your friends wait for you/.test(host), 'the host reads that they wait', host)
     const [card, friend] = await words(r.page, 'friends-never-friend')
     check(/Your friends play on, and you can join them again/.test(friend), 'the friend reads that they can come back', friend)
     await Promise.all([r.page.waitForEvent('load'), card.getByRole('button').tap()])
-    await r.page.waitForSelector('button', { timeout: 60000 })
-    await sleep(1500)
+    check(JSON.stringify(await settled(r.page)) === JSON.stringify(r.old), 'and does, into the same body, past no menu', JSON.stringify(await seen(r.page)))
     await r.page.screenshot({ path: join(OUT, 'friends-never-anew.png') })
-    await r.page.getByRole('button', { name: /Play online/ }).tap()
-    await dial(r.page, r.code)
-    check(JSON.stringify(await settled(r.page)) === JSON.stringify(r.old), 'and does, into the same body', JSON.stringify(await seen(r.page)))
+    // And the host, who is the station as well.
+    const crewWas = JSON.stringify(await crew(r.host))
+    await Promise.all([r.host.waitForEvent('load'), hostCard.getByRole('button').tap()])
+    await r.host.waitForSelector('[data-role="pause-button"]', { timeout: 60000 })
+    await sleep(1500)
+    check(JSON.stringify(await crew(r.host)) === crewWas, 'the host is back in the same station, with the same crew', [crewWas, JSON.stringify(await crew(r.host))])
+    check(JSON.stringify(await settled(r.page)) === JSON.stringify(r.old), 'and the friend has waited for them', JSON.stringify(await seen(r.page)))
   },
 })

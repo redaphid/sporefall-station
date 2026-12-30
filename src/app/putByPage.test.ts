@@ -10,7 +10,7 @@ import { emptyInput } from '../game/types'
 import { RtcTransport } from '../net/transport/rtcTransport'
 import { Hub } from '../net/transport/testRelay'
 import { WsTransport } from '../net/transport/wsTransport'
-import { answered, click, draw, menu, page, playing, press, until, wait, world } from './bootTestkit'
+import { answered, click, draw, glass, menu, page, playing, press, until, wait, world } from './bootTestkit'
 import { PLACE_LOCK } from './keptPlace'
 import { NetClientSession } from './netClient'
 import { NetHostSession } from './netHost'
@@ -151,6 +151,16 @@ describe('a friend', () => {
     await menu()
   })
 
+  it('needs a new page, and is back with them without the menu', async () => {
+    const { host, together } = await bramsPage()
+    const { goOwnWay } = await import('./ownWay')
+    goOwnWay(goes, true)
+    await open()
+    for (let i = 0; i < 200 && !shown('pause-button'); i++) await together(1)
+    expect(shown('start-menu')).toBe(false)
+    expect(crewOf(host.world)).toHaveLength(2)
+  })
+
   it('who went for good is not fetched back, but does not find a dead station either', async () => {
     const { together } = await bramsPage()
     press('pause-button')
@@ -218,6 +228,27 @@ describe('the host', () => {
     await together(60)
     expect(shown('start-menu')).toBe(false)
     expect(hub.dials.slice(before).some((d) => d.includes(code))).toBe(true)
+    expect(crewOf(world()).map((e) => e.id)).toEqual(ids)
+    expect(friend.phase).toBe('playing')
+  })
+
+  it('who needs a new page, for the phone has taken the picture, is back with them as well', async () => {
+    const { friend, together } = await odilesPage()
+    click('Start game')
+    await playing()
+    await together(60)
+    const ids = crewOf(world()).map((e) => e.id)
+    glass.gone = true
+    for (let i = 0; i < 400 && !shown('no-picture'); i++) await together(1)
+    expect(document.querySelector('[data-role="no-picture"]')!.textContent).toContain('Your friends wait for you.')
+    document.querySelector<HTMLElement>('[data-role="no-picture"] button')!.click()
+    expect(reload).toHaveBeenCalledTimes(1)
+    goes()
+    await together(5)
+    expect(friend.hostLeft).toBe(false)
+    await open()
+    await until(() => (friend.tick(), shown('pause-button')))
+    await together(60)
     expect(crewOf(world()).map((e) => e.id)).toEqual(ids)
     expect(friend.phase).toBe('playing')
   })

@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { goesOwnWay, goOwnWay } from './ownWay'
+import { goesForGood, goesOwnWay, goOwnWay } from './ownWay'
 
 const files = readdirSync(join(process.cwd(), 'src'), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
 
@@ -16,6 +16,14 @@ describe('the game goes its own way', () => {
     const seen: boolean[] = []
     goOwnWay(() => seen.push(goesOwnWay()))
     expect(seen).toEqual([true])
+  })
+
+  it('for good, unless it says that it will be back', () => {
+    const seen: boolean[][] = []
+    const look = (): void => void seen.push([goesOwnWay(), goesForGood()])
+    goOwnWay(look, true)
+    goOwnWay(look)
+    expect(seen).toEqual([[true, false], [true, true]])
   })
 
   it('and there is no other door: whatever leaves the page while a run may be up goes through it', () => {

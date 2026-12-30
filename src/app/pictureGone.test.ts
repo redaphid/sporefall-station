@@ -138,7 +138,7 @@ describe('a run that a link plays', () => {
 describe('with friends', () => {
   afterEach(() => void Reflect.deleteProperty(navigator, 'locks'))
 
-  it('the station of a host runs on, and the words say what a new page would cost', async () => {
+  it('the station of a host runs on, and the words say that the friends wait', async () => {
     const hub = new Hub()
     page('/')
     vi.stubGlobal('WebSocket', function (url: string) {
@@ -166,7 +166,7 @@ describe('with friends', () => {
     await alone(30 * (DARK_S + 1))
     expect(world().tick - tick).toBeGreaterThan(DARK_S * 25)
     expect(paused()).toBe(false)
-    expect(card()!.textContent).toContain('Your friends lose the room with this page.')
+    expect(card()!.textContent).toContain('Your friends wait for you.')
   })
 
   it('a guest keeps the seat, and reads that there is a way back', async () => {

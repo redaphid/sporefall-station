@@ -127,20 +127,28 @@ export const missionChipText = (v: ChipView): string => {
 
 /** The chip's text and the shorter ways to say it, fullest first. The end of a goal
  * is the room it is in, so what goes is the front: the floor's number, then the
- * lockdown (the lamps say it too), then every "the", as in a telegram, and only then
- * the goal's own words one by one: the first of them is what to do there. */
+ * lockdown (the lamps say it too), then every "the", as in a telegram. Then the clock is
+ * only a number, as it is on the arrow, and of two things to do the last is left: a
+ * biolock says for itself what it is. And only then go the goal's own words one by one:
+ * the first of them is what to do there. */
 export const missionChipLines = (v: ChipView): string[] => {
   const whole = missionChipText(v)
   if (v.missionComplete) return [whole]
   const goal = goalText(v)
   const brief = goal.replace(/\bthe /g, '')
-  const words = brief.split(' ')
+  const clock = brief.replace(/ blooms in (?=\d+s$)/, ' ')
+  const last = clock.replace(/^.+ and (\w)/, (_, first: string) => first.toUpperCase())
+  const words = last.split(' ')
   return [
-    whole,
-    ...(v.lockdown ? [`LOCKDOWN · ${goal}`] : []),
-    goal,
-    ...(brief === goal ? [] : [brief]),
-    ...words.slice(1).map((_, i) => `…${words.slice(i + 1).join(' ')}`),
+    ...new Set([
+      whole,
+      ...(v.lockdown ? [`LOCKDOWN · ${goal}`] : []),
+      goal,
+      brief,
+      clock,
+      last,
+      ...words.slice(1).map((_, i) => `…${words.slice(i + 1).join(' ')}`),
+    ]),
   ]
 }
 

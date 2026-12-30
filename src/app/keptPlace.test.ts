@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { openKeptPlace, PLACE_KEY, type PlaceDeps, type Ticket } from './keptPlace'
+import { openKeptPlace, PLACE_KEY, PLACE_LOCK, placeTaken, type PlaceDeps, type Ticket } from './keptPlace'
 
 /** One phone: storage that outlives its tabs, and a browser that knows which tab holds the lock. */
 const phone = () => {
@@ -180,5 +180,27 @@ describe('the place a phone keeps in a run', () => {
     expect(() => (shut.keep(BRAM), shut.forget())).not.toThrow()
     const refused = await tab({ locks: { request: () => Promise.reject(new Error('SecurityError')) } as unknown as PlaceDeps['locks'] }).open()
     expect(refused.ticket).toBeUndefined()
+  })
+})
+
+describe('whether another tab has the place', () => {
+  /** What the phone says of its locks, look by look. */
+  const locks = (...looks: string[][]) => ({
+    query: () => Promise.resolve({ held: (looks.length > 1 ? looks.shift()! : looks[0]!).map((name) => ({ name, mode: 'exclusive' as const, clientId: '' })) }),
+  })
+
+  it.each([
+    ['nobody', [[]], false],
+    ['somebody else’s lock', [['sporefall.log']], false],
+    ['another tab, which stays', [[PLACE_LOCK]], true],
+    ['the page before this one, that a slow phone has not cleared away yet', [[PLACE_LOCK], []], false],
+  ])('%s', async (_, looks, taken) => {
+    expect(await placeTaken(locks(...looks), 1)).toBe(taken)
+  })
+
+  it('a browser that cannot say keeps nobody out', async () => {
+    expect(await placeTaken(undefined, 1)).toBe(false)
+    expect(await placeTaken({}, 1)).toBe(false)
+    expect(await placeTaken({ query: () => Promise.reject(new Error('SecurityError')) }, 1)).toBe(false)
   })
 })

@@ -20,7 +20,7 @@ import { hostFailureMessage } from './app/hostError'
 import { joinFailureMessage } from './app/joinError'
 import { openJoinTransport } from './app/openJoinTransport'
 import { onlineRoom, type RoomCode } from './app/roomCode'
-import { hostOnline, watchForHost } from './app/onlineSession'
+import { hostOnline, noHostAnyMore, watchForHost } from './app/onlineSession'
 import { LINK_COPY } from './app/linkHealth'
 import { installLinkChip } from './ui/linkChip'
 import { pickOnline } from './ui/onlineMenu'
@@ -58,6 +58,7 @@ import { deserializeWorld, serializeWorld, type WorldJson } from './game/seriali
 import type { World } from './game/world'
 import { stayer } from './app/askToStay'
 import { backLine, keptRunWords, markMidRun, runToGoBackTo, takeMidRun } from './app/backToRun'
+import { comeBackAnew, markRoom, takeRoom } from './app/backToRoom'
 import type { Film } from './app/lastSeconds'
 import { createReels } from './app/reels'
 import { createTape } from './app/tape'
@@ -319,6 +320,8 @@ const boot = async (): Promise<void> => {
   // run keeps the line up, until its first frame.
   // So does a page that went from under a run of their own: it takes them back there.
   const leftBuild = takeMidRun(shelf('tab'))
+  // And one that went from under a run with friends in it, back in to them.
+  const leftRoom = takeRoom(shelf('tab'))
   const straightBack = leftBuild !== undefined && !params.has('mode') && resumesSave(link) && !!runToGoBackTo(shelf())
   if (params.has('mode') ? params.get('mode') !== 'solo' : !params.has('state') && !params.has('world') && !straightBack) loading.done()
   if (link.scenario !== null && !isKnownScenario(link.scenario)) {
@@ -376,21 +379,36 @@ const boot = async (): Promise<void> => {
     })
     if (pick === 'today') return 'solo'
     if (pick !== 'back') return pick
+    return (await takeUpLog()) ? 'host' : startMenu()
+  }
+  /** `only`: this room, and not whichever this phone has hosted since. */
+  const takeUpLog = async (only?: RoomCode): Promise<boolean> => {
     log = await openLog(logDeps())
     back = log?.read()
-    if (back) {
+    if (back && (!only || back.room === only)) {
       online = back.room
-      return 'host'
+      return true
     }
+    back = undefined
     // Another page was quicker, or that run is over by now.
     log?.letGo()
     log = undefined
-    return startMenu()
+    return false
+  }
+  /** Back in the room that this page went from, unless a link says where to instead. */
+  const straightIn = async (): Promise<GameMode | undefined> => {
+    if (!leftRoom || params.has('mode') || exactWorld || turn !== undefined || !resumesSave(link)) return undefined
+    if (leftRoom.role === 'host') return (await takeUpLog(leftRoom.code)) ? 'host' : undefined
+    online = leftRoom.code
+    cameBack = true
+    return 'join'
   }
   // "Play online" settles into hosting or joining a coded room on the relay;
   // backing out of it returns to the start menu.
   let online: RoomCode | undefined
-  let mode = (params.get('mode') as GameMode | null) ?? (exactWorld || straightBack ? 'solo' : await startMenu())
+  /** To the friends they were with, by themselves. */
+  let cameBack = false
+  let mode = (params.get('mode') as GameMode | null) ?? (exactWorld || straightBack ? 'solo' : ((await straightIn()) ?? (await startMenu())))
   while (mode === 'online') {
     typing = true
     updates.reportMoment('menuPage', 0)
@@ -517,6 +535,8 @@ const boot = async (): Promise<void> => {
     room: online ? onlineRelayRoom(online) : room,
     online,
     onRoomOpen: (code) => (online = code),
+    cameBack,
+    onRoomLeft: (role) => online && markRoom(shelf('tab'), { role, code: online }),
     // While the lobby is still up: the station stands behind it, or nothing does.
     beforeRun: async () => {
       if (online) log ??= await openLog(logDeps())
@@ -900,6 +920,10 @@ interface SessionDeps {
   online?: RoomCode
   /** Told the code the room opened under. Somebody may have held the first one tried. */
   onRoomOpen: (code: RoomCode) => void
+  /** Nobody typed that code: they were in there when their page went. */
+  cameBack: boolean
+  /** The page goes, and may be back in a moment. */
+  onRoomLeft: (role: 'host' | 'join') => void
   name: string
   input: InputSource
   coop: CoopSource
@@ -924,10 +948,26 @@ interface SessionDeps {
  * mobile WebViews (and it fires for bfcache/backgrounding too, which is the case
  * that matters on a phone).
  */
-const stopTransportOnPagehide = (transport: Transport, goodbye?: () => void, comesBack = (): boolean => false): void => {
+const stopTransportOnPagehide = (
+  transport: Transport,
+  { goodbye, comesBack, left, over = () => false }: {
+    goodbye: () => void
+    /** The host's: is the run written down? A friend's body is held for them anyway. */
+    comesBack?: () => boolean
+    /** Tell the page that comes after this one where to go in. */
+    left: () => unknown
+    /** It had ended before the page went, and what the page says is still true. */
+    over?: () => boolean
+  },
+): void => {
   const leave = (): void => {
-    if (transport.stepOut && comesBack()) return transport.stepOut()
-    goodbye?.()
+    const ended = over() && !goesOwnWay()
+    // The installed app is never put by, and its radio is another story.
+    if (!ended && !Capacitor.isNativePlatform()) comeBackAnew()
+    const back = comesBack?.() ?? !ended
+    if (back && !goesOwnWay()) left()
+    if (comesBack && back && transport.stepOut) return transport.stepOut()
+    goodbye()
     void transport.stop(true).catch(() => {})
   }
   window.addEventListener('pagehide', leave, { once: true })
@@ -983,7 +1023,11 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
         await transport.stop().catch(() => {})
         throw err
       }
-      stopTransportOnPagehide(transport, () => session.sayBye(), deps.leavesWayBack)
+      stopTransportOnPagehide(transport, {
+        goodbye: () => session.sayBye(),
+        comesBack: deps.leavesWayBack,
+        left: () => deps.onRoomLeft('host'),
+      })
       watchLinkPairs(transport)
       onAir = session
       return session
@@ -1050,7 +1094,12 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
   })
   if (!transport) return null
   const session = new NetClientSession(deps.name, deps.input, transport, undefined, await placeIn(transport, deps.room))
-  stopTransportOnPagehide(transport, () => session.sayBye())
+  stopTransportOnPagehide(transport, {
+    goodbye: () => session.sayBye(),
+    // Whoever never got in has nowhere to go back to.
+    left: () => session.slot >= 0 && deps.onRoomLeft('join'),
+    over: () => session.over,
+  })
   watchLinkPairs(transport)
 
   // The lobby is built BEFORE the connect attempt, not after it.
@@ -1122,7 +1171,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
     }
   }
   lobby.setStatus(deps.online ? `Waiting for the host of ${deps.online}…` : 'Looking for a host…')
-  if (deps.online) watchForHost({ transport, lobby, backToMenu: backToStartMenu })
+  if (deps.online) watchForHost({ transport, lobby, backToMenu: backToStartMenu, none: deps.cameBack ? noHostAnyMore(deps.online) : undefined })
   session.onLobbyChange = (msg) => lobby.setPlayers(msg.players)
   session.onLevelChange = (level) => deps.renderer.setLevel(level)
   const sayLine = (): void => lobby.setStatus(session.lineWords())

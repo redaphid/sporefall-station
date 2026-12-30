@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { BASE, check, inPlay, OUT, phone, playAll, room } from './crew.mjs'
 
+const CARD = () => [...document.querySelectorAll('div')].some((d) => d.textContent === 'APEX PREDATOR' && +getComputedStyle(d.parentElement).opacity > 0.05)
 const LOOK = () => {
   const shown = (q) => {
     const el = document.querySelector(q)
@@ -18,7 +19,6 @@ const LOOK = () => {
     name: shown('#bossName'),
     line: shown('#bossPhase'),
     width: parseFloat(document.querySelector('#bossHp')?.style.width) || 0,
-    card: [...document.querySelectorAll('div')].some((d) => d.textContent === 'APEX PREDATOR' && +getComputedStyle(d.parentElement).opacity > 0.05),
     left: b && (100 * b.health.hp) / b.health.max,
   }
 }
@@ -50,7 +50,9 @@ const reads = async (page, who, tag, card) => {
   const is = await page.evaluate(LOOK)
   check(is.name !== '' && is.line === 'BROOD SPENT', `${who}: the bar is up, with its name and its line`, JSON.stringify(is))
   check(Math.abs(is.width - is.left) < 3, `${who}: and says how much is left of it`, JSON.stringify(is))
-  if (card !== undefined) check(is.card === card, `${who}: ${card ? 'the name card is up' : 'no second entrance'}`, JSON.stringify(is))
+  // It fades in: whoever looks in its very first frame sees nothing yet.
+  if (card) check(await page.waitForFunction(CARD, null, { timeout: 2000 }).then(() => true, () => false), `${who}: the name card is up`)
+  if (card === false) check(!(await page.evaluate(CARD)), `${who}: no second entrance`)
   await page.screenshot({ path: join(OUT, `${tag}.png`) })
 }
 

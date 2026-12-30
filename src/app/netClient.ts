@@ -349,6 +349,8 @@ export class NetClientSession implements Session {
   private claim: HelloMsg['rejoin']
   /** What the others read beside our number. */
   private called: string | undefined
+  /** They said another name while we were not in the lobby. */
+  private saidOutside = false
   private nameTimer: ReturnType<typeof setTimeout> | null = null
   private helloAttempts = 0
   private helloTimer: ReturnType<typeof setTimeout> | null = null
@@ -812,12 +814,15 @@ export class NetClientSession implements Session {
    * changes nothing. At any other time the next Hello says it.
    *
    * What the list shows is what the host wrote there. A radio may lose the one Hello, so
-   * it is said a second time if the old name still stands there, and then let be.
+   * it is said a second time if the old name still stands there, and then let be. The same
+   * once we are in again, if it was said at the door: the Hello that let us in may have
+   * been on its way by then, with the old one.
    */
   sayName(name: string): void {
     this.name = name
     if (!this.helloBytes) return
     const inLobby = this.phase === 'lobby'
+    this.saidOutside = !inLobby
     if (inLobby) this.claim = undefined // it was honoured
     this.writeHello()
     if (!inLobby) return
@@ -902,6 +907,10 @@ export class NetClientSession implements Session {
         const lobby = decodeJson<LobbyStateMsg>(msg)
         this.called = lobby.players.find((p) => p.slot === this.slot)?.name
         this.onLobbyChange?.(lobby)
+        if (this.saidOutside && this.phase === 'lobby') {
+          this.saidOutside = false
+          if (this.called !== callName(this.name, this.slot)) this.sayName(this.name)
+        }
         break
       }
       case MsgType.GameStart: {

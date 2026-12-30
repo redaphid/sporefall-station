@@ -251,6 +251,25 @@ describe('a line that loses words', () => {
     expect(bram.hellos.map((h) => h.name)).toEqual(['', 'Bram', 'Bram'])
   })
 
+  it.each([0, 300, 3000])('said while the line comes back, and the answer to the knock takes %i ms: it stands in the end', async (ms) => {
+    const { hub, guest, pass, names } = await airlock()
+    const bram = await guest('')
+    expect(names()).toEqual(['Odile', 'Player 2'])
+    Object.assign(hub.up, { ms, kbit: 100_000 })
+    const before = bram.hellos.length
+    hub.breakLines('client')
+    for (let i = 0; i < 400 && bram.hellos.length === before; i++) await pass(30)
+    expect(bram.phase).toBe('reconnecting') // the knock is out, with no name on it
+    bram.sayName('Bram')
+    await pass(20_000)
+    expect(bram.phase).toBe('lobby')
+    expect(names()).toEqual(['Odile', 'Bram'])
+    expect(bram.lists.at(-1)).toEqual(['Odile', 'Bram'])
+    const { length } = bram.hellos
+    await pass(10_000)
+    expect(bram.hellos).toHaveLength(length) // and then it is let be
+  })
+
   it('and whoever comes back to a place of theirs still lays claim to it', async () => {
     const { host, guest, pass, bodies } = await airlock()
     const bram = await guest('Bram')

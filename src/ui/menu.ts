@@ -547,7 +547,14 @@ export const createLobbyUi = (
     const back = buttons.at(-1)
     stopNav = back ? installGamepadMenuNav(() => walk, { ...padOnPage(() => back.click()), suppress: () => !!stopAsking }) : () => {}
   }
-  const ask = naming && ((): void => void (stopAsking ??= askName(page, naming, () => (stopAsking = undefined))))
+  const ownRow = (): HTMLElement | null => playersEl.querySelector('[data-role="say-name"]')
+  const ask =
+    naming &&
+    ((): void =>
+      void (stopAsking ??= askName(page, naming, (byHand) => {
+        stopAsking = undefined
+        if (byHand) ownRow()?.focus({ preventScroll: true }) // or the next Enter is on "Start game"
+      })))
   /** Nothing to do but wait. A mashed A does not leave; B, a tap or a click does. */
   const showWaiting = (): void => showActions(leaveButton(), [])
   showWaiting()
@@ -589,7 +596,10 @@ export const createLobbyUi = (
         if (send) send.style.display = full ? 'none' : ''
         showStatus()
       }
+      // The rows are new ones, and whoever stood on theirs with the keyboard still does.
+      const stood = playersEl.contains(document.activeElement)
       playersEl.replaceChildren(...players.map((p) => lobbyRow(p, p.slot === me, ask)))
+      if (stood) ownRow()?.focus({ preventScroll: true })
     },
     setStatus(text): void {
       status = text

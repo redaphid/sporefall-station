@@ -8,6 +8,7 @@ import { NAME_MOST } from '../app/callName'
 import { createPage, padOnPage, pageButton, pageDiv } from './fullPage'
 import { installGamepadMenuNav } from './gamepadMenu'
 import { currentRotation } from './orientation'
+import { isWayOut } from './wayOut'
 
 export interface Naming {
   /** What this player is called now, or ''. */
@@ -15,9 +16,10 @@ export interface Naming {
   say(name: string): void
 }
 
-/** Ask, over `lobby`. `over` runs once it is off the glass, by whichever way. Returns the
- * way to take it off from outside: a host does not wait for somebody's third letter. */
-export const askName = (lobby: HTMLElement, { now, say }: Naming, over: () => void): (() => void) => {
+/** Ask, over `lobby`. `over` runs once it is off the glass, and hears whether they closed it
+ * themselves. Returns the way to take it off from outside: a host does not wait for
+ * somebody's third letter. */
+export const askName = (lobby: HTMLElement, { now, say }: Naming, over: (byHand: boolean) => void): (() => void) => {
   const { page, column } = createPage('your-name')
   page.style.zIndex = '3'
   column.style.justifyContent = 'flex-start'
@@ -34,11 +36,13 @@ export const askName = (lobby: HTMLElement, { now, say }: Naming, over: () => vo
   const row = document.createElement('div')
   row.style.cssText = 'display:flex;gap:8px;width:min(320px,100%)'
 
-  const close = (): void => {
+  const end = (byHand: boolean): void => {
     stopNav()
     page.remove()
-    over()
+    over(byHand)
   }
+  const close = (): void => end(true)
+  isWayOut(page, close) // Back is no "Done": it takes the field away, and not the room
   const done = pageButton('Done', () => {
     const name = input.value.trim()
     close()
@@ -58,5 +62,5 @@ export const askName = (lobby: HTMLElement, { now, say }: Naming, over: () => vo
   // Inside the tap, or a phone does not bring its keyboard.
   input.focus()
   input.select()
-  return close
+  return () => end(false)
 }

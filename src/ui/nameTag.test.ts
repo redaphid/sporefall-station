@@ -189,3 +189,52 @@ describe('the field', () => {
     expect(left).not.toHaveBeenCalled()
   })
 })
+
+describe('with a keyboard, "Start game" is not where one lands', () => {
+  const host = () => {
+    const l = lobby('', true)
+    const started = vi.fn()
+    void l.ui.waitForStart().then(started)
+    frame()
+    frame()
+    return { ...l, started }
+  }
+  const on = (): string | undefined => (document.activeElement as HTMLElement).dataset.role
+
+  it('somebody comes in, goes, and comes in again: they still stand on their own row', () => {
+    const { crew } = host()
+    row().focus()
+    for (const n of [4, 1, 8, 3]) {
+      crew(n)
+      expect(on()).toBe('say-name')
+      frame()
+      frame()
+      expect(document.activeElement).toBe(row())
+    }
+  })
+
+  it('whoever stands somewhere else stays there', () => {
+    const { crew } = host()
+    const start = [...mount.querySelectorAll('button')].find((b) => b.textContent === 'Start game')!
+    start.focus()
+    crew(4)
+    frame()
+    expect(document.activeElement).toBe(start)
+  })
+
+  it.each([
+    ['Enter', 'Bram'],
+    ['Escape', ''],
+  ])('%s in the field puts them back on their row', (how, name) => {
+    const { crew, said } = host()
+    row().focus()
+    row().click()
+    field()!.value = 'Bram'
+    key({ key: how })
+    crew(3)
+    frame()
+    frame()
+    expect(said).toEqual(name ? [name] : [])
+    expect(on()).toBe('say-name')
+  })
+})

@@ -300,7 +300,6 @@ describe('on the page', () => {
       expect(url + text).not.toMatch(/Player|name=/) // nobody's name goes along
       // And a phone that is pointed at the glass goes where the message goes.
       expect(role('square-code')!.innerHTML).toBe(drawSquare(squareOf(url)!).outerHTML)
-      expect(role('square-code')!.hidden).toBe(false)
     })
 
     it('says when it was copied instead, and nothing if they thought better of it', async () => {

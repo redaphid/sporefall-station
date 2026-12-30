@@ -42,7 +42,8 @@ const CSS = `
 /* Only where it can be seen from a sofa: on nothing that is held in a hand. As large as
    two rows of friends leave it, and they stand in rows of four there on any height. */
 @container (min-height:520px) and (min-width:640px){
-  .sf-page__square:not([hidden]){display:block;flex:none;height:min(300px,100cqh - 310px)}
+  .sf-page__square:not(:empty){display:block;flex:none;height:min(300px,100cqh - 310px)}
+  .sf-page__square--off{opacity:.12}
   .sf-page__square>svg{display:block;height:100%}
   .sf-page__square:not(:empty)~.sf-page__list{flex-flow:row wrap;justify-content:center;width:min(640px,100%)}
   .sf-page__square:not(:empty)~.sf-page__list>.sf-page__row{flex:none;min-width:0;width:calc(25% - 5px);padding:8px}

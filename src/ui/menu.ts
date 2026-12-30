@@ -559,11 +559,9 @@ export const createLobbyUi = (
   const showStatus = (): void => {
     statusEl.textContent = shut ? ROOM_SHUT : full ? FULL_HOUSE : status
   }
-  /** A phone reads it from across the room, and does not see that the door is shut. */
-  const showSquare = (): void => {
-    squareEl.hidden = full || shut || !squareEl.firstChild
-  }
-  showSquare()
+  /** Nobody is sent to a shut door by this one either. It keeps its place, though: Start
+   * stays where it is when the last one comes in. */
+  const showSquare = (): void => void squareEl.classList.toggle('sf-page__square--off', full || shut)
   /** Trouble is told whoever is here. */
   const tellTrouble = (message: string): void => {
     full = false
@@ -593,7 +591,6 @@ export const createLobbyUi = (
       if (send) send.style.display = full ? 'none' : ''
       const square = linkTo && squareOf(linkTo(code))
       squareEl.replaceChildren(...(square ? [drawSquare(square)] : []))
-      showSquare()
     },
     setRoomShut(now): void {
       shut = now

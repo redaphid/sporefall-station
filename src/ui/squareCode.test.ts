@@ -95,43 +95,45 @@ describe('in the lobby', () => {
     const root = document.body.appendChild(document.createElement('div'))
     const ui = createLobbyUi(root, isHost, undefined, undefined, linkTo ?? undefined)
     const el = root.querySelector<HTMLElement>('[data-role=square-code]')!
-    const shown = (): string | undefined => (el.hidden ? undefined : (el.querySelector('path')?.getAttribute('d') ?? ''))
-    return { ui, el, shown }
+    const shown = (): string | undefined => el.querySelector('path')?.getAttribute('d') ?? undefined
+    const off = (): boolean => el.classList.contains('sf-page__square--off')
+    return { ui, el, shown, off }
   }
   const ink = (code: string): string => drawSquare(squareOf(link(code))!).querySelector('path')!.getAttribute('d')!
 
   it('comes with the code, and leads where the code does; a new code has a new one', () => {
-    const { ui, el, shown } = room()
+    const { ui, el, shown, off } = room()
     expect(shown()).toBeUndefined()
     ui.setRoomCode('K7QX')
     expect(shown()).toBe(ink('K7QX'))
+    expect(off()).toBe(false)
     ui.setRoomCode('M3WT')
     expect(shown()).toBe(ink('M3WT'))
     expect(el.childElementCount).toBe(1)
   })
 
-  it('goes when the last place is taken, and is there again when somebody leaves', () => {
-    const { ui, shown } = room()
+  it('goes dark when the last place is taken, keeps its own, and is lit when somebody leaves', () => {
+    const { ui, shown, off } = room()
     ui.setPlayers(crew(MAX_PLAYERS)) // took their seats before the code came
     ui.setRoomCode('K7QX')
-    expect(shown()).toBeUndefined()
+    expect([off(), shown()]).toEqual([true, ink('K7QX')])
     ui.setPlayers(crew(MAX_PLAYERS - 1))
-    expect(shown()).toBe(ink('K7QX'))
+    expect(off()).toBe(false)
     ui.setPlayers(crew(MAX_PLAYERS))
-    expect(shown()).toBeUndefined()
+    expect([off(), shown()]).toEqual([true, ink('K7QX')])
   })
 
-  it('goes while the door is shut: a camera does not read “back in a moment”', () => {
-    const { ui, shown } = room()
+  it('is dark while the door is shut: a camera does not read “back in a moment”', () => {
+    const { ui, off } = room()
     ui.setRoomShut(true)
     ui.setRoomCode('K7QX')
-    expect(shown()).toBeUndefined()
+    expect(off()).toBe(true)
     ui.setRoomShut(false)
-    expect(shown()).toBe(ink('K7QX'))
+    expect(off()).toBe(false)
     ui.setPlayers(crew(MAX_PLAYERS))
     ui.setRoomShut(true)
     ui.setRoomShut(false)
-    expect(shown(), 'open, but full').toBeUndefined()
+    expect(off(), 'open, but full').toBe(true)
   })
 
   it('is nowhere without a link, with one that is too long for it, or for a friend', () => {

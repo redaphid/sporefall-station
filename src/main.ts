@@ -18,8 +18,9 @@ import { pickNewSeed } from './app/newSeed'
 import { CORNER_REACH, markUiChrome, widenTap } from './ui/chrome'
 import { hostFailureMessage } from './app/hostError'
 import { joinFailureMessage } from './app/joinError'
+import { probeWebBluetooth } from './app/joinTransport'
 import { openJoinTransport } from './app/openJoinTransport'
-import { onlineRoom, type RoomCode } from './app/roomCode'
+import { newRoomCode, onlineRoom, type RoomCode } from './app/roomCode'
 import { hostOnline, noHostAnyMore, watchForHost } from './app/onlineSession'
 import { LINK_COPY } from './app/linkHealth'
 import { installLinkChip } from './ui/linkChip'
@@ -142,7 +143,7 @@ import {
   noteFrameError,
   noteFrameOk,
 } from './ui/frameErrorModel'
-import { createLobbyUi, pickHost, pickMode, type GameMode } from './ui/menu'
+import { createLobbyUi, pickHost, pickHosting, pickMode, type GameMode } from './ui/menu'
 import { TEST_SCENARIOS_HASH } from './ui/testScenarios'
 import { createLids } from './ui/seatBar'
 import { createNoPicture } from './ui/noPicture'
@@ -365,6 +366,8 @@ const boot = async (): Promise<void> => {
     const day = dayOfSeed(own.world.seed, Date.now())
     return [day ? `Back to ${stationWords(day, Date.now())}` : name, line]
   }
+  // A link that names a room or a line means that one, wherever it is opened.
+  const browser = !Capacitor.isNativePlatform() && !params.has('room') && !params.has('transport')
   const startMenu = async (): Promise<GameMode> => {
     const kept = await readLog(logDeps())
     const own = runToGoBackTo(shelf())
@@ -376,8 +379,14 @@ const boot = async (): Promise<void> => {
       onToday: (day) => ([today, seed] = [day, typeof turn === 'object' ? turn.seed : seedOfDay(day)]),
       turn: typeof turn === 'object' ? turnLine(turn) : undefined,
       notice: typeof turn === 'string' ? noTurnWords(turn) : undefined,
+      browser,
     })
     if (pick === 'today') return 'solo'
+    if (pick === 'host' && browser) {
+      const how = await pickHosting(uiMount, { tabs: (await probeWebBluetooth(navigator)) === 'available' })
+      if (!how) return startMenu()
+      if (how === 'online') online = newRoomCode()
+    }
     if (pick !== 'back') return pick
     return (await takeUpLog()) ? 'host' : startMenu()
   }

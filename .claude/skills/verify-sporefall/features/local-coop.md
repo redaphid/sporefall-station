@@ -11,7 +11,7 @@ A host opens a lobby, friends join, and the host starts the game. Every instance
 
 ## How to get to it (user POV)
 
-- On the start menu, choose Host co-op on one device and Join co-op on another.
+- In the Android app, choose Host co-op on one device and Join co-op on another. On the website Host co-op opens a page saying a browser can't host over Bluetooth; from there `Host online game` leads to a room code, and `Another tab in this browser` (only where the browser has Bluetooth) to the tabs lobby.
 - For the dev path, open `/?mode=host&transport=tabs&room=camp&seed=424242&name=Host` and `/?mode=join&transport=tabs&room=camp&name=Friend` in the same browser.
 
 ## Driving it with Playwright

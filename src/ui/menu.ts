@@ -104,8 +104,9 @@ export const pickMode = (
    * `onToday`: offer the day's station (today.ts), and hear which day they took.
    * `turn`: a friend has sent them a station (yourTurn.ts). It stands in that one's place,
    * and before a new run, for it is what they came for.
-   * `notice`: for whoever came by a link that leads nowhere, said where their mark is. */
-  opts: { openScenarios?: boolean; wayBack?: string; ownRun?: readonly [name: string, line: string]; onToday?: (day: string) => void; turn?: string; notice?: string } = {},
+   * `notice`: for whoever came by a link that leads nowhere, said where their mark is.
+   * `browser`: no page can host over Bluetooth, only the app can. */
+  opts: { browser?: boolean; openScenarios?: boolean; wayBack?: string; ownRun?: readonly [name: string, line: string]; onToday?: (day: string) => void; turn?: string; notice?: string } = {},
 ): Promise<GameMode | 'back' | 'today'> =>
   new Promise((resolve) => {
     installStartMenuStyle()
@@ -123,7 +124,7 @@ export const pickMode = (
     const options: [Pick, string, string][] = [
       opts.ownRun ? ['solo', ...opts.ownRun] : ['solo', 'Solo run', 'Just you vs the spores'],
       ...(opts.onToday ? [['today', opts.turn ? 'Your turn' : "Today's station", ''] satisfies [Pick, string, string]] : []),
-      ['host', 'Host co-op', 'Nearby players join over Bluetooth'],
+      ['host', 'Host co-op', opts.browser ? 'Nearby, from the Android app' : 'Nearby players join over Bluetooth'],
       ['join', 'Join co-op', 'Find a nearby host'],
       ['online', 'Play online', 'Host or join with a room code'],
     ]
@@ -323,6 +324,37 @@ export const pickJoinTransport = (
     buttons.push(back)
     stopNav = installGamepadMenuNav(() => buttons, padOnPage(onLeave))
     mount.appendChild(overlay)
+  })
+
+/** Whoever taps "Host co-op" in a browser. No page can host over Bluetooth, and a lobby
+ * nobody can come into looks just like one that somebody is late for. `tabs`: here one can
+ * join from another tab (pickJoinTransport), so there is one to host in. */
+export const pickHosting = (mount: HTMLElement, { tabs = false } = {}): Promise<'online' | 'tabs' | null> =>
+  new Promise((resolve) => {
+    const { page, column } = createPage('host-unsupported')
+    const leave = (how: 'online' | 'tabs' | null) => (): void => {
+      stopNav()
+      page.remove()
+      resolve(how)
+    }
+    const online = pageButton('Host online game', leave('online'), true)
+    const back = pageButton(BACK_LABEL, leave(null))
+    const actions = pageDiv('actions')
+    actions.append(online, back)
+    column.append(
+      pageDiv('title', "A browser can't host over Bluetooth"),
+      pageDiv('text', "Nearby co-op takes the Android app on the host's phone. Online works from here: friends join with a code."),
+      actions,
+    )
+    const buttons = [online, back]
+    if (tabs) {
+      const tab = pageButton('Another tab in this browser', leave('tabs'))
+      tab.style.cssText = 'font-size:13px;opacity:.75'
+      buttons.push(tab)
+      column.append(tab)
+    }
+    const stopNav = installGamepadMenuNav(() => buttons, padOnPage(leave(null)))
+    mount.append(page)
   })
 
 /** The join screen for a device that cannot join (joinTransport.ts). It replaces

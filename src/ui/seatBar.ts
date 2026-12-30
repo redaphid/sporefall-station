@@ -24,7 +24,6 @@ const STYLE = `${LIFE_BAR_STYLE}
   align-items:center;gap:6px;pointer-events:none;color:#eee;font:600 14px system-ui;text-shadow:0 1px 2px #000}
 [data-role=seat-row]{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 10px}
 [data-role=seat-bar] button{pointer-events:auto;font:600 14px system-ui!important;padding:7px 12px!important;border-radius:8px;white-space:nowrap;touch-action:manipulation}
-[data-role=seat-bar] button:disabled{display:none!important}
 [data-role=seat-life],[data-role=seat-line]{padding:6px 11px;border-radius:8px;background:#10141ce6;white-space:nowrap}
 [data-role=seat-life]{border:1px solid;display:flex;align-items:center;gap:8px}
 [data-role=seat-life]>.sf-bar{width:64px;height:16px}`

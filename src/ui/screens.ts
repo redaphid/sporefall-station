@@ -239,11 +239,14 @@ export const createScreens = (
     // co-op BLE connection survives and clients resume over the same link.
     startOver.wire(restartBtn, onRestart)
   } else {
-    // Client: the host drives the restart; a fresh GameStart arrives over the link.
+    // Client: the host drives the restart; a fresh GameStart arrives over the link. It
+    // stands there once the run is over (update). Until then they wait for a friend, or
+    // for the clock, and not for the host.
     restartBtn.textContent = 'Waiting for the host…'
     restartBtn.disabled = true
     restartBtn.style.cursor = 'default'
     restartBtn.style.background = '#3a3a44'
+    restartBtn.style.color = '#d5d7e0' // a browser writes a disabled button in the colour of its own dark
   }
   // Controller support on the run-over overlay: a gamepad-only player can move
   // between "Run it back" / "New map" and confirm. The nav loop lives for the
@@ -952,6 +955,7 @@ export const createScreens = (
       if (satThere && !seated) quitGroup.disarmAll() // one press on Main menu, and then the run began again
       seat.update(seated, seated && view.entities.find((e) => e.playerCtl?.playerId === seated!.slot), startOver.line, untilWhen(view))
       startOver.update(view, affordance.visible || !!seated)
+      if (!onRestart) restartBtn.style.display = view.gameOver ? '' : 'none'
       updateCrew(view, affordance.visible, cards || covered)
       if (affordance.visible) {
         // Every frame: the clock runs, and teammates come, go down and get up.

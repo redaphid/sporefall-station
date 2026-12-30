@@ -170,6 +170,18 @@ describe('the glass of somebody who is dead for good', () => {
     expect(s.did).toEqual(['main menu'])
   })
 
+  it('a guest in the seat waits for nobody but the clock: next friend, and the way out', () => {
+    const s = glass(false)
+    s.update(view())
+    const row = (): string[] => [...mount.querySelectorAll('[data-role=seat-row] button')].filter((b) => shown(b as HTMLElement)).map((b) => b.textContent!)
+    s.update(view({ watching: by(odile, { other: 2 }) }))
+    expect(row()).toEqual(['P3 ›', 'Main menu'])
+    s.update(view({ gameOver: true, entities: [player(0, 60, { dead: true })] }))
+    expect(row()).toEqual([])
+    expect(shown(q('#restart'))).toBe(true)
+    expect(q('#restart').textContent).toBe('Waiting for the host…')
+  })
+
   it('the host is asked, from the seat as from the card, and the friends are named', () => {
     const s = glass(true)
     const v = view({ self: player(0, 10, { dead: true }), entities: [player(1, 30), cleo], watching: by(cleo, { other: 1 }) })

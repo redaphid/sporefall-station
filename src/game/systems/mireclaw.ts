@@ -115,10 +115,14 @@ const revealOf = (boss: Entity): SimEvent => ({
   maxHp: boss.health!.max,
 })
 
-/** The entrance again, for whoever was not there: undefined before it, and once
- * the Alpha is dead (the dead are swept as their tick ends). */
+/** The Alpha, once somebody has laid eyes on it: undefined before that, and once
+ * it is dead (the dead are swept as their tick ends). */
+export const bossMet = (w: World): Entity | undefined =>
+  w.mission.bossRevealed ? w.entities.find((e) => e.archetype === 'boss' && e.health) : undefined
+
+/** The entrance again, for whoever was not there. */
 export const revealInForce = (w: World): SimEvent | undefined => {
-  const boss = w.mission.bossRevealed ? w.entities.find((e) => e.archetype === 'boss' && e.health) : undefined
+  const boss = bossMet(w)
   return boss && revealOf(boss)
 }
 

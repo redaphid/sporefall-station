@@ -734,7 +734,7 @@ export const createScreens = (
     bossRunEpoch = view.runEpoch
     // Take down an entrance card that was already up when the player went down.
     if (playerOutOfFight(view) && bossCard.style.opacity !== '0') hideBossCard()
-    bossId = latchBossId(bossId, view.events)
+    bossId = latchBossId(bossId ?? view.bossMet, view.events)
     const bar = bossBar(view, bossId, themeDisplayName('boss'))
     const key = bar ? `${bar.name}|${bar.hpFrac.toFixed(3)}|${bar.phaseLabel}` : ''
     if (key === lastBossKey) return

@@ -425,14 +425,22 @@ const boot = async (): Promise<void> => {
    * who loads this page again next week does not knock at a stranger's door. */
   const byInvitation = async (): Promise<GameMode | undefined> => {
     if (!asked || params.has('mode') || exactWorld) return undefined
-    const answered = (): void => history.replaceState(history.state, '', withoutInvitation(location.href))
+    // The steps that Back takes away may lie on the address as it was (app/backKey.ts).
+    const forget = (): void => {
+      if (location.href !== withoutInvitation(location.href)) history.replaceState(history.state, '', withoutInvitation(location.href))
+    }
+    const answered = (): void => {
+      forget()
+      window.addEventListener('popstate', forget)
+    }
     if (asked === 'broken') return void answered()
     const own = await readLog(logDeps())
     const mine = own && own.room === asked ? { mine: wayBackLine(own) } : undefined
     const whose = (await isOwnDoor(navigator.locks, onlineRelayRoom(asked))) ? 'open' : (mine ?? 'friend')
     const yes = await answerInvitation(uiMount, asked, whose, requestFullscreenOnGesture)
     answered()
-    if (!yes) return undefined
+    // No is the menu, wherever this tab was before.
+    if (!yes) return startMenu()
     if (mine) return (await takeUpLog(asked)) ? 'host' : undefined
     online = asked
     nobody = hostIsAway(asked)
@@ -934,7 +942,7 @@ const goAway = (go: () => void): void => {
 
 /** Leave for the start menu: the same page without `?mode`, so the picker shows. */
 const backToStartMenu = (): void => {
-  const menu = new URL(location.href)
+  const menu = new URL(withoutInvitation(location.href))
   menu.searchParams.delete('mode')
   goAway(() => location.assign(menu))
 }

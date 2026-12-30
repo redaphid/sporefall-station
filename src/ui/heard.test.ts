@@ -242,6 +242,29 @@ describe('the cards', () => {
     expect(took).toEqual([])
   })
 
+  it('at one screen with several hands every hand looks for itself, and a hand somebody has just paid for looks anew', async () => {
+    const took: number[] = []
+    const screen = createDraftScreen(row, (i) => took.push(i))
+    const seat = (playerId: number, offer: string[]) => ({ playerId, cursor: 0, mine: playerId === 0, alone: true, offer }) as never
+    const cards = (k: number): Element => row.querySelectorAll('.draft-table .draft-row')[k].querySelector('.draft-card')!
+    const [mine, theirs] = [OFFER, ['frost', 'shock', 'bulk']]
+    down(document.body)
+    screen.update(mine, [seat(0, mine), seat(1, theirs)], 20)
+    await picture()
+    click(cards(0))
+    expect(took).toEqual([])
+    const bought = ['pierce', 'bounce', 'rapid']
+    down(cards(0))
+    screen.update(bought, [seat(0, bought), seat(1, theirs)], 19)
+    await picture()
+    click(cards(0))
+    expect(took).toEqual([])
+    tap(cards(1)) // a friend's, at any time
+    expect(took).toEqual([])
+    tap(cards(0))
+    expect(took).toEqual([0])
+  })
+
   it('a key and a controller are judged elsewhere (app/handRest.ts), and not twice', () => {
     const { card, took } = deal()
     ;(card() as HTMLElement).click()

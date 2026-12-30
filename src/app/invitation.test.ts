@@ -15,6 +15,7 @@ import { NetClientSession } from './netClient'
 import { NetHostSession } from './netHost'
 import { NO_HOST_MS } from './onlineSession'
 import type { RoomCode } from './roomCode'
+import { drawSquare, squareOf } from '../ui/squareCode'
 
 vi.mock('../render/renderer', async () => (await import('./bootTestkit')).noPicture())
 vi.mock('./pwa', async () => (await import('./bootTestkit')).noWorker())
@@ -297,6 +298,9 @@ describe('on the page', () => {
       expect(readInvitation(new URL(url).searchParams)).toBe(code)
       expect(text).toContain(code)
       expect(url + text).not.toMatch(/Player|name=/) // nobody's name goes along
+      // And a phone that is pointed at the glass goes where the message goes.
+      expect(role('square-code')!.innerHTML).toBe(drawSquare(squareOf(url)!).outerHTML)
+      expect(role('square-code')!.hidden).toBe(false)
     })
 
     it('says when it was copied instead, and nothing if they thought better of it', async () => {

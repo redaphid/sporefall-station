@@ -948,8 +948,9 @@ const goAway = (go: () => void): void => {
 }
 
 /** A friend gets the room, and not the letters (app/invitation.ts). */
-const sendRoom = (code: RoomCode): Promise<string | undefined> =>
-  passOn(invitationWords(code), invitationTo(code, new URL(import.meta.env.BASE_URL, workerOrigin(location.origin, SITE_ORIGIN)).href))
+const sendRoom = (code: RoomCode): Promise<string | undefined> => passOn(invitationWords(code), linkToRoom(code))
+const linkToRoom = (code: RoomCode): string =>
+  invitationTo(code, new URL(import.meta.env.BASE_URL, workerOrigin(location.origin, SITE_ORIGIN)).href)
 
 /** Leave for the start menu: the same page without `?mode`, so the picker shows. */
 const backToStartMenu = (): void => {
@@ -1065,7 +1066,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
       goToMenu: backToStartMenu,
       wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     })
-    const lobby = createLobbyUi(deps.uiMount, true, () => void stopHosting(), (code) => sendRoom(code as RoomCode))
+    const lobby = createLobbyUi(deps.uiMount, true, () => void stopHosting(), (code) => sendRoom(code as RoomCode), (code) => linkToRoom(code as RoomCode))
     // Bring a host session up on `transport`. Start is only offered once this
     // succeeds, so a host that is not on the air never looks like one.
     const goLive = async (transport: Transport): Promise<NetHostSession> => {

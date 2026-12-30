@@ -13,12 +13,16 @@
 //     tapped a second time: the same body
 //   • her own link on her own phone: it is her room, and says so
 //   • a link that lost a letter on the way: a word about it, and the menu
+//   • on a television there is a picture of the link beside the code. What a phone reads off
+//     the glass is that link and nothing else, and it leads into the room. A phone that
+//     hosts shows no picture: nobody can hold a phone in front of the one in his hand
 //
 //   node e2e/send-the-code.mjs     (needs a built dist/; env: see crew.mjs)
 
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { BASE, check, crew, inPlay, OUT, phone, playAll, suspend } from './crew.mjs'
+import { readSquare } from './read-square.mjs'
 
 const aboard = (host) => host.evaluate(() => document.querySelectorAll('#players > *').length)
 const said = (page) => page.evaluate(() => document.querySelector('#ui').innerText.replace(/\s+/g, ' ').slice(0, 900))
@@ -78,6 +82,7 @@ await playAll({
   'the link': async () => {
     const { host, code, url } = await sent()
     check(url === `${BASE}/?join=${code}`, 'the link names this build and the room, and nothing else', url)
+    check(!(await host.locator('[data-role="square-code"]').isVisible()), 'and there is no picture of it on a phone')
     await shot(host, 'host')
     const page = await (await bramsPhone(url))()
     await joins(page, code).waitFor({ timeout: 60000 })
@@ -161,5 +166,27 @@ await playAll({
     await shot(page, 'short')
     const now = await said(page)
     check(now.includes('That link is broken') && now.includes('Solo run') && !new URL(page.url()).searchParams.has('join'), 'the menu, and a word about it', `${now} ${page.url()}`)
+  },
+  'the television': async () => {
+    const { odile } = await sent()
+    const glass = await odile.ctx.browser().newContext({ viewport: { width: 1920, height: 1080 } })
+    const tv = await glass.newPage()
+    await tv.goto(`${BASE}/?e2e${process.env.BASE_URL ? '' : `&ws=${BASE.replace(/^http/, 'ws')}/ws`}`)
+    await tv.getByRole('button', { name: 'Play online' }).click({ timeout: 60000 })
+    await tv.getByRole('button', { name: 'Host online game' }).click()
+    const picture = tv.locator('[data-role="square-code"]')
+    await picture.waitFor({ timeout: 60000 })
+    const code = await tv.evaluate(() => document.querySelector('#room-code').textContent)
+    const box = await picture.boundingBox()
+    await shot(tv, 'television')
+    const read = await readSquare(tv, box)
+    check(read === `${BASE}/?join=${code}`, 'a phone reads the link to the room off the glass', read)
+    check(box.width > 380 && Math.abs(box.width - box.height) < 1, 'a third of the height of the glass, and square', JSON.stringify(box))
+    const page = await (await bramsPhone(read ?? `${BASE}/`))()
+    await joins(page, code).tap({ timeout: 60000 })
+    await tv.waitForFunction(() => document.querySelectorAll('#players > *').length === 2, null, { timeout: 30000 }).catch(() => {})
+    check((await aboard(tv)) === 2, 'one tap, and he is in the lobby on the wall', await said(page))
+    await shot(tv, 'television-two')
+    await glass.close()
   },
 })

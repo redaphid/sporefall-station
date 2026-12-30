@@ -8,6 +8,7 @@ import { formatReleaseNotes } from './releaseNotes'
 import { installGamepadMenuNav } from './gamepadMenu'
 import { answerPress } from './heard'
 import { FINGER_SCROLL, onStage } from './orientation'
+import { drawSquare, squareOf } from './squareCode'
 import { SEND_LABEL, sendsIt } from './passOn'
 import { openTestScenarios } from './testScenarios'
 import { say } from './say'
@@ -490,6 +491,8 @@ export const createLobbyUi = (
   onLeave?: () => void,
   /** Send a friend the code that is on the glass. Resolves to what there is to say about it. */
   onSend?: (code: string) => Promise<string | undefined>,
+  /** Where that code leads, for a phone that is pointed at the glass (squareCode.ts). */
+  linkTo?: (code: string) => string,
 ): LobbyUi => {
   const { page, column } = createPage('lobby')
   const codeEl = document.createElement('div')
@@ -502,13 +505,15 @@ export const createLobbyUi = (
   const send = onSend && sendsIt(pageButton(SEND_LABEL), () => onSend(codeEl.textContent))
   if (send) send.style.cssText = 'display:none;min-width:132px;padding-inline:14px'
   if (send) codeRow.append(send)
+  const squareEl = pageDiv('square')
+  squareEl.dataset.role = 'square-code'
   const statusEl = pageDiv('text')
   statusEl.id = 'status'
   const playersEl = pageDiv('list')
   playersEl.id = 'players'
   const actionsEl = pageDiv('actions')
   actionsEl.id = 'actions'
-  column.append(pageDiv('title', isHost ? 'HOSTING' : 'LOBBY'), codeRow, statusEl, playersEl, actionsEl)
+  column.append(pageDiv('title', isHost ? 'HOSTING' : 'LOBBY'), codeRow, squareEl, statusEl, playersEl, actionsEl)
 
   const leaveButton = (): HTMLButtonElement[] => {
     if (!onLeave) return []
@@ -554,6 +559,11 @@ export const createLobbyUi = (
   const showStatus = (): void => {
     statusEl.textContent = shut ? ROOM_SHUT : full ? FULL_HOUSE : status
   }
+  /** A phone reads it from across the room, and does not see that the door is shut. */
+  const showSquare = (): void => {
+    squareEl.hidden = full || shut || !squareEl.firstChild
+  }
+  showSquare()
   /** Trouble is told whoever is here. */
   const tellTrouble = (message: string): void => {
     full = false
@@ -567,6 +577,7 @@ export const createLobbyUi = (
         full = !full
         // Nobody is sent to a door that is shut behind the last of them.
         if (send) send.style.display = full ? 'none' : ''
+        showSquare()
         showStatus()
       }
       playersEl.replaceChildren(...players.map((p) => lobbyRow(p, p.slot === me)))
@@ -580,9 +591,13 @@ export const createLobbyUi = (
       codeEl.style.display = 'block'
       codeRow.style.display = 'flex'
       if (send) send.style.display = full ? 'none' : ''
+      const square = linkTo && squareOf(linkTo(code))
+      squareEl.replaceChildren(...(square ? [drawSquare(square)] : []))
+      showSquare()
     },
     setRoomShut(now): void {
       shut = now
+      showSquare()
       codeEl.style.opacity = shut ? '.35' : ''
       if (send) send.style.opacity = codeEl.style.opacity
       showStatus()

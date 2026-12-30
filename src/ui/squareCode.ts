@@ -175,11 +175,11 @@ export const drawSquare = (square: Square): SVGSVGElement => {
   const svg = document.createElementNS(SVG, 'svg')
   const n = square.length + 2 * QUIET
   svg.setAttribute('viewBox', `0 0 ${n} ${n}`)
-  svg.setAttribute('shape-rendering', 'crispEdges')
   const ground = document.createElementNS(SVG, 'rect')
   for (const [k, v] of Object.entries({ width: n, height: n, rx: 2, fill: '#f2f6ea' })) ground.setAttribute(k, `${v}`)
   const ink = document.createElementNS(SVG, 'path')
   ink.setAttribute('fill', '#0b0b12')
+  ink.setAttribute('shape-rendering', 'crispEdges') // or a hair of light shows between two dark ones
   ink.setAttribute('d', square.flatMap((row, y) => row.flatMap((on, x) => (on ? [`M${x + QUIET} ${y + QUIET}h1v1h-1z`] : []))).join(''))
   svg.append(ground, ink)
   return svg

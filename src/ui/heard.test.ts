@@ -112,9 +112,8 @@ describe('a press that takes a while', () => {
   it('where nobody can see it, it begins without a picture', async () => {
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
     tap(button('Solo run', () => answerPress(() => did.push('built'))))
-    await new Promise((r) => setTimeout(r, 5))
+    await vi.waitFor(() => expect([did, frames.length, lit()]).toEqual([['built'], 0, []]), { interval: 1 })
     vi.restoreAllMocks()
-    expect([did, frames.length, lit()]).toEqual([['built'], 0, []])
   })
 
   it('without a button behind it, it lights none: not that of the click before', async () => {

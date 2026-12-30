@@ -59,6 +59,9 @@ the tie must cost no engine changes.
 - STORY IN SUB-SECOND FRAGMENTS: essence bubbles are memories; rare
   pickups carry one five-word flavor line ("essence of: someone's
   wedding ring"). No cutscenes; arcade pace intact.
+  In the game since 2026-12-30: `essence` in `src/game/data/mods.ts`. The
+  nineteen lines are one night, told by what was left lying about; a new
+  mod needs the next thing somebody dropped.
 All of the above = reskin + flavor text, no engine work.
 
 ## Night-brainstorm proposals (2026-07-23, NOT canon — user reviews)

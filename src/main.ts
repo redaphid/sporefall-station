@@ -71,7 +71,7 @@ import { createPauseOverlay, menuShows } from './ui/pauseOverlay'
 import { createPlates } from './ui/plates'
 import { createQuitToMenu } from './app/quitToMenu'
 import { fullAgain } from './app/fullAgain'
-import { goesOwnWay, goOwnWay } from './app/ownWay'
+import { goesForGood, goesOwnWay, goOwnWay } from './app/ownWay'
 import { holdBack, type BackKey } from './app/backKey'
 import {
   canRequestFullscreen,
@@ -963,11 +963,11 @@ const stopTransportOnPagehide = (
   },
 ): void => {
   const leave = (): void => {
-    const ended = over() && !goesOwnWay()
+    const ended = over() && !goesForGood()
     // The installed app is never put by, and its radio is another story.
     if (!ended && !Capacitor.isNativePlatform()) comeBackAnew()
     const back = comesBack?.() ?? !ended
-    if (back && !goesOwnWay()) left()
+    if (back && !goesForGood()) left()
     if (comesBack && back && transport.stepOut) return transport.stepOut()
     goodbye()
     void transport.stop(true).catch(() => {})
@@ -1756,13 +1756,13 @@ const runLoop = (
   const noPicture = createNoPicture(
     uiMount,
     () =>
-      session instanceof NetHostSession ? 'Your friends lose the room with this page.'
+      session instanceof NetHostSession ? (room && runKept() ? 'Your friends wait for you.' : 'Your friends lose the room with this page.')
       : session instanceof NetClientSession ? 'Your friends play on, and you can join them again.'
       : runKept() && !hostWorld()?.gameOver ? 'Your run is kept.'
       : '',
     () => {
       saveNow()
-      goOwnWay(() => location.reload())
+      goOwnWay(() => location.reload(), true)
     },
   )
   const showFrameError = createFrameErrorBanner(uiMount)

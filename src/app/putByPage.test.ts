@@ -11,6 +11,7 @@ import { RtcTransport } from '../net/transport/rtcTransport'
 import { Hub } from '../net/transport/testRelay'
 import { WsTransport } from '../net/transport/wsTransport'
 import { answered, click, draw, menu, page, playing, press, until, wait, world } from './bootTestkit'
+import { PLACE_LOCK } from './keptPlace'
 import { NetClientSession } from './netClient'
 import { NetHostSession } from './netHost'
 import { NO_HOST_MS } from './onlineSession'
@@ -160,6 +161,30 @@ describe('a friend', () => {
     expect(reload).toHaveBeenCalledTimes(1)
     await open()
     await menu()
+  })
+
+  it('whose tab was copied sits in the run once: the copy stands before the menu', async () => {
+    const { host, together } = await bramsPage()
+    goes()
+    const mark = { ...sessionStorage }
+    await open()
+    for (let i = 0; i < 200 && !shown('pause-button'); i++) await together(1)
+    Object.assign(sessionStorage, mark)
+    Object.assign(navigator.locks, { query: () => Promise.resolve({ held: [{ name: PLACE_LOCK }] }) })
+    await open()
+    await menu()
+    expect(crewOf(host.world)).toHaveLength(2)
+  })
+
+  it('who comes back the next day stands before the menu', async () => {
+    const { host } = await bramsPage()
+    goes()
+    const dials = hub.dials.length
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 24 * 3_600_000)
+    await open()
+    await menu()
+    expect(hub.dials).toHaveLength(dials) // and has knocked nowhere
+    expect(host.lobbyPlayers().length).toBeLessThanOrEqual(2)
   })
 
   it('and a link says where to instead', async () => {

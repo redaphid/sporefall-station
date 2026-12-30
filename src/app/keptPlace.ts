@@ -42,6 +42,15 @@ export interface PlaceDeps {
   page: Pick<Document, 'visibilityState' | 'addEventListener'>
 }
 
+/** Another tab of this phone is in a run, and in front. */
+export const placeTaken = async (locks: Partial<Pick<LockManager, 'query'>> | undefined): Promise<boolean> => {
+  try {
+    return !!(await locks?.query?.())?.held?.some((lock) => lock.name === PLACE_LOCK)
+  } catch {
+    return false
+  }
+}
+
 const read = (store: KeyValueStore, room: string): Ticket | undefined => {
   try {
     const { room: at, slot, token } = JSON.parse(store.getItem(PLACE_KEY) ?? '{}') as Record<string, unknown>

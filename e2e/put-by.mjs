@@ -9,6 +9,8 @@
 //   • Bram stands in the same run again, in the same body, without the menu or the code
 //   • Odile goes and comes back herself: Bram waits, and has her back in the same room
 //   • Bram comes back to nobody: he reads so, and the next page is the menu
+//   • a tab that was copied is in the run once, and nobody is thrown out of it
+//   • the next day it is the menu: by then the code may be somebody else's
 //   • a run of one's own comes back as it was, and is not loaded anew
 //   • there and back five times over: once each, and never in a circle
 //
@@ -168,6 +170,32 @@ const CASES = {
     await friend.reload()
     await friend.locator('[data-role=start-menu]').waitFor({ timeout: 30000 }).catch(() => {})
     check(await menu(friend), 'and the next page is the menu', 'no menu')
+  },
+  'two of him': async () => {
+    const { host, friend } = await room()
+    const was = await crew(host)
+    await away(friend, 500)
+    // A tab that is copied takes what the tab knew along.
+    const copied = friend.waitForEvent('popup')
+    await friend.evaluate((url) => void window.open(url), `${BASE}/?name=Bram`)
+    const copy = await copied
+    await playing(copy)
+    await sleep(1500)
+    await back(friend)
+    await friend.locator('[data-role=start-menu]').waitFor({ timeout: 30000 }).catch(() => {})
+    check(await menu(friend), 'the tab that comes second stands before the menu', await friend.evaluate(() => document.body.innerText.slice(0, 200)))
+    check(await seenWalking(copy, host, 1), 'and the first is not thrown out', 'they stand still')
+    check(JSON.stringify(await crew(host)) === JSON.stringify(was), 'and there is no third body', [was, await crew(host)])
+  },
+  'the next day': async () => {
+    const { friend } = await room()
+    await away(friend, 500)
+    await friend.evaluate(() => {
+      for (const [k, v] of Object.entries(sessionStorage)) if (/^(host|join) /.test(v)) sessionStorage.setItem(k, v.replace(/\d+$/, (at) => at - 24 * 3600e3))
+    })
+    await back(friend)
+    await friend.locator('[data-role=start-menu]').waitFor({ timeout: 30000 }).catch(() => {})
+    check(await menu(friend), 'the menu, and no strange room', await friend.evaluate(() => document.body.innerText.slice(0, 200)))
   },
   'alone': async () => {
     const page = await phone('Bram')

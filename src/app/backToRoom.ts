@@ -11,6 +11,7 @@
 // without a code nobody wrote down. A page that the browser did not put by, or that
 // somebody loads again by hand, comes the same way.
 
+import { LOG_KEEPS_MS } from './captainsLog'
 import { goOwnWay } from './ownWay'
 import type { KeyValueStore } from './persistence'
 import { parseRoomCode, type RoomCode } from './roomCode'
@@ -21,11 +22,14 @@ export interface RoomLeft {
 }
 
 const MARK = 'sporefall.inroom'
+/** As long as a host's own way back is kept. A tab can be shut and be there again the next
+ * day, and by then the code may be somebody else's. */
+const MARK_KEEPS_MS = LOG_KEEPS_MS
 
-/** The page goes, out of this room. The mark lives as long as the tab does. */
-export const markRoom = (tab: KeyValueStore | undefined, { role, code }: RoomLeft): void => {
+/** The page goes, out of this room. */
+export const markRoom = (tab: KeyValueStore | undefined, { role, code }: RoomLeft, now = Date.now()): void => {
   try {
-    tab?.setItem(MARK, `${role} ${code}`)
+    tab?.setItem(MARK, `${role} ${code} ${now}`)
   } catch {
     // Then it is the menu, and the code by hand.
   }
@@ -33,10 +37,12 @@ export const markRoom = (tab: KeyValueStore | undefined, { role, code }: RoomLef
 
 /** Which room it was, once: should nobody be in there any more, the next try begins at
  * the menu. */
-export const takeRoom = (tab: KeyValueStore | undefined): RoomLeft | undefined => {
+export const takeRoom = (tab: KeyValueStore | undefined, now = Date.now()): RoomLeft | undefined => {
   try {
-    const [role, said = ''] = (tab?.getItem(MARK) ?? '').split(' ')
+    const [role, said = '', at] = (tab?.getItem(MARK) ?? '').split(' ')
     tab?.removeItem(MARK)
+    const ago = now - Number(at)
+    if (!(ago >= 0 && ago < MARK_KEEPS_MS)) return undefined // nor from tomorrow: that clock was wrong
     const code = parseRoomCode(said)
     return code && (role === 'host' || role === 'join') ? { role, code } : undefined
   } catch {

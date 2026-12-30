@@ -36,7 +36,17 @@ describe('the mark', () => {
     expect(takeRoom(drawer())).toBeUndefined()
   })
 
-  it.each(['', 'join', 'K7QX', 'join K7Q', 'join K7Q!', 'watch K7QX', ' K7QX', '{"role":"join"}'])('knows a scribble when it sees one: %j', (scribble) => {
+  it('is good for the hour, and not for the next day: by then the code may be somebody else’s', () => {
+    const HOUR = 3_600_000
+    for (const [ago, good] of [[0, true], [3000, true], [HOUR - 1, true], [HOUR, false], [24 * HOUR, false], [-5000, false]] as const) {
+      const tab = drawer()
+      markRoom(tab, { role: 'join', code: K7QX }, 1e12 - ago)
+      expect([ago, !!takeRoom(tab, 1e12)]).toEqual([ago, good])
+      expect(tab.map.size).toBe(0)
+    }
+  })
+
+  it.each(['', 'join', 'K7QX', 'join K7QX', 'join K7QX soon', `join K7Q ${Date.now()}`, `join K7Q! ${Date.now()}`, `watch K7QX ${Date.now()}`, ` K7QX ${Date.now()}`, '{"role":"join"}'])('knows a scribble when it sees one: %j', (scribble) => {
     const tab = drawer()
     markRoom(tab, { role: 'join', code: K7QX })
     const [key] = tab.map.keys()

@@ -7,7 +7,7 @@ import { createInspect, installInspect, type Inspect } from './app/inspect'
 import { lostRunMenu } from './app/lostRunMenu'
 import { controllerLine, watchControllers, type CardLine } from './app/controllerOff'
 import { playedByHand, watchSight } from './app/outOfSight'
-import { openKeptPlace, type KeptPlace } from './app/keptPlace'
+import { openKeptPlace, type KeptPlace, placeTaken } from './app/keptPlace'
 import { keepLog, openLog, readLog, wayBackLine, type CaptainsLog, type LogDeps, type LogEntry } from './app/captainsLog'
 import { NetClientSession } from './app/netClient'
 import { NetHostSession } from './app/netHost'
@@ -399,6 +399,8 @@ const boot = async (): Promise<void> => {
   const straightIn = async (): Promise<GameMode | undefined> => {
     if (!leftRoom || params.has('mode') || exactWorld || turn !== undefined || !resumesSave(link)) return undefined
     if (leftRoom.role === 'host') return (await takeUpLog(leftRoom.code)) ? 'host' : undefined
+    // A tab that is copied has its mark copied with it. One of them is enough.
+    if (await placeTaken(navigator.locks)) return undefined
     online = leftRoom.code
     cameBack = true
     return 'join'

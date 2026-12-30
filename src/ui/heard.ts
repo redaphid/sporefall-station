@@ -8,7 +8,9 @@
 // to see was still knocking at the old door, and takes nothing.
 //
 // The cards look for themselves who came too early (comesUp). They come up on phones
-// where nobody pressed anything: a friend's, with a thumb that was only bored.
+// where nobody pressed anything: a friend's, with a thumb that was only bored. And a hand
+// that is hammering does not stop at the first picture of them, but a third of a second
+// after it: a tap that close behind one that was too early is the same knocking still.
 
 const STYLE_ID = 'sf-heard'
 /** On what holds the buttons, and on the one that was pressed. */
@@ -35,10 +37,17 @@ const painted = (then: () => void): void => {
 let shown = -Infinity
 /** When the last finger came down. Its click may be told of long after. */
 let cameDown = -Infinity
+/** And the ones just before it. */
+let knocks: number[] = []
+/** So long it takes to see something and to stop. Nobody has read a card by then. */
+const KNOCKING_MS = 500
 /** The button of the click that is being told of. */
 let pressed: HTMLElement | null = null
 
-const onDown = (e: Event): void => void (cameDown = e.timeStamp)
+const onDown = (e: Event): void => {
+  knocks = [...knocks, cameDown].filter((t) => e.timeStamp - t < KNOCKING_MS)
+  cameDown = e.timeStamp
+}
 const onClick = (e: MouseEvent): void => {
   const on = e.target instanceof Element ? e.target : null
   // A controller's click and a key's have no finger behind them (`detail` 0).
@@ -72,6 +81,7 @@ export const answerPress = (act: () => void, goes = false): void => {
   row?.setAttribute(ROW, '')
   b?.setAttribute(LIT, '')
   shown = Infinity
+  ;[cameDown, knocks] = [-Infinity, []] // this one was let in: it is no knocking
   painted(() => {
     painted(() => {
       shown = performance.now()
@@ -84,9 +94,10 @@ export const answerPress = (act: () => void, goes = false): void => {
 }
 
 /** Something to press comes up with this frame, and by itself. Tells whose click is meant
- * for it: not that of a finger that came down before it was on the glass. */
+ * for it: not that of a finger that came down before it was on the glass, nor of one that
+ * has been hammering since. */
 export const comesUp = (): ((e: MouseEvent) => boolean) => {
   let seen = Infinity
   setTimeout(() => (seen = performance.now()))
-  return (e) => e.detail === 0 || cameDown >= seen
+  return (e) => e.detail === 0 || [...knocks, cameDown].every((t) => t >= seen)
 }

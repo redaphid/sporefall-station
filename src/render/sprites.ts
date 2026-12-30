@@ -22,6 +22,7 @@ import {
 } from './animState'
 import { eventStarts, isWeaponUp, trackAnim, type AnimMemory } from './animTracker'
 import type { TickEvents } from '../app/eventLog'
+import { BLOW_DIRS } from '../game/systems/deathBlow'
 import { headHeight, noticesIn, snapLag, type Startled } from './alertSnap'
 import { composeMotion, IDENTITY_POSE, locomotionFor, MOTION, toppleSide, type MotionPose } from './motion'
 import {
@@ -38,6 +39,8 @@ import {
   type IsSolid,
   type Throw,
 } from './displayBody'
+import { ICE } from './iceBreak'
+import { IceView, score, type Scored } from './iceBreakView'
 import { tellsBlow, throwFromBlow, type DeathReport } from './blowThrow'
 import { crashEnd, crashFromBlow, crashInPlace, crumple, isCrash, simulateCrash, type CrashTrack } from './droneCrash'
 import { CrashView, wreckScale } from './droneCrashView'
@@ -147,6 +150,8 @@ interface View {
   white?: readonly [number, number]
   /** The pack's own frame on the sprite, under the white of a hit flash. */
   frame?: Texture
+  /** While it is frozen: the cracks it will break along. */
+  scored?: Scored
   /** Key of the texture currently shown (state/dir/frame), to skip redundant writes. */
   texKey: string
   /** Render-derived one-shot starts (attack, draw, fidget …): animTracker.ts. */
@@ -228,6 +233,8 @@ interface Ghost {
   shadow?: Graphics
   /** A hovering body's crash, in place of the shadow (droneCrash.ts). */
   crash?: CrashView
+  /** What is left of a body that broke as ice, in place of all the rest (iceBreak.ts). */
+  ice?: IceView
   /** The slam's impact burst and dust puff (bodies that slammed only). */
   fx?: Graphics
   /** Where it stood when it died, world px (the feet). */
@@ -253,9 +260,16 @@ const deathOf = (eventLog: readonly TickEvents[], id: number, tick: number): Log
   return death
 }
 
+/** Did it go to pieces, as ice? */
+const brokeAsIce = (eventLog: readonly TickEvents[], id: number, tick: number): boolean =>
+  eventLog.some((t) => t.tick <= tick && t.events.some((ev) => ev.type === 'shatter' && ev.entityId === id))
+
 /** The thrown body's floor shadow: a dark blob that stays on the floor while
  * the hop lifts the sprite, so a hop up or down the screen reads as a hop. */
 const SHADOW = { alpha: 0.35, rx: 7, ry: 3 } as const
+
+/** How many frozen bodies are scored along their cracks in one frame. */
+const CUTS_A_FRAME = 3
 
 /** Ghost cap — a massacre never accumulates unbounded sprites (mobile-cheap). */
 const MAX_GHOSTS = 24
@@ -551,6 +565,7 @@ export class EntityViews {
     g.sprite.destroy()
     g.shadow?.destroy()
     g.crash?.destroy()
+    g.ice?.destroy()
     g.fx?.destroy()
     g.floor?.destroy()
   }
@@ -577,6 +592,7 @@ export class EntityViews {
     const size = ARCHETYPE_SCALE[view.archetype] ?? 1
     view.sprite.scale.set(view.flip ? -size : size, size)
     const death = deathOf(eventLog, id, tick)
+    if (brokeAsIce(eventLog, id, tick) && this.toIce(view, id, death, tick)) return
     const thrown = this.tumble && view.last?.tumbles ? this.throwBody(view, id, death, tick, entities, eventLog) : undefined
     // The death plays from the tick it happened on. After a frame so long that
     // it would be over, or nearly, it starts later: a thrown body is seen
@@ -612,6 +628,40 @@ export class EntityViews {
       crash,
     })
     if (this.ghosts.length > MAX_GHOSTS) this.expireGhost(0)
+  }
+
+  /** Its cracks, for the frame it is in: those it has, or new ones. */
+  private scoreIt(id: number, view: View): Scored | undefined {
+    const frame = view.frame ?? view.sprite.texture
+    if (view.scored?.frame === frame && view.scored.flip === view.flip) return view.scored
+    const pixels = this.art.bodyPixels(frame)
+    return (view.scored = pixels && score(id, frame, pixels, view.flip))
+  }
+
+  /** It was frozen, and the blow broke it: pieces, where its picture can be read. */
+  private toIce(view: View, id: number, death: LoggedDeath | undefined, tick: number): boolean {
+    const cut = this.scoreIt(id, view)
+    if (!cut) return false
+    const at = death ?? { tick, x: view.footX / TILE_PX, y: (view.footY - charFootPx(0, TILE_PX)) / TILE_PX }
+    const turn = death?.dir === undefined ? undefined : (death.dir / BLOW_DIRS) * Math.PI * 2
+    const size = ARCHETYPE_SCALE[view.archetype] ?? 1
+    const ice = new IceView(
+      this.root,
+      cut,
+      {
+        id,
+        x: at.x,
+        y: at.y,
+        scale: size,
+        blow: { force: (death?.force ?? 0) / 100, ...(turn !== undefined && { dx: Math.cos(turn), dy: Math.sin(turn) }) },
+        still: this.steady,
+      },
+      this.solid,
+    )
+    view.sprite.visible = false
+    this.ghosts.push({ sprite: view.sprite, artKey: view.archetype, start: Math.max(at.tick, tick - ICE.cracked), facing: view.facing, flip: view.flip, size, id, texKey: view.texKey, footX: view.footX, footY: view.footY, ice })
+    if (this.ghosts.length > MAX_GHOSTS) this.expireGhost(0)
+    return true
   }
 
   /** Throw a body that just died: read its death off the event log (the tick
@@ -924,6 +974,15 @@ export class EntityViews {
       // a state whose clip draws the weapon (draw, aim, aimwalk) stows it too.
       if (character && !rolling && !stowsWeapon(shown.state)) this.updateWeapon(view, e, look, shown, t, tick)
       else this.hideWeapon(view)
+    }
+
+    // A few of the frozen a frame, so that none is left to do on the tick of the blow.
+    let cuts = 0
+    for (const e of entities) {
+      const view = e.fx?.frozen && !e.playerCtl ? this.views.get(e.id) : undefined
+      if (!view || !this.art.isCharacterSprite(view.archetype)) continue
+      const had = view.scored
+      if (this.scoreIt(e.id, view) !== had && ++cuts >= CUTS_A_FRAME) break
     }
 
     // Scene continuity: same world, same floor, tick moving forward, however
@@ -1390,6 +1449,11 @@ export class EntityViews {
   private updateGhosts(tick: number, t: number): void {
     for (let i = this.ghosts.length - 1; i >= 0; i--) {
       const g = this.ghosts[i]
+      if (g.ice) {
+        if (tick >= g.start + ICE.ends) this.expireGhost(i)
+        else g.ice.draw(t - g.start)
+        continue
+      }
       const { dir } = facingDir(g.facing)
       const set = this.art.characterSet(g.artKey)
       const end = g.body

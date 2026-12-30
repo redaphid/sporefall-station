@@ -9,7 +9,8 @@
 //   • one tap, and he stands in her lobby, with the sound on and a clean address
 //   • her phone is behind her messages just then, and asleep: he is told to stay, and is in
 //     when she is back
-//   • the run has begun: in as well. The link tapped a second time: the same body
+//   • the run has begun: she sends it from the menu there, and he is in as well. The link
+//     tapped a second time: the same body
 //   • her own link on her own phone: it is her room, and says so
 //   • a link that lost a letter on the way: a word about it, and the menu
 //
@@ -117,8 +118,14 @@ await playAll({
   'the run has begun': async () => {
     const { host, code, url } = await sent()
     await host.getByRole('button', { name: 'Start game' }).tap()
-    await host.locator('[data-role="pause-button"]').waitFor({ timeout: 60000 })
-    const tap = await bramsPhone(url)
+    await host.locator('[data-role="pause-button"]').tap({ timeout: 60000 })
+    const button = host.locator('[data-role="pause-room"]').getByRole('button', { name: 'Send it' })
+    await button.tap({ timeout: 10000 })
+    await host.locator('[data-role="pause-room"]').getByRole('button', { name: 'Sent' }).waitFor({ timeout: 5000 })
+    await shot(host, 'menu')
+    const late = await host.evaluate(() => window.sheet.at(-1).url)
+    check(late === url && (await host.evaluate(() => window.sheet.length)) === 2, 'the menu of the run hands over the same link', late)
+    const tap = await bramsPhone(late)
     const page = await tap()
     await joins(page, code).tap({ timeout: 60000 })
     await inPlay(page)

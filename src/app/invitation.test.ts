@@ -9,7 +9,7 @@ import { emptyInput } from '../game/types'
 import { RtcTransport } from '../net/transport/rtcTransport'
 import { Hub } from '../net/transport/testRelay'
 import { WsTransport } from '../net/transport/wsTransport'
-import { answered, click, draw, menu, page, playing, press, until, wait } from './bootTestkit'
+import { answered, clearBench, click, draw, menu, page, playing, press, until, wait } from './bootTestkit'
 import { invitationTo, isOwnDoor, keepDoor, readInvitation, withoutInvitation } from './invitation'
 import { NetClientSession } from './netClient'
 import { NetHostSession } from './netHost'
@@ -101,6 +101,7 @@ describe('on the page', () => {
     Object.defineProperty(navigator, 'locks', { configurable: true, value: locks })
   })
   afterEach(() => {
+    clearBench() // or the last page goes on ringing
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
     for (const key of ['locks', 'share', 'clipboard']) Reflect.deleteProperty(navigator, key)
@@ -282,6 +283,36 @@ describe('on the page', () => {
       send().click()
       await until(() => send().textContent === 'Send it')
       expect(writeText).toHaveBeenCalledTimes(1)
+    })
+
+    it.each(['Odile, whose room it is', 'Bram, who came by the code'])('sends it out of the run as well: %s', async (who) => {
+      const share = vi.fn<(what: ShareData) => Promise<void>>(() => Promise.resolve())
+      Object.defineProperty(navigator, 'share', { configurable: true, value: share })
+      let code: string = CODE
+      const hers = who.startsWith('Odile')
+      const host = hers ? undefined : await odile()
+      if (hers) {
+        code = await hosting()
+        click('Start game')
+      } else {
+        await byLink()
+        click('Join K7QX')
+        await until(() => host!.lobbyPlayers().length === 2)
+        host!.beginGame()
+      }
+      for (let i = 0; i < 400 && !role('pause-button'); i++) {
+        host?.tick()
+        draw()
+        await wait(2)
+      }
+      await playing()
+      role('pause-button')!.click()
+      draw(3)
+      expect(role('pause-menu')!.style.display).toBe('flex')
+      expect(role('pause-room')!.textContent).toBe(`Room${code}Send it`)
+      role('pause-room')!.querySelector('button')!.click()
+      expect(share).toHaveBeenCalledTimes(1)
+      expect(readInvitation(new URL(share.mock.calls[0][0].url!).searchParams)).toBe(code)
     })
 
     it('and taps it herself: it is her own room, open in the other tab', async () => {

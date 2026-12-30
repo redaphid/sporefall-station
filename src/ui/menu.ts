@@ -8,6 +8,7 @@ import { formatReleaseNotes } from './releaseNotes'
 import { installGamepadMenuNav } from './gamepadMenu'
 import { answerPress } from './heard'
 import { FINGER_SCROLL, onStage } from './orientation'
+import { SEND_LABEL, sendsIt } from './passOn'
 import { openTestScenarios } from './testScenarios'
 import { say } from './say'
 import { dayOf, todayLine } from './today'
@@ -469,29 +470,6 @@ const lobbyRow = ({ slot, name }: { slot: number; name: string }): HTMLElement =
 }
 
 /** `onLeave`: go back to the menu. Offered for as long as the lobby is up. */
-const SEND_LABEL = 'Send it'
-/** How long it says how that went. */
-const SENT_MS = 2500
-
-/** Beside a room code, once there is one. */
-const sendButton = (onSend: () => Promise<string | undefined>): HTMLButtonElement => {
-  const b = pageButton(SEND_LABEL, () => {
-    if (away) return // the sheet is up
-    away = true
-    clearTimeout(back)
-    void onSend().then((words) => {
-      away = false
-      b.textContent = words ?? SEND_LABEL
-      back = setTimeout(() => (b.textContent = SEND_LABEL), SENT_MS)
-    })
-  })
-  let away = false
-  let back: ReturnType<typeof setTimeout> | undefined
-  b.dataset.role = 'send-code'
-  b.style.cssText = 'display:none;min-width:132px;padding-inline:14px'
-  return b
-}
-
 export const createLobbyUi = (
   mount: HTMLElement,
   isHost: boolean,
@@ -505,9 +483,10 @@ export const createLobbyUi = (
   codeEl.style.cssText =
     'font:800 clamp(30px,12cqh,44px)/1.1 ui-monospace,monospace;letter-spacing:8px;color:#7fd17f;display:none'
   const codeRow = document.createElement('div')
-  codeRow.style.cssText = 'display:none;align-items:center;justify-content:center;gap:12px'
+  codeRow.style.cssText = 'display:none;align-items:center;justify-content:center;gap:12px;min-height:44px'
   codeRow.append(codeEl)
-  const send = onSend && sendButton(() => onSend(codeEl.textContent))
+  const send = onSend && sendsIt(pageButton(SEND_LABEL), () => onSend(codeEl.textContent))
+  if (send) send.style.cssText = 'display:none;min-width:132px;padding-inline:14px'
   if (send) codeRow.append(send)
   const statusEl = pageDiv('text')
   statusEl.id = 'status'
@@ -572,6 +551,8 @@ export const createLobbyUi = (
     setPlayers(players): void {
       if (isHost && full !== players.length >= MAX_PLAYERS) {
         full = !full
+        // Nobody is sent to a door that is shut behind the last of them.
+        if (send) send.style.display = full ? 'none' : ''
         showStatus()
       }
       playersEl.replaceChildren(...players.map(lobbyRow))
@@ -584,7 +565,7 @@ export const createLobbyUi = (
       codeEl.textContent = code
       codeEl.style.display = 'block'
       codeRow.style.display = 'flex'
-      if (send) send.style.display = ''
+      if (send) send.style.display = full ? 'none' : ''
     },
     setRoomShut(now): void {
       shut = now

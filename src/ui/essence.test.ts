@@ -195,6 +195,6 @@ describe('under a finger', () => {
     expect(card.textContent).not.toContain(ESSENCE_OF)
   })
   it('a thing that was never anything else says nothing', () => {
-    for (const id of ['pistol', 'grenade', 'bandage', 'nonesuch']) expect(card(id).essence).toBeUndefined()
+    for (const id of ['rivetDriver', 'grenade', 'bandage', 'nonesuch']) expect(card(id).essence).toBeUndefined()
   })
 })

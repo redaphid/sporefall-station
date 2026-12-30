@@ -58,6 +58,10 @@ export interface RenderView {
   /** The wing that is dark, or undefined when none is. Absent on a client, which was told
    * when the lights went out (render/complexLook.ts). */
   blackout?: LightsOut
+  /** The boss who has made an entrance on this floor and is still about. A page that
+   * opens on a fight already under way was not there for it, and its bar has to come up
+   * all the same. Absent on a client, which the host tells again (netHost.letIn). */
+  bossMet?: number
   /** Difficulty rules in force (host truth; clients mirror it from the host). */
   mode?: RunMode
   /** Party-shared comebacks left this run (only meaningful in `normal`). */

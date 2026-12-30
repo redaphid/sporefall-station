@@ -70,6 +70,26 @@ describe('missionChipLines', () => {
     ])
   })
 
+  it('the clock gives up its words before the goal gives up its own', () => {
+    const bloom = { secondsLeft: 38 }
+    expect(missionChipLines(goal('Burn back the Spore Node in the essence lab before it blooms', { bloom })).slice(1, 5)).toEqual([
+      'Burn back the Spore Node in the essence lab · blooms in 38s',
+      'Burn back Spore Node in essence lab · blooms in 38s',
+      'Burn back Spore Node in essence lab · 38s',
+      '…back Spore Node in essence lab · 38s',
+    ])
+  })
+
+  it('of two things to do, the last one is said whole before anything is said in half', () => {
+    expect(missionChipLines(goal('Breach the biolock and purge the Mireclaw Alpha in the net loft')).slice(1, 5)).toEqual([
+      'Breach the biolock and purge the Mireclaw Alpha in the net loft',
+      'Breach biolock and purge Mireclaw Alpha in net loft',
+      'Purge Mireclaw Alpha in net loft',
+      '…Mireclaw Alpha in net loft',
+    ])
+    expect(missionChipLines(goal('Take sand and salt and run')).slice(1)).toEqual(['Take sand and salt and run', 'Run'])
+  })
+
   it('takes "the" for a word, not for four letters, and says nothing twice', () => {
     expect(missionChipLines(goal('Bathe the lathe'))).toEqual(['Floor 12 — Bathe the lathe', 'Bathe the lathe', 'Bathe lathe', '…lathe'])
     expect(missionChipLines(goal('Get out'))).toEqual(['Floor 12 — Get out', 'Get out', '…out'])
@@ -128,6 +148,21 @@ describe('the goal line on the screen', () => {
     room = 7 * 'Extract specimen canister from company infirmary ▸'.length
     createMissionPanel(mount, {}).update(view('Extract the specimen canister from the company infirmary'))
     expect(chip().textContent).toBe('Extract specimen canister from company infirmary ▸')
+  })
+
+  // On every phone the longest line that fits is this one, in real letters, and the deep
+  // floors have longer goals. They read "…back Spore Node" and "…biolock and purge".
+  it('every goal there is begins with what to do, clock and all', () => {
+    room = 7 * 'Burn back Spore Node in reactor hall · blooms in 39s ▸'.length
+    const panel = createMissionPanel(mount, {})
+    for (const text of GOALS)
+      for (const secondsLeft of [40, 9]) {
+        const bloom = / blooms$/.test(text) ? { secondsLeft } : undefined
+        panel.update(view(text, { bloom }))
+        const said = chip().textContent!
+        expect(said).toMatch(/^(Floor 3 — )?(Burn back|Breach|Purge|Extract) /)
+        if (bloom) expect(said).toContain(`${secondsLeft}s`)
+      }
   })
 
   it('says all of it where there is room', () => {

@@ -310,6 +310,17 @@ describe('the cards', () => {
     ;(card() as HTMLElement).click()
     expect(took).toEqual([0])
   })
+
+  it('nor do they lose anything to somebody else’s finger, at a screen they share', async () => {
+    for (const ms of [-300, -100]) tap(document.body, performance.now() + ms)
+    const { card, took } = deal()
+    await picture()
+    tap(card())
+    expect(took).toEqual([]) // the finger's
+    for (const type of ['keydown', 'keydown', 'keyup']) card().dispatchEvent(new KeyboardEvent(type, { key: 'Enter', bubbles: true }))
+    ;(card() as HTMLElement).click()
+    expect(took).toEqual([0])
+  })
 })
 
 describe('the menus', () => {

@@ -505,7 +505,7 @@ export const createLobbyUi = (
   codeEl.style.cssText =
     'font:800 clamp(30px,12cqh,44px)/1.1 ui-monospace,monospace;letter-spacing:8px;color:#7fd17f;display:none'
   const codeRow = document.createElement('div')
-  codeRow.style.cssText = 'display:flex;align-items:center;justify-content:center;gap:12px'
+  codeRow.style.cssText = 'display:none;align-items:center;justify-content:center;gap:12px'
   codeRow.append(codeEl)
   const send = onSend && sendButton(() => onSend(codeEl.textContent))
   if (send) codeRow.append(send)
@@ -583,11 +583,13 @@ export const createLobbyUi = (
     setRoomCode(code): void {
       codeEl.textContent = code
       codeEl.style.display = 'block'
+      codeRow.style.display = 'flex'
       if (send) send.style.display = ''
     },
     setRoomShut(now): void {
       shut = now
       codeEl.style.opacity = shut ? '.35' : ''
+      if (send) send.style.opacity = codeEl.style.opacity
       showStatus()
     },
     waitForStart: () =>

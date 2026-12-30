@@ -266,6 +266,9 @@ The behaviour below is measured by `e2e/ws-online-reliability.mjs`, which puts
   Back to menu. The code and Start appear only once a room is open. A guest
   whose code nobody hosts sees "No game with that code" and Back to menu after
   10 s (`watchForHost`).
+- **A code that sends itself.** "Send it" in the host's lobby passes on `/?join=<code>`
+  (`src/app/invitation.ts`). The page behind it asks ("Join K7QX") and dials only after
+  that tap, so whatever else opens links takes no seat; then the address forgets the code.
 - **Relay boundary.** `/ws/:room` refuses names outside
   `^([a-z0-9-]+~)?[A-Za-z0-9-]{1,64}$` with 400. A room admits
   `MAX_PLAYERS` (8) clients and refuses the next with 409. A frame over 64 KiB

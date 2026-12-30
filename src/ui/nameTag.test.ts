@@ -9,6 +9,8 @@ import { createLobbyUi, type LobbyUi } from './menu'
 
 let mount: HTMLElement
 let frame: () => void
+/** Who still waits for the next picture. */
+let awake: () => number
 let pads: (Gamepad | null)[]
 beforeEach(() => {
   document.body.innerHTML = ''
@@ -18,6 +20,7 @@ beforeEach(() => {
   let next = 0
   vi.stubGlobal('requestAnimationFrame', (cb: () => void) => (waiting.set(++next, cb), next))
   vi.stubGlobal('cancelAnimationFrame', (id: number) => void waiting.delete(id))
+  awake = () => waiting.size
   frame = () => {
     const now = [...waiting.values()]
     waiting.clear()
@@ -155,7 +158,8 @@ describe('the field', () => {
     ui.close()
     expect(mount.childElementCount).toBe(0)
     expect(said).toEqual([])
-    expect(() => frame()).not.toThrow()
+    frame()
+    expect(awake()).toBe(0) // and nothing of it goes on listening
   })
 
   it('the host goes: it makes way for the news, and B is the way back again', async () => {

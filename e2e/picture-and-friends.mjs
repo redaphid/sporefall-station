@@ -106,6 +106,13 @@ await playAll({
   },
   'it never comes back': async () => {
     const r = await room({ scale: 1 })
+    // The kit's address names a station, and a link that does is taken at its word.
+    for (const page of [r.host, r.page])
+      await page.evaluate(() => {
+        const url = new URL(location.href)
+        url.searchParams.delete('seed')
+        history.replaceState(history.state, '', url)
+      })
     const words = async (page, name) => {
       await chip(page)
       await take(page)

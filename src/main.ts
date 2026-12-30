@@ -327,7 +327,13 @@ const boot = async (): Promise<void> => {
   const leftRoom = takeRoom(shelf('tab'))
   /** Where this page is going by itself. One that goes before it got there hands that on. */
   let wayIn = leftRoom
-  window.addEventListener('pagehide', () => wayIn && !goesForGood() && markRoom(shelf('tab'), wayIn), { once: true })
+  // More than once: a page without a line may be put by and be given back as it was.
+  window.addEventListener('pagehide', () => wayIn && !goesForGood() && markRoom(shelf('tab'), wayIn))
+  /** Nowhere, by now. What was handed on when this page was put by is void as well. */
+  const staysHere = (): void => {
+    wayIn = undefined
+    forgetRoom(shelf('tab'))
+  }
   const asked = readInvitation(params)
   const straightBack = leftBuild !== undefined && !params.has('mode') && resumesSave(link) && !!runToGoBackTo(shelf())
   if (params.has('mode') ? params.get('mode') !== 'solo' : !params.has('state') && !params.has('world') && (!straightBack || asked)) loading.done()
@@ -375,7 +381,7 @@ const boot = async (): Promise<void> => {
   // A link that names a room or a line means that one, wherever it is opened.
   const browser = !Capacitor.isNativePlatform() && !params.has('room') && !params.has('transport')
   const startMenu = async (): Promise<GameMode> => {
-    wayIn = undefined
+    staysHere()
     const kept = await readLog(logDeps())
     const own = runToGoBackTo(shelf())
     const pick = await pickMode(uiMount, requestFullscreenOnGesture, settings, {
@@ -425,7 +431,7 @@ const boot = async (): Promise<void> => {
     const { role, code } = leftRoom
     nobody = () => {
       if (role === 'asked') return hostIsAway(code)
-      wayIn = undefined // told once: the next page is the menu
+      staysHere() // told once: the next page is the menu
       return noHostAnyMore(code)
     }
     return 'join'
@@ -434,14 +440,22 @@ const boot = async (): Promise<void> => {
    * who loads this page again next week does not knock at a stranger's door. */
   const byInvitation = async (): Promise<GameMode | undefined> => {
     if (!asked || params.has('mode') || exactWorld) return undefined
-    const answered = (): void => history.replaceState(history.state, '', withoutInvitation(location.href))
+    // The steps that Back takes away may lie on the address as it was (app/backKey.ts).
+    const forget = (): void => {
+      if (location.href !== withoutInvitation(location.href)) history.replaceState(history.state, '', withoutInvitation(location.href))
+    }
+    const answered = (): void => {
+      forget()
+      window.addEventListener('popstate', forget)
+    }
     if (asked === 'broken') return void answered()
     const own = await readLog(logDeps())
     const mine = own && own.room === asked ? { mine: wayBackLine(own) } : undefined
     const whose = (await isOwnDoor(navigator.locks, onlineRelayRoom(asked))) ? 'open' : (mine ?? 'friend')
     const yes = await answerInvitation(uiMount, asked, whose, requestFullscreenOnGesture)
     answered()
-    if (!yes) return undefined
+    // No is the menu, wherever this tab was before.
+    if (!yes) return startMenu()
     if (mine) {
       if (!(await takeUpLog(asked))) return undefined
       wayIn = { role: 'host', code: asked, at: Date.now() }
@@ -470,7 +484,7 @@ const boot = async (): Promise<void> => {
     mode = pick.role
     online = pick.code
   }
-  if (mode === 'solo') wayIn = undefined
+  if (mode === 'solo') staysHere()
   // Past the picker, nothing between here and the frame loop can honestly
   // promise a safe moment (lobby handshakes, BLE connects), so fall back to the
   // conservative one until the loop starts reporting real ones.
@@ -589,7 +603,11 @@ const boot = async (): Promise<void> => {
       window.addEventListener('pagehide', keepDoor(navigator.locks, onlineRelayRoom(code)))
     },
     nobody,
-    onRoomLeft: (role) => (role && online ? markRoom(shelf('tab'), { role, code: online, at: Date.now() }) : forgetRoom(shelf('tab'))),
+    onRoomLeft: (role) => {
+      wayIn = undefined // this page had got there: what it hands on now is the last word
+      if (role && online) markRoom(shelf('tab'), { role, code: online, at: Date.now() })
+      else forgetRoom(shelf('tab'))
+    },
     // While the lobby is still up: the station stands behind it, or nothing does.
     beforeRun: async () => {
       if (online) log ??= await openLog(logDeps())
@@ -949,7 +967,7 @@ const goAway = (go: () => void): void => {
 
 /** Leave for the start menu: the same page without `?mode`, so the picker shows. */
 const backToStartMenu = (): void => {
-  const menu = new URL(location.href)
+  const menu = new URL(withoutInvitation(location.href))
   menu.searchParams.delete('mode')
   goAway(() => location.assign(menu))
 }

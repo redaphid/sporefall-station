@@ -4,7 +4,7 @@
 //     Start. While there is a seat left, "Send it" stands beside the code, and in a full
 //     house it does not. (The room is opened over tabs, which has no code, so the film
 //     writes one in: an online lobby is the tallest there is.)
-//   • a friend in that lobby sees the same, and can leave
+//   • a friend in that lobby sees the same, and can leave; everybody's own row is marked
 //   • one stray tap does not close the host's room; a second does, and then every
 //     friend is told so by the host, not by the silence, and gets back to the menu. So
 //     they are when the host only closes the page
@@ -148,6 +148,10 @@ for (const name of CREW.slice(1)) {
 await friends.at(-1).waitForFunction(() => document.querySelectorAll('#players > *').length >= 8, null, { timeout: 30000 }).catch(() => {})
 const crew = await aboard()
 report('eight players are in the lobby', crew.length === 8 ? [] : [`${crew.length}`])
+for (const [who, page, row] of [['host', host, `P1 · ${crew[0]}`], ['friend', friends.at(-1), `P8 · ${crew[7]}`]]) {
+  const mine = await page.evaluate(() => [...document.querySelectorAll('#players > [aria-current="true"]')].map((r) => r.textContent))
+  report(`the ${who} sees which one they are`, mine.join() === row ? [] : [mine.join() || 'nobody'])
+}
 for (const screen of SCREENS) {
   console.log(screen.label)
   for (const [who, page] of [['host', host], ['friend', friends.at(-1)]]) {

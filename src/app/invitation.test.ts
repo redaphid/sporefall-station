@@ -228,6 +228,22 @@ describe('on the page', () => {
     await until(() => host.lobbyPlayers().length === 2, 20_000)
   }, 30_000)
 
+  it('"which one am I?" The list says it, on every glass in the room', async () => {
+    const list = (): string[] => [...document.querySelectorAll('#players > *')].map((r) => (r.getAttribute('aria-current') === 'true' ? `[${r.textContent}]` : r.textContent))
+    const host = await odile()
+    const tuck = new NetClientSession('Tuck', nobody, line('client'))
+    await tuck.start()
+    await until(() => host.lobbyPlayers().length === 2)
+    await byLink()
+    click('Join K7QX')
+    await until(() => list().length === 3)
+    expect(list()).toEqual(['P1 · Odile', 'P2 · Tuck', '[P3 · you]'])
+    expect(host.lobbyPlayers().at(-1)).toEqual({ slot: 2, name: 'Player 3' }) // what an older glass reads
+    await tuck.close()
+    await until(() => list().length === 2)
+    expect(list()).toEqual(['P1 · Odile', '[P3 · you]'])
+  })
+
   it('a full house says so', async () => {
     const host = await odile()
     const crew = await Promise.all(
@@ -257,6 +273,17 @@ describe('on the page', () => {
       return document.querySelector('#room-code')!.textContent!
     }
     const send = (): HTMLElement => role('send-code')!
+
+    it('is the first on the list, and sees whoever comes', async () => {
+      const code = await hosting()
+      const rows = (): string[] => [...document.querySelectorAll('#players > *')].map((r) => `${r.textContent}${r.getAttribute('aria-current') === 'true' ? ' <' : ''}`)
+      expect(rows()).toEqual(['P1 · you <'])
+      const friend = new NetClientSession('', nobody, line('client', code as RoomCode))
+      await friend.start()
+      await until(() => rows().length === 2)
+      expect(rows()).toEqual(['P1 · you <', 'P2'])
+      await friend.close()
+    })
 
     it('sends the code that is on the glass', async () => {
       const share = vi.fn(() => Promise.resolve())

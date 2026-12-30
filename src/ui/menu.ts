@@ -433,7 +433,8 @@ export const pickHost = (
   })
 
 export interface LobbyUi {
-  setPlayers(players: { slot: number; name: string }[]): void
+  /** Everybody aboard, and which of them is reading. */
+  setPlayers(players: { slot: number; name: string }[], me?: number): void
   setStatus(text: string): void
   /** An online room's code, under the title and big enough to read out. */
   setRoomCode(code: string): void
@@ -459,13 +460,26 @@ export const FULL_HOUSE = "Everyone's here. The room is full"
  * words it stands in for: a second line would push Start away from under a thumb. */
 export const ROOM_SHUT = 'No connection: the code is off for now'
 
-/** A hand on the list, by number and in the colour the station will know them by. */
-const lobbyRow = ({ slot, name }: { slot: number; name: string }): HTMLElement => {
+/** What a phone is called whose owner never said: here by the host (callName), and on an
+ * older one by a number out of a hat. Beside "P3" it says nothing. */
+const NOBODY_SAID = /^(Player[ -]\d+)?$/
+
+/** What stands on one's own row then. */
+export const YOU = 'you'
+
+/** A hand on the list, by number and in the colour the station will know them by. One's
+ * own has that colour round it: the first question in any lobby is "which one am I?" */
+const lobbyRow = ({ slot, name }: { slot: number; name: string }, mine: boolean): HTMLElement => {
   const row = pageDiv('row')
   const who = document.createElement('b')
   who.textContent = playerLabel(slot)
   who.style.color = playerColor(slot)
-  row.append(who, ` · ${name}`)
+  const called = NOBODY_SAID.test(name) ? mine && YOU : name
+  row.append(who, ...(called ? [` · ${called}`] : []))
+  if (mine) {
+    row.style.boxShadow = `inset 0 0 0 2px ${playerColor(slot)}`
+    row.setAttribute('aria-current', 'true')
+  }
   return row
 }
 
@@ -548,14 +562,14 @@ export const createLobbyUi = (
   }
 
   return {
-    setPlayers(players): void {
+    setPlayers(players, me): void {
       if (isHost && full !== players.length >= MAX_PLAYERS) {
         full = !full
         // Nobody is sent to a door that is shut behind the last of them.
         if (send) send.style.display = full ? 'none' : ''
         showStatus()
       }
-      playersEl.replaceChildren(...players.map(lobbyRow))
+      playersEl.replaceChildren(...players.map((p) => lobbyRow(p, p.slot === me)))
     },
     setStatus(text): void {
       status = text

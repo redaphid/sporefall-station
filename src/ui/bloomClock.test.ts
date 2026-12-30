@@ -116,7 +116,7 @@ describe('the words', () => {
   it('keep the room and the clock in every shorter way to say it but the last few', () => {
     const lines = missionChipLines(goal({ bloom: { secondsLeft: 7 }, lockdown: {} }))
     for (const line of lines) expect(line).toMatch(/7s$/)
-    expect(lines).toContain('…security post · blooms in 7s')
+    expect(lines).toContain('…security post · 7s')
     lines.slice(1).forEach((line, i) => expect(line.length).toBeLessThan(lines[i].length))
   })
 
@@ -217,7 +217,7 @@ describe('on the screen', () => {
     const { show } = stage(60)
     show({ missionText: GOAL, bloom: { secondsLeft: 38 } })
     const first = chip().textContent!
-    expect(first).toMatch(/^….* blooms in 38s ▸$/)
+    expect(first).toBe('Burn back Spore Node in security post · 38s ▸')
     expect(looked).toBeGreaterThan(2)
     looked = 0
     for (let s = 37; s >= 11; s--) for (let i = 0; i < 5; i++) show({ missionText: GOAL, bloom: { secondsLeft: s } })
@@ -240,7 +240,7 @@ describe('on the screen', () => {
     show({ missionText: 'Burn it before it blooms', bloom: { secondsLeft: 12 } })
     expect(chip().textContent).toBe('Floor 6 — Burn it · blooms in 12s ▸')
     show({ missionText: GOAL, bloom: { secondsLeft: 11 } })
-    expect(chip().textContent).toMatch(/^…/)
+    expect(chip().textContent).toBe('Burn back Spore Node in security post · 11s ▸')
     expect(chip().scrollWidth).toBeLessThanOrEqual(340)
   })
 })

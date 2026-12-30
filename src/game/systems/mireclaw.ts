@@ -17,7 +17,7 @@ import { fireAt } from './fire'
 import { canSeeEntity } from './goals'
 import { spawnNpc } from '../populate'
 import { bodySpawnPoint } from '../spawnPlacement'
-import { hasStatus } from './statusFx'
+import { hasStatus, isMovementLocked } from './statusFx'
 import { sporeAt } from './spore'
 import { vlen } from '../simMath'
 import { cos, sin } from '../simTrig'
@@ -160,6 +160,7 @@ export const mireclawSystem = (w: World): void => {
     // room of sporelings and never saw a boss summon anything. Now phase 1
     // spends its brood on screen, at the player.
     if (!maybeReveal(w, boss)) continue
+    if (isMovementLocked(boss)) continue // frozen or shocked: no brood, no healing, no rage
 
     const frac = boss.health.hp / boss.health.max
 

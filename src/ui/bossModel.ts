@@ -12,6 +12,7 @@
 import type { Entity } from '../game/entity'
 import type { SimEvent } from '../game/types'
 import { MIRECLAW_ENRAGE_FRAC, MIRECLAW_RETREAT_FRAC } from '../game/systems/behaviors'
+import { isImmobilized } from '../game/systems/statusFx'
 
 /** The subset of RenderView the boss bar reads. */
 export interface BossViewLike {
@@ -66,8 +67,8 @@ const HEALING_LABEL = 'REGENERATING — BURN THE SPORES'
 
 /**
  * Is the Alpha knitting itself together right now? What systems/mireclaw.inSafeCloud
- * asks, asked of what a phone can see: its own tile in the cloud, and neither of them
- * on fire. By the names of things, since a friend's phone has those and no fuel.
+ * asks, asked of what a phone can see: its own tile in the cloud, neither of them on
+ * fire, and the Alpha not held in ice or shock. By the names of things, since a friend's phone has those and no fuel.
  *
  * Until 29-12 the bar said so of every wounded Alpha. On its floors there is next to
  * never a cloud, and whoever went looking for the spores had it at their back.
@@ -81,7 +82,7 @@ const isHealing = (entities: readonly Entity[], boss: Entity): boolean => {
         Math.floor(e.pos.x) === Math.floor(boss.pos.x) &&
         Math.floor(e.pos.y) === Math.floor(boss.pos.y),
     )
-  return !boss.fx?.burning && about('spore') && !about('fire')
+  return !boss.fx?.burning && !isImmobilized(boss) && about('spore') && !about('fire')
 }
 
 /** HP fraction → phase, using the SAME thresholds the sim runs on. */

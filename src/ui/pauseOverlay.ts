@@ -7,6 +7,7 @@ import type { RenderView } from '../app/session'
 import type { ShareResult } from '../app/stateShare'
 import { weaponStack } from '../game/systems/inventory'
 import { previewSwaps, type ModSwapQueue, type SwapQueues } from '../input/modSwapQueue'
+import { MAX_PLAYERS } from '../net/types'
 import type { SoundSwitch } from '../render/settingsPanel'
 import type { HeldWith } from '../input/useKey'
 import { markUiChrome } from './chrome'
@@ -19,6 +20,7 @@ import { installGamepadMenuNav, PAD_A } from './gamepadMenu'
 import { createKeyRow, KEY_ROW_CSS } from './keyRow'
 import { FINGER_SCROLL } from './orientation'
 import { createReadOn } from './readOn'
+import { sendsIt } from './passOn'
 import { createStartOverAsk } from './startOver'
 import { createTwoPressGroup, MAIN_MENU_ARMED_LABEL, MAIN_MENU_LABEL } from './twoPress'
 import { createSequenceStrip, stripChips } from './sequenceStrip'
@@ -96,6 +98,8 @@ const PAUSE_CSS = `
 .sf-pause__room{order:-1;font:600 14px system-ui;color:#cfd3e0;margin-top:-8px;min-height:30px;align-content:center;text-wrap:balance}
 .sf-pause__room b{font:800 24px system-ui;color:#ffd76a;letter-spacing:4px;margin-left:6px;vertical-align:-3px}
 .sf-pause__room i{font:600 14px system-ui;color:#ff7a7a;margin-left:6px}
+.sf-pause .sf-pause__btn--send{position:relative;min-height:32px;padding:2px 14px;margin-left:8px;font-size:15px;vertical-align:1px;border-color:#4a4f60}
+.sf-pause__btn--send::after{content:'';position:absolute;inset:-4px -7px -7px}
 .sf-pause__card{flex:0 1 auto;min-height:120px;width:min(340px,100%);max-height:52cqh;overscroll-behavior:contain}
 .sf-pause__strip{width:min(340px,100%);box-sizing:border-box;padding:8px 10px;border-radius:10px;background:#141822f2;
   text-align:left;color:#e7e7ee;font:12px system-ui}
@@ -174,6 +178,8 @@ export const createPauseOverlay = (
     room?: string
     /** That code lets nobody in at the moment. */
     roomShut?: () => boolean
+    /** Send it to a friend (passOn.ts). */
+    onSendRoom?: () => Promise<string | undefined>
     /** The room is this phone's, so leaving ends the run for whoever is in it: with
      * friends aboard, Main menu asks first (startOver.ts). */
     ownsRoom?: boolean
@@ -266,7 +272,9 @@ export const createPauseOverlay = (
   code.textContent = actions.room ?? ''
   const shutNote = document.createElement('i')
   shutNote.textContent = 'no connection'
-  const roomLine = actions.room ? ['Room', code] : []
+  const send = actions.onSendRoom && sendsIt(document.createElement('button'), actions.onSendRoom)
+  if (send) send.className = 'sf-pause__btn sf-pause__btn--send'
+  const roomLine = actions.room ? ['Room', code, ...(send ? [send] : [])] : []
   room.append(...roomLine)
   const pads = box('sf-pause__pads')
   pads.dataset.role = 'pause-pads'
@@ -468,7 +476,7 @@ export const createPauseOverlay = (
   // the press that opened the menu cannot act. With more than one player here the
   // strips are not a row of this: each controller has its own (crewGuns.ts).
   const resumable = (): boolean => resumeBtn.style.display !== 'none'
-  installGamepadMenuNav(() => [speaker ? [soundBtn] : [], stripChips(seq), [...row.querySelectorAll('button')]], {
+  installGamepadMenuNav(() => [speaker ? [soundBtn] : [], send?.isConnected ? [send] : [], stripChips(seq), [...row.querySelectorAll('button')]], {
     suppress: () => el.style.display === 'none',
     confirmButtons: [PAD_A],
     own: (pad, pressed) => !!guns?.press(crew?.playerOf(pad), pressed),
@@ -512,7 +520,10 @@ export const createPauseOverlay = (
           room.replaceChildren(...(asked ? [asked] : roomLine))
         }
         if (!asked) {
-          showShut(actions.roomShut?.() ?? false)
+          const shut = actions.roomShut?.() ?? false
+          showShut(shut)
+          // The words that say why take its place. Nor is anybody sent to a full house.
+          if (send) send.style.display = shut || view.entities.filter((e) => e.playerCtl).length >= MAX_PLAYERS ? 'none' : ''
           resumeBtn.style.display = (actions.canResume?.() ?? true) ? '' : 'none'
           if (mainMenuBtn) mainMenuBtn.style.gridColumn = resumable() ? '' : '1 / -1' // by itself, it has the row
         }

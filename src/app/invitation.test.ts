@@ -267,6 +267,36 @@ describe('on the page', () => {
       expect(writeText).toHaveBeenCalledTimes(1)
     })
 
+    it.each(['Odile, whose room it is', 'Bram, who came by the code'])('sends it out of the run as well: %s', async (who) => {
+      const share = vi.fn<(what: ShareData) => Promise<void>>(() => Promise.resolve())
+      Object.defineProperty(navigator, 'share', { configurable: true, value: share })
+      let code: string = CODE
+      const hers = who.startsWith('Odile')
+      const host = hers ? undefined : await odile()
+      if (hers) {
+        code = await hosting()
+        click('Start game')
+      } else {
+        await byLink()
+        click('Join K7QX')
+        await until(() => host!.lobbyPlayers().length === 2)
+        host!.beginGame()
+      }
+      for (let i = 0; i < 400 && !role('pause-button'); i++) {
+        host?.tick()
+        draw()
+        await wait(2)
+      }
+      await playing()
+      role('pause-button')!.click()
+      draw(3)
+      expect(role('pause-menu')!.style.display).toBe('flex')
+      expect(role('pause-room')!.textContent).toBe(`Room${code}Send it`)
+      role('pause-room')!.querySelector('button')!.click()
+      expect(share).toHaveBeenCalledTimes(1)
+      expect(readInvitation(new URL(share.mock.calls[0][0].url!).searchParams)).toBe(code)
+    })
+
     it('and taps it herself: it is her own room, open in the other tab', async () => {
       const code = await hosting()
       const before = hub.dials.length

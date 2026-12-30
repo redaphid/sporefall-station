@@ -14,6 +14,7 @@ import { createSeatBar } from './seatBar'
 import { cardsAtTheFoot, hudBoxes, markGlassEdges, markHudBox, markLooseBox, NEWS, RUN_OVER_TEXT, RUN_OVER_TITLE, shortStage, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
 import { CARD_WIDTH, createLoadoutPanel, RUN_OVER_BOX, type WeaponThumb } from './loadoutPanel'
 import { createGunMemory } from './gunMemory'
+import { createEssences, ESSENCE_LOOK, ESSENCE_MS } from './essence'
 import { FOUND_TICKS } from './plateModel'
 import { SIM_RATE, type EntityId } from '../game/types'
 import { buildLoadout, foundWords } from './loadoutModel'
@@ -453,8 +454,16 @@ export const createScreens = (
     toast.style.opacity = '0'
     stand(mount, 'toast')
   }
-  const showToast = (text: string, ms = 1800): void => {
+  /** `under`: one quiet line more, for whoever has the time. */
+  const showToast = (text: string, ms = 1800, under?: string): void => {
     toast.textContent = text
+    if (under) {
+      const line = document.createElement('div')
+      line.dataset.role = 'essence'
+      line.textContent = under
+      line.style.cssText = ESSENCE_LOOK
+      toast.append(line)
+    }
     toast.style.opacity = '1'
     placeToast()
     toastDone?.()
@@ -817,6 +826,7 @@ export const createScreens = (
   let lastEventTick = -1
   const readEvents = createEventReader()
   const guns = createGunMemory()
+  const essences = createEssences()
   let sawAt = ''
   return {
     get asking() {
@@ -885,7 +895,10 @@ export const createScreens = (
             // The others here read it on their own plates (plateModel.ts).
             if (ev.type === 'modPickup') {
               const { what, but, does } = foundWords(view.self, ev.modId, ev.maxed, gun)
-              showToast(forWhom(view, view.self, but ? `${what} — ${but}` : does ? `${what}: ${does}` : `${what}!`), does || but ? (FOUND_TICKS * 1000) / SIM_RATE : undefined)
+              // What is in the way matters more than where it came from.
+              const essence = but ? undefined : essences.of(view, ev.modId)
+              const stands = does || but || essence ? (FOUND_TICKS * 1000) / SIM_RATE + (essence ? ESSENCE_MS : 0) : undefined
+              showToast(forWhom(view, view.self, but ? `${what} — ${but}` : does ? `${what}: ${does}` : `${what}!`), stands, essence)
             }
           }
           const modToast = modifierToast(ev)

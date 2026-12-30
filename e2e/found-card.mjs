@@ -5,6 +5,7 @@
 //
 //   • a gem underfoot: its name, and "14 → 18 dmg ▲ 1.7 → 1.5/s ▼"
 //   • the longest of them, behind an element; the way out pointed at all the way round it
+//   • a rare one says what it was before it sank, under the first of its kind, and no more
 //   • three gems in two seconds: one line, and it is the last one's
 //   • a gem that is looked at first (a finger held on it) says the same on its card
 //   • two on one sofa: hers in the middle, his over his own health, whole
@@ -50,7 +51,9 @@ const HELPERS = (safe) => {
     return innerWidth < innerHeight ? { x: innerWidth - at.y, y: at.x } : at
   }
   const toast = document.querySelector('[data-role="toast"]')
-  window.said = () => (+getComputedStyle(toast).opacity > 0.5 ? toast.textContent.replaceAll(/[\u00a0\u2003]/g, ' ') : '')
+  window.said = () => (+getComputedStyle(toast).opacity > 0.5 ? toast.firstChild.textContent.replaceAll(/[\u00a0\u2003]/g, ' ') : '')
+  /** What it was before it sank: the rare ones, once a run. */
+  window.whispered = () => (+getComputedStyle(toast).opacity > 0.5 ? (toast.querySelector('[data-role=essence]')?.textContent ?? '') : '')
   /** What the line lies on, this frame. */
   window.liesOn = () => {
     const lines = inkOf(toast)
@@ -146,6 +149,7 @@ for (const { label, safe, sofa, ...opts } of SCREENS) {
   await page.evaluate(() => ((world.mission.complete = true), (gun(0).mods = [{ id: 'frost', stacks: 1 }])))
   await wait(2500)
   const met = []
+  const whispers = []
   let read = ''
   for (let i = 0; i < 16; i++) {
     if (i % 3 === 0) {
@@ -156,6 +160,7 @@ for (const { label, safe, sofa, ...opts } of SCREENS) {
       await wait(350)
       if (i === 0) await shot('the-longest')
       read = await page.evaluate(() => said())
+      whispers.push(await page.evaluate(() => whispered()))
     }
     await page.evaluate((r) => (world.level.exit = { x: slot(0).pos.x + Math.cos(r) * 128, y: slot(0).pos.y + Math.sin(r) * 128 }), (i * Math.PI) / 8)
     await wait(200)
@@ -163,6 +168,7 @@ for (const { label, safe, sofa, ...opts } of SCREENS) {
   }
   check('the longest', read, 'Got 🔪 Splinter Shot: shrapnel where it lands, every 2nd shot')
   check('the way out all round it: lying on nothing', met, [])
+  check('what it was, under the first of them only', whispers, ['essence of: a sample jar, never sent', '', '', '', '', ''])
   await wait(3000)
 
   await page.evaluate(() => (gun(0).mods = []))
@@ -204,6 +210,12 @@ for (const { label, safe, sofa, ...opts } of SCREENS) {
   await wait(500)
   const card = await page.evaluate(() => [...document.querySelectorAll('#ui *, #stage *')].filter((e) => e.childElementCount === 0 && e.offsetWidth && /^(14\s→\s|On your weapon)/.test(e.textContent)).map((e) => e.textContent.replaceAll(/[\u00a0\u2003]/g, ' ')))
   check('a gem looked at from two steps away', card, (c) => c.some((t) => t.startsWith('14 → ~16 dmg ▲ 1.7 → ~1.6/s ▼')))
+  const foot = await page.evaluate(() => {
+    const line = document.querySelector('.inspect-card [data-role=essence]')
+    const [l, c] = [line, line?.parentElement].map((e) => e?.getBoundingClientRect())
+    return { reads: line?.textContent, inside: !!l && l.left >= c.left && l.right <= c.right && l.top >= c.top && l.bottom <= c.bottom && c.top >= 0 && c.bottom <= innerHeight }
+  })
+  check('at the foot of its card: what it was', foot, { reads: 'essence of: a thruster that fired late', inside: true })
   await shot('looked-at')
   check('no page errors', errs, [])
   await page.context().close()

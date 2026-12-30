@@ -256,7 +256,7 @@ const boot = async (): Promise<void> => {
   // the slug the bundle was built with keeps beta testers together and away from
   // live players; production (slug null) is untouched. See src/app/betaSlug.ts.
   const room = namespaceRoom(params.get('room') ?? 'car', betaSlugFromBase(import.meta.env.BASE_URL))
-  const name = params.get('name') ?? `Player-${(Math.random() * 90 + 10) | 0}`
+  const name = params.get('name') ?? '' // the host finds a word for it (app/callName.ts)
 
   // Browser fullscreen on run-start: the Fullscreen API needs a live user
   // gesture, so we request it from INSIDE the Solo/Host/Join button click (the
@@ -1139,10 +1139,10 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
       }
       lobby.setStatus('Waiting for players…')
     }
-    lobby.setPlayers(session.lobbyPlayers())
+    lobby.setPlayers(session.lobbyPlayers(), 0)
     session.onLobbyChange = (players) => {
       dbg.log(`host: lobby now ${players.length} player(s)`)
-      lobby.setPlayers(players)
+      lobby.setPlayers(players, 0)
     }
     session.onRoomShut = lobby.setRoomShut
     if (!session.started) {
@@ -1248,7 +1248,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
   }
   lobby.setStatus(deps.online ? `Waiting for the host of ${deps.online}…` : 'Looking for a host…')
   if (deps.online) watchForHost({ transport, lobby, backToMenu: backToStartMenu, none: deps.nobody })
-  session.onLobbyChange = (msg) => lobby.setPlayers(msg.players)
+  session.onLobbyChange = (msg) => lobby.setPlayers(msg.players, session.slot)
   session.onLevelChange = (level) => deps.renderer.setLevel(level)
   const sayLine = (): void => lobby.setStatus(session.lineWords())
   session.onLooking = sayLine

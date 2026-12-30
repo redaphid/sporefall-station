@@ -1,5 +1,5 @@
 import { newRoomCode, parseRoomCode, ROOM_CODE_LENGTH, type RoomCode } from '../app/roomCode'
-import { createPage, padOnPage, pageButton, pageDiv } from './fullPage'
+import { BACK_LABEL, createPage, padOnPage, pageButton, pageDiv } from './fullPage'
 import { installGamepadMenuNav } from './gamepadMenu'
 import { isWayOut } from './wayOut'
 
@@ -76,5 +76,37 @@ export const pickOnline = (mount: HTMLElement, makeCode: () => RoomCode = newRoo
     input.addEventListener('input', () => (error.textContent = ''))
 
     column.append(title, note, host, row, error, actions)
+    mount.append(page)
+  })
+
+/** What a code that was sent (app/invitation.ts) means on this phone: a friend's room, one's
+ * own that was closed (and the words for that), or one's own in another tab. */
+export type Invitation = 'friend' | 'open' | { mine: string }
+
+/** The first page of whoever taps such a link. It asks, and asks nothing else: no name, no
+ * code. `onYes` fires inside the tap, for what a browser only gives to one: sound, and the
+ * whole screen. */
+export const answerInvitation = (mount: HTMLElement, code: RoomCode, whose: Invitation, onYes?: () => void): Promise<boolean> =>
+  new Promise((resolve) => {
+    const { page, column } = createPage('invited')
+    const finish = (yes: boolean) => (): void => {
+      stopNav()
+      page.remove()
+      if (yes) onYes?.()
+      resolve(yes)
+    }
+    const back = pageButton(BACK_LABEL, finish(false))
+    const actions = pageDiv('actions')
+    actions.append(back)
+    const buttons = [back]
+    if (whose === 'open') column.append(pageDiv('title', `${code} is your own room`), pageDiv('text', 'You have it open in another tab. This link is for your friends.'))
+    else {
+      const yes = pageButton(whose === 'friend' ? `Join ${code}` : `Back to ${code}`, finish(true), true)
+      yes.style.cssText = 'font-size:clamp(24px,9cqh,34px);padding:.5em 1.2em'
+      column.append(pageDiv('text', whose === 'friend' ? 'A friend asks you in' : whose.mine), yes)
+      buttons.unshift(yes)
+    }
+    column.append(actions)
+    const stopNav = installGamepadMenuNav(() => buttons, padOnPage(finish(false)))
     mount.append(page)
   })

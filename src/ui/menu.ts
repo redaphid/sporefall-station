@@ -363,15 +363,20 @@ export const showJoinUnsupported = (
   mount: HTMLElement,
   message: { title: string; detail: string },
   onBack: () => void,
+  /** What works from here, where there is a way to it. */
+  onCode?: () => void,
 ): void => {
   const { page, column } = createPage('join-unsupported')
-  const back = pageButton(BACK_LABEL, () => {
+  const leave = (go: () => void) => (): void => {
     stopNav()
-    onBack()
-  })
+    page.remove()
+    go()
+  }
+  const back = pageButton(BACK_LABEL, leave(onBack))
+  const buttons = onCode ? [pageButton('Join with a code', leave(onCode), true), back] : [back]
   const actions = pageDiv('actions')
-  actions.append(back)
-  const stopNav = installGamepadMenuNav(() => [back])
+  actions.append(...buttons)
+  const stopNav = installGamepadMenuNav(() => buttons, padOnPage(leave(onBack)))
   column.append(pageDiv('title', message.title), pageDiv('text', message.detail), actions)
   mount.append(page)
 }
@@ -464,19 +469,53 @@ const lobbyRow = ({ slot, name }: { slot: number; name: string }): HTMLElement =
 }
 
 /** `onLeave`: go back to the menu. Offered for as long as the lobby is up. */
-export const createLobbyUi = (mount: HTMLElement, isHost: boolean, onLeave?: () => void): LobbyUi => {
+const SEND_LABEL = 'Send it'
+/** How long it says how that went. */
+const SENT_MS = 2500
+
+/** Beside a room code, once there is one. */
+const sendButton = (onSend: () => Promise<string | undefined>): HTMLButtonElement => {
+  const b = pageButton(SEND_LABEL, () => {
+    if (away) return // the sheet is up
+    away = true
+    clearTimeout(back)
+    void onSend().then((words) => {
+      away = false
+      b.textContent = words ?? SEND_LABEL
+      back = setTimeout(() => (b.textContent = SEND_LABEL), SENT_MS)
+    })
+  })
+  let away = false
+  let back: ReturnType<typeof setTimeout> | undefined
+  b.dataset.role = 'send-code'
+  b.style.cssText = 'display:none;min-width:132px;padding-inline:14px'
+  return b
+}
+
+export const createLobbyUi = (
+  mount: HTMLElement,
+  isHost: boolean,
+  onLeave?: () => void,
+  /** Send a friend the code that is on the glass. Resolves to what there is to say about it. */
+  onSend?: (code: string) => Promise<string | undefined>,
+): LobbyUi => {
   const { page, column } = createPage('lobby')
   const codeEl = document.createElement('div')
   codeEl.id = 'room-code'
   codeEl.style.cssText =
     'font:800 clamp(30px,12cqh,44px)/1.1 ui-monospace,monospace;letter-spacing:8px;color:#7fd17f;display:none'
+  const codeRow = document.createElement('div')
+  codeRow.style.cssText = 'display:flex;align-items:center;justify-content:center;gap:12px'
+  codeRow.append(codeEl)
+  const send = onSend && sendButton(() => onSend(codeEl.textContent))
+  if (send) codeRow.append(send)
   const statusEl = pageDiv('text')
   statusEl.id = 'status'
   const playersEl = pageDiv('list')
   playersEl.id = 'players'
   const actionsEl = pageDiv('actions')
   actionsEl.id = 'actions'
-  column.append(pageDiv('title', isHost ? 'HOSTING' : 'LOBBY'), codeEl, statusEl, playersEl, actionsEl)
+  column.append(pageDiv('title', isHost ? 'HOSTING' : 'LOBBY'), codeRow, statusEl, playersEl, actionsEl)
 
   const leaveButton = (): HTMLButtonElement[] => {
     if (!onLeave) return []
@@ -544,6 +583,7 @@ export const createLobbyUi = (mount: HTMLElement, isHost: boolean, onLeave?: () 
     setRoomCode(code): void {
       codeEl.textContent = code
       codeEl.style.display = 'block'
+      if (send) send.style.display = ''
     },
     setRoomShut(now): void {
       shut = now
@@ -553,7 +593,8 @@ export const createLobbyUi = (mount: HTMLElement, isHost: boolean, onLeave?: () 
     waitForStart: () =>
       new Promise((resolve) => {
         if (!isHost) return
-        showActions([pageButton('Start game', () => answerPress(resolve, true), true), ...leaveButton()])
+        const row = [pageButton('Start game', () => answerPress(resolve, true), true), ...leaveButton()]
+        showActions(row, send ? [...row, send] : row)
       }),
     offerRetry: (message) =>
       new Promise((resolve) => {

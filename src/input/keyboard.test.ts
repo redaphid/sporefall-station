@@ -26,6 +26,47 @@ afterEach(() => {
 const aimDeg = (cmd: { aimX: number; aimY: number }): number =>
   ((Math.atan2(cmd.aimY, cmd.aimX) * 180) / Math.PI + 360) % 360
 
+describe('a key that was meant for something else', () => {
+  const typed = (el: HTMLElement, codes: string[]): ReturnType<ReturnType<typeof createKeyboard>['sample']> => {
+    const kb = createKeyboard()
+    document.body.append(el)
+    for (const code of codes) {
+      el.dispatchEvent(new KeyboardEvent('keydown', { code, bubbles: true }))
+      el.dispatchEvent(new KeyboardEvent('keyup', { code, bubbles: true }))
+    }
+    el.remove()
+    return kb.sample()
+  }
+  const SPELLED = [...'GQFELJK'].map((k) => `Key${k}`).concat('Digit2', 'Space')
+  const field = (type?: string): HTMLInputElement => {
+    const input = document.createElement('input')
+    if (type) input.setAttribute('type', type)
+    return input
+  }
+  const nothing = createKeyboard().sample()
+
+  it.each([undefined, 'text'])('a name or a room code, letter by letter, is no throw, no roll and no shot (type %s)', (type) => {
+    expect({ ...typed(field(type), SPELLED), seq: 0 }).toEqual({ ...nothing, seq: 0 })
+  })
+
+  it('on a tick box and a button the letters still are what they were, and Space is theirs', () => {
+    for (const el of [field('checkbox'), document.createElement('button')]) {
+      expect(typed(el, ['Space']).attack).toBe(false)
+      expect(typed(el, ['KeyJ']).attack).toBe(true)
+    }
+  })
+
+  it('a key let go in the field is let go, though it went down before', () => {
+    const kb = createKeyboard()
+    press('KeyD')
+    const input = field()
+    document.body.append(input)
+    input.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyD', bubbles: true }))
+    input.remove()
+    expect(kb.sample().moveX).toBe(0)
+  })
+})
+
 describe('keyboard aim', () => {
   it('WITHOUT a mouse provider, aim is the 8-way WASD vector (the legacy bug)', () => {
     const kb = createKeyboard()
@@ -106,7 +147,6 @@ describe('Space, with a button under it', () => {
     ['what is written on a button', '<button><b data-at>Close</b></button>'],
     ['a tick box', '<input type="checkbox" data-at>'],
     ['a list', '<select data-at></select>'],
-    ['a name being typed', '<input data-at>'],
     ['a link', '<a href="/x" data-at>x</a>'],
   ])('on %s it is not a shot', (_, html) => {
     expect(on(html, 'Space').attack).toBe(false)

@@ -4,9 +4,10 @@ import type { InputSource } from './input'
 import { readTheKeys } from './keyNames'
 
 /** Space on a button presses the button. It is not a shot as well, nor a choice of card
- * when that button was the last thing over the cards. */
-const pressesControl = (ev: KeyboardEvent): boolean =>
-  ev.code === 'Space' && ev.target instanceof Element && ev.target.closest('button, select, input, textarea, a[href]') !== null
+ * when that button was the last thing over the cards. And in a field of letters every key
+ * is a letter: the G of a name is no throw that waits for the run to begin. */
+const pressesControl = ({ code, target }: KeyboardEvent): boolean =>
+  target instanceof Element && (target.matches('input:not([type]), input[type="text"]') || (code === 'Space' && target.closest('button, select, input, textarea, a[href]') !== null))
 
 /** What the game listens to. Left Ctrl is the roll, and with Ctrl held each of these is
  * the browser's as well: D keeps a bookmark, F looks for a word, and W, which walks up,

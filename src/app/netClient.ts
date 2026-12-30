@@ -45,7 +45,7 @@ import {
 } from '../net/protocol/messages'
 import { isKnownMsgType, MsgType, PROTOCOL_VERSION, type DropReason, type LinkPath, type Transport } from '../net/types'
 import { DEGRADED_AFTER_MS, HOST_AWAY, HOST_BUSY, HOST_OUT, LINK_COPY, linkHealth, PING_INTERVAL_MS, STALLED_AFTER_MS, WAITING_AFTER_TICKS, type LinkStatus } from './linkHealth'
-import { HEARD_MOST } from './callName'
+import { callName, HEARD_MOST } from './callName'
 import { readReason } from './whyOver'
 import { crewNewsLine, NEWS_TICKS, type CrewLineNews } from './crewWatch'
 import { createElbows, near, type Seen } from './elbows'
@@ -239,6 +239,8 @@ export const WAKING_MS = 1000
  */
 const HELLO_FIRST_RETRY_MS = 1000
 const HELLO_RETRY_MS = 2000
+/** A name that has not reached the list by then is said once more. */
+const NAME_AGAIN_MS = 3000
 /** 1 initial Hello + 8 retries ≈ 15s before we admit defeat out loud. */
 const HELLO_MAX_ATTEMPTS = 9
 
@@ -343,6 +345,11 @@ export class NetClientSession implements Session {
   predictionCorrections = 0
   /** The exact Hello bytes for this link, kept so a retry re-asks identically. */
   private helloBytes: Uint8Array | null = null
+  /** The place this Hello lays claim to, until the host has let us in. */
+  private claim: HelloMsg['rejoin']
+  /** What the others read beside our number. */
+  private called: string | undefined
+  private nameTimer: ReturnType<typeof setTimeout> | null = null
   private helloAttempts = 0
   private helloTimer: ReturnType<typeof setTimeout> | null = null
   private lastLook?: ReturnType<typeof setTimeout>
@@ -782,17 +789,44 @@ export class NetClientSession implements Session {
     this.claiming = kept !== undefined
     // A fresh link is a fresh handshake: new bytes, attempts back to zero, and
     // no stale "we already saw the run running" from the previous connection.
+    this.claim = rejoining ? { slot: this.slot, token: this.rejoinToken, ...(this.boarded ? {} : { orNew: true }) } : kept && { ...kept, orNew: true }
+    this.writeHello()
+    this.helloAttempts = 0
+    this.sawSnapshot = false
+    this.sendHello()
+  }
+
+  private writeHello(): void {
     this.helloBytes = encodeJson(MsgType.Hello, {
       v: PROTOCOL_VERSION,
       name: this.name.slice(0, HEARD_MOST),
       deck: CARDS_KNOWN,
       ...(this.transport.medium === 'online' ? { keeps: true } : {}),
-      ...(rejoining ? { rejoin: { slot: this.slot, token: this.rejoinToken, ...(this.boarded ? {} : { orNew: true }) } } : {}),
-      ...(kept ? { rejoin: { ...kept, orNew: true } } : {}),
+      ...(this.claim ? { rejoin: this.claim } : {}),
     } satisfies HelloMsg)
-    this.helloAttempts = 0
-    this.sawSnapshot = false
-    this.sendHello()
+  }
+
+  /**
+   * What the others are to call this player from now on. Whoever sits in the lobby says
+   * Hello once more, and the host takes the name from it; an older host answers and
+   * changes nothing. At any other time the next Hello says it.
+   *
+   * What the list shows is what the host wrote there. A radio may lose the one Hello, so
+   * it is said a second time if the old name still stands there, and then let be.
+   */
+  sayName(name: string): void {
+    this.name = name
+    if (!this.helloBytes) return
+    const inLobby = this.phase === 'lobby'
+    if (inLobby) this.claim = undefined // it was honoured
+    this.writeHello()
+    if (!inLobby) return
+    const hello = (): void => void (this.helloBytes && this.queue.queueReliable(this.helloBytes))
+    hello()
+    if (this.nameTimer) clearTimeout(this.nameTimer)
+    this.nameTimer = setTimeout(() => {
+      if (!this.departure && this.phase === 'lobby' && this.called !== callName(this.name, this.slot)) hello()
+    }, NAME_AGAIN_MS)
   }
 
   /** An older host turns away a claim it cannot honour. Ask again as anyone
@@ -864,9 +898,12 @@ export class NetClientSession implements Session {
       case MsgType.Pong:
         this.rttMs = this.now() - decodeJson<PongMsg>(msg).t
         break
-      case MsgType.LobbyState:
-        this.onLobbyChange?.(decodeJson<LobbyStateMsg>(msg))
+      case MsgType.LobbyState: {
+        const lobby = decodeJson<LobbyStateMsg>(msg)
+        this.called = lobby.players.find((p) => p.slot === this.slot)?.name
+        this.onLobbyChange?.(lobby)
         break
+      }
       case MsgType.GameStart: {
         const start = decodeJson<GameStartMsg>(msg)
         const sameRun = start.seed === this.seed && (start.epoch & 0xff) === this.snapEpoch

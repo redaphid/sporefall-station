@@ -237,11 +237,66 @@ describe('on the page', () => {
     await byLink()
     click('Join K7QX')
     await until(() => list().length === 3)
-    expect(list()).toEqual(['P1 · Odile', 'P2 · Tuck', '[P3 · you]'])
+    expect(list()).toEqual(['P1 · Odile', 'P2 · Tuck', '[P3 · your name?]'])
     expect(host.lobbyPlayers().at(-1)).toEqual({ slot: 2, name: 'Player 3' }) // what an older glass reads
     await tuck.close()
     await until(() => list().length === 2)
-    expect(list()).toEqual(['P1 · Odile', '[P3 · you]'])
+    expect(list()).toEqual(['P1 · Odile', '[P3 · your name?]'])
+  })
+
+  describe('"And you are?"', () => {
+    const field = (): HTMLInputElement => role('your-name')!.querySelector('input')!
+    const sayIt = (name: string): void => {
+      press('say-name')
+      field().value = name
+      field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    }
+    const mine = (): string => document.querySelector('#players [aria-current]')!.textContent!
+
+    it('he says it, everybody reads it, and the phone knows it in the next room', async () => {
+      const host = await odile()
+      await byLink()
+      click('Join K7QX')
+      await until(() => role('say-name'))
+      sayIt('Bram')
+      expect(role('your-name')).toBeNull()
+      await until(() => host.lobbyPlayers()[1]?.name === 'Bram')
+      await until(() => mine() === 'P2 · Bram')
+
+      window.dispatchEvent(new Event('pagehide'))
+      clearBench()
+      sessionStorage.clear() // another evening, another room
+      locks.held.clear()
+      hub = new Hub()
+      const cleo = await odile('AF98')
+      const tuck = new NetClientSession('Tuck', nobody, line('client', 'AF98'))
+      await tuck.start()
+      await until(() => cleo.lobbyPlayers().length === 2)
+      await byLink('/?join=AF98')
+      click('Join AF98')
+      await until(() => cleo.lobbyPlayers().length === 3)
+      expect(cleo.lobbyPlayers().at(-1)).toEqual({ slot: 2, name: 'Bram' })
+      await until(() => role('say-name'))
+      sayIt('') // no letters are an answer as well
+      await until(() => mine() === 'P3 · your name?')
+      expect(cleo.lobbyPlayers().at(-1)!.name).toBe('Player 3')
+      expect({ ...localStorage }).not.toHaveProperty('sporefall.name')
+    })
+
+    it('she starts while he is at the third letter: he is in the run, and the field is gone', async () => {
+      const host = await odile()
+      await byLink()
+      click('Join K7QX')
+      await until(() => role('say-name'))
+      press('say-name')
+      field().value = 'Bra'
+      host.beginGame()
+      const beat = setInterval(() => host.tick(), 33)
+      await playing()
+      clearInterval(beat)
+      expect(role('your-name')).toBeNull()
+      expect({ ...localStorage }).not.toHaveProperty('sporefall.name')
+    })
   })
 
   it('a full house says so', async () => {
@@ -277,11 +332,29 @@ describe('on the page', () => {
     it('is the first on the list, and sees whoever comes', async () => {
       const code = await hosting()
       const rows = (): string[] => [...document.querySelectorAll('#players > *')].map((r) => `${r.textContent}${r.getAttribute('aria-current') === 'true' ? ' <' : ''}`)
-      expect(rows()).toEqual(['P1 · you <'])
+      expect(rows()).toEqual(['P1 · your name? <'])
       const friend = new NetClientSession('', nobody, line('client', code as RoomCode))
       await friend.start()
       await until(() => rows().length === 2)
-      expect(rows()).toEqual(['P1 · you <', 'P2'])
+      expect(rows()).toEqual(['P1 · your name? <', 'P2'])
+      await friend.close()
+    })
+
+    it('says her name too, and it stands before whoever comes', async () => {
+      const code = await hosting()
+      press('say-name')
+      const input = role('your-name')!.querySelector('input')!
+      expect(document.activeElement).toBe(input)
+      input.value = ' Odile '
+      ;[...role('your-name')!.querySelectorAll('button')].find((b) => b.textContent === 'Done')!.click()
+      expect(document.querySelector('#players')!.textContent).toBe('P1 · Odile')
+      expect(localStorage.getItem('sporefall.name')).toBe('Odile')
+      const friend = new NetClientSession('', nobody, line('client', code as RoomCode))
+      const lists: string[][] = []
+      friend.onLobbyChange = ({ players }) => lists.push(players.map((p) => p.name))
+      await friend.start()
+      await until(() => lists.length)
+      expect(lists.at(-1)).toEqual(['Odile', 'Player 2'])
       await friend.close()
     })
 

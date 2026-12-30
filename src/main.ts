@@ -62,6 +62,8 @@ import type { World } from './game/world'
 import { stayer } from './app/askToStay'
 import { backLine, keptRunWords, markMidRun, runToGoBackTo, takeMidRun } from './app/backToRun'
 import { comeBackAnew, forgetRoom, markRoom, takeRoom } from './app/backToRoom'
+import { keepName, ownName } from './app/ownName'
+import type { Naming } from './ui/nameTag'
 import type { Film } from './app/lastSeconds'
 import { createReels } from './app/reels'
 import { createTape } from './app/tape'
@@ -256,7 +258,7 @@ const boot = async (): Promise<void> => {
   // the slug the bundle was built with keeps beta testers together and away from
   // live players; production (slug null) is untouched. See src/app/betaSlug.ts.
   const room = namespaceRoom(params.get('room') ?? 'car', betaSlugFromBase(import.meta.env.BASE_URL))
-  const name = params.get('name') ?? '' // the host finds a word for it (app/callName.ts)
+  const name = params.get('name') ?? ownName() // or '', and the host finds a word for it (app/callName.ts)
 
   // Browser fullscreen on run-start: the Fullscreen API needs a live user
   // gesture, so we request it from INSIDE the Solo/Host/Join button click (the
@@ -951,6 +953,15 @@ const goAway = (go: () => void): void => {
 const sendRoom = (code: RoomCode): Promise<string | undefined> =>
   passOn(invitationWords(code), invitationTo(code, new URL(import.meta.env.BASE_URL, workerOrigin(location.origin, SITE_ORIGIN)).href))
 
+/** The player's own row in a lobby: what it says, and what becomes of an answer. */
+const naming = (name: string, session: () => NetHostSession | NetClientSession | undefined): Naming => ({
+  now: () => name,
+  say: (said) => {
+    keepName((name = said))
+    session()?.sayName(name)
+  },
+})
+
 /** Leave for the start menu: the same page without `?mode`, so the picker shows. */
 const backToStartMenu = (): void => {
   const menu = new URL(location.href)
@@ -1065,7 +1076,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
       goToMenu: backToStartMenu,
       wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     })
-    const lobby = createLobbyUi(deps.uiMount, true, () => void stopHosting(), (code) => sendRoom(code as RoomCode))
+    const lobby = createLobbyUi(deps.uiMount, true, () => void stopHosting(), (code) => sendRoom(code as RoomCode), naming(deps.name, () => onAir))
     // Bring a host session up on `transport`. Start is only offered once this
     // succeeds, so a host that is not on the air never looks like one.
     const goLive = async (transport: Transport): Promise<NetHostSession> => {
@@ -1172,7 +1183,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
   // Ordering is safe: both are opaque `inset:0` overlays in the same mount, so the
   // later-appended pick-a-host screen paints ON TOP of this one and hands over to
   // it when it removes itself.
-  const lobby = createLobbyUi(deps.uiMount, false, backToStartMenu)
+  const lobby = createLobbyUi(deps.uiMount, false, backToStartMenu, undefined, naming(deps.name, () => session))
   /** The end of the road: say why, and hand over the way back. */
   const giveUp = (why: string): void => void lobby.offerBack(why).then(backToStartMenu)
 

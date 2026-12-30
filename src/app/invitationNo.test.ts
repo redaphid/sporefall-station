@@ -118,3 +118,52 @@ describe('"Back to menu", in a tab that was somewhere before', () => {
     expect(role('start-menu')!.textContent).toMatch(/back to/i)
   })
 })
+
+describe('put by, and given back as it was', () => {
+  /** To another page, and Back: the browser had kept this one. */
+  const wentAndCame = (): void => {
+    window.dispatchEvent(new Event('pagehide'))
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+  }
+  const next = async (): Promise<string> => {
+    window.dispatchEvent(new Event('pagehide'))
+    await open('/')
+    await until(() => role('start-menu') ?? role('lobby'))
+    return role('lobby') ? 'on the way in' : 'the menu'
+  }
+
+  it('the question: whoever says yes to it is still on the way when they load the page again', async () => {
+    await open('/?join=K7QX')
+    await until(() => role('invited'))
+    wentAndCame()
+    click('Join K7QX')
+    await until(() => role('lobby'))
+    expect(await next()).toBe('on the way in')
+    expect(await next()).toBe('on the way in') // and is not led there as somebody else
+  })
+
+  it('the question: whoever says no to it is nowhere, and not in the room before that either', async () => {
+    sessionStorage.setItem('sporefall.inroom', `join K7CU ${Date.now()}`)
+    await open('/?join=K7QX')
+    await until(() => role('invited'))
+    wentAndCame()
+    click('Back to menu')
+    await menu()
+    wentAndCame()
+    expect(await next()).toBe('the menu')
+  })
+
+  it('a second going does not unsay the first: who was in is a guest of the room, and not one who asks', async () => {
+    const host = await odile()
+    await open('/?join=K7QX')
+    await until(() => role('invited'))
+    click('Join K7QX')
+    await until(() => host.lobbyPlayers().length === 2)
+    await until(() => role('lobby')?.textContent?.includes('waiting for host'))
+    window.dispatchEvent(new Event('pagehide'))
+    const mark = JSON.stringify({ ...sessionStorage })
+    expect(mark).toContain('join K7QX')
+    window.dispatchEvent(new Event('pagehide')) // it loads itself anew
+    expect(JSON.stringify({ ...sessionStorage })).toBe(mark)
+  })
+})

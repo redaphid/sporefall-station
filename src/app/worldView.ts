@@ -2,6 +2,7 @@ import { modifierView } from '../game/floorModifiers'
 import { sealKeys } from '../game/sealKeys'
 import { lockdownView } from '../game/systems/alarm'
 import { blackoutInForce } from '../game/systems/complexDirector'
+import { bossMet } from '../game/systems/mireclaw'
 import { outSlots } from '../game/out'
 import { farewell } from '../game/went'
 import { stationAlerted, type World } from '../game/world'
@@ -27,6 +28,7 @@ export const worldView = (world: World): Omit<RenderView, 'runEpoch' | 'self'> =
   bloom: bloomView(world.mission, world.tick),
   alarm: world.alarm,
   blackout: blackoutInForce(world),
+  bossMet: bossMet(world)?.id,
   mode: world.mode,
   revivesLeft: world.revivesLeft,
   ...(world.modifier ? { modifier: modifierView(world.modifier, world.tick) } : {}),

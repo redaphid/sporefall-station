@@ -44,6 +44,7 @@ import {
   MIN_FONT_PX,
   type Rect,
 } from './annotationLayout'
+import { ESSENCE_LOOK } from './essence'
 import { hudBoxes } from './hudRoom'
 import { projectToScreen, screenToWorld, type CameraState } from './locatorModel'
 import { buildInfoCard, cardCtx, KIND_LABEL, type InfoCard } from './inspectModel'
@@ -371,6 +372,13 @@ export const createOverlay = (mount: HTMLElement, cameraSource?: CameraSource, o
         v.style.cssText = 'font-weight:600;text-align:right'
         r.append(k, v)
         card.appendChild(r)
+      }
+      if (c.essence) {
+        const was = document.createElement('div')
+        was.dataset.role = 'essence'
+        was.textContent = c.essence
+        was.style.cssText = `${ESSENCE_LOOK};font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ffffff1f`
+        card.appendChild(was)
       }
       if (c.mission && opts.onFocus) {
         const m = document.createElement('button')

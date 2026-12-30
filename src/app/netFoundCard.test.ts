@@ -48,6 +48,8 @@ const evening = async (late = 0) => {
   const screens = createScreens(mount)
   const toast = mount.querySelector<HTMLElement>('[data-role="toast"]')!
   const said: string[] = []
+  /** What the rare ones were, under what they do (ui/essence.ts). */
+  const whispered: string[] = []
   const run = async (frames: number): Promise<void> => {
     for (let i = 0; i < frames; i++, frame++) {
       clock += 1000 / 30
@@ -56,7 +58,9 @@ const evening = async (late = 0) => {
       while (mat.length && mat[0].at <= frame) read = mat.shift()!.letter
       toast.textContent = ''
       screens.update(bram.renderView())
-      if (toast.textContent) said.push(toast.textContent.replaceAll(/[\u00a0\u2003]/g, ' '))
+      if (toast.firstChild) said.push(toast.firstChild.textContent!.replaceAll(/[\u00a0\u2003]/g, ' '))
+      const under = toast.querySelector('[data-role=essence]')?.textContent
+      if (under) whispered.push(under)
       await vi.advanceTimersByTimeAsync(1000 / 30)
     }
   }
@@ -67,7 +71,7 @@ const evening = async (late = 0) => {
     e.pickup = { itemId: modId, qty: 1 }
     addEntity(host.world, e)
   }
-  return { him, lay, run, said }
+  return { him, lay, run, said, whispered }
 }
 
 describe.each([0, 1, 3, 20])('a guest finds a card, and his letters are %i frames late', (late) => {
@@ -80,7 +84,7 @@ describe.each([0, 1, 3, 20])('a guest finds a card, and his letters are %i frame
   })
 
   it('and the next, and one behind an element, each on top of the last', async () => {
-    const { lay, run, said } = await evening(late)
+    const { lay, run, said, whispered } = await evening(late)
     for (const id of ['heavy', 'heavy', 'frost', 'bounce']) {
       lay(id)
       await run(8)
@@ -92,5 +96,6 @@ describe.each([0, 1, 3, 20])('a guest finds a card, and his letters are %i frame
       'Got ❄️ Cryo Rounds: freezes what it hits',
       'Got 🪃 Bouncy: bounces off walls, every 2nd shot',
     ])
+    expect(whispered, 'on his own phone too').toEqual(['essence of: the cold store, door open', 'essence of: a rattle on the stairs'])
   })
 })

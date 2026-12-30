@@ -720,6 +720,10 @@ cheap here.
 Every lore hook was filtered through **no engine changes, no cutscenes, arcade
 pace intact**. Story arrives only in sub-second fragments: a rare pickup carries
 one five-word flavour line ("essence of: someone's wedding ring").
+**Status: shipped** (`src/ui/essence.ts`; the lines stand beside each mod in
+`src/game/data/mods.ts`). Said under a rare find, once a run; the common ones say it
+on the card of a gem that is held or tapped twice. The mods keep their names: renaming
+them after the objects is still a question for him (`docs/design/setting-fit.md` §5).
 
 **Rejected, and stays rejected:** combination recipes as a voodoo-not-quite
 craft / priesthood — the owner finds it *"a bit cliché."* Witch and preacher

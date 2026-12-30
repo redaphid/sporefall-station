@@ -20,6 +20,7 @@ import { hasKeycard, pickTicks } from '../game/systems/interaction'
 import { draftCards, draftLoadout } from '../game/systems/draft'
 import { SIM_RATE } from '../game/types'
 import { indoorArtKey, isIndoorLevel } from '../render/indoorSkin'
+import { essenceLine } from './essence'
 import { cardDoes, selfModVerdict } from './loadoutModel'
 import { sealHintText, sealOf } from './sealHintModel'
 
@@ -44,6 +45,8 @@ export interface InfoCard {
   /** Health bar data (drawn as a bar, not a row). */
   hp?: { hp: number; max: number }
   rows: InfoRow[]
+  /** What it was before it sank: the foot of a mod's card. */
+  essence?: string
   /** Present when this entity is the live mission target — the card offers the
    * mission panel's camera-focus action for it. */
   mission?: { targetId: number }
@@ -354,6 +357,7 @@ export const buildInfoCard = (e: Entity, ctx: InfoCardCtx = {}, nameFor: (archet
       // The row folds and ends flush right: there the gap must not hang on behind.
       const does = v?.kind === 'live' ? cardDoes(gun!, mod.id)?.replace('\u2003', ' ') : v?.reason
       if (does) rows.push({ label: 'On your weapon', value: does })
+      card.essence = essenceLine(mod)
       card.tagline = modSays(mod)
     } else {
       rows.push({ label: 'Item', value: `${itemName(e.pickup.itemId)}${e.pickup.qty > 1 ? ` ×${e.pickup.qty}` : ''}` })

@@ -229,6 +229,7 @@ export const createRenderer = async (
     itemIcon: (id) => inner.itemIcon(id),
     fistOf: (f) => inner.fistOf(f),
     bodyHull: (f) => inner.bodyHull(f),
+    bodyPixels: (f) => inner.bodyPixels(f),
     fistCap: (f, b) => inner.fistCap(f, b),
   }
   // What the camera moves. A group of its own, so that it moves one thing and not every
@@ -706,7 +707,8 @@ export const createRenderer = async (
             const body = view.entities.find((e) => e.id === ev.targetId)
             if (!plates.struck(body, ev, view.tick, view.self)) effects.spawn('hit', ev.x, ev.y, view.tick)
           } else if (ev.type === 'death') {
-            effects.spawn('blood', ev.x, ev.y, view.tick)
+            // Ice does not bleed.
+            if (!view.events.some((e) => e.type === 'shatter' && e.entityId === ev.entityId)) effects.spawn('blood', ev.x, ev.y, view.tick)
           } else if (ev.type === 'explosion') {
             if (BLAST_LOOK === 'burst') entities.blasts.spawn(ev.x, ev.y, ev.radius, view.tick, blastTint(ev.element))
             else effects.spawn('explosion', ev.x, ev.y, view.tick, blastTint(ev.element))

@@ -64,6 +64,9 @@ export interface ModDef {
   /** How it can hurt the one holding it, in a few words. Every place that shows
    * the blurb shows this too (`modSays`), and ownHarm.test.ts asks the sim. */
   warn?: string
+  /** The one thing that sank here and became this, in five words at most
+   * (docs/LORE.md, the first tie). All of it went down on the same night. */
+  essence: string
   /** Single-glyph badge for the hotbar + card. */
   icon: string
   category: ModCategory
@@ -93,40 +96,47 @@ export const MODS: Record<string, ModDef> = {
   // ---- STAT (P1) ------------------------------------------------------------
   overload: {
     id: 'overload', name: 'Overload', icon: '💥', category: 'stat', rarity: 'rare',
+    essence: 'a wrench still gripped',
     blurb: 'Bigger boom — hits way harder, but fires a touch slower.',
     // +25% damage per stack (compounding), gated by ROUNDS-style downside: +8% cooldown.
     mul: { damage: 1.25, cooldownTicks: 1.08 },
   },
   bulk: {
     id: 'bulk', name: 'Barrage', icon: '🔱', category: 'stat', rarity: 'common',
+    essence: 'keys to the empty cabins',
     blurb: 'Two extra shots per pull — but each one hits softer.',
     // ROUNDS "Barrage": more pellets, less damage each, wider.
     add: { pellets: 2, spread: 0.12 }, mul: { damage: 0.8 },
   },
   rapid: {
     id: 'rapid', name: 'Rapid Fire', icon: '⚡', category: 'stat', rarity: 'common',
+    essence: 'a coat mended all night',
     // A bullet always shoves the same (projectiles.ts), so knockback is a swing's.
     blurb: 'Fires faster — melee hits shove a little less.',
     mul: { cooldownTicks: 0.8, knockback: 0.85 },
   },
   heavy: {
     id: 'heavy', name: 'Heavy Rounds', icon: '🪨', category: 'stat', rarity: 'common',
+    essence: 'a thruster that fired late',
     blurb: 'Hits harder, a bit slower to fire — melee hits shove more.',
     add: { damage: 4, knockback: 3 }, mul: { cooldownTicks: 1.06 },
   },
   choke: {
     id: 'choke', name: 'Choke', icon: '🎯', category: 'stat', rarity: 'common',
+    essence: 'a hand on the valve',
     blurb: 'Tightens the spread — pellets fly straight and true.',
     brief: 'tightens the spread',
     mul: { spread: 0.6 },
   },
   velocity: {
     id: 'velocity', name: 'Hot Loads', icon: '🚀', category: 'stat', rarity: 'common',
+    essence: 'the last shuttle out',
     blurb: 'Shots scream downrange faster.',
     mul: { projectileSpeed: 1.3 },
   },
   glassCannon: {
     id: 'glassCannon', name: 'Glass Cannon', icon: '🔮', category: 'stat', rarity: 'legendary',
+    essence: 'thirty seconds of real gravity',
     maxStacks: 2,
     blurb: 'Double damage — but you fire much slower to earn it.',
     mul: { damage: 2, cooldownTicks: 1.4 },
@@ -135,6 +145,7 @@ export const MODS: Record<string, ModDef> = {
   // ---- BEHAVIOR: elements (reuse ELEMENTS via onHit) ------------------------
   frost: {
     id: 'frost', name: 'Cryo Rounds', icon: '❄️', category: 'behavior', rarity: 'rare',
+    essence: 'the cold store, door open',
     maxStacks: 1,
     blurb: 'Freezes what it hits — and a solid hit shatters the ice.',
     brief: 'freezes what it hits',
@@ -142,6 +153,7 @@ export const MODS: Record<string, ModDef> = {
   },
   incendiary: {
     id: 'incendiary', name: 'Incendiary', icon: '🔥', category: 'behavior', rarity: 'rare',
+    essence: 'a stove nobody turned off',
     maxStacks: 1,
     blurb: 'Sets enemies on fire — a wet one steams dry first.',
     brief: 'sets enemies on fire',
@@ -149,6 +161,7 @@ export const MODS: Record<string, ModDef> = {
   },
   shock: {
     id: 'shock', name: 'Tesla Rounds', icon: '🌩️', category: 'behavior', rarity: 'rare',
+    essence: 'the last charged cell',
     maxStacks: 1,
     blurb: 'Zaps and stuns — arcs through anything wet.',
     brief: 'zaps and stuns',
@@ -158,6 +171,7 @@ export const MODS: Record<string, ModDef> = {
 
   tether: {
     id: 'tether', name: 'Tether', icon: '🔗', category: 'behavior', rarity: 'rare',
+    essence: 'the rope that held nine',
     maxStacks: 1, handsOnly: true,
     blurb: 'Ties what you hit to the next one you hit. Hurt one, hurt both.',
     brief: 'ties two together',
@@ -167,18 +181,21 @@ export const MODS: Record<string, ModDef> = {
   // ---- BEHAVIOR: bullet mechanics ------------------------------------------
   bounce: {
     id: 'bounce', name: 'Bouncy', icon: '🪃', category: 'behavior', rarity: 'rare',
+    essence: 'a rattle on the stairs',
     blurb: 'Shots ricochet off walls.',
     brief: 'bounces off walls',
     behavior: { bounce: 2 },
   },
   pierce: {
     id: 'pierce', name: 'Piercing', icon: '🏹', category: 'behavior', rarity: 'common',
+    essence: 'a harpoon nobody came for',
     blurb: 'Shots punch clean through enemies.',
     brief: 'goes through enemies',
     behavior: { pierce: 1 },
   },
   homing: {
     id: 'homing', name: 'Homing', icon: '🧲', category: 'behavior', rarity: 'rare',
+    essence: 'a nest in the vents',
     maxStacks: 3,
     // Reworked (playtest: "it mostly just curves bullets into walls"): a round
     // only chases enemies it can SEE, ahead of it — see projectiles.homeToward.
@@ -189,6 +206,7 @@ export const MODS: Record<string, ModDef> = {
   },
   explosive: {
     id: 'explosive', name: 'Explosive', icon: '💣', category: 'behavior', rarity: 'rare',
+    essence: 'swamp gas and one match',
     maxStacks: 3,
     blurb: 'Shots blow up on impact.',
     brief: 'blows up on impact',
@@ -197,6 +215,7 @@ export const MODS: Record<string, ModDef> = {
   },
   split: {
     id: 'split', name: 'Fork', icon: '✳️', category: 'behavior', rarity: 'rare',
+    essence: 'a mirror cracked that night',
     maxStacks: 3,
     blurb: 'Each hit forks the shot into shards that fly on.',
     brief: 'forks into shards',
@@ -204,6 +223,7 @@ export const MODS: Record<string, ModDef> = {
   },
   splinterShot: {
     id: 'splinterShot', name: 'Splinter Shot', icon: '🔪', category: 'behavior', rarity: 'rare',
+    essence: 'a sample jar, never sent',
     maxStacks: 3,
     // DISTINCT from `split` (a forward FORK on the first body hit): splinterShot
     // makes the round SHATTER into a radial spray of short-range shrapnel wherever
@@ -214,6 +234,7 @@ export const MODS: Record<string, ModDef> = {
   },
   lifesteal: {
     id: 'lifesteal', name: 'Vampiric', icon: '🩸', category: 'behavior', rarity: 'rare',
+    essence: 'the medic’s leeches, still hungry',
     blurb: 'Heals you a little for every hit.',
     brief: 'heals you when it hits',
     // Hyperbolic accumulation in resolve keeps this below 100% at any stack.
@@ -223,6 +244,7 @@ export const MODS: Record<string, ModDef> = {
   // ---- TRIGGER --------------------------------------------------------------
   detonator: {
     id: 'detonator', name: 'Detonator', icon: '☠️', category: 'trigger', rarity: 'legendary',
+    essence: 'a door that never sealed',
     maxStacks: 3,
     blurb: 'Enemies explode when they die — chain the carnage.',
     brief: 'what it kills explodes',

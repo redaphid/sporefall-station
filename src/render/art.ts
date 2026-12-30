@@ -2,6 +2,7 @@ import { Container, Graphics, Rectangle, Sprite, Texture, type Renderer } from '
 import { isWallTile, Tile, WALL_CUT_OUTSIDE } from '../game/levelgen/level'
 import { modPickupColor } from './modColors'
 import type { WeaponView } from './theme'
+import type { Pixels } from './iceBreak'
 import type { Hull } from './keepClear'
 import { cadenceOf, DEFAULT_TPF, type AnimStateName } from './animState'
 import { DIRS5, type Dir5, type TileName } from './theme'
@@ -126,6 +127,9 @@ export interface ArtRegistry {
   /** The convex hull of a character frame's opaque pixels (keepClear.ts), or
    * undefined for frames whose pixels nobody can read (procedural art). */
   bodyHull(frame: Texture): Hull | undefined
+  /** A character frame's own pixels (iceBreak.ts cuts them up), or undefined where
+   * nobody can read them. Read anew each time: ask once a body. */
+  bodyPixels(frame: Texture): Pixels | undefined
   /** The fist region of `frame` as a texture with the frame's full original
    * size, so a sprite given the body's own anchor/position/scale draws just
    * the fist exactly over the body's fist: the cap that closes the hand over a
@@ -227,6 +231,7 @@ export interface SpriteTextures {
   fists?: ReadonlyMap<Texture, FistBox>
   /** Measures a loaded character frame's opaque hull (keepClear.ts). */
   bodyHull?: (frame: Texture) => Hull | undefined
+  bodyPixels?: (frame: Texture) => Pixels | undefined
   /** Per-item pickup sprites, keyed by item id (wrench/knife/medkit/…). */
   items?: Record<string, Texture>
   /** World prop sprites, keyed by archetype (barrel/vending-machine/…). */
@@ -1490,6 +1495,7 @@ export const createArt = (
     itemIcon,
     fistOf,
     bodyHull: (frame) => sprites.bodyHull?.(frame),
+    bodyPixels: (frame) => sprites.bodyPixels?.(frame),
     fistCap,
   }
 }

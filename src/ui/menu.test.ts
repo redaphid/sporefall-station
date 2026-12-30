@@ -323,6 +323,24 @@ describe('the lobby', () => {
     expect(says()).toBe('Waiting for players…')
   })
 
+  it('sends nobody to a full house, nor before there is a code, and Start stays where it is', () => {
+    const root = mount()
+    const ui = createLobbyUi(root, true, undefined, () => Promise.resolve('Sent'))
+    const there = (): boolean => {
+      const b = root.querySelector<HTMLElement>('[data-role="send-code"]')!
+      return b.style.display !== 'none' && b.parentElement!.style.display !== 'none'
+    }
+    expect(there()).toBe(false)
+    ui.setPlayers(crew(MAX_PLAYERS)) // a crew that took its seats before the code came
+    ui.setRoomCode('K7QX')
+    expect(there()).toBe(false)
+    ui.setPlayers(crew(MAX_PLAYERS - 1))
+    expect(there()).toBe(true)
+    ui.setPlayers(crew(MAX_PLAYERS))
+    expect(there()).toBe(false)
+    expect(root.querySelector<HTMLElement>('#room-code')!.parentElement!.style.minHeight).toBe('44px')
+  })
+
   it('a line that comes while the room is full waits its turn', () => {
     const { ui, says } = lobby(true)
     ui.setPlayers(crew(MAX_PLAYERS))

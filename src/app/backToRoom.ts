@@ -10,6 +10,9 @@
 // coded room stands in it, in the body the host has held for them, without the menu and
 // without a code nobody wrote down. A page that the browser did not put by, or that
 // somebody loads again by hand, comes the same way.
+//
+// And whoever loads it again while it still loads: the first page hands on where it was
+// going. A page that crashes on the way hands on nothing, so nobody is led into that twice.
 
 import { LOG_KEEPS_MS } from './captainsLog'
 import { goOwnWay } from './ownWay'
@@ -17,8 +20,11 @@ import type { KeyValueStore } from './persistence'
 import { parseRoomCode, type RoomCode } from './roomCode'
 
 export interface RoomLeft {
-  role: 'host' | 'join'
+  /** `asked`: by a friend's link, and never got in yet. */
+  role: 'host' | 'join' | 'asked'
   code: RoomCode
+  /** Since when. A page that never got in hands this on as it was. */
+  at: number
 }
 
 const MARK = 'sporefall.inroom'
@@ -27,11 +33,20 @@ const MARK = 'sporefall.inroom'
 const MARK_KEEPS_MS = LOG_KEEPS_MS
 
 /** The page goes, out of this room. */
-export const markRoom = (tab: KeyValueStore | undefined, { role, code }: RoomLeft, now = Date.now()): void => {
+export const markRoom = (tab: KeyValueStore | undefined, { role, code, at }: RoomLeft): void => {
   try {
-    tab?.setItem(MARK, `${role} ${code} ${now}`)
+    tab?.setItem(MARK, `${role} ${code} ${at}`)
   } catch {
     // Then it is the menu, and the code by hand.
+  }
+}
+
+/** There is nothing to come back to. */
+export const forgetRoom = (tab: KeyValueStore | undefined): void => {
+  try {
+    tab?.removeItem(MARK)
+  } catch {
+    // It reads so soon enough.
   }
 }
 
@@ -39,12 +54,13 @@ export const markRoom = (tab: KeyValueStore | undefined, { role, code }: RoomLef
  * the menu. */
 export const takeRoom = (tab: KeyValueStore | undefined, now = Date.now()): RoomLeft | undefined => {
   try {
-    const [role, said = '', at] = (tab?.getItem(MARK) ?? '').split(' ')
+    const [role, said = '', since] = (tab?.getItem(MARK) ?? '').split(' ')
     tab?.removeItem(MARK)
-    const ago = now - Number(at)
+    const at = Number(since)
+    const ago = now - at
     if (!(ago >= 0 && ago < MARK_KEEPS_MS)) return undefined // nor from tomorrow: that clock was wrong
     const code = parseRoomCode(said)
-    return code && (role === 'host' || role === 'join') ? { role, code } : undefined
+    return code && (role === 'host' || role === 'join' || role === 'asked') ? { role, code, at } : undefined
   } catch {
     return undefined
   }

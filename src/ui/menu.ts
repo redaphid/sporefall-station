@@ -8,6 +8,8 @@ import { formatReleaseNotes } from './releaseNotes'
 import { installGamepadMenuNav } from './gamepadMenu'
 import { answerPress } from './heard'
 import { FINGER_SCROLL, onStage } from './orientation'
+import { drawSquare, squareOf } from './squareCode'
+import { SEND_LABEL, sendsIt } from './passOn'
 import { openTestScenarios } from './testScenarios'
 import { say } from './say'
 import { dayOf, todayLine } from './today'
@@ -363,15 +365,20 @@ export const showJoinUnsupported = (
   mount: HTMLElement,
   message: { title: string; detail: string },
   onBack: () => void,
+  /** What works from here, where there is a way to it. */
+  onCode?: () => void,
 ): void => {
   const { page, column } = createPage('join-unsupported')
-  const back = pageButton(BACK_LABEL, () => {
+  const leave = (go: () => void) => (): void => {
     stopNav()
-    onBack()
-  })
+    page.remove()
+    go()
+  }
+  const back = pageButton(BACK_LABEL, leave(onBack))
+  const buttons = onCode ? [pageButton('Join with a code', leave(onCode), true), back] : [back]
   const actions = pageDiv('actions')
-  actions.append(back)
-  const stopNav = installGamepadMenuNav(() => [back])
+  actions.append(...buttons)
+  const stopNav = installGamepadMenuNav(() => buttons, padOnPage(leave(onBack)))
   column.append(pageDiv('title', message.title), pageDiv('text', message.detail), actions)
   mount.append(page)
 }
@@ -427,7 +434,8 @@ export const pickHost = (
   })
 
 export interface LobbyUi {
-  setPlayers(players: { slot: number; name: string }[]): void
+  /** Everybody aboard, and which of them is reading. */
+  setPlayers(players: { slot: number; name: string }[], me?: number): void
   setStatus(text: string): void
   /** An online room's code, under the title and big enough to read out. */
   setRoomCode(code: string): void
@@ -453,30 +461,59 @@ export const FULL_HOUSE = "Everyone's here. The room is full"
  * words it stands in for: a second line would push Start away from under a thumb. */
 export const ROOM_SHUT = 'No connection: the code is off for now'
 
-/** A hand on the list, by number and in the colour the station will know them by. */
-const lobbyRow = ({ slot, name }: { slot: number; name: string }): HTMLElement => {
+/** What a phone is called whose owner never said: here by the host (callName), and on an
+ * older one by a number out of a hat. Beside "P3" it says nothing. */
+const NOBODY_SAID = /^(Player[ -]\d+)?$/
+
+/** What stands on one's own row then. */
+export const YOU = 'you'
+
+/** A hand on the list, by number and in the colour the station will know them by. One's
+ * own has that colour round it: the first question in any lobby is "which one am I?" */
+const lobbyRow = ({ slot, name }: { slot: number; name: string }, mine: boolean): HTMLElement => {
   const row = pageDiv('row')
   const who = document.createElement('b')
   who.textContent = playerLabel(slot)
   who.style.color = playerColor(slot)
-  row.append(who, ` · ${name}`)
+  const called = NOBODY_SAID.test(name) ? mine && YOU : name
+  row.append(who, ...(called ? [` · ${called}`] : []))
+  if (mine) {
+    row.style.boxShadow = `inset 0 0 0 2px ${playerColor(slot)}`
+    row.setAttribute('aria-current', 'true')
+  }
   return row
 }
 
 /** `onLeave`: go back to the menu. Offered for as long as the lobby is up. */
-export const createLobbyUi = (mount: HTMLElement, isHost: boolean, onLeave?: () => void): LobbyUi => {
+export const createLobbyUi = (
+  mount: HTMLElement,
+  isHost: boolean,
+  onLeave?: () => void,
+  /** Send a friend the code that is on the glass. Resolves to what there is to say about it. */
+  onSend?: (code: string) => Promise<string | undefined>,
+  /** Where that code leads, for a phone that is pointed at the glass (squareCode.ts). */
+  linkTo?: (code: string) => string,
+): LobbyUi => {
   const { page, column } = createPage('lobby')
   const codeEl = document.createElement('div')
   codeEl.id = 'room-code'
   codeEl.style.cssText =
     'font:800 clamp(30px,12cqh,44px)/1.1 ui-monospace,monospace;letter-spacing:8px;color:#7fd17f;display:none'
+  const codeRow = document.createElement('div')
+  codeRow.style.cssText = 'display:none;align-items:center;justify-content:center;gap:12px;min-height:44px'
+  codeRow.append(codeEl)
+  const send = onSend && sendsIt(pageButton(SEND_LABEL), () => onSend(codeEl.textContent))
+  if (send) send.style.cssText = 'display:none;min-width:132px;padding-inline:14px'
+  if (send) codeRow.append(send)
+  const squareEl = pageDiv('square')
+  squareEl.dataset.role = 'square-code'
   const statusEl = pageDiv('text')
   statusEl.id = 'status'
   const playersEl = pageDiv('list')
   playersEl.id = 'players'
   const actionsEl = pageDiv('actions')
   actionsEl.id = 'actions'
-  column.append(pageDiv('title', isHost ? 'HOSTING' : 'LOBBY'), codeEl, statusEl, playersEl, actionsEl)
+  column.append(pageDiv('title', isHost ? 'HOSTING' : 'LOBBY'), codeRow, squareEl, statusEl, playersEl, actionsEl)
 
   const leaveButton = (): HTMLButtonElement[] => {
     if (!onLeave) return []
@@ -522,6 +559,9 @@ export const createLobbyUi = (mount: HTMLElement, isHost: boolean, onLeave?: () 
   const showStatus = (): void => {
     statusEl.textContent = shut ? ROOM_SHUT : full ? FULL_HOUSE : status
   }
+  /** Nobody is sent to a shut door by this one either. It keeps its place, though: Start
+   * stays where it is when the last one comes in. */
+  const showSquare = (): void => void squareEl.classList.toggle('sf-page__square--off', full || shut)
   /** Trouble is told whoever is here. */
   const tellTrouble = (message: string): void => {
     full = false
@@ -530,12 +570,15 @@ export const createLobbyUi = (mount: HTMLElement, isHost: boolean, onLeave?: () 
   }
 
   return {
-    setPlayers(players): void {
+    setPlayers(players, me): void {
       if (isHost && full !== players.length >= MAX_PLAYERS) {
         full = !full
+        // Nobody is sent to a door that is shut behind the last of them.
+        if (send) send.style.display = full ? 'none' : ''
+        showSquare()
         showStatus()
       }
-      playersEl.replaceChildren(...players.map(lobbyRow))
+      playersEl.replaceChildren(...players.map((p) => lobbyRow(p, p.slot === me)))
     },
     setStatus(text): void {
       status = text
@@ -544,16 +587,23 @@ export const createLobbyUi = (mount: HTMLElement, isHost: boolean, onLeave?: () 
     setRoomCode(code): void {
       codeEl.textContent = code
       codeEl.style.display = 'block'
+      codeRow.style.display = 'flex'
+      if (send) send.style.display = full ? 'none' : ''
+      const square = linkTo && squareOf(linkTo(code))
+      squareEl.replaceChildren(...(square ? [drawSquare(square)] : []))
     },
     setRoomShut(now): void {
       shut = now
+      showSquare()
       codeEl.style.opacity = shut ? '.35' : ''
+      if (send) send.style.opacity = codeEl.style.opacity
       showStatus()
     },
     waitForStart: () =>
       new Promise((resolve) => {
         if (!isHost) return
-        showActions([pageButton('Start game', () => answerPress(resolve, true), true), ...leaveButton()])
+        const row = [pageButton('Start game', () => answerPress(resolve, true), true), ...leaveButton()]
+        showActions(row, send ? [...row, send] : row)
       }),
     offerRetry: (message) =>
       new Promise((resolve) => {

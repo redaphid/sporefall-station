@@ -33,10 +33,20 @@ const CSS = `
 .sf-page__btn{box-sizing:border-box;min-height:44px;font:700 17px system-ui;padding:10px 22px;border-radius:10px;
   border:2px solid #ffffff2e;background:#ffffff10;color:#eee;cursor:pointer;touch-action:manipulation}
 .sf-page__btn--go{border-color:#7fd17f;background:#7fd17f;color:${SPACE}}
+.sf-page__square{display:none}
 @container (max-height:560px) and (min-width:480px){
   .sf-page__list{flex-flow:row wrap;justify-content:center;width:min(640px,100%)}
   .sf-page__list>*{flex:0 1 auto;min-width:150px;max-width:100%}
   .sf-page__list>.sf-page__row{flex:none;min-width:0;width:calc(25% - 5px);padding:8px} /* a full crew: two rows of four */
+}
+/* Only where it can be seen from a sofa: on nothing that is held in a hand. As large as
+   two rows of friends leave it, and they stand in rows of four there on any height. */
+@container (min-height:520px) and (min-width:640px){
+  .sf-page__square:not(:empty){display:block;flex:none;height:min(300px,100cqh - 310px)}
+  .sf-page__square--off{opacity:.12}
+  .sf-page__square>svg{display:block;height:100%}
+  .sf-page__square:not(:empty)~.sf-page__list{flex-flow:row wrap;justify-content:center;width:min(640px,100%)}
+  .sf-page__square:not(:empty)~.sf-page__list>.sf-page__row{flex:none;min-width:0;width:calc(25% - 5px);padding:8px}
 }
 `
 
@@ -63,7 +73,7 @@ export const createPage = (role: string): { page: HTMLElement; column: HTMLEleme
   return { page, column }
 }
 
-export const pageDiv = (part: 'title' | 'text' | 'list' | 'row' | 'actions', text = ''): HTMLDivElement => {
+export const pageDiv = (part: 'title' | 'text' | 'list' | 'row' | 'actions' | 'square', text = ''): HTMLDivElement => {
   const el = document.createElement('div')
   el.className = `sf-page__${part}`
   el.textContent = text // some of it comes off the wire: text, never markup

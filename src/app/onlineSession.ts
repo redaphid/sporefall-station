@@ -66,6 +66,9 @@ export const NO_HOST_MS = 10_000
 export const NO_HOST_MESSAGE = 'No game with that code'
 /** To somebody who was in there a moment ago, and typed no code. */
 export const noHostAnyMore = (code: RoomCode): string => `Nobody is hosting ${code} any more`
+/** To somebody who was sent the code (invitation.ts). Whoever sent it was in their messages
+ * a moment ago, and a phone puts a game to sleep behind those. */
+export const hostIsAway = (code: RoomCode): string => `Nobody is in ${code} just now. Stay, and you are in as soon as your friend is back`
 
 /**
  * Join online: the relay announces a present host at once, so a code nobody
@@ -77,8 +80,8 @@ export const watchForHost = (deps: {
   transport: Pick<Transport, 'on' | 'peers'>
   lobby: Pick<OnlineLobby, 'offerBack'>
   backToMenu: () => void
-  /** What to say when nobody comes. */
-  none?: string
+  /** What to say when nobody comes. Asked for when it is said. */
+  none?: () => string
   ms?: number
 }): (() => void) => {
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -94,7 +97,7 @@ export const watchForHost = (deps: {
     timer = undefined
     stop()
     if (deps.transport.peers().length > 0) return
-    void deps.lobby.offerBack(deps.none ?? NO_HOST_MESSAGE).then(deps.backToMenu)
+    void deps.lobby.offerBack(deps.none?.() ?? NO_HOST_MESSAGE).then(deps.backToMenu)
   }, deps.ms ?? NO_HOST_MS)
   return cancel
 }

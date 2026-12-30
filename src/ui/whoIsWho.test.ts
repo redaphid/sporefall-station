@@ -116,7 +116,57 @@ describe('one colour each', () => {
     const ui = createLobbyUi(mount, true)
     ui.setPlayers([{ slot: 0, name: '<i style="color:gold">P3</i>' }, { slot: 2, name: '' }])
     const rows = [...mount.querySelectorAll('#players > div')]
-    expect(rows.map((r) => r.textContent)).toEqual(['P1 · <i style="color:gold">P3</i>', 'P3 · '])
+    expect(rows.map((r) => r.textContent)).toEqual(['P1 · <i style="color:gold">P3</i>', 'P3'])
     expect(mount.querySelector('#players i')).toBeNull()
+  })
+})
+
+describe('"which one am I?"', () => {
+  const list = (players: { slot: number; name: string }[], me?: number) => {
+    const ui = createLobbyUi(mount, me === 0)
+    ui.setPlayers(players, me)
+    const rows = [...mount.querySelectorAll<HTMLElement>('#players > div')]
+    return { ui, says: rows.map((r) => r.textContent), mine: rows.flatMap((r, i) => (r.getAttribute('aria-current') === 'true' ? [i] : [])), rows }
+  }
+  const unnamed = SLOTS.map((slot) => ({ slot, name: `Player ${slot + 1}` }))
+
+  it.each(SLOTS)('P%i of eight reads it off their own glass, in their own colour', (me) => {
+    const { says, mine, rows } = list(unnamed, me)
+    expect(says).toEqual(SLOTS.map((slot) => (slot === me ? `P${slot + 1} · you` : `P${slot + 1}`)))
+    expect(mine).toEqual([me])
+    const ring = rows.map((r) => r.style.boxShadow.match(/#\w{6}|rgb\([^)]*\)/)?.[0])
+    expect(ring.map((c) => c && hex(c))).toEqual(SLOTS.map((slot) => (slot === me ? atTheirFeet[me] : undefined)))
+  })
+
+  it('whoever said their name keeps it, and is still marked', () => {
+    const { says, mine } = list([{ slot: 0, name: 'Odile' }, { slot: 1, name: 'Bram' }], 1)
+    expect(says).toEqual(['P1 · Odile', 'P2 · Bram'])
+    expect(mine).toEqual([1])
+  })
+
+  it('a chair in the middle got free: a row is known by its number, not by its place', () => {
+    const { says, mine } = list([{ slot: 0, name: 'Odile' }, { slot: 4, name: 'Player 5' }, { slot: 6, name: 'Player 7' }], 4)
+    expect(says).toEqual(['P1 · Odile', 'P5 · you', 'P7'])
+    expect(mine).toEqual([1])
+  })
+
+  it.each(['Player-42', 'Player 9', ''])('an older phone calls itself "%s": that is no name', (name) => {
+    expect(list([{ slot: 2, name }], 0).says).toEqual(['P3'])
+  })
+
+  it.each(['Player One', 'Players 2', 'xPlayer 2', 'P3', 'you'])('and "%s" is one', (name) => {
+    expect(list([{ slot: 2, name }], 0).says).toEqual([`P3 · ${name}`])
+  })
+
+  it('nobody is marked before the host has given out a chair', () => {
+    expect(list(unnamed, -1).mine).toEqual([])
+    mount.replaceChildren()
+    expect(list(unnamed).mine).toEqual([])
+  })
+
+  it('stays marked when the list is written anew', () => {
+    const { ui } = list(unnamed.slice(0, 2), 1)
+    ui.setPlayers(unnamed.slice(0, 5), 1)
+    expect([...mount.querySelectorAll('[aria-current="true"]')].map((r) => r.textContent)).toEqual(['P2 · you'])
   })
 })

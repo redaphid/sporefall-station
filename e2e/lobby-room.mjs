@@ -1,9 +1,10 @@
 // ROOM FOR EIGHT. The way into a shared game, on every phone:
 //   • eight players in one lobby, a room code above them: everybody's name, Start and
 //     the way back are whole on the screen, none on top of another, and a finger gets
-//     Start. (The room is opened over tabs, which has no code, so the film writes one in:
-//     an online lobby is the tallest there is.)
-//   • a friend in that lobby sees the same, and can leave
+//     Start. While there is a seat left, "Send it" stands beside the code, and in a full
+//     house it does not. (The room is opened over tabs, which has no code, so the film
+//     writes one in: an online lobby is the tallest there is.)
+//   • a friend in that lobby sees the same, and can leave; everybody's own row is marked
 //   • one stray tap does not close the host's room; a second does, and then every
 //     friend is told so by the host, not by the silence, and gets back to the menu. So
 //     they are when the host only closes the page
@@ -55,7 +56,12 @@ const lobbyFaults = ({ crew, go, safe: { left = 0, right = 0, bottom = 0 } = {} 
   const title = leaf(/^(HOSTING|LOBBY)$/)
   put('the title', title, title && words(title))
   const code = lobby.querySelector('#room-code')
-  if (code.style.display !== 'none') put('the code', code, words(code))
+  if (code.style.display !== 'none') {
+    put('the code', code, words(code))
+    const send = button('Send it')
+    if (go && crew.length < 8) put('Send it', send)
+    else if (send?.offsetParent) bad.push('"Send it" sends a friend to a full house')
+  }
   put('the status', lobby.querySelector('#status'), words(lobby.querySelector('#status')))
   const rows = [...lobby.querySelectorAll('#players > *')]
   crew.forEach((name, i) => put(name, rows.find((r) => r.textContent === `P${i + 1} · ${name}`)))
@@ -70,7 +76,7 @@ const lobbyFaults = ({ crew, go, safe: { left = 0, right = 0, bottom = 0 } = {} 
     for (const [other, o] of Object.entries(boxes))
       if (name < other && Math.min(r.right, o.right) - Math.max(r.left, o.left) > 1 && Math.min(r.bottom, o.bottom) - Math.max(r.top, o.top) > 1) bad.push(`${name} lies on ${other}`)
   }
-  for (const label of [...(go ? ['Start game'] : []), 'Back to menu']) {
+  for (const label of [...(go ? ['Start game', ...(code.style.display === 'none' || crew.length === 8 ? [] : ['Send it'])] : []), 'Back to menu']) {
     const b = button(label)
     if (!b) continue
     const r = b.getBoundingClientRect()
@@ -113,26 +119,48 @@ const onMenu = (page) => page.waitForSelector('[data-role="start-menu"]', { time
 const host = await open(`mode=host&name=${CREW[0]}`)
 await host.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Start game'), null, { timeout: 60000 })
 const friends = []
+const aboard = () => host.evaluate(() => [...document.querySelectorAll('#players > *')].map((r) => r.textContent.replace(/^P\d · /, '')))
+/** Writes the code in, as an online room has it. */
+const code = (page, c, send) =>
+  page.evaluate(([c, send]) => {
+    const el = document.querySelector('#room-code')
+    el.textContent = c
+    el.style.display = c ? 'block' : 'none'
+    el.parentElement.style.display = c ? 'flex' : 'none'
+    const b = document.querySelector('[data-role="send-code"]')
+    if (b && send) b.style.display = ''
+  }, [c, send])
 for (const name of CREW.slice(1)) {
   friends.push(await open(`mode=join&name=${encodeURIComponent(name)}`))
   await host.waitForFunction((n) => document.querySelectorAll('#players > *').length >= n, friends.length + 1, { timeout: 30000 }).catch(() => {})
+  if (friends.length !== 6) continue
+  console.log('one seat left')
+  await host.bringToFront()
+  await code(host, 'K7QX', true)
+  const crew = await aboard()
+  for (const screen of SCREENS) {
+    await lie(host, screen)
+    report(`${screen.label}: the host's lobby of ${crew.length}, and "Send it" beside the code`, await host.evaluate(lobbyFaults, { crew, go: true, safe: screen.safe }))
+    await host.screenshot({ path: join(OUT, `${screen.label}-host-seven.png`) })
+  }
+  await code(host, '')
 }
 await friends.at(-1).waitForFunction(() => document.querySelectorAll('#players > *').length >= 8, null, { timeout: 30000 }).catch(() => {})
-const crew = await host.evaluate(() => [...document.querySelectorAll('#players > *')].map((r) => r.textContent.replace(/^P\d · /, '')))
+const crew = await aboard()
 report('eight players are in the lobby', crew.length === 8 ? [] : [`${crew.length}`])
+for (const [who, page, row] of [['host', host, `P1 · ${crew[0]}`], ['friend', friends.at(-1), `P8 · ${crew[7]}`]]) {
+  const mine = await page.evaluate(() => [...document.querySelectorAll('#players > [aria-current="true"]')].map((r) => r.textContent))
+  report(`the ${who} sees which one they are`, mine.join() === row ? [] : [mine.join() || 'nobody'])
+}
 for (const screen of SCREENS) {
   console.log(screen.label)
   for (const [who, page] of [['host', host], ['friend', friends.at(-1)]]) {
     await page.bringToFront()
     await lie(page, screen)
-    for (const code of ['', 'K7QX']) {
-      await page.evaluate((c) => {
-        const el = document.querySelector('#room-code')
-        el.textContent = c
-        el.style.display = c ? 'block' : 'none'
-      }, code)
-      report(`the ${who}'s full lobby${code && ', with a room code'}: all of it on screen, a finger reaches the buttons`, await page.evaluate(lobbyFaults, { crew, go: who === 'host', safe: screen.safe }))
-      await page.screenshot({ path: join(OUT, `${screen.label}-${who}${code && '-online'}.png`) })
+    for (const c of ['', 'K7QX']) {
+      await code(page, c)
+      report(`the ${who}'s full lobby${c && ', with a room code'}: all of it on screen, a finger reaches the buttons`, await page.evaluate(lobbyFaults, { crew, go: who === 'host', safe: screen.safe }))
+      await page.screenshot({ path: join(OUT, `${screen.label}-${who}${c && '-online'}.png`) })
     }
   }
 }

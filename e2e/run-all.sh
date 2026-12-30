@@ -18,7 +18,7 @@ mkdir -p "$ALL"
 
 # Not films: what they share, and the few that want another build or a word on the
 # command line. Those have a script or a line of usage of their own.
-NOT_FILMS='lib crew pads record-feature udp-road ws-lib ws-fault-proxy
+NOT_FILMS='lib crew pads read-square record-feature udp-road ws-lib ws-fault-proxy
   after-a-deploy beta-room-isolation share-button state-link-roundtrip
   weapon-combos-readme weapon-mod-fire weapon-zoom-sheet'
 if (($#)); then films=("$@"); else

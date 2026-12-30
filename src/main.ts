@@ -19,12 +19,14 @@ import { CORNER_REACH, markUiChrome, widenTap } from './ui/chrome'
 import { hostFailureMessage } from './app/hostError'
 import { joinFailureMessage } from './app/joinError'
 import { probeWebBluetooth } from './app/joinTransport'
-import { openJoinTransport } from './app/openJoinTransport'
+import { joinWithCodeInstead, openJoinTransport } from './app/openJoinTransport'
+import { invitationTo, invitationWords, isOwnDoor, keepDoor, readInvitation, withoutInvitation } from './app/invitation'
 import { newRoomCode, onlineRoom, type RoomCode } from './app/roomCode'
-import { hostOnline, noHostAnyMore, watchForHost } from './app/onlineSession'
+import { hostIsAway, hostOnline, noHostAnyMore, watchForHost } from './app/onlineSession'
 import { LINK_COPY } from './app/linkHealth'
 import { installLinkChip } from './ui/linkChip'
-import { pickOnline } from './ui/onlineMenu'
+import { answerInvitation, pickOnline } from './ui/onlineMenu'
+import { passOn } from './ui/passOn'
 import { CALM_FPS, createRest } from './app/atRest'
 import { whyNot, whyOver } from './app/whyOver'
 import { APP_VERSION, SITE_ORIGIN } from './app/version'
@@ -59,7 +61,7 @@ import { deserializeWorld, serializeWorld, type WorldJson } from './game/seriali
 import type { World } from './game/world'
 import { stayer } from './app/askToStay'
 import { backLine, keptRunWords, markMidRun, runToGoBackTo, takeMidRun } from './app/backToRun'
-import { comeBackAnew, markRoom, takeRoom } from './app/backToRoom'
+import { comeBackAnew, forgetRoom, markRoom, takeRoom } from './app/backToRoom'
 import type { Film } from './app/lastSeconds'
 import { createReels } from './app/reels'
 import { createTape } from './app/tape'
@@ -72,7 +74,7 @@ import { createPauseOverlay, menuShows } from './ui/pauseOverlay'
 import { createPlates } from './ui/plates'
 import { createQuitToMenu } from './app/quitToMenu'
 import { fullAgain } from './app/fullAgain'
-import { goesOwnWay, goOwnWay } from './app/ownWay'
+import { goesForGood, goesOwnWay, goOwnWay } from './app/ownWay'
 import { holdBack, type BackKey } from './app/backKey'
 import {
   canRequestFullscreen,
@@ -254,7 +256,7 @@ const boot = async (): Promise<void> => {
   // the slug the bundle was built with keeps beta testers together and away from
   // live players; production (slug null) is untouched. See src/app/betaSlug.ts.
   const room = namespaceRoom(params.get('room') ?? 'car', betaSlugFromBase(import.meta.env.BASE_URL))
-  const name = params.get('name') ?? `Player-${(Math.random() * 90 + 10) | 0}`
+  const name = params.get('name') ?? '' // the host finds a word for it (app/callName.ts)
 
   // Browser fullscreen on run-start: the Fullscreen API needs a live user
   // gesture, so we request it from INSIDE the Solo/Host/Join button click (the
@@ -323,8 +325,12 @@ const boot = async (): Promise<void> => {
   const leftBuild = takeMidRun(shelf('tab'))
   // And one that went from under a run with friends in it, back in to them.
   const leftRoom = takeRoom(shelf('tab'))
+  /** Where this page is going by itself. One that goes before it got there hands that on. */
+  let wayIn = leftRoom
+  window.addEventListener('pagehide', () => wayIn && !goesForGood() && markRoom(shelf('tab'), wayIn), { once: true })
+  const asked = readInvitation(params)
   const straightBack = leftBuild !== undefined && !params.has('mode') && resumesSave(link) && !!runToGoBackTo(shelf())
-  if (params.has('mode') ? params.get('mode') !== 'solo' : !params.has('state') && !params.has('world') && !straightBack) loading.done()
+  if (params.has('mode') ? params.get('mode') !== 'solo' : !params.has('state') && !params.has('world') && (!straightBack || asked)) loading.done()
   if (link.scenario !== null && !isKnownScenario(link.scenario)) {
     // Never fall back to an ordinary run (or to the save): that is what made a
     // stale build look like "it just took me to my existing game".
@@ -369,6 +375,7 @@ const boot = async (): Promise<void> => {
   // A link that names a room or a line means that one, wherever it is opened.
   const browser = !Capacitor.isNativePlatform() && !params.has('room') && !params.has('transport')
   const startMenu = async (): Promise<GameMode> => {
+    wayIn = undefined
     const kept = await readLog(logDeps())
     const own = runToGoBackTo(shelf())
     const pick = await pickMode(uiMount, requestFullscreenOnGesture, settings, {
@@ -378,7 +385,7 @@ const boot = async (): Promise<void> => {
       ownRun: own && keptWords(own),
       onToday: (day) => ([today, seed] = [day, typeof turn === 'object' ? turn.seed : seedOfDay(day)]),
       turn: typeof turn === 'object' ? turnLine(turn) : undefined,
-      notice: typeof turn === 'string' ? noTurnWords(turn) : undefined,
+      notice: typeof turn === 'string' ? noTurnWords(turn) : asked === 'broken' ? noTurnWords('broken') : undefined,
       browser,
     })
     if (pick === 'today') return 'solo'
@@ -386,6 +393,10 @@ const boot = async (): Promise<void> => {
       const how = await pickHosting(uiMount, { tabs: (await probeWebBluetooth(navigator)) === 'available' })
       if (!how) return startMenu()
       if (how === 'online') online = newRoomCode()
+    }
+    if (pick === 'join' && browser) {
+      const code = await joinWithCodeInstead(uiMount, { online: false, native: false, search: location.search, nav: navigator })
+      if (code !== undefined) return code ? 'online' : startMenu()
     }
     if (pick !== 'back') return pick
     return (await takeUpLog()) ? 'host' : startMenu()
@@ -411,15 +422,42 @@ const boot = async (): Promise<void> => {
     // A tab that is copied has its mark copied with it. One of them is enough.
     if (await placeTaken(navigator.locks)) return undefined
     online = leftRoom.code
-    cameBack = true
+    const { role, code } = leftRoom
+    nobody = () => {
+      if (role === 'asked') return hostIsAway(code)
+      wayIn = undefined // told once: the next page is the menu
+      return noHostAnyMore(code)
+    }
+    return 'join'
+  }
+  /** By a friend's link (app/invitation.ts). They are asked, and the address forgets it:
+   * who loads this page again next week does not knock at a stranger's door. */
+  const byInvitation = async (): Promise<GameMode | undefined> => {
+    if (!asked || params.has('mode') || exactWorld) return undefined
+    const answered = (): void => history.replaceState(history.state, '', withoutInvitation(location.href))
+    if (asked === 'broken') return void answered()
+    const own = await readLog(logDeps())
+    const mine = own && own.room === asked ? { mine: wayBackLine(own) } : undefined
+    const whose = (await isOwnDoor(navigator.locks, onlineRelayRoom(asked))) ? 'open' : (mine ?? 'friend')
+    const yes = await answerInvitation(uiMount, asked, whose, requestFullscreenOnGesture)
+    answered()
+    if (!yes) return undefined
+    if (mine) {
+      if (!(await takeUpLog(asked))) return undefined
+      wayIn = { role: 'host', code: asked, at: Date.now() }
+      return 'host'
+    }
+    wayIn = { role: 'asked', code: asked, at: Date.now() }
+    online = asked
+    nobody = () => hostIsAway(asked)
     return 'join'
   }
   // "Play online" settles into hosting or joining a coded room on the relay;
   // backing out of it returns to the start menu.
   let online: RoomCode | undefined
-  /** To the friends they were with, by themselves. */
-  let cameBack = false
-  let mode = (params.get('mode') as GameMode | null) ?? (exactWorld || straightBack ? 'solo' : ((await straightIn()) ?? (await startMenu())))
+  /** What to say should nobody be in it, to whoever typed no code. */
+  let nobody: (() => string) | undefined
+  let mode = (params.get('mode') as GameMode | null) ?? (await byInvitation()) ?? (exactWorld || straightBack ? 'solo' : ((await straightIn()) ?? (await startMenu())))
   while (mode === 'online') {
     typing = true
     updates.reportMoment('menuPage', 0)
@@ -432,6 +470,7 @@ const boot = async (): Promise<void> => {
     mode = pick.role
     online = pick.code
   }
+  if (mode === 'solo') wayIn = undefined
   // Past the picker, nothing between here and the frame loop can honestly
   // promise a safe moment (lobby handshakes, BLE connects), so fall back to the
   // conservative one until the loop starts reporting real ones.
@@ -545,9 +584,12 @@ const boot = async (): Promise<void> => {
     leavesWayBack: () => !backKey?.leaving && leavesWayBack(),
     room: online ? onlineRelayRoom(online) : room,
     online,
-    onRoomOpen: (code) => (online = code),
-    cameBack,
-    onRoomLeft: (role) => online && markRoom(shelf('tab'), { role, code: online }),
+    onRoomOpen: (code) => {
+      online = code
+      window.addEventListener('pagehide', keepDoor(navigator.locks, onlineRelayRoom(code)))
+    },
+    nobody,
+    onRoomLeft: (role) => (role && online ? markRoom(shelf('tab'), { role, code: online, at: Date.now() }) : forgetRoom(shelf('tab'))),
     // While the lobby is still up: the station stands behind it, or nothing does.
     beforeRun: async () => {
       if (online) log ??= await openLog(logDeps())
@@ -905,6 +947,11 @@ const goAway = (go: () => void): void => {
   else goes()
 }
 
+/** A friend gets the room, and not the letters (app/invitation.ts). */
+const sendRoom = (code: RoomCode): Promise<string | undefined> => passOn(invitationWords(code), linkToRoom(code))
+const linkToRoom = (code: RoomCode): string =>
+  invitationTo(code, new URL(import.meta.env.BASE_URL, workerOrigin(location.origin, SITE_ORIGIN)).href)
+
 /** Leave for the start menu: the same page without `?mode`, so the picker shows. */
 const backToStartMenu = (): void => {
   const menu = new URL(location.href)
@@ -931,10 +978,10 @@ interface SessionDeps {
   online?: RoomCode
   /** Told the code the room opened under. Somebody may have held the first one tried. */
   onRoomOpen: (code: RoomCode) => void
-  /** Nobody typed that code: they were in there when their page went. */
-  cameBack: boolean
-  /** The page goes, and may be back in a moment. */
-  onRoomLeft: (role: 'host' | 'join') => void
+  /** What to say should nobody be there. Absent for a code that was typed. */
+  nobody?: () => string
+  /** The page goes, and may be back in a moment: as what? Without it there is no way back. */
+  onRoomLeft: (role?: 'host' | 'join') => void
   name: string
   input: InputSource
   coop: CoopSource
@@ -965,18 +1012,18 @@ const stopTransportOnPagehide = (
     goodbye: () => void
     /** The host's: is the run written down? A friend's body is held for them anyway. */
     comesBack?: () => boolean
-    /** Tell the page that comes after this one where to go in. */
-    left: () => unknown
+    /** Tell the page that comes after this one where to go in, or that it cannot. */
+    left: (back: boolean) => unknown
     /** It had ended before the page went, and what the page says is still true. */
     over?: () => boolean
   },
 ): void => {
   const leave = (): void => {
-    const ended = over() && !goesOwnWay()
+    const ended = over() && !goesForGood()
     // The installed app is never put by, and its radio is another story.
     if (!ended && !Capacitor.isNativePlatform()) comeBackAnew()
     const back = comesBack?.() ?? !ended
-    if (back && !goesOwnWay()) left()
+    left(back && !goesForGood())
     if (comesBack && back && transport.stepOut) return transport.stepOut()
     goodbye()
     void transport.stop(true).catch(() => {})
@@ -1019,7 +1066,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
       goToMenu: backToStartMenu,
       wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     })
-    const lobby = createLobbyUi(deps.uiMount, true, () => void stopHosting())
+    const lobby = createLobbyUi(deps.uiMount, true, () => void stopHosting(), (code) => sendRoom(code as RoomCode), (code) => linkToRoom(code as RoomCode))
     // Bring a host session up on `transport`. Start is only offered once this
     // succeeds, so a host that is not on the air never looks like one.
     const goLive = async (transport: Transport): Promise<NetHostSession> => {
@@ -1037,7 +1084,7 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
       stopTransportOnPagehide(transport, {
         goodbye: () => session.sayBye(),
         comesBack: deps.leavesWayBack,
-        left: () => deps.onRoomLeft('host'),
+        left: (back) => deps.onRoomLeft(back ? 'host' : undefined),
       })
       watchLinkPairs(transport)
       onAir = session
@@ -1075,10 +1122,10 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
       }
       lobby.setStatus('Waiting for players…')
     }
-    lobby.setPlayers(session.lobbyPlayers())
+    lobby.setPlayers(session.lobbyPlayers(), 0)
     session.onLobbyChange = (players) => {
       dbg.log(`host: lobby now ${players.length} player(s)`)
-      lobby.setPlayers(players)
+      lobby.setPlayers(players, 0)
     }
     session.onRoomShut = lobby.setRoomShut
     if (!session.started) {
@@ -1107,8 +1154,9 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
   const session = new NetClientSession(deps.name, deps.input, transport, undefined, await placeIn(transport, deps.room))
   stopTransportOnPagehide(transport, {
     goodbye: () => session.sayBye(),
-    // Whoever never got in has nowhere to go back to.
-    left: () => session.slot >= 0 && deps.onRoomLeft('join'),
+    // Whoever never got in has nowhere to go back to, unless this page was going there by
+    // itself: then that has been handed on by now.
+    left: (back) => (session.slot >= 0 || !back) && deps.onRoomLeft(back ? 'join' : undefined),
     over: () => session.over,
   })
   watchLinkPairs(transport)
@@ -1182,8 +1230,8 @@ const createSession = async (mode: Exclude<GameMode, 'online'>, deps: SessionDep
     }
   }
   lobby.setStatus(deps.online ? `Waiting for the host of ${deps.online}…` : 'Looking for a host…')
-  if (deps.online) watchForHost({ transport, lobby, backToMenu: backToStartMenu, none: deps.cameBack ? noHostAnyMore(deps.online) : undefined })
-  session.onLobbyChange = (msg) => lobby.setPlayers(msg.players)
+  if (deps.online) watchForHost({ transport, lobby, backToMenu: backToStartMenu, none: deps.nobody })
+  session.onLobbyChange = (msg) => lobby.setPlayers(msg.players, session.slot)
   session.onLevelChange = (level) => deps.renderer.setLevel(level)
   const sayLine = (): void => lobby.setStatus(session.lineWords())
   session.onLooking = sayLine
@@ -1633,6 +1681,7 @@ const runLoop = (
           sessionOver,
           room,
           roomShut: () => session instanceof NetHostSession && session.roomShut,
+          onSendRoom: room ? () => sendRoom(room) : undefined,
           ownsRoom: session instanceof NetHostSession,
         }),
     weaponThumb: renderer.weaponThumb,
@@ -1765,13 +1814,13 @@ const runLoop = (
   const noPicture = createNoPicture(
     uiMount,
     () =>
-      session instanceof NetHostSession ? 'Your friends lose the room with this page.'
+      session instanceof NetHostSession ? (room && runKept() ? 'Your friends wait for you.' : 'Your friends lose the room with this page.')
       : session instanceof NetClientSession ? 'Your friends play on, and you can join them again.'
       : runKept() && !hostWorld()?.gameOver ? 'Your run is kept.'
       : '',
     () => {
       saveNow()
-      goOwnWay(() => location.reload())
+      goOwnWay(() => location.reload(), true)
     },
   )
   const showFrameError = createFrameErrorBanner(uiMount)

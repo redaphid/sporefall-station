@@ -27,6 +27,15 @@ const otaUpdateUrl =
 // APK's bundled assets rather than the server -- see src/app/stateShare.ts.
 export const SITE_ORIGIN = new URL(otaUpdateUrl).origin
 
+// How long the app waits for a new build to say "ready" before it goes back to the last
+// one that did. Capgo's own 10 seconds (30 for a build on its first start) are too short
+// for a slow phone, now that "ready" means that every part is in (src/main.ts).
+//
+// CHANGE NEITHER HALF ALONE. The game reaches every installed app, and an app can only
+// get this number by being installed anew. So the app says in its user agent how long it
+// waits, and src/app/ota.ts says "ready" late only to one that waits long enough.
+const READY_WAIT_SECONDS = 60
+
 const config: CapacitorConfig = {
   appId: 'com.hypnodroid.backseat',
   appName: 'Sporefall Station',
@@ -41,6 +50,7 @@ const config: CapacitorConfig = {
   ...(serverUrl
     ? { server: { url: serverUrl, cleartext: true } }
     : {
+        appendUserAgent: `SporefallReadyWait/${READY_WAIT_SECONDS}`,
         plugins: {
           CapacitorUpdater: {
             // PAIRED WITH src/app/ota.ts. CHANGING EITHER ONE ALONE IS A REGRESSION.
@@ -64,6 +74,12 @@ const config: CapacitorConfig = {
             // reload() without also reverting this line to `true` in the SAME
             // commit - src/app/ota.test.ts fails if you do.
             autoUpdate: 'onlyDownload',
+            appReadyTimeout: READY_WAIT_SECONDS * 1000,
+            // A build that could not start stays on the phone, marked as failed. Deleted
+            // (the default) it is forgotten, fetched anew at the next look and put in
+            // again: a minute of "could not start" on every launch. The next build
+            // published has another number, and gets its chance.
+            autoDeleteFailed: false,
             // capgo v4+ renamed `autoUpdateUrl` → `updateUrl`; with the old key
             // the plugin silently fell back to Capgo's SaaS endpoint (which
             // rejects self-hosted apps with HTTP 429) and updates never arrived.

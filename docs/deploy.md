@@ -410,6 +410,10 @@ same Cloudflare Pages project as the web deploy.
   resolve successfully, installing nothing. `src/app/ota.test.ts` fails if either
   half is reverted alone. `notifyAppReady()` keeps the new bundle (and
   auto-rolls-back if a bundle fails to boot).
+- **When "ready" is said** depends on the app. One that waits 60 seconds says so in its
+  user agent (`SporefallReadyWait/60`, from `capacitor.config.ts`) and is told once all
+  parts of the game are in; a build that cannot start is taken back and not fetched
+  again. Older apps give a new build 30 seconds and are told at the first step of boot.
 - **Offline-safe:** if the check or download fails, the installed bundle just
   keeps running — no user-visible delay, no crash.
 

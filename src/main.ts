@@ -103,7 +103,7 @@ import { createTouch, mergeInputs, type TouchInput } from './input/touch'
 import { buttonsOf, dealButton, heldWith, padUseKey, takeButton, useKey } from './input/useKey'
 import type { InputSource } from './input/input'
 import { Capacitor } from '@capacitor/core'
-import { notifyOtaReady } from './app/ota'
+import { appWaitsLong, notifyOtaReady } from './app/ota'
 import { FLOOR_TRANSITION_FRAMES, momentOf } from './app/updatePolicy'
 import { runRefresh } from './app/refresh'
 import { phoneIsFull } from './app/fullPhone'
@@ -198,9 +198,12 @@ const failures = failedStarts()
 let letRepairIn = (): void => {}
 
 const boot = async (): Promise<void> => {
-  // Confirm this bundle booted so the native OTA layer keeps it (and applies any
-  // newer bundle it fetched). Non-blocking; no-op on web / dev live-reload.
-  void notifyOtaReady()
+  // "Ready" makes the installed app keep this build and throw the last one away. Said
+  // below, once all parts are in: a build that cannot start is then taken back. An app
+  // from before does not wait that long, and hears it here, as it always has. No-op on
+  // web / dev live-reload.
+  const saysReadyLate = appWaitsLong()
+  if (!saysReadyLate) void notifyOtaReady()
 
   // Offline-first + stay-up-to-date. On the web this installs the service
   // worker (what makes the browser / home-screen install boot with the radio
@@ -236,6 +239,7 @@ const boot = async (): Promise<void> => {
     new URLSearchParams(location.search).has('state') ? import('./app/stateReplay') : undefined,
   ])
   starting.__bootAllIn()
+  if (saysReadyLate) void notifyOtaReady()
   // A portrait↔landscape flip changes the stage box; pixi's own resize observer
   // would catch it a frame later, so nudge it in the same turn as the transform.
   stage.onChange = (): void => renderer.resize()

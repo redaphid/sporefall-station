@@ -1,0 +1,99 @@
+diff --git a/android/build.gradle b/android/build.gradle
+index 2fc2b4e26388648428759123b555b00748b87102..3f425148f6c9e8e827b193ddb093db960f5e9a11 100644
+--- a/android/build.gradle
++++ b/android/build.gradle
+@@ -49,7 +49,6 @@ android {
+ 
+ repositories {
+     google()
+-    jcenter()
+     mavenCentral()
+ }
+ 
+diff --git a/android/src/main/java/ee/forgr/plugin/bluetooth_low_energy/BluetoothLowEnergyPlugin.java b/android/src/main/java/ee/forgr/plugin/bluetooth_low_energy/BluetoothLowEnergyPlugin.java
+index 4094a3340f47d25d65205a5ff955699f2ca92e4d..de3fa52227576485b606f53cd22c3ffa04898423 100644
+--- a/android/src/main/java/ee/forgr/plugin/bluetooth_low_energy/BluetoothLowEnergyPlugin.java
++++ b/android/src/main/java/ee/forgr/plugin/bluetooth_low_energy/BluetoothLowEnergyPlugin.java
+@@ -153,6 +153,29 @@ public class BluetoothLowEnergyPlugin extends Plugin {
+             }
+             bluetoothStateReceiver = null;
+         }
++        List<BluetoothGatt> open;
++        synchronized (connectedGatts) {
++            open = new ArrayList<>(connectedGatts.values());
++            connectedGatts.clear();
++        }
++        for (BluetoothGatt gatt : open) {
++            closeGatt(gatt);
++        }
++    }
++
++    /**
++     * Android lends an app about 32 lines at once and takes one back only on close().
++     * Whoever takes a line out of connectedGatts closes it, and nobody else: so once each.
++     */
++    private void closeGatt(BluetoothGatt gatt) {
++        if (gatt == null) {
++            return;
++        }
++        try {
++            gatt.close();
++        } catch (SecurityException e) {
++            // Ignore
++        }
+     }
+ 
+     @PluginMethod
+@@ -467,8 +490,13 @@ public class BluetoothLowEnergyPlugin extends Plugin {
+         pendingConnectCall = call;
+ 
+         try {
+-            BluetoothGatt gatt = device.connectGatt(getContext(), autoConnect, gattCallback);
+-            connectedGatts.put(deviceId, gatt);
++            BluetoothGatt replaced;
++            // A call can fail before connectGatt() is back. Its callback waits here until the line is in the map.
++            synchronized (connectedGatts) {
++                BluetoothGatt gatt = device.connectGatt(getContext(), autoConnect, gattCallback);
++                replaced = connectedGatts.put(deviceId, gatt);
++            }
++            closeGatt(replaced);
+         } catch (SecurityException e) {
+             call.reject("Permission denied: " + e.getMessage());
+         }
+@@ -482,15 +510,17 @@ public class BluetoothLowEnergyPlugin extends Plugin {
+             return;
+         }
+ 
+-        BluetoothGatt gatt = connectedGatts.get(deviceId);
++        BluetoothGatt gatt;
++        synchronized (connectedGatts) {
++            gatt = connectedGatts.remove(deviceId);
++        }
+         if (gatt != null) {
+             try {
+                 gatt.disconnect();
+-                gatt.close();
+             } catch (SecurityException e) {
+                 // Ignore
+             }
+-            connectedGatts.remove(deviceId);
++            closeGatt(gatt);
+             deviceServices.remove(deviceId);
+         }
+ 
+@@ -1321,7 +1351,14 @@ public class BluetoothLowEnergyPlugin extends Plugin {
+                 event.put("deviceId", deviceId);
+                 notifyListeners("deviceConnected", event);
+             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+-                connectedGatts.remove(deviceId);
++                synchronized (connectedGatts) {
++                    if (connectedGatts.get(deviceId) != gatt) {
++                        // Hung up or replaced, and closed then. The line in the map now is another one.
++                        return;
++                    }
++                    connectedGatts.remove(deviceId);
++                }
++                closeGatt(gatt);
+                 deviceServices.remove(deviceId);
+ 
+                 JSObject event = new JSObject();

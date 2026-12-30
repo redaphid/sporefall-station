@@ -54,7 +54,7 @@ const mocks = vi.hoisted(() => {
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: mocks.isNativePlatform } }))
 vi.mock('@capgo/capacitor-updater', () => ({ CapacitorUpdater: mocks }))
 
-const { notifyOtaReady, startNativeUpdates } = await import('./ota')
+const { appWaitsLong, LONG_WAIT_SECONDS, notifyOtaReady, startNativeUpdates } = await import('./ota')
 
 const BUNDLE = 'bundle-7f3a91'
 const LATER_BUNDLE = 'bundle-c0ffee'
@@ -353,6 +353,31 @@ describe('confirming the boot', () => {
   })
 })
 
+/** What the webview of an app from before says about itself. */
+const OLD_APP =
+  'Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A.240805.005; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/140.0.0.0 Mobile Safari/537.36'
+
+describe('which app waits for a late "ready"', () => {
+  it.each([
+    ['an app from before', OLD_APP],
+    ['a browser that says nothing', ''],
+    ['one that does not wait long enough', `${OLD_APP} SporefallReadyWait/${LONG_WAIT_SECONDS - 1}`],
+    ['no number', `${OLD_APP} SporefallReadyWait/`],
+    ['a word for a number', `${OLD_APP} SporefallReadyWait/long`],
+    ['a number and more', `${OLD_APP} SporefallReadyWait/60s`],
+    ['half a number', `${OLD_APP} SporefallReadyWait/60.5`],
+    ['less than none', `${OLD_APP} SporefallReadyWait/-60`],
+    ['the name inside another', `${OLD_APP} NotSporefallReadyWait/60`],
+  ])('not %s', (_, userAgent) => {
+    expect(appWaitsLong(userAgent)).toBe(false)
+  })
+
+  it.each([LONG_WAIT_SECONDS, LONG_WAIT_SECONDS + 1, 600])('one that waits %i seconds', (seconds) => {
+    expect(appWaitsLong(`${OLD_APP} SporefallReadyWait/${seconds}`)).toBe(true)
+    expect(appWaitsLong(`${OLD_APP} SporefallReadyWait/${seconds} Other/1`)).toBe(true)
+  })
+})
+
 describe('the config half of the pair', () => {
   // Nothing else in the suite reads capacitor.config.ts, which is exactly how a
   // config-only change once shipped green. `set({ id })` above is correct ONLY
@@ -360,7 +385,15 @@ describe('the config half of the pair', () => {
   // `true` and the plugin becomes a second installer that swaps on backgrounding,
   // at precisely the moments updatePolicy.ts exists to refuse.
   interface LoadedConfig {
-    readonly plugins?: { readonly CapacitorUpdater?: { readonly autoUpdate?: unknown; readonly updateUrl?: unknown } }
+    readonly appendUserAgent?: string
+    readonly plugins?: {
+      readonly CapacitorUpdater?: {
+        readonly autoUpdate?: unknown
+        readonly updateUrl?: unknown
+        readonly appReadyTimeout?: number
+        readonly autoDeleteFailed?: unknown
+      }
+    }
     readonly server?: { readonly url?: string }
   }
 
@@ -387,5 +420,18 @@ describe('the config half of the pair', () => {
 
     expect(config.plugins, 'the updater must never fight the dev server').toBeUndefined()
     expect(config.server?.url).toBe('http://192.168.1.184:5173')
+    expect(config.appendUserAgent, 'no updater, so nobody waits').toBeUndefined()
+  })
+
+  it('an app says how long it waits, and waits as long as it says', async () => {
+    const config = await loadConfig()
+    const said = /^SporefallReadyWait\/(\d+)$/.exec(config.appendUserAgent ?? '')?.[1]
+
+    expect(Number(said) * 1000).toBe(config.plugins?.CapacitorUpdater?.appReadyTimeout)
+    expect(appWaitsLong(`${OLD_APP} ${config.appendUserAgent}`), 'the game would not believe it').toBe(true)
+  })
+
+  it('keeps a failed build marked, so that it is not fetched and tried again', async () => {
+    expect((await loadConfig()).plugins?.CapacitorUpdater?.autoDeleteFailed).toBe(false)
   })
 })

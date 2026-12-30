@@ -25,26 +25,26 @@ jobs:
   release-apk:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
-          node-version: 25
+          node-version: 26
           cache: pnpm
 
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
+      - name: Set up JDK 27
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "27"
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: platform-tools platforms;android-36 build-tools;36.0.0
+          packages: platform-tools platforms;android-36 build-tools;37.0.0
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -121,7 +121,7 @@ jobs:
           fi
 
       - name: Publish GitHub Release with APK
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           name: >-
             Sporefall Station ${{ github.ref_name }}${{ steps.signing.outputs.signed == 'true' && ' (signed APK)' || ' (debug APK)' }}

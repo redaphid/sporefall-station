@@ -47,6 +47,7 @@ const isWitness = (e: Entity): boolean =>
   (e.ai.faction === 'civ' || e.ai.faction === 'warden')
 
 const addHeat = (w: World, amount: number, cause: 'gunfire' | 'attack'): void => {
+  if ((process.env.PLAN ?? 'A') !== 'A') return
   if (w.alarm >= LOCKDOWN_ALARM) return // saturated: nothing left to raise
   let heat = (w.mission.heat ?? 0) + amount
   while (heat >= HEAT_PER_ALARM && w.alarm < LOCKDOWN_ALARM) {

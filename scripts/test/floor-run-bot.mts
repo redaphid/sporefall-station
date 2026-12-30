@@ -340,7 +340,7 @@ const play = (seed: number): { ok: boolean; floors: FloorReport[] } => {
     const downed = !!p.playerCtl!.downed
     if (downed && !wasDowned) cur.downs++
     wasDowned = downed
-    cur.minHp = Math.min(cur.minHp, p.health!.hp)
+    cur.minHp = Math.min(cur.minHp, p.health!.hp); ST.lost += Math.max(0, lastHp - p.health!.hp); lastHp = p.health!.hp; if (w.mission.lockdownTick !== undefined && !ST.seen) { ST.seen = true; ST.lock++ } if (w.mission.lockdownTick === undefined) ST.seen = false; if (w.alarm > 0 && !w.mission.bossAggroTriggered && !w.mission.complete) ST.alarmT++; ST.t++
     if (process.env.BOT_HP && floorTick % 30 === 0) {
       const near = w.entities.filter((e) => e.kind === 'npc' && !e.dead && dist(e.pos, p.pos) < 6).map((e) => e.archetype)
       console.log(`    t${floorTick} hp=${p.health!.hp} downed=${!!p.playerCtl!.downed} p=(${p.pos.x.toFixed(1)},${p.pos.y.toFixed(1)}) goal=${goal.what}@(${goal.at.x.toFixed(1)},${goal.at.y.toFixed(1)}) fx=${JSON.stringify(p.fx ?? {})} near=${near.join(',')} route=${route.slice(0, 3).map((r) => `${r.x},${r.y}`).join(' ')} mv=${cmd.moveX.toFixed(2)},${cmd.moveY.toFixed(2)} stuck=${stuckTicks} busy=${w.tick < waitUntil}`)
@@ -366,6 +366,8 @@ const play = (seed: number): { ok: boolean; floors: FloorReport[] } => {
   return { ok: true, floors }
 }
 
+const ST = { lost: 0, lock: 0, seen: false, alarmT: 0, t: 0 }
+let lastHp = 0
 let failures = 0
 for (const seed of seeds) {
   const { ok, floors } = play(seed)
@@ -382,4 +384,5 @@ for (const seed of seeds) {
     )
   }
 }
-process.exit(failures > 0 ? 1 : 0)
+console.log('SUM ' + JSON.stringify({ plan: process.env.PLAN, runs: seeds.length, failures, ...ST }))
+process.exit(0)

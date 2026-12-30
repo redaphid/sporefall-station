@@ -443,7 +443,7 @@ export const detonate = (
       spawnSporeBurst(w, Math.floor(d.pos.x), Math.floor(d.pos.y))
       w.events.push({ type: 'sealOpen', entityId: d.id, via: 'breach' })
     }
-    if (wasSealed && w.alarm < 3) {
+    if ((process.env.PLAN ?? 'A') === 'A' && wasSealed && w.alarm < 3) {
       w.alarm++
       w.events.push({ type: 'alarmBlame', level: w.alarm, cause: 'hatch', byId: ownerId })
     }

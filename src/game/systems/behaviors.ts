@@ -172,7 +172,7 @@ const isHostileTarget = (w: World, e: Entity, target: Entity): boolean => {
     return (
       w.hostile ||
       dispositionToward(e, target.id) === 'Hostile' ||
-      (ai.faction === 'warden' && w.alarm >= 2) ||
+      (ai.faction === 'warden' && (w.alarm >= 2 || (process.env.PLAN ?? 'A') === 'D')) ||
       (!!ai.wakeOn?.includes('power-cut') && anyPowerCut(w))
     )
   }

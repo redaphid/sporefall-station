@@ -94,6 +94,7 @@ export const raiseFloorAggro = (w: World, target: Entity): void => {
  * attacker and, once hostile, turns to aggro them; witnessing civilians flee. */
 export const commitMisdeed = (w: World, victim: Entity, attacker: Entity | undefined): void => {
   if (!attacker?.playerCtl || !victim.ai) return
+  if ((process.env.PLAN ?? 'A') === 'C' || (process.env.PLAN ?? 'A') === 'D') return
   const vf = victim.ai.faction
   if (vf !== 'civ' && vf !== 'warden') return
   attacker.playerCtl.misdeedUntilTick = w.tick + MISDEED_TICKS
@@ -121,7 +122,7 @@ export const commitMisdeed = (w: World, victim: Entity, attacker: Entity | undef
     if (wardens) {
       told++
       if (before < 3) sight ||= [victim, attacker].some(({ pos }) => hasLineOfSight(w.level, witness.pos.x, witness.pos.y, pos.x, pos.y, (tx, ty) => doorClosedAt(w, tx, ty)))
-      if (w.alarm < 3) w.alarm++
+      if ((process.env.PLAN ?? 'A') === 'A' && w.alarm < 3) w.alarm++
     }
     if (dispositionToward(witness, attacker.id) === 'Hostile') {
       witness.ai.mode = 'aggro'

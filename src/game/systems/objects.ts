@@ -77,7 +77,7 @@ export const destroyObject = (w: World, e: Entity, byId: number, blow: DeathBlow
  * lasts (behaviors.ts). One documented, deterministic trade-off. */
 const cutPower = (w: World, wing: string, byId: number): void => {
   w.powerCut[wing] = true
-  w.alarm = Math.min(3, w.alarm + 1)
+  if ((process.env.PLAN ?? 'A') === 'A') w.alarm = Math.min(3, w.alarm + 1)
   for (const e of w.entities) {
     if (e.dead) continue
     if (e.status && e.status.sleep > 0) e.status.sleep = 0

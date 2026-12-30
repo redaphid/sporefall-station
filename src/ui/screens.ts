@@ -246,6 +246,7 @@ export const createScreens = (
     restartBtn.disabled = true
     restartBtn.style.cursor = 'default'
     restartBtn.style.background = '#3a3a44'
+    restartBtn.style.color = '#d5d7e0' // a browser writes a disabled button in the colour of its own dark
   }
   // Controller support on the run-over overlay: a gamepad-only player can move
   // between "Run it back" / "New map" and confirm. The nav loop lives for the

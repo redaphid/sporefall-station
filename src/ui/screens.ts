@@ -14,6 +14,7 @@ import { createSeatBar } from './seatBar'
 import { cardsAtTheFoot, hudBoxes, markGlassEdges, markHudBox, markLooseBox, NEWS, RUN_OVER_TEXT, RUN_OVER_TITLE, shortStage, stand, standsAt, TOP_COLUMN_WIDTH, underNews } from './hudRoom'
 import { CARD_WIDTH, createLoadoutPanel, RUN_OVER_BOX, type WeaponThumb } from './loadoutPanel'
 import { createGunMemory } from './gunMemory'
+import { createEssences, ESSENCE_LOOK, ESSENCE_MS } from './essence'
 import { FOUND_TICKS } from './plateModel'
 import { SIM_RATE, type EntityId } from '../game/types'
 import { buildLoadout, foundWords } from './loadoutModel'
@@ -239,11 +240,14 @@ export const createScreens = (
     // co-op BLE connection survives and clients resume over the same link.
     startOver.wire(restartBtn, onRestart)
   } else {
-    // Client: the host drives the restart; a fresh GameStart arrives over the link.
+    // Client: the host drives the restart; a fresh GameStart arrives over the link. It
+    // stands there once the run is over (update). Until then they wait for a friend, or
+    // for the clock, and not for the host.
     restartBtn.textContent = 'Waiting for the host…'
     restartBtn.disabled = true
     restartBtn.style.cursor = 'default'
     restartBtn.style.background = '#3a3a44'
+    restartBtn.style.color = '#d5d7e0' // a browser writes a disabled button in the colour of its own dark
   }
   // Controller support on the run-over overlay: a gamepad-only player can move
   // between "Run it back" / "New map" and confirm. The nav loop lives for the
@@ -450,8 +454,16 @@ export const createScreens = (
     toast.style.opacity = '0'
     stand(mount, 'toast')
   }
-  const showToast = (text: string, ms = 1800): void => {
+  /** `under`: one quiet line more, for whoever has the time. */
+  const showToast = (text: string, ms = 1800, under?: string): void => {
     toast.textContent = text
+    if (under) {
+      const line = document.createElement('div')
+      line.dataset.role = 'essence'
+      line.textContent = under
+      line.style.cssText = ESSENCE_LOOK
+      toast.append(line)
+    }
     toast.style.opacity = '1'
     placeToast()
     toastDone?.()
@@ -814,6 +826,7 @@ export const createScreens = (
   let lastEventTick = -1
   const readEvents = createEventReader()
   const guns = createGunMemory()
+  const essences = createEssences()
   let sawAt = ''
   return {
     get asking() {
@@ -882,7 +895,10 @@ export const createScreens = (
             // The others here read it on their own plates (plateModel.ts).
             if (ev.type === 'modPickup') {
               const { what, but, does } = foundWords(view.self, ev.modId, ev.maxed, gun)
-              showToast(forWhom(view, view.self, but ? `${what} — ${but}` : does ? `${what}: ${does}` : `${what}!`), does || but ? (FOUND_TICKS * 1000) / SIM_RATE : undefined)
+              // What is in the way matters more than where it came from.
+              const essence = but ? undefined : essences.of(view, ev.modId)
+              const stands = does || but || essence ? (FOUND_TICKS * 1000) / SIM_RATE + (essence ? ESSENCE_MS : 0) : undefined
+              showToast(forWhom(view, view.self, but ? `${what} — ${but}` : does ? `${what}: ${does}` : `${what}!`), stands, essence)
             }
           }
           const modToast = modifierToast(ev)
@@ -952,6 +968,7 @@ export const createScreens = (
       if (satThere && !seated) quitGroup.disarmAll() // one press on Main menu, and then the run began again
       seat.update(seated, seated && view.entities.find((e) => e.playerCtl?.playerId === seated!.slot), startOver.line, untilWhen(view))
       startOver.update(view, affordance.visible || !!seated)
+      if (!onRestart) restartBtn.style.display = view.gameOver ? '' : 'none'
       updateCrew(view, affordance.visible, cards || covered)
       if (affordance.visible) {
         // Every frame: the clock runs, and teammates come, go down and get up.

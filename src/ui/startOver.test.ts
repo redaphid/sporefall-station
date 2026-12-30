@@ -35,6 +35,15 @@ const crew = (...states: State[]): RenderView => {
   } as unknown as RenderView
 }
 
+/** How well the one can be read on the other, as the web counts it. */
+const contrast = (...colors: string[]): number => {
+  const [dark, light] = colors
+    .map((c) => (c.startsWith('#') ? [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) : c.match(/\d+/g)!.map(Number)))
+    .map((c) => c.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)))
+    .map(([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b)
+    .sort((a, b) => a - b)
+  return (light + 0.05) / (dark + 0.05)
+}
 const ran: string[] = []
 let now = 0
 let mount: HTMLElement
@@ -521,10 +530,29 @@ it('a guest, who cannot start over, is never asked', () => {
   mount.innerHTML = ''
   screens = createScreens(mount, undefined, undefined, undefined, undefined, () => ran.push('menu'))
   show('down', 'up', 'up')
-  expect(labels()).toEqual(['Waiting for the host…', 'Main menu'])
+  expect(labels()).toEqual(['Main menu'])
   press('Main menu')
   show('down', 'up', 'up')
   expect(line()).not.toContain('anyway')
   press('Quit to the menu? Press again')
   expect(ran).toEqual(['menu'])
+})
+
+it('a guest waits for the host once the run is over, and until then for whoever can get them up', () => {
+  mount.innerHTML = ''
+  screens = createScreens(mount, undefined, undefined, undefined, undefined, () => ran.push('menu'))
+  const over = ['Waiting for the host…', 'Main menu']
+  for (const [states, says] of [
+    [['down', 'up'], ['Main menu']],
+    [['down', 'down', 'up'], ['Main menu']],
+    [['dead', 'up'], ['Main menu']],
+    [['down', 'down'], over],
+    [['dead', 'dead'], over],
+    [['down', 'up'], ['Main menu']], // the host ran it back, and down they go again
+  ] as [State[], string[]][]) {
+    show(...states)
+    expect([states, labels()]).toEqual([states, says])
+  }
+  const { color, background } = mount.querySelector<HTMLElement>('#restart')!.style
+  expect(contrast(color, background)).toBeGreaterThan(4.5)
 })

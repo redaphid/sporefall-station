@@ -33,6 +33,7 @@ import {
 import { CHAR_PX, TILE_PX, type CharSet, type DirPose, type FistBox, type HeldWeaponArt, type SpriteTextures, type WallCapTextures } from './art'
 import { MODS } from '../game/data/mods'
 import { HAND_ANCHORS } from './handAnchors'
+import type { Pixels } from './iceBreak'
 import { hullOfPixels, type Hull } from './keepClear'
 import { ANIM_STATES, MAX_ANIM_FRAMES, type AnimStateName } from './animState'
 
@@ -123,9 +124,9 @@ const bake = async (
   }
 }
 
-/** The opaque hull of a source PNG drawn `size` logical px wide. Undefined
- * where there is no 2D canvas or the image cannot be read back. */
-const hullOfSource = (src: Texture, size: number): Hull | undefined => {
+/** The pixels of a source PNG. Undefined where there is no 2D canvas or the
+ * image cannot be read back. */
+const pixelsOfSource = (src: Texture): Pixels | undefined => {
   try {
     const { pixelWidth: w, pixelHeight: h, resource } = src.source
     const canvas = document.createElement('canvas')
@@ -134,9 +135,9 @@ const hullOfSource = (src: Texture, size: number): Hull | undefined => {
     const ctx = canvas.getContext('2d', { willReadFrequently: true })
     if (!ctx) return undefined
     ctx.drawImage(resource as CanvasImageSource, 0, 0)
-    return hullOfPixels(ctx.getImageData(0, 0, w, h).data, w, h, w / size)
+    return { data: ctx.getImageData(0, 0, w, h).data, w, h }
   } catch (err) {
-    console.warn('[theme] could not measure a character frame', err)
+    console.warn('[theme] could not read a character frame', err)
     return undefined
   }
 }
@@ -239,8 +240,15 @@ export const loadSpriteTextures = async (
   const bodyHull = (frame: Texture): Hull | undefined => {
     const src = sources.get(frame)
     if (!src) return undefined
-    if (!hulls.has(frame)) hulls.set(frame, hullOfSource(src, CHAR_CANVAS_PX))
+    if (!hulls.has(frame)) {
+      const px = pixelsOfSource(src)
+      hulls.set(frame, px && hullOfPixels(px.data, px.w, px.h, px.w / CHAR_CANVAS_PX))
+    }
     return hulls.get(frame)
+  }
+  const bodyPixels = (frame: Texture): Pixels | undefined => {
+    const src = sources.get(frame)
+    return src && pixelsOfSource(src)
   }
   const one = async (key: string, size: number): Promise<Texture | undefined> => {
     const paths = resolveSpritePaths(key, chain)
@@ -415,6 +423,6 @@ export const loadSpriteTextures = async (
     mutant, scientist, robot, mutantStep, scientistStep, robotStep,
     projectile, grenade,
     flames, hit, explosion, pickup, blood, chars, charKinds: charArtKinds(chain), items, props,
-    weapons, fists, bodyHull, artScale,
+    weapons, fists, bodyHull, bodyPixels, artScale,
   }
 }

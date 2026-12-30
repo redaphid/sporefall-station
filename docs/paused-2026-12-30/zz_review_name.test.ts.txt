@@ -1,0 +1,83 @@
+// @vitest-environment happy-dom
+// Scratch: reviewer's proofs about the name in the lobby.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { walledRoom, worldFromRows } from '../game/testkit'
+import { emptyInput } from '../game/types'
+import { Hub } from '../net/transport/testRelay'
+import { WsTransport } from '../net/transport/wsTransport'
+import { createLobbyUi } from '../ui/menu'
+import { NetClientSession } from './netClient'
+import { NetHostSession } from './netHost'
+
+const still = { sample: () => emptyInput() }
+
+describe('said while the lobby finds its line again', () => {
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+  it.each([0, 300, 3000])('the knock is out, the answer takes %i ms, and the name is said in between', async (ms) => {
+    const hub = new Hub()
+    const quiet = (seed: number, mode: 'casual' | 'normal') => worldFromRows(walledRoom(40, 12), { seed, mode, hostile: false })
+    const host = new NetHostSession(3, 'Odile', still, new WsTransport('host', 'BOOK', 'ws://relay/ws', hub.connect), 'casual', undefined, quiet)
+    await host.start()
+    const lineOf = new WsTransport('client', 'BOOK', 'ws://relay/ws', hub.connect)
+    let ticket: { slot: number; token: string } | undefined
+    const bram = new NetClientSession('', still, lineOf, undefined, { get ticket() { return ticket }, keep: (t) => void (ticket = t), forget: () => void (ticket = undefined) })
+    const lists: string[][] = []
+    bram.onLobbyChange = ({ players }) => lists.push(players.map((p) => p.name))
+    await bram.start()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(bram.phase).toBe('lobby')
+    // From here on the host's words take a while to come (a phone in a pocket, a slow network).
+    hub.up.ms = ms
+    hub.up.kbit = 100_000
+    hub.breakLines('client')
+    // The list still stands on the glass. Say the name as soon as the knock is out.
+    const dials = hub.dials.length
+    for (let i = 0; i < 20_000 && hub.dials.length === dials; i++) await vi.advanceTimersByTimeAsync(1)
+    await vi.advanceTimersByTimeAsync(1)
+    const phase = bram.phase
+    bram.sayName('Bram')
+    await vi.advanceTimersByTimeAsync(30_000)
+    console.log(`answer after ${ms} ms: said in phase ${phase}, now ${bram.phase}, host's list`, host.lobbyPlayers().map((p) => p.name), "guest's list", lists.at(-1))
+    expect(bram.phase).toBe('lobby')
+    expect(host.lobbyPlayers().map((p) => p.name)).toEqual(['Odile', 'Bram'])
+  })
+})
+
+describe('the host with a keyboard', () => {
+  let frame: () => void
+  beforeEach(() => {
+    document.body.innerHTML = ''
+    const waiting = new Map<number, () => void>()
+    let next = 0
+    vi.stubGlobal('requestAnimationFrame', (cb: () => void) => (waiting.set(++next, cb), next))
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => void waiting.delete(id))
+    frame = () => {
+      const now = [...waiting.values()]
+      waiting.clear()
+      for (const cb of now) cb()
+    }
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [] })
+    Object.defineProperty(HTMLElement.prototype, 'offsetParent', { configurable: true, get: () => document.body })
+  })
+  afterEach(() => void vi.unstubAllGlobals())
+
+  it('has walked to their own row when a friend comes in: Enter still asks for the name, and starts nothing', async () => {
+    const mount = document.body.appendChild(document.createElement('div'))
+    const ui = createLobbyUi(mount, true, () => {}, undefined, { now: () => '', say: () => {} })
+    ui.setPlayers([{ slot: 0, name: 'Player 1' }], 0)
+    const started = vi.fn()
+    void ui.waitForStart().then(started)
+    frame()
+    frame()
+    mount.querySelector<HTMLElement>('[data-role="say-name"]')!.focus()
+    frame()
+    expect((document.activeElement as HTMLElement).dataset.role).toBe('say-name')
+    ui.setPlayers([{ slot: 0, name: 'Player 1' }, { slot: 1, name: 'Bram' }], 0)
+    console.log('right after the list is written anew, focus is on', document.activeElement?.tagName, document.activeElement?.textContent?.slice(0, 30))
+    frame()
+    frame()
+    console.log('two frames on, focus is on', document.activeElement?.tagName, document.activeElement?.textContent)
+    expect((document.activeElement as HTMLElement).dataset.role).toBe('say-name')
+  })
+})

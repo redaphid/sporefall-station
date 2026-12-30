@@ -1,0 +1,136 @@
+// @vitest-environment happy-dom
+// Scratch: reviewer's proofs about Back.
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { emptyInput } from '../game/types'
+import { RtcTransport } from '../net/transport/rtcTransport'
+import { Hub } from '../net/transport/testRelay'
+import { WsTransport } from '../net/transport/wsTransport'
+import { answered, clearBench, click, menu, page, press, until, wait } from './bootTestkit'
+import { NetClientSession } from './netClient'
+import { NetHostSession } from './netHost'
+
+vi.mock('../render/renderer', async () => (await import('./bootTestkit')).noPicture())
+vi.mock('./pwa', async () => (await import('./bootTestkit')).noWorker())
+
+/** A tab whose entries have addresses. */
+const tab = { pages: [{ state: null as unknown, url: '/' }], at: 0, out: false }
+const real = history
+const setUrl = (url: string): void => real.replaceState(null, '', url)
+const fake = {
+  get state() { return tab.pages[tab.at].state },
+  get length() { return tab.pages.length },
+  pushState(state: unknown, _: string, url?: string) {
+    const u = url ?? location.href
+    tab.pages = [...tab.pages.slice(0, ++tab.at), { state, url: u }]
+    setUrl(u)
+  },
+  replaceState(state: unknown, _: string, url?: string) {
+    tab.pages[tab.at] = { state, url: url ?? location.href }
+    setUrl(tab.pages[tab.at].url)
+  },
+  back() { setTimeout(() => go(-1)) },
+  go(by: number) { setTimeout(() => go(by)) },
+}
+const go = (by: number): void => {
+  const to = tab.at + by
+  if (to < 0) { tab.out = true; return }
+  if (to >= tab.pages.length) return
+  tab.at = to
+  setUrl(tab.pages[to].url)
+  window.dispatchEvent(new Event('popstate'))
+}
+
+let hub: Hub
+beforeEach(() => {
+  hub = new Hub()
+  localStorage.clear()
+  sessionStorage.clear()
+  vi.resetModules()
+  Object.defineProperty(navigator, 'userActivation', { configurable: true, value: { hasBeenActive: false } })
+  HTMLElement.prototype.getClientRects = function (this: HTMLElement) {
+    return (this.isConnected && !this.closest('[style*="display: none"]') ? [{}] : []) as never
+  }
+})
+afterEach(() => {
+  clearBench()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+const nobody = { sample: () => emptyInput() }
+const line = (role: 'host' | 'client', code = 'K7QX'): RtcTransport => new RtcTransport(new WsTransport(role, `online-${code}`, 'ws://relay/ws', hub.connect))
+const role = (name: string): HTMLElement | null => document.querySelector(`[data-role="${name}"]`)
+const open = async (path: string): Promise<void> => {
+  page(path)
+  Object.assign(tab, { pages: [{ state: null, url: location.href }], at: 0, out: false })
+  vi.stubGlobal('history', fake)
+  const { connect } = hub
+  vi.stubGlobal('WebSocket', function (url: string) { return connect(url) })
+  await import('../main')
+}
+const touched = async (): Promise<void> => {
+  Object.defineProperty(navigator, 'userActivation', { configurable: true, value: { hasBeenActive: true } })
+  window.dispatchEvent(new Event('pointerup'))
+  await wait(80)
+}
+
+it('Back while a guest writes their name: closes the field, not the lobby', async () => {
+  const host = new NetHostSession(7, 'Odile', nobody, line('host'))
+  await host.start()
+  await open('/?join=K7QX')
+  await until(() => role('invited'))
+  click('Join K7QX')
+  await touched()
+  await until(() => role('say-name'))
+  const left = vi.spyOn(location, 'assign').mockImplementation(() => {})
+  press('say-name')
+  await touched()
+  expect(role('your-name')).not.toBeNull()
+  go(-1)
+  await wait(20)
+  console.log('GUEST field still open:', !!role('your-name'), 'left the lobby for:', left.mock.calls.map(String))
+  expect(left).not.toHaveBeenCalled()
+  expect(role('your-name')).toBeNull()
+})
+
+it('Back twice while the host writes their name: the room stays', async () => {
+  await open('/')
+  await menu()
+  click('Play online')
+  await answered()
+  await until(() => role('online-host'))
+  press('online-host')
+  await until(() => document.querySelector('#room-code')?.textContent)
+  await touched()
+  const code = document.querySelector('#room-code')!.textContent!
+  const friend = new NetClientSession('Bram', nobody, line('client', code))
+  await friend.start()
+  await until(() => friend.phase === 'lobby')
+  const left = vi.spyOn(location, 'assign').mockImplementation(() => {})
+  press('say-name')
+  await touched()
+  go(-1)
+  await wait(80)
+  console.log('HOST after one Back: field open', !!role('your-name'), 'actions:', document.querySelector('#actions')!.textContent)
+  await touched() // a key in the field
+  go(-1)
+  await wait(700)
+  console.log('HOST after two: friend.phase', friend.phase, 'hostLeft', friend.hostLeft, 'assign', left.mock.calls.map(String), 'tab.out', tab.out)
+  expect(friend.hostLeft).toBe(false)
+})
+
+it('a press on the invitation before "Join", then Back in the lobby: the menu, and not the invitation again', async () => {
+  const host = new NetHostSession(7, 'Odile', nobody, line('host'))
+  await host.start()
+  await open('/?join=K7QX')
+  await until(() => role('invited'))
+  await touched() // Tab, or a thumb beside the button
+  click('Join K7QX')
+  await touched()
+  await until(() => role('say-name'))
+  console.log('entries', JSON.stringify(tab.pages))
+  const left = vi.spyOn(location, 'assign').mockImplementation(() => {})
+  go(-1)
+  await wait(20)
+  console.log('goes to', left.mock.calls.map(String))
+  expect(String(left.mock.calls[0]?.[0])).not.toContain('join=')
+})

@@ -1,0 +1,69 @@
+// @vitest-environment happy-dom
+// Scratch: "Back to menu" on the invitation, in a tab that was in a room (or in a run) before.
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { emptyInput } from '../game/types'
+import { RtcTransport } from '../net/transport/rtcTransport'
+import { Hub } from '../net/transport/testRelay'
+import { WsTransport } from '../net/transport/wsTransport'
+import { clearBench, click, page, until, wait } from './bootTestkit'
+import { NetHostSession } from './netHost'
+
+vi.mock('../render/renderer', async () => (await import('./bootTestkit')).noPicture())
+vi.mock('./pwa', async () => (await import('./bootTestkit')).noWorker())
+
+let hub: Hub
+beforeEach(() => {
+  hub = new Hub()
+  localStorage.clear()
+  sessionStorage.clear()
+})
+afterEach(() => {
+  clearBench()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+const nobody = { sample: () => emptyInput() }
+const line = (role: 'host' | 'client', code: string): RtcTransport => new RtcTransport(new WsTransport(role, `online-${code}`, 'ws://relay/ws', hub.connect))
+const role = (name: string): HTMLElement | null => document.querySelector(`[data-role="${name}"]`)
+const open = async (path: string): Promise<void> => {
+  vi.resetModules()
+  page(path)
+  const { connect } = hub
+  vi.stubGlobal('WebSocket', function (url: string) { return connect(url) })
+  await import('../main')
+}
+
+it('in K7QX, a link to K7CU in the same tab, and "Back to menu": the menu', async () => {
+  const odile = new NetHostSession(7, 'Odile', nobody, line('host', 'K7QX'))
+  await odile.start()
+  await open('/?join=K7QX')
+  await until(() => role('invited'))
+  click('Join K7QX')
+  await until(() => odile.lobbyPlayers().length === 2)
+  await until(() => role('say-name'))
+  window.dispatchEvent(new Event('pagehide'))
+  await until(() => odile.lobbyPlayers().length === 1)
+  await open('/?join=K7CU')
+  await until(() => role('invited'))
+  const before = hub.dials.length
+  click('Back to menu')
+  await until(() => role('start-menu') || role('lobby'))
+  await wait(200)
+  console.log('start menu:', !!role('start-menu'), 'lobby:', !!role('lobby'), 'dialled:', hub.dials.slice(before), 'in the room:', odile.lobbyPlayers().length)
+  expect(role('start-menu')).not.toBeNull()
+})
+
+it('the invitation was put by and given back, then "Join", nobody there, and loaded again: it goes on waiting', async () => {
+  await open('/?join=K7QX')
+  await until(() => role('invited'))
+  window.dispatchEvent(new Event('pagehide')) // to another page, and Back
+  window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+  click('Join K7QX')
+  await until(() => role('lobby'))
+  window.dispatchEvent(new Event('pagehide'))
+  console.log('mark:', sessionStorage.getItem('sporefall.inroom'))
+  await open('/')
+  await until(() => role('start-menu') || role('lobby'))
+  console.log('start menu:', !!role('start-menu'), 'lobby:', !!role('lobby'))
+  expect(role('lobby')).not.toBeNull()
+})

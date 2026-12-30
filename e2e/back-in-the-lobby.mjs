@@ -19,8 +19,10 @@ const back = async (page) => {
   await sleep(2500)
 }
 const hosts = async (name) => {
-  const odile = await phone(name)
-  const host = await odile.open()
+  const { ctx } = await phone(name)
+  const host = await ctx.newPage()
+  await host.goto(`${BASE}/`) // by hand: under `?e2e` the game leaves Back to the browser
+  await host.getByRole('button', { name: /Play online/ }).tap()
   await host.getByRole('button', { name: 'Host online game' }).tap()
   await host.getByRole('button', { name: 'Start game' }).waitFor({ timeout: 60000 })
   return { host, code: await host.evaluate(() => document.querySelector('#room-code').textContent) }
